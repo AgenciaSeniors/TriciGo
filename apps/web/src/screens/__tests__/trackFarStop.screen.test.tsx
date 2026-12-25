@@ -41,6 +41,7 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const TOO_FAR = 'Con las paradas, el viaje mide más de 50 km, el máximo que hacemos. Quita una parada o elige otra más cercana.';
 let backend: FakeSupabase;
+let ride: Record<string, unknown>;
 
 beforeEach(async () => {
   vi.stubGlobal('alert', vi.fn());
@@ -49,7 +50,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
   backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 }));
-  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+  ride = {
     id: RIDE_ID, customer_id: RIDER_ID, driver_id: '22222222-2222-4222-8222-222222222222', status: 'in_progress',
     service_type: 'moto_standard', ride_mode: 'passenger', payment_method: 'cash',
     pickup_address: 'Capitolio, Centro Habana', dropoff_address: 'Hotel Nacional, Vedado',
@@ -57,7 +58,8 @@ beforeEach(async () => {
     estimated_fare_cup: 1250, estimated_fare_trc: 1250, discount_amount_cup: 0, estimated_distance_m: 2600,
     estimated_duration_s: 1380, surge_multiplier: 1, created_at: new Date().toISOString(), canceled_at: null,
     share_token: null, is_scheduled: false, scheduled_at: null,
-  }]));
+  };
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -69,11 +71,26 @@ async function choose(stop: Stop) {
   await press(getButton('Elegir la parada'));
 }
 
-it('says why a far stop cannot be added and does not ask to confirm it', async () => {
+it('says by the field why a far stop cannot be added, and leaves the field open to choose another', async () => {
   await choose({ address: 'Varadero', latitude: 23.1557, longitude: -81.2442 });
-  await waitFor(() => expect(window.alert).toHaveBeenCalledWith(TOO_FAR));
+  await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(TOO_FAR));
   expect(screenText()).not.toContain('Varadero');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(backend.requests.some((r) => r.path.includes('estimate_waypoint_surcharge_preview'))).toBe(false);
+
+  chosen.stop = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  await press(getButton('Elegir la parada'));
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Parque Trillo'));
+  expect(screenText()).not.toContain(TOO_FAR);
+  expect(window.alert).not.toHaveBeenCalled();
+});
+
+it('forgets the reason when the field is closed', async () => {
+  await choose({ address: 'Varadero', latitude: 23.1557, longitude: -81.2442 });
+  await waitFor(() => expect(screenText()).toContain(TOO_FAR));
+  await press(getButton('Cancelar'));
+  await press(getButton('Agregar parada'));
+  expect(screenText()).not.toContain(TOO_FAR);
 });
 
 it('still asks to confirm a near stop', async () => {
@@ -88,8 +105,10 @@ it('says why the company does not pay the stop, and keeps it on screen without a
   backend.onPath('/rest/v1/ride_waypoints', () => json({ code: 'P0001', message: refusal, details: 'corporate_over_ride_cap', hint: null }, { status: 400 }));
   await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
   await press(await waitFor(() => getButton('Confirmar parada')));
-  await waitFor(() => expect(window.alert).toHaveBeenCalledWith(refusal));
-  expect(window.alert).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe(refusal));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Parque Trillo');
+  expect(document.querySelectorAll('.track-stops li')).toHaveLength(0);
+  expect(window.alert).not.toHaveBeenCalled();
   expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
 });
 
@@ -112,7 +131,7 @@ describe('a stop the ride already had, unknown to the page when the new one was 
     await waitFor(confirm);
   }
   async function expectRefused() {
-    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(TOO_FAR));
+    await waitFor(() => expect(screenText()).toContain(TOO_FAR));
     expect(inserts()).toHaveLength(0);
     // The stop chosen is still there, to change it.
     expect(isDisabled(confirm())).toBe(false);
@@ -138,7 +157,7 @@ describe('a stop the ride already had, unknown to the page when the new one was 
     await chooseCojimar();
     await act(async () => { answerStops(json({ message: 'boom' }, { status: 500 })); });
     await press(confirm());
-    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('No se pudo agregar la parada. Intenta de nuevo.'));
+    await waitFor(() => expect(screenText()).toContain('No se pudo agregar la parada. Intenta de nuevo.'));
     expect(inserts()).toHaveLength(0);
   });
 
@@ -151,6 +170,189 @@ describe('a stop the ride already had, unknown to the page when the new one was 
     expect(inserts()[0]!.body).toMatchObject({ sort_order: 1, address: 'Cojímar' });
     expect(window.alert).not.toHaveBeenCalled();
   });
+});
+
+// Review of #2065: a stop is charged, so it is added once.
+describe('a stop is added once', () => {
+  const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  const FAILED = 'No se pudo agregar la parada. Intenta de nuevo.';
+  let saved: Array<Record<string, unknown>>;
+  let down: boolean;
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  const save = (body: unknown) => {
+    const row = { id: `aaaaaaaa-0000-4000-8000-00000000001${saved.length}`, ...(body as Record<string, unknown>), arrived_at: null, departed_at: null, latitude: TRILLO.latitude, longitude: TRILLO.longitude };
+    saved.push(row);
+    return row;
+  };
+  // The ride reads its stops on this path too.
+  const onInsert = (answer: (body: unknown) => Response) =>
+    backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? answer(req.body) : json(saved)));
+  beforeEach(() => {
+    saved = [];
+    down = false;
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => { if (down) throw new TypeError('Failed to fetch'); return json(saved); });
+    onInsert((body) => json(save(body), { status: 201 }));
+  });
+
+  it('with two taps before the button is drawn as busy', async () => {
+    await choose(TRILLO);
+    const confirm = await waitFor(() => getButton('Confirmar parada'));
+    await act(async () => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('when the answer of the first try is lost and the person tries again', async () => {
+    // The network goes with the answer: the page cannot look either.
+    onInsert((body) => { save(body); down = true; throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    down = false;
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+  });
+
+  // Review of #2065: a try that is saved after the next one looked for it was added again.
+  it('when the first try is saved between the look of the second one and its insert', async () => {
+    let late: (() => void) | null = null;
+    onInsert((body) => { late = () => { save(body); }; throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    // The server, as it is: a row with the same id is refused (ride_waypoints_pkey).
+    onInsert((body) => {
+      late?.();
+      late = null;
+      if (saved.some((row) => row.id === (body as { id?: string }).id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint "ride_waypoints_pkey"' }, { status: 409 });
+      return json(save(body), { status: 201 });
+    });
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(saved).toHaveLength(1);
+    expect(new Set(inserts().map((r) => (r.body as { id: string }).id)).size).toBe(1);
+  });
+
+  it('shows it, and asks nothing, when the look after a lost answer finds it', async () => {
+    onInsert((body) => { save(body); throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(inserts()).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+    expect(screenText()).not.toContain(FAILED);
+  });
+
+  // Review of #2065: the look of the failed try came after the stop was added, and took it off the page.
+  it('stays on the page when an older look at the stops answers after it was added', async () => {
+    let answerOldLook: ((response: Response) => void) | undefined;
+    let failed = false;
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => {
+      if (!failed || answerOldLook) return json(saved);
+      return new Promise<Response>((resolve) => { answerOldLook = resolve; });
+    });
+    onInsert(() => { failed = true; throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => { expect(screenText()).toContain(FAILED); expect(answerOldLook).toBeDefined(); });
+    onInsert((body) => json(save(body), { status: 201 }));
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await waitFor(() => expect(document.querySelectorAll('.track-stops li')).toHaveLength(1));
+    await act(async () => { answerOldLook!(json([])); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(document.querySelectorAll('.track-stops li')).toHaveLength(1);
+    expect(screenText()).toContain('Parque Trillo');
+    expect(saved).toHaveLength(1);
+  });
+
+  it('is on the page even when the look after it fails', async () => {
+    onInsert((body) => { const row = save(body); down = true; return json(row, { status: 201 }); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect([...document.querySelectorAll('.track-stops li')].map((li) => li.textContent)).toEqual([expect.stringContaining('Parque Trillo')]);
+  });
+
+  it('another stop, chosen after one that failed, is another one', async () => {
+    onInsert(() => { throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    await press([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Cancelar')!);
+    await press(getButton('Agregar parada'));
+    await press(getButton('Elegir la parada'));
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    const [first, second] = inserts().map((r) => (r.body as { id: string }).id);
+    expect(first).not.toBe(second);
+  });
+
+  it('and one that never arrived is sent again', async () => {
+    onInsert(() => { throw new TypeError('Failed to fetch'); });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Confirmar parada')));
+    await waitFor(() => expect(screenText()).toContain(FAILED));
+    onInsert((body) => json(save(body), { status: 201 }));
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(saved).toHaveLength(1);
+  });
+});
+
+describe('the cost of a stop that comes late', () => {
+  const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  let answerCost: (response: Response) => void;
+  beforeEach(() => {
+    const answer = new Promise<Response>((resolve) => { answerCost = resolve; });
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', async () => (await answer).clone());
+  });
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  const late = async (response: Response) => {
+    await act(async () => { answerCost(response); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(inserts()).toHaveLength(0);
+  };
+  const COST = () => json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 });
+
+  it.each([
+    ['its cost', COST],
+    ['an error', () => json({ message: 'boom' }, { status: 500 })],
+  ])('opens nothing when the ride has ended: %s', async (_what, response) => {
+    await choose(TRILLO);
+    await waitFor(() => expect(screenText()).toContain('Calculando costo adicional'));
+    ride.status = 'completed';
+    // Back to the tab: the page reads the ride again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screenText()).not.toContain('Calculando costo adicional'));
+    await late(response());
+  });
+
+  it('opens nothing when the person gave the stop up', async () => {
+    await choose(TRILLO);
+    await waitFor(() => expect(screenText()).toContain('Calculando costo adicional'));
+    await press(getButton('Cancelar'));
+    await late(COST());
+  });
+});
+
+it('the focus stays in the dialog while the stop is sent', async () => {
+  let answer!: (response: Response) => void;
+  backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? new Promise<Response>((resolve) => { answer = resolve; }) : json([])));
+  await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+  await press(await waitFor(() => getButton('Confirmar parada')));
+  await waitFor(() => expect(answer).toBeDefined());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.querySelectorAll('button:not(:disabled)')).toHaveLength(0);
+  for (const shiftKey of [false, true]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true });
+    await act(async () => { document.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+  }
+  await act(async () => { answer(json({ id: 'x' }, { status: 201 })); });
 });
 
 // TG-353, cross-review r9 (R1): the minutes a stop adds count from the ones the trip shows. A car trip

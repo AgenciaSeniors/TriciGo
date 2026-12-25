@@ -4,6 +4,7 @@
 // ============================================================
 
 import { optionalRateWithin } from './_optional-rate';
+import type { RideDetailGroup } from '../rideDetail';
 import type {
   Ride,
   RideWithDriver,
@@ -663,13 +664,6 @@ const DRIVER_CANCEL_ERRORS: Record<string, string> = {
 /** Optional metadata: SELECT * remains compatible before 00753 is installed. */
 export type RideWithRedispatch<T = Ride> = T & { driver_redispatch_at?: string | null };
 
-/**
- * TG-170: a group of the driver card that getRideWithDriver could not read because of a transient
- * failure (no network, a timeout, 429 or 5xx). Client-only: never persisted or sent anywhere. The
- * rider app keeps the last good fields of that group and asks again (see rideDetailMerge in the
- * client ride store). A denial, an empty answer, a missing RPC or a legitimate null is final.
- */
-export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
 export type RideWithDriverDetail = RideWithRedispatch<RideWithDriver> & { detail_unresolved?: RideDetailGroup[] };
 
 type ReadOutcome<T> = { data: T | null; error: { code?: string; message?: string } | null; status?: number };
@@ -1506,7 +1500,9 @@ export const rideService = {
         throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
       }
     };
-    confirmBeforeWrite();
+    // A ride that is already saved is followed, whatever changed meanwhile: forgetting it here booked
+    // it a second time on the next tap.
+    if (!recovered) confirmBeforeWrite();
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
@@ -1618,6 +1614,10 @@ export const rideService = {
       }
       if (error.code === '23505' && error.message.includes('"rides_one_active_per_customer_slot"')) {
         throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
+      }
+      // Too many requests in a row (00368): getErrorMessage says it from the status.
+      if (error.message === 'ride_rate_limited') {
+        throw new AppError('ride_rate_limited', 'RIDE_RATE_LIMITED', 429);
       }
       // The server refused the package details (00733): nothing was created.
       // It does not say which field, so the screens ask to check the package
@@ -1935,9 +1935,10 @@ export const rideService = {
   },
 
   /**
-   * Get a ride with driver details (manual join).
+   * Get a ride with driver details (manual join). `reassigned` is its own: this is the second read,
+   * after the driver changed during the first one.
    */
-  async getRideWithDriver(rideId: string): Promise<RideWithDriverDetail | null> {
+  async getRideWithDriver(rideId: string, reassigned = false): Promise<RideWithDriverDetail | null> {
     const supabase = getSupabaseClient();
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
@@ -1980,10 +1981,10 @@ export const rideService = {
       const assigned = await settleRead<unknown[]>(() => supabase
         .rpc('get_assigned_driver_info', { p_driver_profile_id: rideData.driver_id }));
       const assignedRows = assigned.data;
-      // TG-170: the reads below depend on this one. A transient failure leaves all three groups
+      // TG-170: the reads below depend on this one. A transient failure leaves every group
       // unresolved, so their default nulls cannot erase what the rider already sees.
       if (isTransientReadFailure(assigned)) {
-        unresolved.add('driver'); unresolved.add('profile'); unresolved.add('vehicle');
+        for (const group of ['driver', 'profile', 'vehicle', 'contact'] as const) unresolved.add(group);
       }
       const driverProfile = (assignedRows && assignedRows[0]) as
         { user_id: string; rating_avg: number | null; total_rides_completed: number | null }
@@ -2011,23 +2012,6 @@ export const rideService = {
           result.driver_avatar_url = driverUser.avatar_url;
           result.driver_phone = driverUser.phone;
           result.driver_masked_phone = maskPhone(driverUser.phone);
-        } else {
-          // BUG-250: rider hits RLS — use the membership-gated RPC for the
-          // public bits (name, avatar). Phone stays masked-only via a
-          // separate path; this only fills in display fields.
-          const partiesRead = await settleRead<{
-            driver_name: string;
-            driver_avatar_url: string | null;
-            driver_rating: number;
-          }>(() => supabase
-            .rpc('get_ride_party_profiles', { p_ride_id: rideId })
-            .maybeSingle());
-          const parties = partiesRead.data;
-          if (!parties && isTransientReadFailure(partiesRead)) unresolved.add('profile');
-          if (parties) {
-            result.driver_name = parties.driver_name;
-            result.driver_avatar_url = parties.driver_avatar_url;
-          }
         }
 
         // Repair the "Llamar al conductor" button: when the rider is the caller,
@@ -2037,16 +2021,45 @@ export const rideService = {
         // surfaces the driver's phone to the assigned rider. Best-effort +
         // tolerant (absent RPC / terminal ride → phone stays null).
         if (!result.driver_phone) {
-          try {
-            const { data: contact } = await supabase
-              .rpc('get_ride_contact_info', { p_ride_id: rideId })
-              .maybeSingle<{ rider_phone: string | null; driver_phone: string | null }>();
-            if (contact?.driver_phone) {
-              result.driver_phone = contact.driver_phone;
-              result.driver_masked_phone = maskPhone(contact.driver_phone);
-            }
-          } catch {
-            /* RPC unavailable or not authorized — keep phone null (button disabled) */
+          const contactRead = await settleRead<{ rider_phone: string | null; driver_phone: string | null }>(() => supabase
+            .rpc('get_ride_contact_info', { p_ride_id: rideId })
+            .maybeSingle());
+          const phone = contactRead.data?.driver_phone;
+          if (phone) {
+            result.driver_phone = phone;
+            result.driver_masked_phone = maskPhone(phone);
+          } else if (isTransientReadFailure(contactRead)) {
+            unresolved.add('contact');
+          }
+        }
+
+        if (!driverUser) {
+          // BUG-250: rider hits RLS — use the membership-gated RPC for the
+          // public bits (name, avatar). It says whose they are, and it comes
+          // after the phone, which does not.
+          const partiesRead = await settleRead<{
+            driver_id?: string | null;
+            driver_name: string;
+            driver_avatar_url: string | null;
+            driver_rating: number;
+          }>(() => supabase
+            .rpc('get_ride_party_profiles', { p_ride_id: rideId })
+            .maybeSingle());
+          const parties = partiesRead.data;
+          if (!parties && isTransientReadFailure(partiesRead)) {
+            // Nobody said whose the phone is: the ride may have another driver by now.
+            result.driver_phone = result.driver_masked_phone = null;
+            unresolved.add('profile'); unresolved.add('contact');
+          }
+          if (parties && parties.driver_id !== undefined && parties.driver_id !== rideData.driver_id) {
+            // Another driver took the ride between the first read and this one: the name and the
+            // phone would be of one and the plate of the other. The whole card is read again, once.
+            if (!reassigned) return this.getRideWithDriver(rideId, true);
+            result.driver_phone = result.driver_masked_phone = null;
+            unresolved.add('profile'); unresolved.add('contact');
+          } else if (parties) {
+            result.driver_name = parties.driver_name;
+            result.driver_avatar_url = parties.driver_avatar_url;
           }
         }
 
@@ -2111,7 +2124,7 @@ export const rideService = {
     }
 
     if (unresolved.size > 0) {
-      result.detail_unresolved = (['driver', 'profile', 'vehicle'] as const).filter((g) => unresolved.has(g));
+      result.detail_unresolved = (['driver', 'profile', 'vehicle', 'contact'] as const).filter((g) => unresolved.has(g));
     }
     return result;
   },
@@ -2336,11 +2349,13 @@ export const rideService = {
     return data ? transformRideCoordinates(data as Record<string, unknown>) : null;
   },
 
+  /** Null when the server has nothing to say to this person; a read that did not get through throws. */
   async getRideGuestDetails(rideId: string) {
-    const { data, error } = await getSupabaseClient()
+    const read = await settleRead<{ passenger_display_name: string; requester_phone: string | null }>(() => getSupabaseClient()
       .rpc('get_ride_guest_details', { p_ride_id: rideId })
-      .maybeSingle<{ passenger_display_name: string; requester_phone: string | null }>();
-    return error ? null : data;
+      .maybeSingle());
+    if (isTransientReadFailure(read)) throw read.error;
+    return read.error ? null : read.data;
   },
 
   async getGuestPickupContact(rideId: string) {
@@ -3204,6 +3219,21 @@ export const rideService = {
     return this.getRideWithDriver(ride.id);
   },
 
+  /** The stops of a shared ride, as they are now: one can be added, or left behind, during the trip. */
+  async getSharedRideWaypoints(token: string): Promise<NonNullable<SharedRideView['waypoints']>> {
+    const { data, error } = await getSupabaseClient()
+      .rpc('get_ride_waypoints_by_share_token', { p_token: token });
+    if (error) throw error;
+    return ((data ?? []) as NonNullable<SharedRideView['waypoints']>).map((w) => ({
+      id: w.id,
+      sort_order: w.sort_order,
+      latitude: w.latitude,
+      longitude: w.longitude,
+      arrived_at: w.arrived_at,
+      departed_at: w.departed_at,
+    }));
+  },
+
   /**
    * Privacy-safe public lookup by share token.
    * Returns only fields safe for unauthenticated viewers:
@@ -3228,19 +3258,7 @@ export const rideService = {
     const row = (data && data[0]) as Record<string, unknown> | undefined;
     if (!row) return null;
 
-    // Waypoints come from a sibling SECURITY DEFINER RPC.
-    const { data: waypointsData } = await supabase
-      .rpc('get_ride_waypoints_by_share_token', { p_token: token });
-    const waypoints = (waypointsData ?? []).map(
-      (w: { id: string; sort_order: number; latitude: number; longitude: number; arrived_at: string | null; departed_at: string | null }) => ({
-        id: w.id,
-        sort_order: w.sort_order,
-        latitude: w.latitude,
-        longitude: w.longitude,
-        arrived_at: w.arrived_at,
-        departed_at: w.departed_at,
-      }),
-    );
+    const waypoints = await this.getSharedRideWaypoints(token).catch(() => []);
 
     const result: SharedRideView = {
       id: row.id as string,
@@ -3289,22 +3307,13 @@ export const rideService = {
    * (BUG-277). Polling a SECURITY DEFINER RPC is the canonical path —
    * works for anonymous viewers, zero extra load on the driver.
    *
-   * Tolerates the RPC being absent (migration 00268 not yet applied):
-   * returns null so the page keeps its last known state, no crash.
+   * null means one thing: the token leads nowhere (revoked or expired), which is final for
+   * the page. Any failure throws, and the page keeps its last known state.
    */
   async getSharedTripState(token: string): Promise<SharedTripState | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('get_shared_trip_state', { p_token: token });
-    if (error) {
-      // 42883 = undefined_function — migration 00268 not applied to prod.
-      if (
-        error.code === '42883' ||
-        error.message?.toLowerCase().includes('does not exist')
-      ) {
-        return null;
-      }
-      throw error;
-    }
+    if (error) throw error;
     const row = (data && data[0]) as Record<string, unknown> | undefined;
     if (!row) return null;
 
@@ -3597,12 +3606,21 @@ export const rideService = {
     return { extraDistanceKm, extraFareCup };
   },
 
+  /** The id of a stop about to be added, to keep for every try (addWaypointToActiveRide). createRide does the same. */
+  newStopId(): string {
+    return newBookingId();
+  },
+
   /**
    * Add a waypoint to an active ride (max 3 waypoints).
    *
    * The stops are read here, right before saving, and not taken from the screen: its list
    * may not have loaded yet, or may have changed since the preview (TG-397). If they, or the
    * ends of the ride, cannot be read, nothing is saved.
+   *
+   * `stopId` is the id of the row, which the caller keeps for every try of one stop (TG-18).
+   * It is the primary key, so a try whose answer was lost and the next one save one stop,
+   * whatever order they arrive in: the one that is there is the answer.
    */
   addWaypointToActiveRide(
     rideId: string,
@@ -3610,9 +3628,12 @@ export const rideService = {
     latitude: number,
     longitude: number,
     ends: { pickup: GeoPoint; dropoff: GeoPoint },
+    stopId?: string,
   ): Promise<Waypoint> {
     return afterOtherStops(rideId, async () => {
       const stops = await this.getRideWaypoints(rideId);
+      const already = stopId && stops.find((stop) => stop.id === stopId);
+      if (already) return already;
       const nextOrder = Math.max(0, ...stops.map((stop) => stop.sort_order)) + 1;
       if (nextOrder > 3) throw new ValidationError('MAX_WAYPOINTS_REACHED');
       assertStopFits(await endsToMeasure(rideId, ends), stops.map((stop) => stop.location), { latitude, longitude });
@@ -3620,6 +3641,7 @@ export const rideService = {
       const { data, error } = await supabase
         .from('ride_waypoints')
         .insert({
+          ...(stopId ? { id: stopId } : {}),
           ride_id: rideId,
           address,
           location: `POINT(${longitude} ${latitude})`,
@@ -3628,6 +3650,12 @@ export const rideService = {
         .select()
         .single();
       if (error) {
+        // The try before this one can be saved after the read above. The server refuses this one then, for
+        // the id (23505) or, as the third stop, for the limit, which it looks at first.
+        if (stopId && error.code) {
+          const saved = (await this.getRideWaypoints(rideId).catch(() => [])).find((stop) => stop.id === stopId);
+          if (saved) return saved;
+        }
         // 00655: the server caps a ride at 3 stops and closes them once the trip ends.
         if (error.details === 'waypoint_limit') throw new ValidationError('MAX_WAYPOINTS_REACHED');
         if (error.details === 'waypoint_locked' && error.message) {
