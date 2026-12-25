@@ -55,8 +55,10 @@ missing are written now). What is left, in this order:
 
 ## Before turning it on
 
-1. **Provider.** Account of the Romanian company at Scaleway, and their written confirmation that the
-   service can be used for drivers in Cuba. Without it the assistant stays off.
+1. **Provider.** Account of the Romanian company at Scaleway, with its identity verified (the limit goes from
+   200,000 to 2,000,000 tokens a minute). Eduardo decided on 2026-12-25 not to ask them for a written confirmation
+   about Cuba. If they ever ask who uses it, the answer is the truth. If they close the account, the assistant
+   stops being offered and the rest of the apps goes on: change the provider in `provider.ts`.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
    of the Edge Functions. It is never pasted in a chat, a ticket or a file.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
@@ -64,8 +66,8 @@ missing are written now). What is left, in this order:
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the ones of the folder and of `rider/`,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
-6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
-   lawyer and published in the privacy policy (panel: Contenido).
+6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, and of `docs/privacy/rider-assistant.md` for the
+   passengers, which Eduardo approved, published in the privacy policy (panel: Contenido).
 7. **Evaluation.** The 90 questions with the real model (`docs/qa/driver-assistant.md`), with an
    approved amount. A person grades them.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.

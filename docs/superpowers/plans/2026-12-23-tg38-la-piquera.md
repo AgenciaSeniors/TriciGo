@@ -25,8 +25,8 @@ evaluation tools (#1825, #1968). Those four branches land with this one.
 Anthropic, Google, Mistral, DeepSeek, Moonshot, Z.ai and OVHcloud do not serve people in Cuba
 under their own terms. Scaleway (Paris) hosts open weight models, keeps no prompts, trains on
 nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account
-belongs to the Romanian company and **needs their written confirmation** before the switch is
-turned on. The code does not depend on the provider: `provider.ts` holds an allowlist of base
+belongs to the Romanian company. (Until 2026-12-25 the switch waited for their written confirmation;
+Eduardo decided that day not to ask for it.) The code does not depend on the provider: `provider.ts` holds an allowlist of base
 URL, models and prices, and the model is one row of `platform_config`.
 
 ## Scope
@@ -342,8 +342,8 @@ checked against production. `fareFaq.test.ts` ties the two.
 ## 8. Order to release
 
 1. 00800 and 00801 (each with Eduardo's approval). 2. Merge: panel and web. 3. Deploy
-`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Written
-confirmation of Scaleway, key loaded by Eduardo as a secret, `test` mode, evaluation. 7. `on`.
+`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Key loaded by
+Eduardo as a secret, `test` mode, evaluation. 7. `on`.
 
 To go back: `driver_assistant_mode = off` turns it off at once; a question is withdrawn from the
 panel.
@@ -360,7 +360,7 @@ panel.
 | It costs too much | 20 a day, month cap with one admission for everybody, prices in code |
 | A turn dies halfway | lease of 60 seconds, closed by the next question, reservation kept |
 | It does not know too often | the panel lists those questions: each one is a published question that is missing |
-| The provider closes the door | written confirmation first, switch, no screen offers it while the key does not work, change of provider in one file |
+| The provider closes the door | switch, no screen offers it while the key does not work, change of provider in one file |
 | It sounds serious things as jokes | neutral tone rule, mood by code, evaluation of the 10 serious cases |
 
 ## Verification commands for the reviewer
@@ -550,7 +550,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   - The names of the movements, those of the history of the wallet: "Regalo revertido", "Propina recibida", "Propina
     enviada", "Transferencia recibida", "Transferencia enviada", "Penalización por cancelación", "Pago de viaje".
 
-- `phrases.ts`, of the second pass:
+- `phrases.ts`, of the second pass (approved by Eduardo on 2026-12-25):
   - "Esa parte de la app se abre cuando tu cuenta esté aprobada."
   - "Las ofertas llegan solo mientras estás en línea."
   - "Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda,
