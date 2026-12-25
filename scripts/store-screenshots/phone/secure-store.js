@@ -1,0 +1,10 @@
+const get = (key) => window.localStorage.getItem(key);
+export const getItem = get;
+export const getItemAsync = async (key) => get(key);
+export const setItemAsync = async (key, value) => window.localStorage.setItem(key, value);
+export const setItem = (key, value) => window.localStorage.setItem(key, value);
+export const deleteItemAsync = async (key) => window.localStorage.removeItem(key);
+export const isAvailableAsync = async () => true;
+export const AFTER_FIRST_UNLOCK = 1;
+export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 2;
+export const WHEN_UNLOCKED = 5;
