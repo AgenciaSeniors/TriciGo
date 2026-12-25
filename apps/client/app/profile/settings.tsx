@@ -520,8 +520,11 @@ export default function SettingsScreen() {
                     onPress: async () => {
                       // BUG-Store-Readiness-Client: hard-delete via edge function
                       // derives user_id from JWT — no userId param needed.
+                      const onScreen = () => useAuthStore.getState().user?.id;
+                      const deleted = onScreen();
                       try {
-                        if (await deleteAccountWithApple()) reset();
+                        // Whoever signed in meanwhile stays.
+                        if (await deleteAccountWithApple() && onScreen() === deleted) reset();
                       } catch (err) {
                         // A refusal (ride in progress, open report, debt...) carries
                         // the server's Spanish text: show it instead of the generic one.

@@ -13,6 +13,17 @@ const mockAuth = {
   updateUser: vi.fn(),
   setSession: vi.fn(),
   signInWithPassword: vi.fn(),
+  // What endSessionOf uses of supabase-js; endSessionOf.test.ts runs it with the real one.
+  _removeSession: vi.fn(),
+  _acquireLock: (_timeout: number, run: () => Promise<unknown>) => run(),
+  headers: {},
+  /** GoTrue's answer about a token's account, the one `getUser` is set to give. */
+  fetch: async (_url: string, { headers }: { headers: Record<string, string> }) => {
+    const { data, error } = await mockAuth.getUser(headers.Authorization!.replace('Bearer ', ''));
+    if (error?.name === 'AuthRetryableFetchError') throw new TypeError('Network request failed');
+    return error ? Response.json({ error_code: error.code }, { status: 403 }) : Response.json(data.user);
+  },
+  storage: { getItem: async () => JSON.stringify((await mockAuth.getSession()).data.session) },
 };
 const mockFunctions = {
   invoke: vi.fn(),
@@ -891,6 +902,7 @@ describe('authService', () => {
     beforeEach(() => {
       mockAuth.getSession.mockReset().mockResolvedValue(signedIn('u-1'));
       mockAuth.getUser.mockReset().mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+      mockAuth._removeSession.mockReset().mockImplementation(async () => { mockAuth.getSession.mockResolvedValue(NO_SESSION); });
       vi.useFakeTimers();
     });
     afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
@@ -903,14 +915,13 @@ describe('authService', () => {
       return Object.assign(new Error('Edge Function returned a non-2xx status code'), { context: res });
     }
 
-    it('signs out after the server deletes the account', async () => {
+    it('ends the session here after the server deletes the account', async () => {
       mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
-      mockAuth.signOut.mockResolvedValue({ error: null });
 
       await authService.deleteAccount();
 
       expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', { method: 'POST', headers: { Authorization: 'Bearer token-u-1' }, body: {} });
-      expect(mockAuth.signOut).toHaveBeenCalled();
+      expect(mockAuth._removeSession).toHaveBeenCalled();
     });
 
     // What this device kept for later (chat, trip points) goes away with the account (TG-471, TG-477).
@@ -920,19 +931,18 @@ describe('authService', () => {
       onAccountDeleted(async () => { throw new Error('storage'); });
       beforeEach(() => {
         forgotten.length = 0;
-        mockAuth.signOut.mockResolvedValue({ error: null });
       });
 
-      it('goes away also when the sign-out fails after the server deleted it', async () => {
+      it('goes away also when the session here cannot be ended after the server deleted it', async () => {
         mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
-        mockAuth.signOut.mockResolvedValue({ error: new Error('Network request failed') });
-        expect(await authService.deleteAccount()).toEqual({ appleRevoked: false });
+        mockAuth._removeSession.mockRejectedValueOnce(new Error('storage'));
+        const deletion = authService.deleteAccount();
+        await vi.advanceTimersByTimeAsync(250);
+        expect(await deletion).toEqual({ appleRevoked: false });
         expect(forgotten).toEqual(['u-1']);
-        // The session is closed as soon as it can be, once.
-        mockAuth.signOut.mockResolvedValue({ error: null });
         mockAuth.getUser.mockResolvedValue(GONE);
         await vi.advanceTimersByTimeAsync(3_600_000);
-        expect(mockAuth.signOut).toHaveBeenCalledTimes(2);
+        expect(mockAuth._removeSession).toHaveBeenCalledTimes(2);
       });
 
       it('and when the answer was lost: GoTrue says the account is gone', async () => {
@@ -940,7 +950,7 @@ describe('authService', () => {
         mockAuth.getUser.mockResolvedValue(GONE);
         await authService.deleteAccount();
         expect(forgotten).toEqual(['u-1']);
-        expect(mockAuth.signOut).toHaveBeenCalled();
+        expect(mockAuth._removeSession).toHaveBeenCalled();
       });
 
       it.each([
@@ -953,7 +963,7 @@ describe('authService', () => {
         await expect(authService.deleteAccount()).rejects.toBe(lost);
         expect(mockAuth.getUser).toHaveBeenCalledWith('token-u-1');
         expect(forgotten).toEqual([]);
-        expect(mockAuth.signOut).not.toHaveBeenCalled();
+        expect(mockAuth._removeSession).not.toHaveBeenCalled();
       });
 
       // Codex, chat-queue-everywhere-v4, B1: the first read of the session failed, the deletion
@@ -986,7 +996,7 @@ describe('authService', () => {
           mockAuth.getSession.mockResolvedValue(answer);
           expect(await deletion()).toMatchObject({ code });
           expect(mockFunctions.invoke).not.toHaveBeenCalled();
-          expect(mockAuth.signOut).not.toHaveBeenCalled();
+          expect(mockAuth._removeSession).not.toHaveBeenCalled();
           expect(forgotten).toEqual([]);
         });
       });
@@ -1002,7 +1012,7 @@ describe('authService', () => {
         await authService.deleteAccount();
         expect(forgotten).toEqual(['u-1']);
         // Its session is not ours to close.
-        expect(mockAuth.signOut).not.toHaveBeenCalled();
+        expect(mockAuth._removeSession).not.toHaveBeenCalled();
       });
 
       // The server deleted the account and the connection went away with the answer.
@@ -1018,7 +1028,7 @@ describe('authService', () => {
         expect(forgotten).toEqual([]);
         await vi.advanceTimersByTimeAsync(3_600_000);
         expect(forgotten).toEqual(gone);
-        expect(mockAuth.signOut).toHaveBeenCalledTimes(gone.length);
+        expect(mockAuth._removeSession).toHaveBeenCalledTimes(gone.length);
         // It does not ask for ever.
         const asked = mockAuth.getUser.mock.calls.length;
         await vi.advanceTimersByTimeAsync(3_600_000);
@@ -1028,10 +1038,10 @@ describe('authService', () => {
 
     it("sends the code of Apple's sheet when there is one", async () => {
       mockFunctions.invoke.mockResolvedValue({ data: { success: true }, error: null });
-      mockAuth.signOut.mockResolvedValue({ error: null });
 
       expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: false });
       mockFunctions.invoke.mockResolvedValue({ data: { success: true, apple: 'revoked' }, error: null });
+      mockAuth.getSession.mockResolvedValue(signedIn('u-1'));
       expect(await authService.deleteAccount({ code: 'c.0', app: 'driver' })).toEqual({ appleRevoked: true });
 
       expect(mockFunctions.invoke).toHaveBeenCalledWith('delete-account', {
@@ -1080,7 +1090,7 @@ describe('authService', () => {
         message: 'Tienes una deuda de 1200 CUP con TriciGo. Págala antes de eliminar tu cuenta.',
       });
       expect(isAccountDeletionRefusal(err)).toBe(true);
-      expect(mockAuth.signOut).not.toHaveBeenCalled();
+      expect(mockAuth._removeSession).not.toHaveBeenCalled();
     });
 
     it('keeps the raw error when the server gives no text', async () => {
@@ -1091,7 +1101,7 @@ describe('authService', () => {
 
       expect(err).toBe(raw);
       expect(isAccountDeletionRefusal(err)).toBe(false);
-      expect(mockAuth.signOut).not.toHaveBeenCalled();
+      expect(mockAuth._removeSession).not.toHaveBeenCalled();
     });
 
     it('keeps the raw error when the body is not JSON', async () => {

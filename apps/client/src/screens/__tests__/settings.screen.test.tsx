@@ -19,6 +19,7 @@ import { flush, getButton, press, queryAllButtons, renderScreen, screenText, wai
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
+import { getSupabaseClient } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
@@ -322,6 +323,29 @@ describe('rider settings: Eliminar cuenta', () => {
     expect(deletions()).toHaveLength(1);
     expect(deletions()[0]!.body).toEqual({});
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex, chat-queue-everywhere-v5 (B1).
+  it.each([
+    { meanwhile: 'nobody else signs in', next: ME, stays: false },
+    { meanwhile: 'another person signs in', next: OTHER, stays: true },
+  ])('$meanwhile: only the deleted account goes to the login', async ({ next, stays }) => {
+    const signedIn = async (id: string) => {
+      await backend.signIn({ id });
+      useAuthStore.setState({ user: { id } as never, isAuthenticated: true });
+    };
+    backend.onFunction('delete-account', async () => {
+      if (next !== ME) await signedIn(next);
+      return json({ success: true });
+    });
+    await signedIn(ME);
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    expect(useAuthStore.getState().isAuthenticated).toBe(stays);
+    expect((await getSupabaseClient().auth.getSession()).data.session?.user.id).toBe(stays ? next : undefined);
+    useAuthStore.getState().reset();
   });
 });
 

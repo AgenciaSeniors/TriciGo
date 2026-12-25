@@ -7,7 +7,7 @@ import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@trici
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { forgetOnDevice } from '../accountDeletion';
-import { currentCallerId, isRetryableFetchError, readSession, requireSession } from './_caller';
+import { askIfGone, endSessionOf, readSession, requireSession } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -113,35 +113,33 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   return e;
 }
 
-/** When to ask again whether an account is gone. Its token answers for an hour. */
-const GONE_CHECKS_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Ends this device's session of a deleted account, never another one's. False when it could not. */
-async function leaveDeletedAccount(userId: string): Promise<boolean> {
-  const now = await currentCallerId();
-  if (now && now !== userId) return true;
-  return authService.signOut().then(() => true, () => false);
+/** When to look again at an account that was asked to be deleted. Its token answers for an hour. */
+const LATER_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000];
+
+/** Ends the session here of an account that is gone, now or as soon as the phone lets it. */
+async function leaveDeletedAccount(userId: string, waits: number[]): Promise<boolean> {
+  for (const ms of waits) {
+    if (await endSessionOf(userId)) return true;
+    await wait(ms);
+  }
+  return endSessionOf(userId);
 }
 
 /**
- * The deletion was asked for and it is not known how it ended, or the session could not be closed.
- * With the app open, GoTrue is asked until it says the account is gone; then nothing of it stays here.
+ * The deletion was asked for and it is not known how it ended. With the app open, GoTrue is asked
+ * until it says the account is gone; then nothing of it stays here.
  */
 async function finishDeletion(userId: string, token: string): Promise<void> {
-  for (const wait of GONE_CHECKS_MS) {
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    let error: unknown;
-    try {
-      ({ error } = await getSupabaseClient().auth.getUser(token));
-    } catch (err) {
-      error = err;
-    }
-    if ((error as { code?: string } | null)?.code === 'user_not_found') {
-      await forgetOnDevice(userId);
-      if (await leaveDeletedAccount(userId)) return;
-    } else if (error && !isRetryableFetchError(error)) {
-      return;
-    }
+  for (const ms of LATER_MS) {
+    await wait(ms);
+    const account = await askIfGone(token);
+    if (account === 'refused') return;
+    if (account === 'unknown') continue;
+    await forgetOnDevice(userId);
+    await leaveDeletedAccount(userId, LATER_MS);
+    return;
   }
 }
 
@@ -533,16 +531,15 @@ export const authService = {
         }
       }
       // The answer can be lost after the server deleted the account. GoTrue knows.
-      const { error: noUser } = await supabase.auth.getUser(token);
-      if (noUser?.code !== 'user_not_found') {
+      if (await askIfGone(token) !== 'gone') {
         // No connection, or the server has not finished: the account can still go away.
         void finishDeletion(userId, token);
         throw error;
       }
     }
     await forgetOnDevice(userId);
-    // The account is gone: a sign-out that fails does not turn it into a failed deletion.
-    if (!(await leaveDeletedAccount(userId))) void finishDeletion(userId, token);
+    // The account is gone: a session that cannot be read now does not turn it into a failed deletion.
+    if (!(await leaveDeletedAccount(userId, [250, 750]))) void leaveDeletedAccount(userId, LATER_MS);
     return { appleRevoked: data?.apple === 'revoked' };
   },
 

@@ -27,7 +27,7 @@ import { AuthError, NetworkError } from '../errors';
 type SupabaseClient = ReturnType<typeof getSupabaseClient>;
 
 /** GoTrue's error for a request that never got an answer (no network, our timeout, 502-504). */
-export function isRetryableFetchError(error: unknown): boolean {
+function isRetryableFetchError(error: unknown): boolean {
   return (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
 }
 
@@ -88,4 +88,72 @@ export async function requireSession(supabase: SupabaseClient = getSupabaseClien
   const session = await readSession(supabase);
   if (!session?.user?.id || !session.access_token) throw new AuthError();
   return { userId: session.user.id, token: session.access_token };
+}
+
+/** What supabase-js keeps to itself and this needs. `endSessionOf.test.ts` runs it against the installed version. */
+interface AuthInternals {
+  url: string;
+  headers: Record<string, string>;
+  fetch: typeof fetch;
+  initializePromise: Promise<unknown>;
+  lockAcquireTimeout: number;
+  _acquireLock<T>(timeout: number, run: () => Promise<T>): Promise<T>;
+  storage: { getItem(key: string): string | null | Promise<string | null> };
+  storageKey: string;
+  _removeSession(): Promise<void>;
+}
+
+const internals = (supabase: SupabaseClient) => supabase.auth as unknown as AuthInternals;
+
+/**
+ * What GoTrue says of the account a token is from: it no longer exists (`gone`), the token is no
+ * longer good and tells nothing (`refused`), or `unknown`: it is there, or there was no answer.
+ *
+ * Not `getUser(token)`: when that token's session was closed, supabase-js also removes the one
+ * stored here, whoever it is of.
+ */
+export async function askIfGone(token: string, supabase: SupabaseClient = getSupabaseClient()): Promise<'gone' | 'refused' | 'unknown'> {
+  const auth = internals(supabase);
+  try {
+    // Called on its own: the browser's fetch refuses to run as the method of another object.
+    const { fetch: request } = auth;
+    const answer = await request(`${auth.url}/user`, { headers: { ...auth.headers, Authorization: `Bearer ${token}` } });
+    if (answer.status !== 401 && answer.status !== 403 && answer.status !== 404) return 'unknown';
+    const body = await answer.json().catch(() => null) as { code?: unknown; error_code?: unknown } | null;
+    const reason = typeof body?.code === 'string' ? body.code : body?.error_code;
+    // Without a reason it was not GoTrue who answered: a Wi-Fi's sign-in page, a proxy.
+    if (typeof reason !== 'string') return 'unknown';
+    return reason === 'user_not_found' ? 'gone' : 'refused';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Ends the session on this device if it is `userId`'s, an account that no longer exists, and never
+ * another one's. True when it was ended or another account has it; false when nothing could be
+ * read, or it is still there: whoever called tries again.
+ *
+ * Not `getSession()` and then `signOut()`: a `setSession` waiting for its turn runs between the
+ * two, and the sign-out ends that one. Here the look and the end are one turn, with only the
+ * phone's own storage in between. The server is not told: with the account went all its sessions.
+ */
+export async function endSessionOf(userId: string, supabase: SupabaseClient = getSupabaseClient()): Promise<boolean> {
+  const auth = internals(supabase);
+  const owner = async () => {
+    const stored = await auth.storage.getItem(auth.storageKey);
+    return stored ? (JSON.parse(stored) as Session | null)?.user?.id : undefined;
+  };
+  try {
+    await auth.initializePromise;
+    return await auth._acquireLock(auth.lockAcquireTimeout, async () => {
+      const id = await owner();
+      if (id !== userId) return id !== undefined;
+      await auth._removeSession();
+      // The phone's storage does not say when it could not remove something.
+      return await owner() !== userId;
+    });
+  } catch {
+    return false;
+  }
 }
