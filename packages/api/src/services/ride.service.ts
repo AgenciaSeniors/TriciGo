@@ -654,6 +654,8 @@ async function previewStopsSurcharge(args: {
 
 /** Driver-side refusals of driver_cancel_ride (00726), as AppError codes the app turns into text. */
 const DRIVER_CANCEL_ERRORS: Record<string, string> = {
+  // TG-447: after pickup a shipment of the business pilot is not canceled, it is reported.
+  parcel_on_board: 'PARCEL_ON_BOARD',
   note_required: 'DRIVER_CANCEL_NOTE_REQUIRED',
   note_too_long: 'DRIVER_CANCEL_NOTE_TOO_LONG',
   invalid_reason: 'DRIVER_CANCEL_INVALID_REASON',

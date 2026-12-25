@@ -284,19 +284,23 @@ export function giftReviewReasons(gift: {
  * a key across edited inputs would replay the earlier gift and silently
  * ignore the correction — a retry that sends the wrong amount is worse than
  * the double debit this exists to prevent.
- *
+ */
+export function newGiftIdempotencyKey(): string {
+  return `gift:${newUuid()}`;
+}
+
+/**
  * Mirrors the uuid approach already used by the device-id helpers: prefer
  * `crypto.randomUUID`, fall back to RFC 4122 v4 by hand, because Hermes does
  * not ship `randomUUID` and the repo carries no uuid dependency.
  */
-export function newGiftIdempotencyKey(): string {
+export function newUuid(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  const uuid = c?.randomUUID
+  return c?.randomUUID
     ? c.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
         const r = (Math.random() * 16) | 0;
         const v = ch === 'x' ? r : (r & 0x3) | 0x8;
         return v.toString(16);
       });
-  return `gift:${uuid}`;
 }

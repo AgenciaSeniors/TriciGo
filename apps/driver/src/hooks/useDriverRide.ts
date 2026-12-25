@@ -1847,7 +1847,7 @@ export function useDriverRideActions() {
       const code = (err as { code?: string })?.code;
       const text2 = code === 'DRIVER_CANCEL_NOTE_REQUIRED'
         ? i18next.t('driver:trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })
-        : undefined;
+        : code === 'PARCEL_ON_BOARD' ? i18next.t('driver:parcel.cancel_refused') : undefined;
       Toast.show({ type: 'error', text1: i18next.t('driver:trip.cancel_failed'), text2 });
       return 'failed';
     }

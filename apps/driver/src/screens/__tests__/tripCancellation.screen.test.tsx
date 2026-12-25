@@ -12,6 +12,7 @@ import { networkAttempts } from '@tricigo/screen-test/network';
 import type { DriverProfile, Ride } from '@tricigo/types';
 import { formatTime } from '@tricigo/utils';
 import { DriverTripView } from '@/components/DriverTripView';
+import Toast from 'react-native-toast-message';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -122,6 +123,21 @@ describe('driver cancellation from the active trip (TG-12)', () => {
     }]);
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
     expect(useOfferPauseStore.getState().pausedUntil).toBe(verdict.pause_until);
+  });
+
+  // The state of the parcel may not have arrived yet, so the button is there and the server says no.
+  it('a parcel of a business already on board is not canceled, and the driver reads what to use (TG-447)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    backend.onPath(cancel, () => json({ error: 'parcel_on_board', status: 'in_progress' }));
+    await atPickup(30);
+    await press(getButton(trip('cancel_trip')));
+    await press(getButton(trip('cancel_reason_breakdown')));
+    await confirm();
+    expect(bodies(cancel)).toHaveLength(1);
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', text1: trip('cancel_failed'), text2: tr('parcel.cancel_refused', { ns: 'driver' }),
+    }));
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(rideId);
   });
 
   it('keeps the trip open when grace expires and only accepts the new pause on a second tap', async () => {
