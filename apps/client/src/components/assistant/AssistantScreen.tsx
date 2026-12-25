@@ -13,10 +13,13 @@ import { spacing } from '@tricigo/theme';
 import { MAX_ASSISTANT_QUESTION } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { soundsLikeRiderDanger } from '@tricigo/utils';
-import type { AssistantFact, AssistantLocale, RiderAssistantAction, RiderAssistantScreen } from '@tricigo/types';
-import { useAssistant, type Assistant, type Exchange } from '@/hooks/useAssistant';
+import type { AssistantFact, AssistantLocale, RiderAssistantAction, RiderAssistantCharacter, RiderAssistantScreen } from '@tricigo/types';
+import { useAssistant, useRiderCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
 import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useAuthStore } from '@/stores/auth.store';
+import { CAST, WORDS } from './looks';
+import { CharacterScreen, Parada } from './Parada';
 import { Box, callPolice, Line, Quiet, TripRow } from './parts';
 import { QuoteCard } from './QuoteCard';
 import { TicketCard } from './TicketCard';
@@ -39,14 +42,38 @@ const seeTrip = (rideId: string) => router.push(`/ride/${rideId}`);
 const inDanger = ({ question, answer }: Exchange) => soundsLikeRiderDanger(question) || answer?.source?.id === EMERGENCY_GUIDE;
 
 /**
- * The assistant of the passenger app (TG-38), from Perfil → Ayuda. One question at a time, large and with
- * what the app knows under it; what was said before stays closed. It only offers: a ticket is written by
- * the passenger's tap.
+ * The assistant of the passenger app (TG-38), from Perfil → Ayuda. The first time, La Parada: the passenger
+ * chooses who answers. Until the four have pictures there is nobody to choose, and it is the app itself.
  */
 export function AssistantScreen() {
+  const userId = useAuthStore((state) => state.user?.id);
+  const [saved, choose] = useRiderCharacter(userId);
+  const [picking, setPicking] = useState(false);
+  // Somebody was chosen just now: they say hello aloud. Opening it again the day after is not choosing.
+  const [chosen, setChosen] = useState(false);
+  const [candidate, setCandidate] = useState<RiderAssistantCharacter>('nena');
+  const tokens = useTokens();
+
+  if (!CAST) return <Talk character={null} />;
+  if (saved === undefined) return <View style={{ flex: 1, backgroundColor: tokens.bg.elev1 }} />;
+  if (saved === null || picking) {
+    return (
+      <Parada
+        cast={CAST} selected={candidate} onSelect={setCandidate}
+        onTalk={() => { choose(candidate); setChosen(true); setPicking(false); }}
+        onBack={() => (picking ? setPicking(false) : router.back())}
+      />
+    );
+  }
+  return <Talk key={saved} character={saved} chosen={chosen} onChange={() => { setCandidate(saved); setChosen(false); setPicking(true); }} />;
+}
+
+/** One question at a time, large and with what the app knows under it; what was said before stays closed.
+ *  It only offers: a ticket is written by the passenger's tap. */
+function Talk({ character, chosen = false, onChange = () => {} }: { character: RiderAssistantCharacter | null; chosen?: boolean; onChange?: () => void }) {
   const { t, i18n } = useTranslation('rider');
   const tokens = useTokens();
-  const assistant = useAssistant(appLocale(i18n.language));
+  const assistant = useAssistant(appLocale(i18n.language), character);
   const { access, exchange, mine } = assistant;
   const [draft, setDraft] = useState('');
   const scroll = useRef<ScrollView>(null);
@@ -74,48 +101,76 @@ export function AssistantScreen() {
   const retry = exchange && !closed && (lost || !limited) ? () => send(exchange.question, lost) : undefined;
   const writable = !limited && !closed && access !== 'loading';
 
+  const words = character ? WORDS[character] : null;
+  const back = () => (exchange && !waiting ? assistant.reset() : router.back());
+  const conversation = (
+    <>
+      <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: GUTTER, gap: 14 }}>
+        {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words?.waitKey ?? 'assistant.waiting')} onRetry={retry} />
+          : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
+            : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
+              : (
+                <>
+                  <Text testID="assistant-greeting" variant="h4" style={{ color: tokens.ink.primary }}>{mine?.firstName ? t(words?.helloKey ?? 'assistant.hello', { name: mine.firstName }) : t('assistant.hello_unnamed')}</Text>
+                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.note')}</Text>
+                  {access === 'unreachable' ? (
+                    <Box>
+                      <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.unreachable')}</Text>
+                      <Button title={t('assistant.try_again')} variant="outline" onPress={assistant.reload} />
+                    </Box>
+                  ) : null}
+                  {limited ? <NoAnswer title={t('assistant.limit_reached')} body={t('assistant.limit_person')} /> : (
+                    <View style={{ gap: 10 }}>
+                      {QUESTION_KEYS.map((key) => <Button key={key} title={t(key)} variant="outline" fullWidth onPress={() => send(t(key))} />)}
+                    </View>
+                  )}
+                </>
+              )}
+        {assistant.remaining !== null && assistant.remaining > 0 && assistant.remaining <= 5 && !waiting && !closed ? (
+          <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.left', { count: assistant.remaining })}</Text>
+        ) : null}
+        <Earlier turns={assistant.earlier} />
+        {exchange && inDanger(exchange) ? null : <Quiet icon="call-outline" title={t('assistant.emergency')} onPress={callPolice} testID="assistant-emergency" />}
+      </ScrollView>
+      {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
+      {writable ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
+          <View style={{ flex: 1 }}>
+            <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" />
+          </View>
+          <IconButton icon="arrow-up" label={t('assistant.send')} variant={draft.trim() ? 'primary' : 'secondary'} size="md" style={{ minWidth: 44, minHeight: 44 }} disabled={waiting || !draft.trim()} onPress={() => send(draft)} />
+        </View>
+      ) : null}
+    </>
+  );
+
+  // Nobody stands there to say that it is closed: a person is what is left.
+  if (CAST && character && !(closed && !exchange)) {
+    const danger = !!exchange && inDanger(exchange);
+    const failed = !!exchange && !waiting && !exchange.answer;
+    return (
+      <CharacterScreen
+        cast={CAST} character={character} chosen={chosen} onBack={back} onChange={onChange}
+        talk={{
+          ready: !!mine, asking: !!exchange,
+          said: exchange ? exchange.answer?.text ?? (waiting ? '' : exchange.id) : mine ? 'hello' : '',
+          text: exchange?.answer?.text ?? '',
+          mood: danger || failed ? 'serious' : exchange?.answer?.mood ?? 'normal',
+          // Nobody looks at the sky while somebody is afraid.
+          waiting: waiting && !danger,
+        }}
+      >
+        {conversation}
+      </CharacterScreen>
+    );
+  }
   return (
     <Screen bg="cuban" padded={false}>
       <KeyboardAwareView>
         <View style={{ paddingHorizontal: GUTTER, paddingTop: 14 }}>
-          <ScreenHeader title={t('assistant.title')} subtitle={t('assistant.automatic')} onBack={() => (exchange && !waiting ? assistant.reset() : router.back())} className="!mb-3" />
+          <ScreenHeader title={t('assistant.title')} subtitle={t('assistant.automatic')} onBack={back} className="!mb-3" />
         </View>
-        <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: GUTTER, gap: 14 }}>
-          {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} onRetry={retry} />
-            : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
-              : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
-                : (
-                  <>
-                    <Text testID="assistant-greeting" variant="h4" style={{ color: tokens.ink.primary }}>{mine?.firstName ? t('assistant.hello', { name: mine.firstName }) : t('assistant.hello_unnamed')}</Text>
-                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.note')}</Text>
-                    {access === 'unreachable' ? (
-                      <Box>
-                        <Text variant="body" style={{ color: tokens.ink.primary }}>{t('assistant.unreachable')}</Text>
-                        <Button title={t('assistant.try_again')} variant="outline" onPress={assistant.reload} />
-                      </Box>
-                    ) : null}
-                    {limited ? <NoAnswer title={t('assistant.limit_reached')} body={t('assistant.limit_person')} /> : (
-                      <View style={{ gap: 10 }}>
-                        {QUESTION_KEYS.map((key) => <Button key={key} title={t(key)} variant="outline" fullWidth onPress={() => send(t(key))} />)}
-                      </View>
-                    )}
-                  </>
-                )}
-          {assistant.remaining !== null && assistant.remaining > 0 && assistant.remaining <= 5 && !waiting && !closed ? (
-            <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.left', { count: assistant.remaining })}</Text>
-          ) : null}
-          <Earlier turns={assistant.earlier} />
-          {exchange && inDanger(exchange) ? null : <Quiet icon="call-outline" title={t('assistant.emergency')} onPress={callPolice} testID="assistant-emergency" />}
-        </ScrollView>
-        {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
-        {writable ? (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: GUTTER, paddingVertical: 12, borderTopWidth: 1, borderTopColor: tokens.line, backgroundColor: tokens.bg.elev1 }}>
-            <View style={{ flex: 1 }}>
-              <Input accessibleName={t('assistant.field')} placeholder={t('assistant.field')} value={draft} onChangeText={setDraft} editable={!waiting} multiline maxLength={MAX_ASSISTANT_QUESTION} className="!mb-0" />
-            </View>
-            <IconButton icon="arrow-up" label={t('assistant.send')} variant={draft.trim() ? 'primary' : 'secondary'} size="md" style={{ minWidth: 44, minHeight: 44 }} disabled={waiting || !draft.trim()} onPress={() => send(draft)} />
-          </View>
-        ) : null}
+        {conversation}
       </KeyboardAwareView>
     </Screen>
   );
@@ -137,7 +192,7 @@ function NoAnswer({ title, body, question = '', danger = false, onRetry }: { tit
   );
 }
 
-function ExchangeView({ exchange, closed, onRetry }: { exchange: Exchange; closed: boolean; onRetry?: () => void }) {
+function ExchangeView({ exchange, closed, waitText, onRetry }: { exchange: Exchange; closed: boolean; waitText: string; onRetry?: () => void }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -161,7 +216,7 @@ function ExchangeView({ exchange, closed, onRetry }: { exchange: Exchange; close
     </>
   ) : null;
 
-  if (status === 'waiting') return <>{asked}{police}{big(t('assistant.waiting'), 'assistant-waiting')}</>;
+  if (status === 'waiting') return <>{asked}{police}{big(danger ? t('assistant.waiting') : waitText, 'assistant-waiting')}</>;
   if (!answer) {
     const limit = status === 'limit';
     const title = limit ? t('assistant.limit', { limit: exchange.limit ?? 20 }) : closed ? t('assistant.closed_title')

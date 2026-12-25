@@ -120,10 +120,12 @@ describe('the first screen', () => {
     await press(getButton(tr('ask_trip')));
     await see('assistant-answer');
     expect(questions()).toEqual([expect.objectContaining({ audience: 'rider', locale: 'es', text: tr('ask_trip'), conversation_id: null })]);
+    // Until the four of La Parada have pictures, it is the app that answers and nobody is asked to choose.
     expect(questions()[0]).not.toHaveProperty('character');
+    expect(['assistant-talk', 'assistant-change', 'assistant-stage'].map(byId)).toEqual([null, null, null]);
   });
   it('what was asked in the last hours is there, closed', async () => {
-    open = mine({ conversation: { id: 'c-0', turns: [{ id: 't-0', question: '¿Puedo pagar en efectivo?', answer: { ...ANSWER, text: 'Sí, al terminar.' }, helped: null, proposalOutcome: null, at: '2026-12-24T10:00:00Z' }] } });
+    open = mine({ conversation: { id: 'c-0', character: 'tricigo', turns: [{ id: 't-0', question: '¿Puedo pagar en efectivo?', answer: { ...ANSWER, text: 'Sí, al terminar.' }, helped: null, proposalOutcome: null, at: '2026-12-24T10:00:00Z' }] } });
     await show();
     expect(screenText()).not.toContain('Sí, al terminar.');
     await press(getButton(tr('earlier_show')));

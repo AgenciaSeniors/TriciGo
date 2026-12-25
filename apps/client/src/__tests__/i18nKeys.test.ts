@@ -16,6 +16,7 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resour
  * own has to be listed here.
  */
 const KEY_MODULES: Record<string, string> = {
+  'src/components/assistant/looks.ts': 'rider', // *Key, shown by the assistant's screen with the rider t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the profile screens
   'src/lib/helpTicketPreset.ts': 'common', // subjectKey, app/profile/help.tsx
   'src/utils/corporateStatus.ts': 'rider', // labelKey, app/profile/corporate.tsx

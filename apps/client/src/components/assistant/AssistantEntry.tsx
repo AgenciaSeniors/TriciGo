@@ -1,11 +1,12 @@
 import React from 'react';
-import { Pressable, View, type ViewStyle } from 'react-native';
+import { Image, Pressable, View, type ViewStyle } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { useAssistantOpen } from '@/hooks/useAssistant';
 import { useTokens } from '@/hooks/useTokens';
+import { CAST } from './looks';
 
 /** The door to the assistant (TG-38), in Help. Only when it would answer: otherwise Help is as it always was. */
 export function AssistantEntry({ style }: { style?: ViewStyle }) {
@@ -17,14 +18,18 @@ export function AssistantEntry({ style }: { style?: ViewStyle }) {
       onPress={() => router.push('/profile/assistant')}
       accessibilityRole="button"
       accessibilityLabel={`${t('assistant.entry_title')}. ${t('assistant.entry_body')}`}
-      style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, borderWidth: 1.5, borderColor: tokens.accent.orange, ...style }}
+      style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, overflow: 'hidden', borderWidth: 1.5, borderColor: tokens.accent.orange, ...style }}
     >
-      <Ionicons name="chatbubbles-outline" size={26} color={tokens.accent.orange} />
-      <View style={{ flex: 1 }}>
-        <Text variant="body" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.entry_title')}</Text>
-        <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.entry_body')}</Text>
+      {/* The whole width: they stand from one end to the other. */}
+      {CAST ? <Image testID="assistant-street" source={CAST.street.source} fadeDuration={0} accessible={false} style={{ width: '100%', aspectRatio: CAST.street.ratio, backgroundColor: '#E9D5B7' }} /> : null}
+      <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 }}>
+        {CAST ? null : <Ionicons name="chatbubbles-outline" size={26} color={tokens.accent.orange} />}
+        <View style={{ flex: 1 }}>
+          <Text variant="body" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.entry_title')}</Text>
+          <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.entry_body')}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={tokens.ink.secondary} />
       </View>
-      <Ionicons name="chevron-forward" size={18} color={tokens.ink.secondary} />
     </Pressable>
   );
 }

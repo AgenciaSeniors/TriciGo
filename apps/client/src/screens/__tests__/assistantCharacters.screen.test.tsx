@@ -1,0 +1,286 @@
+// ============================================================
+// La Parada (TG-38): the passenger chooses who answers, once, and that one is on the screen. Their real
+// pictures are made apart, so here they are of paper. Without pictures the assistant is the app itself:
+// that is assistant.screen.test.tsx.
+// ============================================================
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import * as RN from 'react-native';
+import { AccessibilityInfo, Keyboard } from 'react-native';
+import { router } from 'expo-router';
+import { i18n } from '@tricigo/i18n';
+import type { RiderAssistantCharacter, User } from '@tricigo/types';
+import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { audioPlayers } from '@tricigo/screen-test/expo-audio';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr as text } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import AssistantRoute from '../../../app/profile/assistant';
+import HelpScreen from '../../../app/profile/help';
+
+vi.mock('@/components/assistant/looks', async (original) => {
+  const paper = (id: string, pose: string) => ({ uri: `${id}-${pose}.webp` });
+  const look = (id: string, at: number) => ({
+    pictures: {
+      talk: paper(id, 'habla'), think: paper(id, 'piensa'), glad: paper(id, 'contento'), serious: paper(id, 'serio'),
+      mouths: [paper(id, 'boca1'), paper(id, 'boca2'), paper(id, 'boca3')], eyes: paper(id, 'ojos'),
+      arrive: paper(id, 'llega'), city: paper(id, 'ciudad'), face: paper(id, 'cara'),
+    },
+    mouth: [0.4, 0.4, 0.2, 0.1], eyes: [0.4, 0.3, 0.2, 0.1], arriveRatio: 1, up: 0, spot: [at, 0.2],
+  });
+  return {
+    ...(await original<object>()),
+    CAST: {
+      street: { source: { uri: 'parada.webp' }, ratio: 3 },
+      looks: { nena: look('nena', 0.05), yoel: look('yoel', 0.3), keyla: look('keyla', 0.55), chago: look('chago', 0.78) },
+      // Chago's voice is not recorded yet.
+      recordings: Object.fromEntries(['nena', 'yoel', 'keyla'].map((id) => [id, { source: { uri: `voz-${id}.mp3` }, words: [`¡Hola! Soy ${id}.`, 'Cuéntame.'], second: 2, mouths: 'AAXAXAAA' }])),
+    },
+  };
+});
+
+const tr = (key: string, options: Record<string, unknown> = {}) => text(`assistant.${key}`, { ns: 'rider', ...options });
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Marta Ruiz' } as User;
+const mine = (changes: object = {}) => ({ available: true, reason: null, limit: 20, remaining: 18, firstName: 'Marta', conversation: null, ...changes });
+
+let backend: FakeSupabase;
+let open: object;
+let answer: object;
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const see = (id: string) => waitFor(() => { const el = byId(id); if (!el) throw new Error(`no ${id} in: ${screenText()}`); return el; });
+const questions = () => backend.calls('driver-assistant').map((request) => request.body as Record<string, unknown>);
+const ask = async (question: string) => {
+  await typeInto(getField(tr('field')), question);
+  await press(getButton(tr('send')));
+};
+const listen = (name: string) => queryAllButtons(tr('voice_play', { name }));
+const show = () => renderScreen(AssistantRoute);
+async function choose(character: RiderAssistantCharacter) {
+  await see('assistant-talk');
+  await press(byId(`assistant-face-${character}`)!);
+  await press(byId('assistant-talk')!);
+  await see('assistant-greeting');
+}
+
+beforeEach(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
+  AccessibilityInfo.announceForAccessibility = vi.fn();
+  open = mine();
+  answer = { text: 'Se paga en efectivo.', mood: 'normal', facts: [], source: null, action: null };
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => json(open));
+  backend.onFunction('driver-assistant', () => json({ status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17, answer }));
+  await backend.signIn(RIDER);
+  useAuthStore.getState().setUser(RIDER);
+});
+
+describe('choosing', () => {
+  it('the first time the four are there, each one with what they say, and it is said that they are not people', async () => {
+    await show();
+    await see('assistant-talk');
+    expect(document.querySelectorAll('[role="radio"]')).toHaveLength(4);
+    expect(screenText()).toContain(tr('picker_note'));
+    for (const [id, name] of [['nena', 'Nena'], ['yoel', 'Yoel'], ['keyla', 'Keyla'], ['chago', 'Chago']] as const) {
+      await press(byId(`assistant-face-${id}`)!);
+      expect(byId(`assistant-face-${id}`)!.getAttribute('aria-checked')).toBe('true');
+      expect(screenText()).toContain(tr(`line_${id}`));
+      getButton(tr('talk_to', { name }));
+    }
+    // Nothing was asked, and the way back is the one of any screen.
+    expect(questions()).toEqual([]);
+    await press(getButton(text('common:back')));
+    expect(router.back).toHaveBeenCalledTimes(1);
+  });
+  it('who was chosen answers, and stays for the next day', async () => {
+    const screen = await show();
+    await choose('keyla');
+    expect(byId('assistant-greeting')!.textContent).toBe(tr('hello_keyla', { name: 'Marta' }));
+    expect(byId('assistant-stage')!.getAttribute('aria-label')).toContain('Keyla');
+    // What the app sees and keeps is said before the first question.
+    expect(screenText()).toContain(tr('note'));
+    await ask('¿Cómo pago?');
+    await waitFor(() => expect(screenText()).toContain('Se paga en efectivo.'));
+    expect(questions()[0]).toMatchObject({ audience: 'rider', character: 'keyla', text: '¿Cómo pago?' });
+    await screen.unmount();
+    await show();
+    await see('assistant-greeting');
+    expect(byId('assistant-talk')).toBeNull();
+    expect(byId('assistant-stage')!.getAttribute('aria-label')).toContain('Keyla');
+  });
+  it('can be changed, and going back without choosing changes nothing', async () => {
+    await show();
+    await choose('yoel');
+    await press(byId('assistant-change')!);
+    expect(byId('assistant-face-yoel')!.getAttribute('aria-checked')).toBe('true');
+    await press(byId('assistant-face-nena')!);
+    await press(getButton(text('common:back')));
+    expect(byId('assistant-stage')!.getAttribute('aria-label')).toContain('Yoel');
+    await press(byId('assistant-change')!);
+    await choose('nena');
+    expect(byId('assistant-stage')!.getAttribute('aria-label')).toContain('Nena');
+    await ask('¿Cómo pago?');
+    await waitFor(() => expect(questions()[0]).toMatchObject({ character: 'nena' }));
+  });
+  it('is of each account', async () => {
+    const screen = await show();
+    await choose('chago');
+    await screen.unmount();
+    const other = { ...RIDER, id: '33333333-3333-4333-8333-333333333333' } as User;
+    await backend.signIn(other);
+    useAuthStore.getState().setUser(other);
+    await show();
+    await see('assistant-talk');
+  });
+  it('what was kept and is not one of the four is nobody', async () => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'pancho');
+    await show();
+    await see('assistant-talk');
+  });
+});
+
+describe('the conversation', () => {
+  const said = { id: 't-0', question: '¿Cuánto me queda?', answer: { text: 'Te quedan 900.', mood: 'normal', facts: [], source: null, action: null } };
+  it('of the same one goes on', async () => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    open = mine({ conversation: { id: 'c-0', character: 'nena', turns: [said] } });
+    await show();
+    await waitFor(() => getButton(tr('earlier_show')));
+    await ask('¿Y ayer?');
+    await waitFor(() => expect(questions()[0]).toMatchObject({ conversation_id: 'c-0' }));
+  });
+  it.each(['yoel', 'tricigo'])('what %s said is not theirs', async (character) => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    open = mine({ conversation: { id: 'c-0', character, turns: [said] } });
+    await show();
+    await see('assistant-greeting');
+    expect(queryAllButtons(tr('earlier_show'))).toEqual([]);
+    await ask('¿Y ayer?');
+    await waitFor(() => expect(questions()).toHaveLength(1));
+    expect(questions()[0]).toMatchObject({ conversation_id: null });
+  });
+  it('they think while they look, with their own words, and have the face of the answer', async () => {
+    let reply!: () => void;
+    backend.onFunction('driver-assistant', () => new Promise((resolve) => { reply = () => resolve(json({ status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17, answer })); }));
+    answer = { ...answer, mood: 'serious' };
+    await show();
+    await choose('chago');
+    await ask('¿Cómo pago?');
+    expect((await see('assistant-waiting')).textContent).toBe(tr('wait_chago'));
+    expect(byId('assistant-pose-think')).not.toBeNull();
+    await act(async () => { reply(); });
+    await see('assistant-answer');
+    expect(byId('assistant-pose-serious')).not.toBeNull();
+  });
+  it('the keyboard hides the picture, not the conversation', async () => {
+    const handlers = new Map<string, () => void>();
+    vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, handler: () => void) => { handlers.set(name, handler); return { remove: () => {} }; }) as never);
+    await show();
+    await choose('nena');
+    const room = () => byId('assistant-stage')!.parentElement!.style.height;
+    expect(room()).not.toBe('0px');
+    await act(async () => { handlers.get('keyboardDidShow')!(); });
+    expect(room()).toBe('0px');
+    expect(byId('assistant-greeting')).not.toBeNull();
+  });
+});
+
+describe('somebody in danger', () => {
+  it('finds nobody smiling, and nothing sounds; the police is there before the answer', async () => {
+    backend.onFunction('driver-assistant', () => new Promise(() => {}));
+    await show();
+    await choose('yoel');
+    await waitFor(() => expect(audioPlayers()).toHaveLength(1));
+    await ask('El conductor me está amenazando');
+    expect((await see('assistant-waiting')).textContent).toBe(tr('waiting'));
+    expect(byId('assistant-pose-serious')).not.toBeNull();
+    expect(byId('assistant-police')).not.toBeNull();
+    expect(audioPlayers().every((player) => player.removed)).toBe(true);
+    expect(listen('Yoel')).toEqual([]);
+  });
+});
+
+describe('the voice', () => {
+  const sound = (status: Parameters<ReturnType<typeof audioPlayers>[number]['tell']>[0]) => act(async () => { audioPlayers()[audioPlayers().length - 1]!.tell(status); });
+  it('sounds once, when they are chosen, and afterwards there is a button', async () => {
+    const screen = await show();
+    await choose('nena');
+    await waitFor(() => expect(audioPlayers()).toHaveLength(1));
+    expect(audioPlayers()[0]!.source).toEqual({ uri: 'voz-nena.mp3' });
+    await sound({ playing: true, currentTime: 0.1 });
+    expect(byId('assistant-voice-text')!.textContent).toBe('¡Hola! Soy nena.');
+    await press(getButton(tr('voice_stop')));
+    expect(byId('assistant-voice-text')).toBeNull();
+    await screen.unmount();
+    await show();
+    await waitFor(() => expect(listen('Nena')).toHaveLength(1));
+    expect(audioPlayers()).toHaveLength(1);
+  });
+  it('who is not recorded yet says nothing, and has no button', async () => {
+    await show();
+    await choose('chago');
+    await waitFor(() => getButton(tr('ask_price')));
+    expect(audioPlayers()).toHaveLength(0);
+    expect(listen('Chago')).toEqual([]);
+  });
+  it('without knowing whether it is open there is no greeting to say', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => { throw new TypeError('Network request failed'); });
+    await show();
+    await choose('nena');
+    await waitFor(() => expect(screenText()).toContain(tr('unreachable')));
+    expect(audioPlayers()).toHaveLength(0);
+  });
+});
+
+describe('with no way to answer', () => {
+  it('nobody is on the screen when it is closed: a person is', async () => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    open = { available: false, reason: 'month_cap' };
+    await show();
+    await waitFor(() => expect(screenText()).toContain(tr('closed_title')));
+    getButton(tr('go_person'));
+    expect(byId('assistant-stage')).toBeNull();
+  });
+});
+
+describe('in Help', () => {
+  it('the door has the picture of the four', async () => {
+    await renderScreen(HelpScreen);
+    await press(await waitFor(() => getButton(new RegExp(tr('entry_title')))));
+    expect(router.push).toHaveBeenCalledWith('/profile/assistant');
+    expect(byId('assistant-street')).not.toBeNull();
+  });
+});
+
+describe('with big letters and in every language', () => {
+  it('the picture gives way to the words', async () => {
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    const size = vi.spyOn(RN, 'useWindowDimensions');
+    const heightAt = async (fontScale: number) => {
+      size.mockReturnValue({ width: 360, height: 740, scale: 2, fontScale });
+      const screen = await show();
+      const height = parseFloat((await see('assistant-stage')).style.height);
+      await screen.unmount();
+      return height;
+    };
+    expect(await heightAt(1)).toBeGreaterThan(250);
+    expect(await heightAt(2)).toBeLessThan(200);
+    size.mockRestore();
+  });
+  it.each(['en', 'pt'])('%s: everything is said in it, and nothing sounds in Spanish', async (language) => {
+    await i18n.changeLanguage(language);
+    const t = i18n.getFixedT(language, 'rider');
+    await show();
+    await see('assistant-talk');
+    expect(screenText()).toContain(t('assistant.line_nena'));
+    await choose('nena');
+    expect(byId('assistant-greeting')!.textContent).toBe(t('assistant.hello_nena', { name: 'Marta' }));
+    await waitFor(() => getButton(t('assistant.ask_price')));
+    expect(audioPlayers()).toHaveLength(0);
+    expect(screenText()).not.toMatch(/¿|¡/);
+  });
+});

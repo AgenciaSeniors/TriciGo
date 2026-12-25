@@ -136,7 +136,7 @@ export type MyRiderAssistant =
   | { available: false; reason: 'off' | 'not_rider' | 'month_cap' | 'provider' }
   | {
       available: true; reason: null; limit: number; remaining: number; firstName?: string | null;
-      conversation?: { id: string; turns: AssistantTurn<RiderAssistantAction>[] } | null;
+      conversation?: { id: string; character: RiderAssistantCharacter | 'tricigo'; turns: AssistantTurn<RiderAssistantAction>[] } | null;
     };
 
 /** What driver-assistant answers. */
