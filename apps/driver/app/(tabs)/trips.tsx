@@ -833,11 +833,10 @@ function NativeTripsScreen() {
               }
               ListFooterComponent={
                 moreError && !loadingMore ? (
-                  <EmptyState
-                    compact
-                    icon="cloud-offline-outline"
-                    title={t(moreError)}
-                    action={{ label: t('common.retry', { defaultValue: 'Reintentar' }), onPress: loadMore }}
+                  <ErrorState
+                    title={t('trips_history.error_title')}
+                    description={t(moreError)}
+                    onRetry={loadMore}
                   />
                 ) : hasMore && trips.length > 0 ? (
                   <View style={{ paddingHorizontal: 16, marginTop: 8, marginBottom: 24 }}>
