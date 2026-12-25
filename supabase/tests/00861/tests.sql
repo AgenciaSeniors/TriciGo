@@ -55,6 +55,29 @@ BEGIN
   INSERT INTO public.delivery_details (ride_id) VALUES (v);
   PERFORM rehearsal.eq('D6 a delivery does not count people', rehearsal.dispatched(v), 'triciclo0 triciclo2 triciclo4 triciclo5 triciclo6 triciclo8');
 END $$;
+-- What a delivery asked before 00861 it still asks: cargo, category and weight, also as `mensajeria`.
+DO $$
+DECLARE v uuid := rehearsal.ride(6, 'triciclo_basico', NULL, 'cargo'); d uuid; k text;
+BEGIN
+  INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (v, 50);
+  FOREACH k IN ARRAY ARRAY['no cargo', 'light', 'fits'] LOOP
+    d := rehearsal.driver('triciclo', 1, 700);
+    UPDATE public.vehicles SET accepts_cargo = (k <> 'no cargo'), max_cargo_weight_kg = CASE k WHEN 'light' THEN 20 ELSE 100 END WHERE driver_id = d;
+    PERFORM rehearsal.eq('D9 a parcel of 50 kg, ' || k, public._chosen_vehicle_carries(r, d)::text, (k = 'fits')::text) FROM public.rides r WHERE r.id = v;
+    PERFORM rehearsal.eq('D10 the same as mensajeria, ' || k, public._chosen_vehicle_carries(r, d)::text, (k = 'fits')::text)
+       FROM (SELECT (jsonb_populate_record(r, '{"service_type": "mensajeria", "ride_mode": "passenger"}')).* FROM public.rides r WHERE r.id = v) r;
+    UPDATE public.driver_profiles SET is_online = false WHERE id = d;
+  END LOOP;
+END $$;
+-- The seats are those of the vehicle the driver works with now, not of another one he has.
+DO $$
+DECLARE d uuid := rehearsal.driver('triciclo', 4, 50); v uuid := rehearsal.ride(6);
+BEGIN
+  INSERT INTO public.vehicles (driver_id, type, make, model, year, color, plate_number, capacity, accepts_cargo, is_active)
+  VALUES (d, 'triciclo', 'x', 'x', 2020, 'x', 'y', 8, true, false);
+  PERFORM rehearsal.eq('D11 a bigger triciclo that is not the chosen one', (SELECT public._chosen_vehicle_carries(r, d)::text FROM public.rides r WHERE r.id = v), 'false');
+  UPDATE public.driver_profiles SET is_online = false WHERE id = d;
+END $$;
 -- A rider with a low rating gets 2 drivers in the first round. The nearest ones are too small.
 INSERT INTO public.customer_profiles (user_id, rating_avg) VALUES ('a0000000-0000-4000-8000-000000000002', 2);
 SELECT rehearsal.eq('D7 the limit counts only drivers with seats', rehearsal.dispatched(rehearsal.ride(5)), 'triciclo5 triciclo6');
@@ -104,6 +127,19 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.eq('S9 the change', SQLERRM, 'applied');
 END $$;
 
+-- An app that only says the seats of a shared ride: 3 people, also after the vehicle changes.
+DO $$
+DECLARE v uuid := rehearsal.ride(1, 'triciclo_basico', 3); v_ride public.rides%ROWTYPE; small uuid := rehearsal.driver('auto', 2, 50);
+BEGIN
+  SELECT * INTO STRICT v_ride FROM public.rides WHERE id = v;
+  PERFORM rehearsal.eq('S10 three sharing do not fit in a moto', public._ride_service_change_error(v_ride, 'moto_standard', 5000), 'too_many_passengers');
+  PERFORM public._apply_ride_service_change(v, 'auto_standard', 5000);
+  PERFORM rehearsal.eq('S11 they are still three in a car', (SELECT concat(shared_ride, ' ', passenger_count) FROM public.rides WHERE id = v), 'f 3');
+  PERFORM rehearsal.eq('S12 so a car for two does not get them', rehearsal.offered(v), 'auto4 auto5');
+  UPDATE public.driver_profiles SET is_online = false WHERE id = small;
+EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.eq('S11 the change', SQLERRM, 'applied');
+END $$;
+
 -- ── A ride given back to its driver (00686) ─────────────────
 DO $$
 DECLARE v uuid := rehearsal.ride(6); d8 uuid; v_user uuid;
@@ -133,3 +169,9 @@ SELECT rehearsal.eq('C5 a new number, as the panel saves it', (SELECT shared_rid
 UPDATE public.platform_config SET value = '400' WHERE key = 'shared_ride_seats';
 CREATE TABLE rehearsal.s8 AS SELECT rehearsal.ride(1, 'triciclo_basico', 1) AS id;
 SELECT rehearsal.eq('C6 at most eight', (SELECT shared_ride_discount_cup::text FROM public.rides WHERE id = s8.id), '4900') FROM rehearsal.s8;
+UPDATE public.platform_config SET value = '1' WHERE key = 'shared_ride_seats';
+CREATE TABLE rehearsal.s2 AS SELECT rehearsal.ride(1, 'triciclo_basico', 1) AS id;
+SELECT rehearsal.eq('C7 at least two', (SELECT shared_ride_discount_cup::text FROM public.rides WHERE id = s2.id), '700') FROM rehearsal.s2;
+UPDATE public.platform_config SET value = '"many"' WHERE key = 'shared_ride_seats';
+CREATE TABLE rehearsal.s4 AS SELECT rehearsal.ride(1, 'triciclo_basico', 1) AS id;
+SELECT rehearsal.eq('C8 what is not a number counts as four', (SELECT shared_ride_discount_cup::text FROM public.rides WHERE id = s4.id), '2100') FROM rehearsal.s4;

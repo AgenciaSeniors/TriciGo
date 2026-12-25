@@ -393,7 +393,7 @@ describe('how many people travel (TG-478)', () => {
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     // The counter's buttons have no role: the row of "Pasajeros".
-    const plus = [...getByText('Pasajeros').parentElement!.querySelectorAll<HTMLElement>('[tabindex]')].at(-1)!;
+    const plus = Array.from(getByText('Pasajeros').parentElement!.querySelectorAll<HTMLElement>('[tabindex]')).at(-1)!;
     await press(plus);
     expect(useRideStore.getState().draft.passengerCount).toBe(6);
     await press(plus);

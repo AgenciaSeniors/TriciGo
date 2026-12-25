@@ -52,7 +52,7 @@ if [ "$MIG" != none ]; then
     neg -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed ($NEG)"; exit 2; }
   }
   apply() { neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >"$TMP.out" 2>&1; }
-  FNS="'dispatch_ride', 'notify_offline_drivers_for_searching_rides', '_ride_service_change_error', 'tg_rides_validate_promo_discount', '_chosen_vehicle_carries'"
+  FNS="'dispatch_ride', 'notify_offline_drivers_for_searching_rides', '_ride_service_change_error', '_apply_ride_service_change', 'tg_rides_validate_promo_discount', '_chosen_vehicle_carries'"
   BODIES="SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ($FNS, '_ride_people')"
   # Puts `$2` in place of `$1` in the body of `$3`.
   change() {
@@ -62,12 +62,13 @@ if [ "$MIG" != none ]; then
   }
   fresh
   before=$(neg -c "$BODIES") || exit 2
-  for fn in dispatch_ride notify_offline_drivers_for_searching_rides _ride_service_change_error tg_rides_validate_promo_discount _chosen_vehicle_carries; do
+  for fn in dispatch_ride notify_offline_drivers_for_searching_rides _ride_service_change_error _apply_ride_service_change tg_rides_validate_promo_discount _chosen_vehicle_carries; do
     last=$'END;\n'; [ "$fn" = _chosen_vehicle_carries ] && last='  SELECT NOT ('
     change "$last" "/* x */$last" "$fn"
     changed=$(neg -c "$BODIES") || exit 2
     [ "$changed" != "$before" ] || ko "X1 $fn was not changed by the test"
     if apply "$MIG"; then ko "X1 an unknown body of $fn does not stop the migration"; fresh
+    elif ! grep -qE "00861: .*(unknown|unexpected) body" "$TMP.out"; then ko "X1 it stops for another reason ($fn)"; fresh
     elif [ "$(neg -c "$BODIES")" != "$changed" ]; then ko "X1 the refused migration left something behind ($fn)"; fresh
     else fresh; fi
   done
