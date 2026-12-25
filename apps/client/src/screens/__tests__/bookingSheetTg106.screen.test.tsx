@@ -671,7 +671,7 @@ describe('a promo code', () => {
     await applyCode('AMIGO10');
     const request = await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
     const confirmation = getByText('Código AMIGO10: −125 CUP');
-    expect(confirmation.parentElement).toBe(document.querySelector('[data-testid="booking-sheet"]'));
+    expect(confirmation.parentElement).toBe(document.querySelector('[data-testid="booking-sheet-footer"]'));
     expect(confirmation.nextElementSibling).toBe(request);
     // TG-36: and in what the price is made of.
     expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)-125 CUP');
