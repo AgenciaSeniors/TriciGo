@@ -24,14 +24,14 @@
 --    excluded here so this check only flags REAL drift on post-wipe wallets.
 --    To fully reconcile them (make SUM(entries)==balance), a human can insert a
 --    one-off genesis "Saldo de apertura" entry per wallet equal to the drift, WITHOUT
---    changing balance and restoring anchor_usd_cents/unbacked_cup afterwards so the
+--    changing balance and restoring anchor_usd_cents/unbacked_cup/debt_cup afterwards so the
 --    anchor trigger's recompute doesn't corrupt the anchor:
 --      BEGIN;
 --      -- per drift wallet W with drift D:
---      --   snapshot S := (anchor_usd_cents, unbacked_cup) of W
+--      --   snapshot S := (anchor_usd_cents, unbacked_cup, debt_cup) of W
 --      --   INSERT ledger_transactions(type='adjustment', metadata->>'kind'='genesis_rebaseline', created_at=W.created_at) -> T
 --      --   INSERT ledger_entries(T, W, D, D)             -- balance is NOT updated
---      --   UPDATE wallet_accounts SET anchor_usd_cents=S.anchor, unbacked_cup=S.unbacked WHERE id=W
+--      --   UPDATE wallet_accounts SET anchor_usd_cents=S.anchor, unbacked_cup=S.unbacked, debt_cup=S.debt WHERE id=W
 --      COMMIT;
 SELECT 'DRIFT' AS check, wa.id::text AS account_id, u.full_name AS owner,
        wa.account_type::text AS account_type, wa.balance,
@@ -167,15 +167,17 @@ HAVING COALESCE(SUM(le.amount), 0) <> 0;
 
 -- 11) FX ANCHOR SANITY (informational) — anchored wallets whose CUP balance can't be
 --     explained by the USD anchor + unbacked (gross breakage only: a negative anchor,
---     or a positive balance with ZERO backing — e.g. the refund-residue class). Small
+--     or a positive balance with ZERO backing — e.g. the refund-residue class; since 00862
+--     also a debt above what the balance shows, read so that it runs before 00862 too). Small
 --     intra-day gaps from the daily revaluation lag are expected and NOT flagged.
 SELECT 'FX_ANCHOR_SANITY' AS check, wa.id::text AS account_id, wa.account_type::text AS account_type,
-       wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup
+       wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup, to_jsonb(wa)->>'debt_cup' AS debt_cup
 FROM wallet_accounts wa
 WHERE wa.account_type IN ('customer_cash', 'corporate_cash', 'tricicoin')
   AND (
     wa.anchor_usd_cents < 0
     OR (wa.balance > 50 AND COALESCE(wa.anchor_usd_cents, 0) = 0 AND COALESCE(wa.unbacked_cup, 0) = 0)
+    OR (to_jsonb(wa)->>'debt_cup')::int > GREATEST(0, -wa.balance)
   );
 
 -- 12) PLATFORM FX RESERVE (informational) — the treasury liability the platform mints

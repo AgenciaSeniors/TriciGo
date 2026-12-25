@@ -1,0 +1,208 @@
+-- What a wallet owes. Every case has its own wallet; the nights at the end of each block revalue all of them.
+-- Amounts in CUP; the rate is 1000 unless a case says otherwise. Failed checks go to rehearsal._t_fail.
+SET client_min_messages = warning;
+CREATE FUNCTION pg_temp.is(p_name text, p_got anyelement, p_want anyelement) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO rehearsal._t_fail SELECT p_name, format('got %s, want %s', COALESCE(p_got::text, 'NULL'), p_want) WHERE p_got IS DISTINCT FROM p_want $$;
+-- What the night left, read from the balance, so the same checks run without the migration.
+CREATE FUNCTION pg_temp.has(p_name text, p_who text, p_want integer) RETURNS void LANGUAGE sql AS $$ SELECT pg_temp.is(p_name, stub.balance(p_who), p_want) $$;
+
+SELECT stub.rate(1000);
+
+-- D: the recharge of a driver, or of a company, comes back from the bank after it was spent.
+SELECT stub.open(w) FROM unnest(ARRAY['D1','D2','D3','D5','D6','D7','D8']) w;
+SELECT stub.open('D4', 'corporate_cash');
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['D1','D2','D3','D4','D5','D6','D7','D8']) w;
+SELECT stub.move(w, -50000) FROM unnest(ARRAY['D1','D2','D3','D4','D5','D8']) w;
+SELECT stub.move('D6', -20000);
+-- Bonus money that arrives after the spending, and that no dollar backs.
+SELECT stub.move(w, 5000, 'promo_credit') FROM unnest(ARRAY['D5','D6','D7']) w;
+SELECT stub.move('D8', 60000, 'promo_credit');
+SELECT stub.returned(w || ' r') FROM unnest(ARRAY['D1','D2','D3','D4','D5','D6','D7','D8']) w;
+SELECT pg_temp.has('D0 the refund itself', 'D1', -50000);
+SELECT stub.night();
+SELECT pg_temp.has('D1 a driver still owes the next morning', 'D1', -50000);
+SELECT pg_temp.has('D4 a company still owes the next morning', 'D4', -50000);
+SELECT pg_temp.has('D5 bonus money does not erase the debt', 'D5', -45000);
+SELECT pg_temp.has('D6 part spent, plus bonus money', 'D6', -15000);
+SELECT pg_temp.has('D7 nothing spent: the bonus money is still there', 'D7', 5000);
+SELECT pg_temp.has('D8 bonus money covers all of it: only the rest is left', 'D8', 10000);
+SELECT pg_temp.is('D9 the night charged none of them to the platform', (SELECT count(*) FROM public.ledger_entries e
+  JOIN public.ledger_transactions t ON t.id = e.transaction_id JOIN public.wallet_accounts w ON w.id = e.account_id
+  WHERE t.type = 'fx_revaluation' AND w.user_id IN (SELECT stub.id('D' || g) FROM generate_series(1, 8) g)), 0::bigint);
+SELECT stub.rate(1100); SELECT stub.night();
+SELECT pg_temp.has('D10 a debt does not change with the dollar', 'D1', -50000);
+SELECT stub.rate(1000); SELECT stub.night();
+
+-- P: what comes in afterwards pays the debt first, and only the rest is backed.
+SELECT stub.recharge('D2', 'D2 r2', 60); SELECT stub.recharge('D3', 'D3 r2', 20);
+SELECT pg_temp.has('P0 the recharge itself', 'D2', 10000);
+SELECT stub.night();
+SELECT pg_temp.has('P1 a recharge above the debt leaves only the rest', 'D2', 10000);
+SELECT pg_temp.has('P2 a recharge below the debt leaves the rest of the debt', 'D3', -30000);
+SELECT stub.rate(1100); SELECT stub.night();
+SELECT pg_temp.has('P3 the rest is worth the same dollars', 'D2', 11000);
+SELECT pg_temp.has('P4 what is left of the debt does not change', 'D3', -30000);
+SELECT stub.rate(1000); SELECT stub.night();
+
+SELECT stub.open(w) FROM unnest(ARRAY['P5','P6','P7','P8','P9','P10']) w;
+SELECT stub.move(w, -10000) FROM unnest(ARRAY['P5','P6','P7','P8','P9','P10']) w;
+SELECT stub.move('P5', 4000, 'promo_credit');
+SELECT stub.move('P6', 16000, 'promo_credit');
+SELECT stub.move('P7', 20000, 'transfer_out', 1200, 8000);  -- a gift: 12,000 in dollars and 8,000 that nothing backs
+SELECT stub.adjust('P8', 10000);
+SELECT stub.adjust('P9', 13000);
+-- A ride paid from the rider's wallet: what the driver earns and the commission, in one transaction.
+DO $ride$
+DECLARE v_txn uuid; v_id uuid := (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('P10'));
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES ('ride P10', 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, 12000, 2000), (v_txn, v_id, -1800, 200);
+  UPDATE public.wallet_accounts SET balance = 200 WHERE id = v_id;
+END
+$ride$;
+SELECT stub.night();
+SELECT pg_temp.has('P5 a bonus below the debt', 'P5', -6000);
+SELECT pg_temp.has('P6 a bonus above the debt', 'P6', 6000);
+SELECT pg_temp.has('P7 a gift above the debt', 'P7', 10000);
+SELECT pg_temp.has('P8 an administrator forgives the debt', 'P8', 0);
+SELECT pg_temp.has('P9 an administrator gives more than the debt', 'P9', 3000);
+SELECT pg_temp.has('P10 the earnings of a ride, and its commission', 'P10', 200);
+SELECT stub.rate(1100); SELECT stub.night();
+SELECT pg_temp.has('P6 the rest of a bonus stays in pesos', 'P6', 6000);
+SELECT pg_temp.has('P7 the rest of a gift keeps its share in dollars', 'P7', 10600);
+SELECT pg_temp.has('P9 the rest of an adjustment stays in pesos', 'P9', 3000);
+SELECT stub.rate(1000); SELECT stub.night();
+
+-- O: the other ways below zero.
+SELECT stub.open('O1', 'corporate_cash'); SELECT stub.open('O2'); SELECT stub.open('O3');
+SELECT stub.recharge('O1', 'O1 r', 5); SELECT stub.move('O1', -7000, 'ride_payment');
+SELECT stub.recharge('O2', 'O2 r', 5); SELECT stub.adjust('O2', -8000);
+SELECT stub.move('O3', 5000, 'promo_credit'); SELECT stub.recharge('O3', 'O3 r', 3); SELECT stub.move('O3', -9000);
+SELECT stub.night();
+SELECT pg_temp.has('O1 a company ride above its balance', 'O1', -2000);
+SELECT pg_temp.has('O2 an administrator takes more than there is', 'O2', -3000);
+SELECT pg_temp.has('O3 a commission above both kinds of money', 'O3', -1000);
+
+-- F: the dollar moves between two nights, so the balance and what backs it differ for some hours.
+SELECT stub.open(w) FROM unnest(ARRAY['F1','F2','F3','F4']) w;
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['F1','F2','F3','F4']) w;
+SELECT stub.rate(1010);
+SELECT stub.returned('F1 r');
+SELECT pg_temp.has('F0 the refund is taken at the rate of the day', 'F1', -500);
+SELECT stub.move('F2', -60000);
+SELECT stub.night();
+SELECT pg_temp.has('F1 a whole recharge returned the day the dollar rose is not a debt', 'F1', 0);
+SELECT pg_temp.has('F2 the debt is what the wallet did not have, at the rate of the day', 'F2', -9500);
+SELECT stub.rate(1000); SELECT stub.night(); SELECT stub.rate(990);
+SELECT stub.move('F3', -50000); SELECT stub.move('F4', -60000);
+SELECT stub.night();
+SELECT pg_temp.has('F3 who spends the balance they see owes nothing', 'F3', 0);
+SELECT pg_temp.has('F4 a debt is never above what the wallet shows', 'F4', -10000);
+SELECT stub.rate(1000); SELECT stub.night();
+
+-- The dollar rose between opening the payment and its confirmation. Nothing was spent, so nothing is owed.
+SELECT stub.open(w) FROM unnest(ARRAY['F5','F6']) w; SELECT stub.open('F7', 'corporate_cash'); SELECT stub.open('F8', 'customer_cash');
+SELECT stub.rate(1010);
+SELECT stub.recharge(w, w || ' r', 500, 1000) FROM unnest(ARRAY['F5','F6','F7','F8']) w;
+SELECT stub.move('F6', 5000, 'promo_credit');
+SELECT pg_temp.has('F5 what arrives is what the payment said', 'F5', 500000);
+SELECT stub.night();
+SELECT stub.returned(w || ' r') FROM unnest(ARRAY['F5','F6','F7','F8']) w;
+SELECT stub.night();
+SELECT pg_temp.has('F5 a driver who spent nothing owes nothing', 'F5', 0);
+SELECT pg_temp.has('F6 and keeps the bonus', 'F6', 5000);
+SELECT pg_temp.has('F7 nor does a company', 'F7', 0);
+SELECT pg_temp.has('F8 nor a rider', 'F8', 0);
+SELECT stub.rate(1000); SELECT stub.night();
+
+-- S: an entry whose balance_after is older than the debt. complete_ride_and_pay reads the driver's balance without a
+-- lock and then waits for the wallets of the riders; a refund can land in between.
+SELECT stub.open('S1'); SELECT stub.move('S1', -50000);
+DO $stale$
+DECLARE v_txn uuid; v_id uuid := (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('S1'));
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES ('stale S1', 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, -1500, -1500);
+  UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE id = v_id;
+END
+$stale$;
+SELECT stub.night();
+SELECT pg_temp.has('S1 an old balance does not erase the debt', 'S1', -51500);
+
+-- R: riders never owe here: their wallet stops at zero (00639).
+SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['R1','R2','R3']) w;
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['R1','R2','R3']) w;
+SELECT stub.move('R1', -45000, 'ride_payment'); SELECT stub.returned('R1 r');
+SELECT stub.move('R2', -50000, 'ride_payment'); SELECT stub.move('R2', 60000, 'promo_credit'); SELECT stub.returned('R2 r');
+SELECT stub.move('R3', -20000, 'ride_payment');
+SELECT stub.night();
+SELECT pg_temp.has('R1 a rider who had spent the recharge', 'R1', 0);
+SELECT pg_temp.has('R2 bonus money pays a rider''s refund, and does not come back at night', 'R2', 10000);
+SELECT pg_temp.has('R3 a rider who paid a ride', 'R3', 30000);
+SELECT stub.recharge('R1', 'R1 r2', 10); SELECT stub.night();
+SELECT pg_temp.has('R1 the next recharge arrives whole', 'R1', 10000);
+-- One wrong balance_after in a rider's entry must not leave a debt there: their CHECK would stop the night for everybody.
+SELECT stub.open('R4', 'customer_cash'); SELECT stub.recharge('R4', 'R4 r', 50); SELECT stub.rate(990);
+DO $wrong$
+DECLARE v_txn uuid; v_id uuid := (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('R4'));
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES ('wrong R4', 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, -50000, -100);
+  UPDATE public.wallet_accounts SET balance = 0 WHERE id = v_id;
+END
+$wrong$;
+SELECT stub.night();
+SELECT pg_temp.has('R4 a wrong entry does not stop the night', 'R4', 0);
+SELECT stub.rate(1000); SELECT stub.night();
+
+-- N: a wallet that never had dollars has no anchor (407 drivers with only their bonus). It keeps none.
+SELECT stub.open('N1'); UPDATE public.wallet_accounts SET anchor_usd_cents = NULL WHERE user_id = stub.id('N1');
+SELECT stub.move('N1', 5000, 'promo_credit');
+SELECT pg_temp.is('N1 a bonus gives no anchor', (stub.wallet('N1')).anchor_usd_cents IS NULL, true);
+SELECT stub.move('N1', -6000); SELECT stub.night();
+SELECT pg_temp.has('N2 and it can owe too', 'N1', -1000);
+
+-- G: a gift is written in whole cents of a dollar, so it can take a cent more than there is. What the balance shows stays.
+SELECT stub.open('G1', 'customer_cash'); SELECT stub.move('G1', 109, 'recharge'); SELECT stub.move('G1', -105, 'transfer_out', -11, 0);
+SELECT stub.night();
+SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
+
+-- C: a bonus taken back. Above what is left of it, it is forgiven (00446), as today.
+SELECT stub.open('C1'); SELECT stub.recharge('C1', 'C1 r', 10); SELECT stub.move('C1', 5000, 'promo_credit'); SELECT stub.move('C1', -3000);
+SELECT stub.move('C1', -5000, 'promo_credit'); SELECT stub.night();
+SELECT pg_temp.has('C1 a bonus taken back after part of it was spent', 'C1', 10000);
+SELECT stub.open('C2'); SELECT stub.move('C2', 5000, 'promo_credit'); SELECT stub.move('C2', -5000); SELECT stub.move('C2', -5000, 'promo_credit'); SELECT stub.night();
+SELECT pg_temp.has('C2 a bonus taken back after all of it was spent', 'C2', 0);
+
+-- X: 3,000 movements over 45 wallets, chosen by a hash and not by random(), with the rate still. Then the balance is
+-- already what the movements say, so the night has nothing to move, whatever happened and in whatever order.
+DO $many$
+DECLARE i integer; w text; k integer; v_type text; v public.wallet_accounts; n integer; u integer;
+BEGIN
+  FOR i IN 0..44 LOOP PERFORM stub.open('X' || i, (ARRAY['tricicoin', 'corporate_cash', 'customer_cash'])[i % 3 + 1]); END LOOP;
+  FOR i IN 1..3000 LOOP
+    w := 'X' || stub.pick(i, 'who', 45); n := 100 + stub.pick(i, 'amount', 30000); k := stub.pick(i, 'what', 10);
+    v := stub.wallet(w); v_type := v.account_type::text;
+    IF v_type = 'customer_cash' AND k >= 5 THEN n := LEAST(n, v.balance); END IF;  -- their wallet stops at zero
+    IF n = 0 THEN CONTINUE; END IF;
+    u := stub.pick(i, 'pesos', n + 1);
+    CASE k
+      WHEN 0, 1 THEN PERFORM stub.move(w, n, 'recharge');
+      WHEN 2 THEN PERFORM stub.move(w, n, 'promo_credit');
+      WHEN 3 THEN PERFORM stub.move(w, n, 'transfer_out', (n - u) / 10.0, u);
+      WHEN 4 THEN PERFORM stub.adjust(w, n);
+      WHEN 5, 6, 7 THEN PERFORM stub.move(w, -n);
+      WHEN 8 THEN PERFORM stub.move(w, -n, 'refund', -n / 10.0);
+      ELSE IF v.unbacked_cup > 0 THEN PERFORM stub.move(w, -LEAST(n, v.unbacked_cup), 'promo_credit'); END IF;
+    END CASE;
+  END LOOP;
+END
+$many$;
+SELECT pg_temp.is('X0 many of them ended below zero', (SELECT count(*) >= 5 FROM public.wallet_accounts WHERE balance < 0 AND user_id IN (SELECT stub.id('X' || g) FROM generate_series(0, 44) g)), true);
+SELECT pg_temp.is('X1 with the rate still, the night moves no wallet', stub.night(), 0);
+
+-- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
+SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w
+  WHERE balance <> COALESCE((SELECT sum(amount) FROM public.ledger_entries WHERE account_id = w.id), 0)), 0::bigint);
+SELECT pg_temp.is('Z2 every night adds up to zero', (SELECT count(*) FROM (SELECT e.transaction_id FROM public.ledger_entries e
+  JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' GROUP BY 1 HAVING sum(e.amount) <> 0) x), 0::bigint);

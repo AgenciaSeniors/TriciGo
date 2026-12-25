@@ -25,6 +25,15 @@ is separate from reading a balance or a receipt.
   CSV has up to 1,000 of the latest movements.
   The export is a snapshot. The system share sheet determines save options.
 
+## Debt of a driver or a company
+
+The wallets of drivers and companies can go below zero, for example when a bank
+takes back a recharge that was already spent. `wallet_accounts.debt_cup` (00862)
+keeps what the wallet owes, in pesos. It does not change with the exchange rate,
+and what comes in afterwards pays it first. A balance below zero with no debt is
+the exchange rate of that day: the revaluation of the night corrects it. The
+wallet of a passenger stops at zero.
+
 ## Receipts
 
 Receipt records (00235) belong to a user. The apps match recharge references
