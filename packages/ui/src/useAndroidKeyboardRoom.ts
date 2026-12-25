@@ -20,7 +20,8 @@ const LIST_GROWS_MS = 50;
  * Android: the field being typed in is above the keyboard. `covered` is how much of the end of
  * the list is under it: 0 for a list that ends over the keyboard, null while it is closed (and
  * always on iOS). `gap` is what stays in view under the field. What this returns goes on the list's
- * `onFocus`: with the keyboard already open, going to another field tells nothing else.
+ * `onFocus`: with the keyboard already open, going to another field tells nothing else. It also goes
+ * on the `onLayout` of a field that gets a button under it once something is typed.
  */
 export function useAndroidFieldReveal(
   scrollRef: RefObject<ScrollView | null>,
@@ -49,16 +50,17 @@ export function useAndroidFieldReveal(
  * too, so `keyboardRoom` is added to the bar's inset and does not replace it. `revealField` goes
  * on the list's `onFocus`. Nothing happens on iOS (`automaticallyAdjustKeyboardInsets` does it).
  *
- * `contentRef` is what the list holds: only the keyboard of a field in it counts.
+ * `contentRef` is what the list holds: only the keyboard of a field in it counts. `gap` is the one of
+ * useAndroidFieldReveal.
  */
 export function useAndroidKeyboardRoom(
   scrollRef: RefObject<ScrollView | null>,
   contentRef: RefObject<View | null>,
-  listens = true,
+  { listens = true, gap }: { listens?: boolean; gap?: number } = {},
 ): { keyboardRoom: number; revealField: () => void } {
   const insets = useSafeAreaInsets();
   const keyboard = useAndroidKeyboardInset(contentRef, listens);
   const keyboardRoom = keyboard > 0 ? keyboard + TALLER_KEYBOARD : 0;
-  const revealField = useAndroidFieldReveal(scrollRef, contentRef, keyboard > 0 ? keyboardRoom + insets.bottom : null);
+  const revealField = useAndroidFieldReveal(scrollRef, contentRef, keyboard > 0 ? keyboardRoom + insets.bottom : null, gap);
   return { keyboardRoom, revealField };
 }

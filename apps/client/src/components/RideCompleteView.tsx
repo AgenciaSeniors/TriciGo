@@ -908,7 +908,7 @@ export function RideCompleteView() {
                carries the exact amount, so the rider sees what they're
                about to add before it's charged. */}
           {activeRide.payment_method !== 'cash' && !tipSent && (
-            <View className="w-full mb-4">
+            <View className="w-full mb-4" onLayout={revealField}>
               <Text variant="bodySmall" color="secondary" className="text-center">
                 {t('ride.tip_title')}
               </Text>

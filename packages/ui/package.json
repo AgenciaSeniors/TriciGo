@@ -35,7 +35,6 @@
     "./Input": "./src/Input.tsx",
     "./KeyboardAwareView": "./src/KeyboardAwareView.tsx",
     "./keyboardInset": "./src/keyboardInset.ts",
-    "./useAndroidKeyboardRoom": "./src/useAndroidKeyboardRoom.ts",
     "./useRevealFocusedField": "./src/useRevealFocusedField.ts",
     "./QuickReplyBar": "./src/QuickReplyBar.tsx",
     "./RouteSummary": "./src/RouteSummary.tsx",
@@ -65,6 +64,7 @@
     "./WalletMigrationBanner": "./src/WalletMigrationBanner.tsx",
     "./SubmitPoiSheet": "./src/SubmitPoiSheet.tsx",
     "./useSubmitPoi": "./src/useSubmitPoi.ts",
+    "./useAndroidKeyboardRoom": "./src/useAndroidKeyboardRoom.ts",
     "./SourceAttribution": "./src/SourceAttribution.tsx"
   },
   "dependencies": {

@@ -82,6 +82,16 @@ export function roomAtTheEnd(list: HTMLElement): number {
   return parseFloat((list.firstElementChild as HTMLElement).style.paddingBottom || '0');
 }
 
+/** Something in the list around `el` got taller or shorter: jsdom has no layout to tell it. */
+export async function layoutChanged(el: Element): Promise<void> {
+  const list = listOf(el);
+  await act(async () => {
+    for (let node = el.parentElement; node && node !== list; node = node.parentElement) {
+      (node as { __reactLayoutHandler?: (event: object) => void }).__reactLayoutHandler?.({ nativeEvent: { layout: {} } });
+    }
+  });
+}
+
 /**
  * Says where things are: the list is `listHeight` tall and starts at `listTop`, not scrolled, and the
  * field starts `top` points down its content. Returns the list's `scrollTo`.

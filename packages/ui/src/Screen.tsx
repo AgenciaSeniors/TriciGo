@@ -75,7 +75,7 @@ export function Screen({
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   useRevealFocusedField(scrollRef, contentRef);
-  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, scroll);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
   const content = (
     <View

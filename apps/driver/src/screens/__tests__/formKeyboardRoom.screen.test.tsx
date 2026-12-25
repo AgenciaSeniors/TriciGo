@@ -10,8 +10,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -47,6 +47,8 @@ const LIST = { listTop: 80, listHeight: 720 };
 /** What of it is over the keyboard and the bar. */
 const FREE = LIST.listHeight - ROOM - NAVIGATION_BAR;
 const AIR = 12;
+/** In the personal data, "Aplicar código" too: 13 + 16 + 8 + 40 points under the code, and air. */
+const APPLY = 90;
 
 let backend: FakeSupabase;
 let keyboard: FakeKeyboard;
@@ -85,10 +87,10 @@ const gift = async () => {
 
 /** Each page, a field of it, the button at its end and what the list ends with, keyboard closed. */
 const PAGES = [
-  { page: 'the personal data of the sign-up', open: personalInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR },
-  { page: 'the vehicle of the sign-up', open: vehicleInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR },
-  { page: '"Recargar"', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), end: 16 + NAVIGATION_BAR },
-  { page: '"Enviar regalo"', open: gift, button: tr('gift.send'), end: NAVIGATION_BAR },
+  { page: 'the personal data of the sign-up', open: personalInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR, under: APPLY },
+  { page: 'the vehicle of the sign-up', open: vehicleInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR, under: AIR },
+  { page: '"Recargar"', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), end: 16 + NAVIGATION_BAR, under: AIR },
+  { page: '"Enviar regalo"', open: gift, button: tr('gift.send'), end: NAVIGATION_BAR, under: AIR },
 ];
 
 describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
@@ -105,15 +107,15 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
     expect(roomAtTheEnd(list)).toBe(end);
   });
 
-  it.each(PAGES)('the field of $page comes up over it', async ({ open }) => {
+  it.each(PAGES)('the field of $page comes up over it', async ({ open, under }) => {
     const field = await open();
     const scrollTo = layOutField(field, { ...LIST, top: 600, height: 48 });
     await keyboard.open(field);
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 600 + 48 + AIR - FREE, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 600 + 48 + under - FREE, animated: true }]]);
   });
 
-  it.each(PAGES)('and so does the next field of $page', async ({ open }) => {
+  it.each(PAGES)('and so does the next field of $page', async ({ open, under }) => {
     const field = await open();
     // The first one was in view.
     const before = layOutField(field, { ...LIST, top: 100, height: 48 });
@@ -124,7 +126,48 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
     const scrollTo = layOutField(field, { ...LIST, top: 640, height: 48 });
     await act(async () => { field.focus(); });
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 640 + 48 + AIR - FREE, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 640 + 48 + under - FREE, animated: true }]]);
+  });
+});
+
+describe('the personal data of the sign-up, on Android', { timeout: 30_000 }, () => {
+  beforeEach(() => { keyboard = fakeKeyboard(); });
+
+  it('"Aplicar código" comes up too when it appears under the code being typed', async () => {
+    const field = await personalInfo();
+    const scrollTo = layOutField(field, { ...LIST, top: 600, height: 24 });
+    await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+
+    await typeInto(field, 'MOTORENKO');
+    expect(listOf(field).contains(getButton(tr('profile.referral_apply')))).toBe(true);
+    scrollTo.mockClear();
+    await layoutChanged(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    const endOfTheRoom = scrollTo.mock.calls[0]![0].y + FREE;
+    expect(endOfTheRoom).toBeGreaterThanOrEqual(600 + 24 + 13 + 16 + 8 + 40);
+  });
+
+  it('"Siguiente" with an error above goes to it, and the keyboard does not bring the page back', async () => {
+    const PHONE = tr('onboarding.phone', { ns: 'driver' });
+    useAuthStore.getState().setUser({ ...DRIVER, phone: null } as unknown as User);
+    useOnboardingStore.getState().setPersonalInfo({
+      full_name: 'Conductor Prueba', phone: '123', email: 'conductor@example.com', identity_number: '00010100000',
+      province: 'la_habana', municipality: 'playa', address: 'Calle 23', has_criminal_record: false, criminal_record_details: '',
+    });
+    const code = await personalInfo();
+    await keyboard.open(code);
+    const phone = getField(PHONE);
+    // The page as it is left at its end: the phone starts 300 points down, and its block 280.
+    const scrollTo = layOutField(phone, { ...LIST, top: 300, height: 48 });
+    for (let node = phone.parentElement; node && node !== listOf(phone); node = node.parentElement) {
+      (node as unknown as { measureLayout: unknown }).measureLayout = (_to: unknown, ok: (...n: number[]) => void) => ok(16, 280, 328, 80);
+    }
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(document.activeElement).toBe(phone);
+    await new Promise((r) => { setTimeout(r, 200); });
+    expect(scrollTo.mock.calls).toEqual([[{ y: 280 - 24, animated: true }]]);
   });
 });
 

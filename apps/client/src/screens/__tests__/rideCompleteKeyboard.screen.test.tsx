@@ -10,7 +10,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
+import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -121,11 +121,16 @@ describe('Android', { timeout: 30_000 }, () => {
     await renderScreen(RideCompleteView);
     await press(getButton(t('ride.tip_custom')));
     const field = getField(t('ride.tip_custom_placeholder'));
-    await typeInto(field, '500');
-    // The preview and the button come right under it, in the list: 13 + 16 + 22 + 12 + 48 points.
-    expect(listOf(field).contains(getButton(`${t('ride.tip_confirm')} · 500 TriciCoin`))).toBe(true);
     const scrollTo = layOutField(field, { ...LIST, top: 500, height: 24 });
     await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+
+    // With the first digit, the preview and the button come right under it: 13 + 16 + 22 + 12 + 48
+    // points. Before it the list may end higher, and Android stops there.
+    await typeInto(field, '500');
+    expect(listOf(field).contains(getButton(`${t('ride.tip_confirm')} · 500 TriciCoin`))).toBe(true);
+    scrollTo.mockClear();
+    await layoutChanged(field);
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
     const endOfTheList = scrollTo.mock.calls[0]![0].y + LIST.listHeight;
     expect(endOfTheList).toBeGreaterThanOrEqual(500 + 24 + 111);

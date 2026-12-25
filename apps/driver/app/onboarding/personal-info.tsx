@@ -30,6 +30,12 @@ import { Switch } from '@tricigo/ui/Switch';
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
 
+/**
+ * "Aplicar código" comes up under the invitation code with its first letter: 77 points with the
+ * usual letter. The keyboard is already open by then, and it stayed under it (TG-479).
+ */
+const UNDER_THE_CODE = 90;
+
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
@@ -265,7 +271,7 @@ export default function PersonalInfoScreen() {
   // Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
-  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { gap: UNDER_THE_CODE });
 
   // Phone OTP verification (OAuth signups type the phone by hand — it must be
   // verified before the application accepts it; OTP logins already verified it).
@@ -823,7 +829,7 @@ export default function PersonalInfoScreen() {
                     <Text variant="caption" color="secondary" className="mt-1" style={{ color: midnightEmber.map.text.secondary }}>
                       {tc('profile.invite_code_hint', { defaultValue: '¿Te lo dio un amigo o lo viste en redes? Escríbelo aquí.' })}
                     </Text>
-                    <View className="mt-3">
+                    <View className="mt-3" onLayout={revealField}>
                       <Input
                         label=""
                         placeholder={tc('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
