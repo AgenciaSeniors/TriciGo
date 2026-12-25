@@ -732,9 +732,7 @@ export function quoteFareBreakdown(
       band: estimate.pricing_band ?? null,
       weather: weather > 1 ? weather : null,
       zone: estimate.pricing_zone_name ?? null,
-      // The minimum in a Sport Motorbike quote is the moto's, so there only the flag counts.
-      minimum: !!estimate.min_fare_applied
-        || (estimate.service_type !== 'moto_deportiva' && estimate.min_fare_cup != null && trip <= estimate.min_fare_cup),
+      minimum: !!estimate.min_fare_applied || (estimate.min_fare_cup != null && trip <= estimate.min_fare_cup),
     },
   };
 }

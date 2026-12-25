@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   motoDeportivaCard, shouldOfferMotoFallback, MOTO_FALLBACK_AFTER_S,
-  parseMotoDeportivaStatus, applyMotoDeportivaOffset,
+  parseMotoDeportivaStatus,
 } from '../motoDeportiva';
 
 describe('motoDeportivaCard', () => {
@@ -42,17 +42,5 @@ describe('shouldOfferMotoFallback', () => {
     expect(shouldOfferMotoFallback({ serviceType: 'moto_deportiva', status: 'searching', elapsedSeconds: 120 })).toBe(true);
     expect(shouldOfferMotoFallback({ serviceType: 'moto_standard', status: 'searching', elapsedSeconds: 500 })).toBe(false);
     expect(shouldOfferMotoFallback({ serviceType: 'moto_deportiva', status: 'accepted', elapsedSeconds: 500 })).toBe(false);
-  });
-});
-
-describe('applyMotoDeportivaOffset', () => {
-  it('subtracts 200 from the moto fare', () => {
-    expect(applyMotoDeportivaOffset(1500, -200, 553)).toBe(1300);
-  });
-  it('never goes below the Moto Deportiva minimum', () => {
-    expect(applyMotoDeportivaOffset(753, -200, 600)).toBe(600);
-  });
-  it('treats a missing or non-numeric offset as 0', () => {
-    expect(applyMotoDeportivaOffset(1500, Number.NaN, 553)).toBe(1500);
   });
 });

@@ -231,25 +231,19 @@ describe('rideService.getLocalFareEstimate', () => {
       dropoff_lng: -82.3964,
     };
 
-    // Routes each table query: service_type_configs by slug, platform_config by key.
-    function routeFrom(opts: { offset?: number | null; deportivaMin?: number | null }) {
+    // service_type_configs by slug; every other table answers nothing. The offset row of 00679
+    // (platform_config) answers -200: it must not be read any more.
+    const read: string[] = [];
+    function routeFrom(deportiva: Record<string, unknown>) {
       (mockFrom as unknown as { mockImplementation: (fn: (table: string) => unknown) => void }).mockImplementation((table = '') => {
+        read.push(table);
         const chain = createMockQueryChain();
         const filters: Record<string, unknown> = {};
         chain.eq.mockImplementation((col: string, val: unknown) => { filters[col] = val; return chain; });
         const resolve = () => {
-          if (table === 'platform_config') {
-            return opts.offset == null
-              ? { data: null, error: null }
-              : { data: { value: opts.offset }, error: null };
-          }
+          if (table === 'platform_config') return { data: { value: -200 }, error: null };
           if (table === 'service_type_configs') {
-            if (filters.slug === 'moto_deportiva') {
-              return opts.deportivaMin == null
-                ? { data: null, error: null }
-                : { data: { min_fare_cup: opts.deportivaMin }, error: null };
-            }
-            return { data: MOTO_CONFIG, error: null };
+            return { data: filters.slug === 'moto_deportiva' ? deportiva : MOTO_CONFIG, error: null };
           }
           return { data: null, error: null };
         };
@@ -259,30 +253,24 @@ describe('rideService.getLocalFareEstimate', () => {
       });
     }
 
-    it('prices the moto estimate plus the offset, floored at its own minimum', async () => {
-      routeFrom({ offset: null, deportivaMin: 0 });
+    // 00855: the same price as the moto, from its own rates, editable like any service.
+    it('costs the same as the moto when its rates are the moto\'s', async () => {
+      routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva' });
       const moto = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_standard' });
-
-      routeFrom({ offset: -200, deportivaMin: 553 });
       const sport = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_deportiva' });
-
       expect(sport.service_type).toBe('moto_deportiva');
-      expect(sport.estimated_fare_cup).toBe(Math.max(moto.estimated_fare_cup - 200, 553));
-      expect(sport.estimated_fare_trc).toBe(sport.estimated_fare_cup);
-      expect(sport.fare_range_min_cup).toBe(Math.max(moto.fare_range_min_cup - 200, 553));
-      expect(sport.fare_range_max_cup).toBe(Math.max(moto.fare_range_max_cup - 200, 553));
-      expect(sport.stops_surcharge_cup).toBe(moto.stops_surcharge_cup);
-      expect(sport.estimated_distance_m).toBe(moto.estimated_distance_m);
+      expect(sport.estimated_fare_cup).toBe(moto.estimated_fare_cup);
+      expect(sport.fare_range_min_cup).toBe(moto.fare_range_min_cup);
+      expect(sport.fare_range_max_cup).toBe(moto.fare_range_max_cup);
     });
 
-    it('uses -200 and no minimum when the config rows cannot be read', async () => {
-      routeFrom({ offset: null, deportivaMin: 0 });
+    it('follows its own rates when they are changed, without the old offset', async () => {
+      routeFrom({ ...MOTO_CONFIG, slug: 'moto_deportiva', per_km_rate_cup: Number(MOTO_CONFIG.per_km_rate_cup) * 2 });
       const moto = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_standard' });
-
-      routeFrom({ offset: null, deportivaMin: null });
+      read.length = 0;
       const sport = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'moto_deportiva' });
-
-      expect(sport.estimated_fare_cup).toBe(moto.estimated_fare_cup - 200);
+      expect(sport.estimated_fare_cup).toBeGreaterThan(moto.estimated_fare_cup);
+      expect(read).not.toContain('platform_config');
     });
   });
 
