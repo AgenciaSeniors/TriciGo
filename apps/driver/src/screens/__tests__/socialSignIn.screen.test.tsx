@@ -36,9 +36,9 @@ let backend: FakeSupabase;
 let browsers: Array<{ close: (result: BrowserResult) => Promise<void>; fail: (err: Error) => Promise<void> }>;
 
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function sessionLink(): string {
+function sessionLink(email?: string): string {
   const now = Math.floor(Date.now() / 1000);
-  const token = [part({ alg: 'none', typ: 'JWT' }), part({ sub: USER_ID, role: 'authenticated', aud: 'authenticated', session_id: 's1', iat: now, exp: now + 3600 }), 'screen-test'].join('.');
+  const token = [part({ alg: 'none', typ: 'JWT' }), part({ sub: USER_ID, role: 'authenticated', aud: 'authenticated', session_id: 's1', email, iat: now, exp: now + 3600 }), 'screen-test'].join('.');
   return `${AUTH_REDIRECT_URL}#access_token=${token}&refresh_token=r1&expires_in=3600&token_type=bearer`;
 }
 
@@ -175,7 +175,7 @@ describe('driver login: Google and Apple in the browser', () => {
     // The email login, which leaves this screen mounted underneath.
     await markLoginStarted('email_link', 'ana@example.invalid');
     let outcome: Promise<unknown>;
-    await act(async () => { outcome = handleAuthLink(sessionLink()); });
+    await act(async () => { outcome = handleAuthLink(sessionLink('ana@example.invalid')); });
     await waitFor(() => expect(answer).toBeTypeOf('function'));
     expectFree();
     await act(async () => { answer(); await outcome; });
