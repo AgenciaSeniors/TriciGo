@@ -124,6 +124,13 @@ describe('generate-recharge-receipt handler', () => {
     expect(db.drawn).toContain('Cargo total a la tarjeta');
     expect(db.drawn).not.toContain('Cargo total a tu tarjeta');
   });
+  // "10.000" is ten thousand in Spain and ten in Cuba. The e-mail that carries this PDF writes 10,000.
+  it('the PDF writes the amounts as the e-mail and the apps do', async () => {
+    await call();
+    expect(db.drawn).toContain('10,000 TriciCoin acreditados');
+    expect(db.drawn.filter(line => line.includes('10,000 CUP'))).toHaveLength(1);
+    expect(db.drawn.filter(line => /\d\.000\b/.test(line))).toEqual([]);
+  });
   /** The text of an e-mail: no tags, numeric entities decoded (wrapHtml writes accents as &#NNN;). */
   const plain = (html: string) =>
     html.replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ');

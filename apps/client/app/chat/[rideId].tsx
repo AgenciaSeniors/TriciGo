@@ -28,7 +28,6 @@ import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
 import { colors, cubanDark } from '@tricigo/theme';
-import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
@@ -45,7 +44,6 @@ export default function ChatScreen() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useState(false);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -77,14 +75,6 @@ export default function ChatScreen() {
   useEffect(() => {
     if (messages.length > 0) setLoading(false);
   }, [messages]);
-
-  // Network connectivity monitor
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsOffline(!(state.isConnected ?? true));
-    });
-    return () => unsubscribe();
-  }, []);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -333,19 +323,8 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {/* Offline banner. The previous copy told the rider to retry manually,
-             on the belief that nothing was buffered — but BUG-243 added an
-             auto-draining queue to this very screen's hook, and its own toast
-             already promises "se enviará cuando vuelva la conexión". The banner
-             and the toast contradicted each other two lines apart. The queue is
-             real, so the banner now says so. */}
-        {isOffline && (
-          <View className="bg-red-500 px-4 py-2">
-            <Text variant="caption" color="inverse" className="text-center">
-              {t('chat.offline_banner', { defaultValue: 'Sin conexión. Tus mensajes se enviarán solos al reconectar.' })}
-            </Text>
-          </View>
-        )}
+        {/* No offline strip of its own: OfflineBanner already says it above every
+             screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
         {loading ? (

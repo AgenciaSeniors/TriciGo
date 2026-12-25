@@ -19,6 +19,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
+import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { TripActionBar } from '@/components/TripActionBar';
 import LoginScreen from '../../../app/(auth)/login';
@@ -68,6 +69,10 @@ vi.mock('@expo/vector-icons', async (original) => {
 });
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+vi.mock('@/hooks/useDriverPosition', () => ({
+  useDriverPosition: () => null,
+  useDriverPositionWithCache: () => ({ position: null, isCached: false, cachedAt: null, isStale: false }),
+}));
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
   PaymentLoadingOverlay: () => null,
@@ -468,5 +473,20 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     see.text(getByText('Capitolio'), elev1, '#FFFFFF');
     see.text(label('ride.estimated_fare'), elev1, '#FFFFFF');
     see.text(getByText('María'), elev2, colors.neutral[50]);
+  });
+
+  // The note that #2074 put over the map, in place of the curtain.
+  it('on the trip: the note while the position of the driver is missing', async () => {
+    useRideStore.getState().setActiveRide({
+      id: RIDE_ID, customer_id: id, driver_id: DRIVER_ID, service_type: 'moto_standard', status: 'accepted',
+      payment_method: 'cash', ride_mode: 'passenger', scheduled_at: null, created_at: new Date().toISOString(),
+      pickup_location: { latitude: 23.1352, longitude: -82.3597 }, pickup_address: 'Capitolio',
+      dropoff_location: { latitude: 23.1428, longitude: -82.3829 }, dropoff_address: 'Hotel Nacional',
+      estimated_fare_cup: 1544, estimated_distance_m: 3000, estimated_duration_s: 600,
+    } as never);
+    useRideStore.getState().setFlowStep('active');
+    await renderScreen(RideActiveView);
+    const note = await waitFor(() => getByText(tr('errors.waiting_driver_location', { ns: 'common' })));
+    (await painted()).text(note, elev1, '#FFFFFF');
   });
 });
