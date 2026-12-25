@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TG-8 · El mapa del pasajero</title>
+<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.20.0/mapbox-gl.css">
+<style>
+:root{--ink:#111;--soft:#525252;--line:#dcdcd8;--paper:#f9f9f7}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
+header{background:#111;color:#fff;padding:28px 20px}
+header h1{margin:0;font-size:26px;line-height:1.2}
+header p{margin:8px 0 0;max-width:68ch;color:#d4d4d4}
+main{max-width:1180px;margin:0 auto;padding:8px 20px 64px}
+h2{margin:40px 0 4px;font-size:21px}
+h3{margin:28px 0 4px;font-size:17px}
+p{max-width:72ch;margin:4px 0 12px;color:var(--soft)}
+.choice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.choice span{width:76px;font-size:14px;font-weight:600}
+.choice button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:#fff;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.choice button[aria-pressed=true]{background:#111;border-color:#111;color:#fff}
+.choice button:focus-visible{outline:3px solid #ff4d00;outline-offset:2px}
+.phone{position:relative;width:360px;max-width:100%;margin-top:16px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.sos{position:absolute;border-radius:50%;background:#dc2626;color:#fff;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+figure{margin:0 0 28px}
+figure img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <h1>El mapa del pasajero</h1>
+  <p>TG-8. Las pantallas son las de la app, con el mismo viaje por calles reales: del Capitolio al Hotel Nacional. Lo único que cambia entre «antes» y «después» es el código.</p>
+</header>
+<main>
+  <h2>Muévelo tú</h2>
+  <p>Es el mapa de la app dibujado en el navegador. Se puede acercar, arrastrar e inclinar: el vehículo mide lo mismo siempre.</p>
+  <div id="live"></div>
+
+  <h2>Antes y después</h2>
+  <p>Cada imagen muestra el mismo momento con los mismos datos, en claro y en oscuro.</p>
+  <h3>Pedir</h3>
+  <p>La ruta naranja con borde, los mismos pines que en el resto del viaje y los vehículos cercanos a 28 puntos. Los dos pines caben entre las direcciones y la hoja, y el aviso de cómo moverlos ya no queda detrás de la tarjeta. En oscuro, la tarjeta de direcciones y sus botones también son oscuros.</p>
+  <figure><img loading="lazy" src="captures/ask.webp" alt="Pedir: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Pedir con paradas</h3>
+  <p>En un teléfono de 360 × 800. Cada parada alarga la tarjeta de direcciones, así que la hoja de los vehículos cede ese espacio: la recogida y el destino se ven enteros con 0, 1, 2 y 3 paradas.</p>
+  <figure><img loading="lazy" src="captures/ask-stops.webp" alt="Pedir con una y con tres paradas, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Elegir el punto</h3>
+  <p>La punta del pin cae justo en el punto que se manda. Antes quedaba entre 6 y 12 metros al sur. El botón es el naranja de la marca con texto negro.</p>
+  <figure><img loading="lazy" src="captures/pick.webp" alt="Elegir el punto: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Buscando conductor</h3>
+  <p>El mapa muestra las calles de la recogida y los vehículos más cercanos. Antes mostraba el viaje entero, tan lejos que no se veía ninguno.</p>
+  <figure><img loading="lazy" src="captures/search.webp" alt="Buscando conductor: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Aceptado</h3>
+  <p>El camino del conductor va punteado sobre un borde continuo y el del viaje va lleno.</p>
+  <figure><img loading="lazy" src="captures/accepted.webp" alt="Aceptado: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>En camino</h3>
+  <p>La recogida, el vehículo y sus minutos siempre a la vista. Antes la recogida quedaba fuera del mapa.</p>
+  <figure><img loading="lazy" src="captures/way.webp" alt="En camino: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Llegó</h3>
+  <p>Se ven el vehículo y la recogida. Antes el pin tapaba al vehículo y de la tarjeta de llegada solo se veía la última línea.</p>
+  <figure><img loading="lazy" src="captures/arrived.webp" alt="Llegó: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>En viaje</h3>
+  <p>El vehículo, lo que falta y el destino. Antes no se veía el destino.</p>
+  <figure><img loading="lazy" src="captures/trip.webp" alt="En viaje: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>En el destino</h3>
+  <p>De cerca, con el vehículo junto al pin.</p>
+  <figure><img loading="lazy" src="captures/destination.webp" alt="En el destino: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+  <h3>Terminado</h3>
+  <p>El recorrido hecho, en los colores de la marca. Las direcciones llevan el color de su pin.</p>
+  <figure><img loading="lazy" src="captures/detail.webp" alt="Terminado: antes y después, en claro y en oscuro" width="2020" height="1143"></figure>
+</main>
+<script>globalThis.__env = {};</script>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.20.0/mapbox-gl.js"></script>
+<script src="live.js"></script>
+</body>
+</html>

@@ -58,6 +58,7 @@
     "./motion/openingTimeline": "./src/motion/openingTimeline.ts",
     "./motion/hopsTimeline": "./src/motion/hopsTimeline.ts",
     "./motion/openingCover": "./src/motion/openingCover.ts",
+    "./hooks/useReducedMotion": "./src/hooks/useReducedMotion.ts",
     "./hooks/useResponsive": "./src/hooks/useResponsive.ts",
     "./hooks/useSampledAnimatedValues": "./src/hooks/useSampledAnimatedValues.ts",
     "./StatCard": "./src/StatCard.tsx",
