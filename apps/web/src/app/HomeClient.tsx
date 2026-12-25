@@ -92,10 +92,10 @@ export default function HomeClient() {
             <div className="hero__visual">
               <div className="hero__phone-frame">
                 <Image
-                  src="/images/screenshots/02-home.png"
+                  src="/images/screenshots/app-home.webp"
                   alt="TriciGo - App de transporte. Pide triciclos, motos y autos."
-                  width={390}
-                  height={793}
+                  width={430}
+                  height={932}
                   priority
                 />
               </div>
