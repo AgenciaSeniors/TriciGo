@@ -21,7 +21,7 @@ import { PENDING_LOGIN_STORAGE_KEY } from '@tricigo/utils/authCallback';
 import { i18n } from '@tricigo/i18n';
 import { advance, flush, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { AUTH_REDIRECT_URL, handleAuthLink } from '@/lib/authLink';
+import { AUTH_REDIRECT_URL, handleAuthLink, markLoginStarted } from '@/lib/authLink';
 import LoginScreen from '../../../app/(auth)/login';
 
 const GOOGLE = 'Continuar con Google';
@@ -98,6 +98,9 @@ describe('rider login: Google and Apple in the browser', () => {
     await renderScreen(LoginScreen);
     await (await open(GOOGLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_description=The+user+denied` });
     expectFree();
+    // What Apple's page sends for its "Cancel".
+    await (await open(APPLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}?error=user_cancelled_authorize#error=user_cancelled_authorize` });
+    expectFree();
     expect(errorToasts()).toHaveLength(0);
 
     await (await open(GOOGLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_code=user_banned&error_description=User+is+banned` });
@@ -162,6 +165,22 @@ describe('rider login: Google and Apple in the browser', () => {
     await flush();
   });
 
+  it('an email link that comes after a dismissed try is not a button working', async () => {
+    let answer!: () => void;
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => {
+      answer = () => resolve(json({ code: 'bad_jwt', message: 'invalid JWT' }, { status: 403 }));
+    }));
+    await renderScreen(LoginScreen);
+    await (await open(GOOGLE)).close({ type: 'dismiss' } as BrowserResult);
+    // The email login, which leaves this screen mounted underneath.
+    await markLoginStarted('email_link', 'ana@example.invalid');
+    let outcome: Promise<unknown>;
+    await act(async () => { outcome = handleAuthLink(sessionLink()); });
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    expectFree();
+    await act(async () => { answer(); await outcome; });
+  });
+
   it('the working text follows the language', async () => {
     await renderScreen(LoginScreen);
     const browser = await open(GOOGLE);
@@ -190,6 +209,39 @@ describe('rider login: each try owns the buttons', () => {
     expect(isDisabled(button(APPLE_BUSY))).toBe(true);
     await browsers[1]!.close({ type: 'dismiss' } as BrowserResult);
     expectFree();
+  });
+
+  it('more than 30 s on the provider\'s page: a failure is still said', async () => {
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(45_000);
+    await browsers[0]!.close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_code=user_banned` });
+    expectFree();
+    expect(errorToasts()).toHaveLength(1);
+  });
+
+  it.each([
+    // On Android the link can arrive before the overdue 30 s run out.
+    { page: 29_000, by: 'the link listener' as const },
+    { page: 45_000, by: 'the link listener' as const },
+    { page: 45_000, by: 'the browser' as const },
+  ])('$page ms on the page and a slow session opened by $by: the button works until it is open', async ({ page, by }) => {
+    let answer!: () => void;
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => {
+      answer = () => resolve(json({ id: USER_ID, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() }));
+    }));
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(page);
+    if (by === 'the browser') await browsers[0]!.close({ type: 'success', url: sessionLink() });
+    else await act(async () => { void handleAuthLink(sessionLink()); });
+    await advance(20_000);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    expect(isDisabled(button(APPLE))).toBe(true);
+    await act(async () => { answer(); });
+    await advance(0);
+    expect(await signedInAs()).toBe(USER_ID);
+    expect(errorToasts()).toHaveLength(0);
   });
 
   it('a try nobody answers ends at 30 s, and what comes later from it does not touch the next one', async () => {
@@ -240,5 +292,24 @@ describe('rider login: the native Apple sheet (iPhone)', () => {
     expectFree();
     expect(errorToasts()).toHaveLength(1);
     expect(browsers).toHaveLength(0);
+  });
+
+  it('more than 30 s in the sheet: the exchange has the button, and its failure is said', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T15:00:00Z') });
+    let resolve!: (credential: unknown) => void;
+    let fail!: (err: Error) => void;
+    vi.mocked(AppleAuthentication.signInAsync).mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    vi.spyOn(authService, 'signInWithAppleIdToken').mockImplementation(() => new Promise((_, r) => { fail = r; }) as never);
+    await renderScreen(LoginScreen);
+    await advance(0);
+    await press(button(APPLE));
+    await advance(45_000);
+    await act(async () => { resolve({ identityToken: 'screen-test', fullName: null }); });
+    await advance(20_000);
+    expect(isDisabled(button(APPLE_BUSY))).toBe(true);
+    expect(isDisabled(button(GOOGLE))).toBe(true);
+    await act(async () => { fail(new Error('boom')); });
+    expectFree();
+    expect(errorToasts()).toHaveLength(1);
   });
 });

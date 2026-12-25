@@ -31,10 +31,14 @@ export const AUTH_REDIRECT_URL = 'tricigo://auth/callback';
 
 /** A sign-in link being finished (setting the session can take seconds on a slow
  *  network), and how it ended. Two calls for one link count as one piece of work. */
-export type AuthLinkWork = { active: true } | { active: false; signedIn: boolean };
+export type AuthLinkWork =
+  /** `startedWith`: the login this phone started last, null when it started none. */
+  | { active: true; startedWith: PendingLoginKind | null }
+  | { active: false; signedIn: boolean };
 const workListeners = new Set<(work: AuthLinkWork) => void>();
 let openLinks = 0;
 let anySignedIn = false;
+let startedWith: PendingLoginKind | null = null;
 
 export function onAuthLinkWork(listener: (work: AuthLinkWork) => void): () => void {
   workListeners.add(listener);
@@ -46,6 +50,7 @@ export function onAuthLinkWork(listener: (work: AuthLinkWork) => void): () => vo
 /** Call right before sending the user to Google/Apple: their link is then
  *  taken without asking for the next few minutes. */
 export async function markLoginStarted(kind: PendingLoginKind, expectedEmail?: string | null): Promise<void> {
+  startedWith = kind;
   try {
     await AsyncStorage.setItem(PENDING_LOGIN_STORAGE_KEY, serializePendingLogin(kind, Date.now(), expectedEmail));
   } catch {
@@ -86,7 +91,7 @@ export async function handleAuthLink(url: string): Promise<AuthCallbackOutcome |
 
   if (openLinks++ === 0) {
     anySignedIn = false;
-    workListeners.forEach((listener) => listener({ active: true }));
+    workListeners.forEach((listener) => listener({ active: true, startedWith }));
   }
   try {
     const outcome = await finishAuthLink(tokens);

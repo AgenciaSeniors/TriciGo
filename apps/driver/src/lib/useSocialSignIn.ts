@@ -24,18 +24,23 @@ import { AUTH_REDIRECT_URL, handleAuthLink, markLoginStarted, onAuthLinkWork } f
 
 export type SocialProvider = 'google' | 'apple';
 
-/** The buttons never stay off for good: if nothing says how an attempt ended, it ends here. */
+/**
+ * The buttons never stay off for good: if nothing says how an attempt ended, it
+ * ends here. The time in the browser or the sheet does not count against what
+ * comes after it: a password and a second factor can take longer than this.
+ */
 export const SOCIAL_ATTEMPT_MAX_MS = 30_000;
 
 /** The person closed the browser or the Apple sheet, or refused on the provider's page. */
 function refusedByPerson(url: string): boolean {
-  // GoTrue passes on the provider's access_denied as it came. Its own refusals
-  // (a blocked account, sign-ups off) carry an error_code, and those are not a choice.
-  return /[?#&]error=access_denied(&|$)/.test(url) && !/[?#&]error_code=/.test(url);
+  // GoTrue passes on the provider's error as it came: access_denied from Google,
+  // user_cancelled_authorize from Apple's page. Its own refusals (a blocked
+  // account, sign-ups off) carry an error_code, and those are not a choice.
+  return /[?#&]error=(access_denied|user_cancelled_authorize)(&|$)/.test(url) && !/[?#&]error_code=/.test(url);
 }
 
 /** Google, and Apple where there is no native sheet. True when a session was opened. */
-async function signInWithBrowser(provider: SocialProvider): Promise<boolean> {
+async function signInWithBrowser(provider: SocialProvider, onReturn: () => void): Promise<boolean> {
   const redirectTo = Platform.OS === 'web' ? window.location.origin : AUTH_REDIRECT_URL;
   await markLoginStarted('oauth');
   const data = provider === 'google'
@@ -49,6 +54,7 @@ async function signInWithBrowser(provider: SocialProvider): Promise<boolean> {
   // closes on the redirect and does not show the raw Supabase URL.
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success') return false;
+  onReturn();
   // BUG-201: the redirect can come back here without the OS firing the link event.
   const outcome = await handleAuthLink(result.url);
   if (outcome === null && !refusedByPerson(result.url)) throw new Error('The sign-in came back without a session');
@@ -57,7 +63,7 @@ async function signInWithBrowser(provider: SocialProvider): Promise<boolean> {
 }
 
 /** iOS: the native Sign in with Apple sheet, whose identity token is exchanged for a session. */
-async function signInWithAppleSheet(): Promise<boolean> {
+async function signInWithAppleSheet(onReturn: () => void): Promise<boolean> {
   let credential: AppleAuthentication.AppleAuthenticationCredential;
   try {
     credential = await AppleAuthentication.signInAsync({
@@ -70,6 +76,7 @@ async function signInWithAppleSheet(): Promise<boolean> {
     if ((err as { code?: string } | null)?.code === 'ERR_REQUEST_CANCELED') return false;
     throw err;
   }
+  onReturn();
   if (!credential.identityToken) throw new Error('No Apple identity token');
   // Apple hands the name back ONLY on the first authorization and never inside
   // the identity token, so it is forwarded here or lost for good, and the app
@@ -107,22 +114,35 @@ export function useSocialSignIn(options: {
     setAttempt(null);
   }, []);
 
-  const begin = useCallback((provider: SocialProvider): number => {
-    const id = ++lastId.current;
+  /** The attempt has the buttons, for up to SOCIAL_ATTEMPT_MAX_MS from now. */
+  const hold = useCallback((id: number, provider: SocialProvider) => {
+    // A later attempt, or the login gone, already took them from it.
+    if (lastId.current !== id) return;
     owner.current = id;
-    lastProvider.current = provider;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => end(id), SOCIAL_ATTEMPT_MAX_MS);
     setAttempt({ id, provider });
-    return id;
   }, [end]);
+
+  const begin = useCallback((provider: SocialProvider): number => {
+    const id = ++lastId.current;
+    lastProvider.current = provider;
+    hold(id, provider);
+    return id;
+  }, [hold]);
 
   useEffect(() => {
     // A link that arrives with no attempt open belongs to the last one: its browser "closed" first.
     let linkAttempt: number | null = null;
     const stop = onAuthLinkWork((work) => {
       if (work.active) {
-        linkAttempt = owner.current === null && lastProvider.current ? begin(lastProvider.current) : null;
+        linkAttempt = null;
+        const provider = lastProvider.current;
+        // An email link, or a link this login did not start, is not a button's work.
+        if (!provider || work.startedWith !== 'oauth') return;
+        if (owner.current === null) linkAttempt = begin(provider);
+        // The browser is already back: the time in it is over.
+        else hold(owner.current, provider);
       } else if (linkAttempt !== null) {
         // Signed in: the buttons stay off until the app leaves the login.
         if (!work.signedIn) end(linkAttempt);
@@ -131,26 +151,29 @@ export function useSocialSignIn(options: {
     });
     return () => {
       stop();
+      // Whatever is still running no longer has a login to speak in.
+      lastId.current += 1;
       owner.current = null;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [begin, end]);
+  }, [begin, end, hold]);
 
   const start = useCallback(async (provider: SocialProvider) => {
     if (owner.current !== null) return;
     const id = begin(provider);
+    const onReturn = () => hold(id, provider);
     try {
       const signedIn = provider === 'apple' && latest.current.appleNative
-        ? await signInWithAppleSheet()
-        : await signInWithBrowser(provider);
+        ? await signInWithAppleSheet(onReturn)
+        : await signInWithBrowser(provider, onReturn);
       // Signed in: the buttons stay off until the app leaves the login.
       if (!signedIn) end(id);
     } catch (err) {
-      const mine = owner.current === id;
       end(id);
-      if (mine) latest.current.onFailed(err);
+      // Said however long it took, unless the person already tried again.
+      if (lastId.current === id) latest.current.onFailed(err);
     }
-  }, [begin, end]);
+  }, [begin, end, hold]);
 
   return { working: attempt?.provider ?? null, start };
 }
