@@ -686,6 +686,38 @@ describe('chat queue: what the phone cannot read does not leave the person witho
     stop();
   });
 
+  it('the time the app was suspended does not count: two single failures are not five minutes', async () => {
+    vi.useFakeTimers();
+    const d = device(item('A'), { ...item('B'), queuedAt: 2 });
+    const { getItem } = d.storage;
+    let broken = true;
+    d.storage.getItem = async (key) => { if (broken && key.endsWith(':A')) throw new Error('broken'); return getItem(key); };
+    const queue = queueOn(d);
+    void queue.drain();
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    void queue.drain();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sentKeys()).toEqual([]);
+    broken = false;
+    void queue.drain();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sentKeys()).toEqual(['A', 'B']);
+  });
+
+  it('a refused message whose entry the phone will not remove is removed later, not refused again after a restart', async () => {
+    vi.useFakeTimers();
+    const d = device(item('A'));
+    send.mockRejectedValue(new AppError('closed', 'CHAT_CLOSED'));
+    d.fail.removeItem = 3;
+    const stop = queueOn(d).start(ME);
+    await minutes(5);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(d.ids()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    stop();
+  });
+
   it('one this app wrote, or already sent, needs no reading and holds nothing', async () => {
     const d = device();
     const queue = queueOn(d);
@@ -792,6 +824,19 @@ describe('chat queue: another tab took the message (TG-471)', () => {
     expect(heard).toEqual(['pending A', 'rejected A']);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('one failed read when told of the removal: it looks again by itself', async () => {
+    vi.useFakeTimers();
+    const { d, one } = tabs(item('A'));
+    send.mockRejectedValue(new Error('offline'));
+    const heard = open(one);
+    stops.push(one.start(ME));
+    await vi.advanceTimersByTimeAsync(100);
+    d.fail.getItem = 1;
+    await tab2(d).remove('A');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heard).toEqual(['pending A', 'rejected A']);
   });
 
   it('taken one after the other while the server answers about the first: it hears about both', async () => {
@@ -970,6 +1015,19 @@ describe('chat queue: a deleted account', () => {
     queueOn(d);
     await forgetOnDevice(ME);
     expect(d.ids()).toEqual(['theirs']);
+  });
+
+  it('one that was being written at that moment does not stay', async () => {
+    const d = device();
+    const queue = queueOn(d);
+    const writing = deferred();
+    d.hold.setItem = writing.promise;
+    session.userId = null;
+    const queueing = queue.enqueue(item('mine'));
+    await forgetOnDevice(ME);
+    writing.resolve();
+    await queueing;
+    expect(d.ids()).toEqual([]);
   });
 
   it('a storage that never answers does not hold the person there', async () => {
