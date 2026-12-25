@@ -16,6 +16,11 @@ refuses 'N1 an unknown body' "$(edit "'WARNING'" "'NOTICE'")" 'has an unknown bo
 refuses 'N2 no function' 'DROP FUNCTION public.tg_recalc_fare_on_waypoint_change() CASCADE' 'is missing'
 refuses 'N3 the trigger is off' 'ALTER TABLE public.ride_waypoints DISABLE TRIGGER trg_recalc_fare_on_waypoint_change' 'not recalculated after every change'
 refuses 'N4 a client may call it' 'GRANT EXECUTE ON FUNCTION public.tg_recalc_fare_on_waypoint_change() TO authenticated' 'can be called by a client'
+# With no ACL of its own a function is open to PUBLIC. Dropping it takes the trigger along.
+refuses 'N5 it has the default permissions' "DO \$e\$ DECLARE f text := pg_get_functiondef('public.tg_recalc_fare_on_waypoint_change()'::regprocedure);
+  BEGIN DROP FUNCTION public.tg_recalc_fare_on_waypoint_change() CASCADE; EXECUTE f;
+  CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT OR UPDATE OR DELETE ON public.ride_waypoints
+    FOR EACH ROW EXECUTE FUNCTION public.tg_recalc_fare_on_waypoint_change(); END \$e\$" 'can be called by a client'
 
 # Pasted from Windows (CRLF), over a body saved with CRLF too: the same body, without them.
 TMP="$(mktemp -d)" || { echo "no temporary folder"; exit 2; }
@@ -23,5 +28,5 @@ trap 'rm -rf "$TMP"' EXIT
 db -c "$(edit 'chr(10)' 'chr(13) || chr(10)')" >/dev/null || { echo "could not save the body with CRLF"; exit 2; }
 [ "$(db -c "$MD5")" != "$want" ] || { echo "the body was not saved with CRLF"; exit 2; }
 sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
-db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || ko 'N5 a CRLF copy applies' "$(cat "$TMP/err")"
-[ "$(db -c "$MD5")" = "$want" ] || ko 'N5 a CRLF copy leaves the same body'
+db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || ko 'N6 a CRLF copy applies' "$(cat "$TMP/err")"
+[ "$(db -c "$MD5")" = "$want" ] || ko 'N6 a CRLF copy leaves the same body'

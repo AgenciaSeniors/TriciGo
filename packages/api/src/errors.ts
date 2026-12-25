@@ -74,9 +74,10 @@ export function isRideTooFarError(err: unknown): boolean {
 }
 
 /**
- * For an error of a ride or of a stop: the server says that the company does not pay it (its cap,
- * its budget, its balance, a rider who is no longer its employee; 00625, 00834). The message is the
- * server's Spanish sentence for the rider.
+ * For an error of saving a ride or a stop: the server says that the company does not pay it (its
+ * cap, its budget, its balance, a rider who is no longer its employee; 00625, 00834). The message
+ * is the server's Spanish sentence for the rider. createRide's own check before sending has other
+ * codes (corporatePreCheckRejection), and this is false for them.
  */
 export function isRideRefusedByCompany(err: unknown): err is AppError {
   return err instanceof AppError && err.code.startsWith('CORPORATE_');

@@ -19,7 +19,10 @@
 --
 --   In a booking (create_ride_with_stops, create_ride_with_delivery) the ride and its stops are one
 --   transaction, so nothing is created: createRide checks the cap and the budget with the stops
---   before, but not the balance.
+--   before, but not the balance nor what the company's rides under way already take of the budget.
+--
+--   The company is asked again whatever the stop costs: if it lowered its cap under what the ride
+--   already cost, or the rider left the company, a stop on the way is refused too.
 --
 -- UNCHANGED
 --   * Any other error of the recalc: a WARNING, and the stop is saved.
@@ -30,8 +33,8 @@
 --
 -- OLDER APPS
 --   Up to 1.8.1 the app shows its general "could not add the stop". When it books a ride with stops
---   it sends them in a second request and ignores its error, so if the company's balance covers the
---   ride and not the stops, the ride is requested without them and the rider is not told.
+--   it sends them in a second request and ignores its error, so if the company's balance or budget
+--   covers the ride and not the stops, the ride is requested without them and the rider is not told.
 --
 -- A later migration that redefines tg_recalc_fare_on_waypoint_change starts from this body and keeps
 -- the lines marked 00834. In any order with 00829, which changes _waypoint_pricing, and with 00840 and
@@ -98,9 +101,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
                   WHERE p.oid = 'public.tg_recalc_fare_on_waypoint_change()'::regprocedure
                     AND md5(p.prosrc) = '261c21e49a3d5ce5928c5fef7d6d22e5' AND p.prosecdef
-                    AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) x
-                                     WHERE x.privilege_type = 'EXECUTE'
-                                       AND x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole))) THEN
+                    AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
+                    AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) THEN
     RAISE EXCEPTION '00834 check: tg_recalc_fare_on_waypoint_change() does not have the rehearsed body, is not SECURITY DEFINER or can be called by a client';
   END IF;
   -- tgtype: 1 row, 2 before, 4 insert, 8 delete, 16 update.
