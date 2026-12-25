@@ -1406,6 +1406,8 @@
     "change": "Change",
     "change_label": "Change assistant",
     "talk_to": "Talk to {{name}}",
+    "voice_play": "Listen to {{name}}",
+    "voice_stop": "Stop the voice",
     "picture_label": "{{name}}, {{vehicle}}, {{place}}",
     "vehicle_pancho": "Tricycle",
     "vehicle_yani": "Motorcycle",

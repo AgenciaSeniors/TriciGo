@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View, type ImageStyle } from 'react-native';
 import type { AssistantCharacter } from '@tricigo/types';
+import { Text } from '@tricigo/ui/Text';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { BODY_RATIO, LOOKS, type CharacterLook } from './looks';
-import { SkyFade } from './parts';
+import { SkyFade, usePalette } from './parts';
+import { VOICE_TICK_MS, type Mouth } from './voices';
 
 export type StageMode = 'arrive' | 'talk' | 'idle' | 'think' | 'glad' | 'serious';
 
@@ -13,14 +15,17 @@ const MOUTHS = [0, 1, 0, 2, -1, 1, 2, 0, 1, -1, -1] as const;
 const ARRIVE_STEPS = 10;
 /** A tablet does not need a head of forty centimetres. */
 const MAX_WIDTH = 520;
+/** On a phone of 360 points: where the mouths end, and what two lines of words take at the end of the picture. */
+const MOUTH_END = 212;
+const WORDS_ROOM = 76;
 
-function useTicks(running: boolean): number {
+function useTicks(running: boolean, ms = TICK_MS): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => setTick((value) => value + 1), TICK_MS);
+    const id = setInterval(() => setTick((value) => value + 1), ms);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, ms]);
   return tick;
 }
 
@@ -28,10 +33,10 @@ const patch = ([left, top, width, height]: readonly [number, number, number, num
   position: 'absolute', left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%`, opacity: shown ? 1 : 0,
 });
 
-/** Mouths while they talk and a blink now and then. The only part that is drawn eight times a second. */
-function Face({ look, talking }: { look: CharacterLook; talking: boolean }) {
-  const tick = useTicks(true);
-  const mouth = talking ? MOUTHS[(tick * 7 + (tick >> 2) * 3) % MOUTHS.length] : -1;
+/** Mouths while they talk, the ones of the sound if there is one, and a blink now and then. The only part that is drawn all the time. */
+function Face({ look, talking, sound }: { look: CharacterLook; talking: boolean; sound?: () => Mouth }) {
+  const tick = useTicks(true, sound ? VOICE_TICK_MS : TICK_MS);
+  const mouth = sound ? sound() : talking ? MOUTHS[(tick * 7 + (tick >> 2) * 3) % MOUTHS.length] : -1;
   const blinking = tick % 29 < 2 && tick > 2;
   return (
     <>
@@ -71,18 +76,23 @@ function Arrival({ look, width, height, onArrived }: { look: CharacterLook; widt
  * The character in their city. All the poses stay mounted: a picture that is decoded when it is
  * needed leaves a hole for an instant. With "reduce motion" nothing moves; the pose still changes.
  */
-export function CharacterStage({ character, mode, height, label, onArrived }: {
+export function CharacterStage({ character, mode, height, label, voice, onArrived }: {
   character: AssistantCharacter;
   mode: StageMode;
   height: number;
   label: string;
+  /** What is being said aloud: the mouth of each instant, and the words for who does not hear them. */
+  voice?: { mouth: () => Mouth; text: string };
   onArrived?: () => void;
 }) {
+  const palette = usePalette();
   const width = Math.min(useWindowDimensions().width, MAX_WIDTH);
   const still = useReduceMotion();
   const look = LOOKS[character];
   // Nobody is drawn until the phone says whether it wants movement: whoever arrives was not there.
   const arriving = mode === 'arrive' && still !== true;
+  // On a short phone they stand a little higher, or the words would cover the mouth that says them.
+  const lift = Math.min(Math.max((MOUTH_END * width) / 360 - (height - WORDS_ROOM), 0), 16);
   const pose = mode === 'think' || mode === 'serious' ? mode : mode === 'glad' || mode === 'arrive' ? 'glad' : 'talk';
 
   const arrived = useRef(onArrived);
@@ -98,15 +108,20 @@ export function CharacterStage({ character, mode, height, label, onArrived }: {
         {arriving ? (still === null ? null : (
           <Arrival look={look} width={width} height={height} onArrived={onArrived} />
         )) : (
-          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360, aspectRatio: BODY_RATIO }}>
+          <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360 - lift, aspectRatio: BODY_RATIO }}>
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}
-            {pose === 'talk' && still === false ? <Face look={look} talking={mode === 'talk'} /> : null}
+            {pose === 'talk' && still === false ? <Face look={look} talking={mode === 'talk'} sound={voice?.mouth} /> : null}
           </View>
         )}
       </View>
       <SkyFade />
+      {voice ? (
+        <View testID="assistant-voice-text" pointerEvents="none" style={[styles.words, { backgroundColor: palette.bg.paper }]}>
+          <Text variant="bodySmall" maxFontSizeMultiplier={1.3} style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 19, fontWeight: '600', textAlign: 'center' }}>{voice.text}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -114,4 +129,6 @@ export function CharacterStage({ character, mode, height, label, onArrived }: {
 const styles = StyleSheet.create({
   stage: { overflow: 'hidden', alignItems: 'center', backgroundColor: '#E9D5B7' },
   fill: { width: '100%', height: '100%' },
+  // Over the edge of the sheet that covers the end of the picture.
+  words: { position: 'absolute', bottom: 28, left: 14, right: 14, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5 },
 });
