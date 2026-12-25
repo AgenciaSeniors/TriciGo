@@ -64,7 +64,7 @@ describe('driverPaymentView — estimate', () => {
 
   it('a promo code: the rider pays less in cash and TriciGo covers the driver (00481)', () => {
     const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650 },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'promo-1' },
       0.15,
     )!;
     // Rider pays 1950; commission ROUND(1950 × 0.15) = 293; earnings 1657.
@@ -75,16 +75,24 @@ describe('driverPaymentView — estimate', () => {
 
   it('a partner-place discount is covered like a promo (00560)', () => {
     const v = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 300 },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 300, partner_discount_cup: 300 },
       0.15,
     )!;
     // Rider pays 2300, commission 345, earnings 1955; without the discount: 2600 − 390 = 2210.
     expect(v).toMatchObject({ fareCup: 2300, commissionCup: 345, subsidyCup: 255, netCup: 2210 });
   });
 
+  it('a discount with neither a code nor a place is not paid back (00560)', () => {
+    const v = driverPaymentView(
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650 },
+      0.15,
+    )!;
+    expect(v).toMatchObject({ fareCup: 1950, commissionCup: 293, subsidyCup: 0, netCup: 1657 });
+  });
+
   it('a discount that takes the whole fare still shows what stays', () => {
     const v = driverPaymentView(
-      { status: 'searching', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 2600 },
+      { status: 'searching', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 2600, promo_code_id: 'promo-1' },
       0.15,
     )!;
     expect(v).toMatchObject({ fareCup: 0, cashCup: 0, commissionCup: 0, subsidyCup: 2210, netCup: 2210 });
@@ -103,7 +111,7 @@ describe('driverPaymentView — estimate', () => {
     )!;
     expect(shared).toMatchObject({ fareCup: 2138, subsidyCup: 0, commissionCup: 321, netCup: 1817 });
     const both = driverPaymentView(
-      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 1112, shared_ride_discount_cup: 462 },
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 1112, shared_ride_discount_cup: 462, promo_code_id: 'promo-1' },
       0.15,
     )!;
     // Rider pays 1488, commission 223, earnings 1265; without the promo: 2138 − 321 = 1817.

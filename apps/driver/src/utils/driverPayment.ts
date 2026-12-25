@@ -65,6 +65,9 @@ export interface DriverPaymentInput {
   final_fare_cup?: number | null;
   discount_amount_cup?: number | null;
   shared_ride_discount_cup?: number | null;
+  /** With one of these two TriciGo pays the driver back the rest of the discount (00560). */
+  promo_code_id?: string | null;
+  partner_discount_cup?: number | null;
   /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
   corporate_account_id?: string | null;
   wallet_ratio?: number | null;

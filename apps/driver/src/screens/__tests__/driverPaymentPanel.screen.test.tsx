@@ -180,7 +180,7 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
     it("with a promo code: what TriciGo adds goes with the figures, or they would not add up", async () => {
       await show(
         phone,
-        { status: 'arrived_at_destination', discount_amount_cup: 650 },
+        { status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'a1000000-0000-0000-0000-000000000001' },
         { money: HEIGHTS[phone.w].promo },
       );
       await expectInView();
@@ -208,7 +208,7 @@ describe('the money line on the trip panel (TG-109)', { timeout: 30_000 }, () =>
     const phone: Phone = { w: 320, h: 480, bottom: 48 };
     await show(
       phone,
-      { status: 'arrived_at_destination', discount_amount_cup: 650 },
+      { status: 'arrived_at_destination', discount_amount_cup: 650, promo_code_id: 'a1000000-0000-0000-0000-000000000001' },
       { money: HEIGHTS[320].promo, step: HEIGHTS[320].stepOffline },
     );
     const money = () => byId('trip-money-pinned')?.textContent;

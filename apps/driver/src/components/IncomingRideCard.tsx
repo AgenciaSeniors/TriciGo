@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { driverRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -66,6 +66,7 @@ import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
+import { driverPaymentView } from '@/utils/driverPayment';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -229,7 +230,7 @@ function IncomingRideCardInner({
   // TG-109: the ride the money figures read. TG-36: what the passenger pays has the discount taken
   // off, and what stays counts the part of it the platform pays back (driverExpectedFare).
   const paymentRide = useMemo(() => ({ ...ride, estimated_fare_cup: quotedCup }), [ride, quotedCup]);
-  const { keepsCup: netEarnings, coveredCup } = useMemo(
+  const { fareCup, keepsCup: netEarnings, coveredCup } = useMemo(
     () => driverExpectedFare(paymentRide, commissionRate),
     [paymentRide, commissionRate],
   );
@@ -511,7 +512,15 @@ function IncomingRideCardInner({
              the commission, with the names every trip screen uses ("Cobras en efectivo", "Comisión",
              "Te quedan"). The headline used to be the fare alone ("TARIFA TOTAL"), which on a cash
              ride never said what the driver keeps. Surge and raise pills sit under it. */}
-        <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" part="figures" />
+        {driverPaymentView(paymentRide, commissionRate) ? (
+          <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" part="figures" />
+        ) : (
+          // A way to pay the three figures do not cover: the fare, never an offer with no amount.
+          <View testID="offer-fare" accessible accessibilityLabel={`${t('trip.total_fare')}: ${driverRideAmount(ride, fareCup)}`} style={{ marginBottom: 12 }}>
+            <RNText style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.secondary, marginBottom: 4 }}>{t('trip.total_fare')}</RNText>
+            <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>{driverRideAmount(ride, fareCup)}</RNText>
+          </View>
+        )}
         {(surgePercent > 0 || (ride.fare_raise_cup ?? 0) > 0) && (
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
             {surgePercent > 0 && (
@@ -546,7 +555,7 @@ function IncomingRideCardInner({
                   color: midnightEmber.accent[800],
                   fontWeight: '700',
                 }}>
-                  {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+                  {t('home.offer_raised_label', { amount: driverRideAmount(ride, ride.fare_raise_cup ?? 0) })}
                 </RNText>
               </View>
             )}
@@ -555,7 +564,7 @@ function IncomingRideCardInner({
 
         {coveredCup > 0 && (
           <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: formatCUP(coveredCup) })}
+            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, coveredCup) })}
           </RNText>
         )}
 

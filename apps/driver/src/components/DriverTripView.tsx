@@ -1502,7 +1502,7 @@ export function DriverTripView() {
                   waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} paymentMethod={activeTrip.payment_method} />
                 </View>
               ) : null}
             </>

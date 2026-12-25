@@ -155,7 +155,7 @@ describe('the money on the trip screen', () => {
   });
 
   it('a promo code: less cash, the same that stays, and on the way already what TriciGo adds', async () => {
-    await showTrip({ status: 'in_progress', discount_amount_cup: 650 });
+    await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'a1000000-0000-0000-0000-000000000001' });
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
     expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));

@@ -154,5 +154,8 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     ).toMatch(/300 TriciCoin$/));
     expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
     expect(screenText()).not.toMatch(OLD_NAMES);
+    // A ride has one currency (TG-102): "(= 300 TriciCoin)" is only for a ride in CUP.
+    expect(screenText()).not.toContain('(= ');
+    expect(screenText()).toContain('1 CUP = 1 TriciCoin');
   }, 30000);
 });

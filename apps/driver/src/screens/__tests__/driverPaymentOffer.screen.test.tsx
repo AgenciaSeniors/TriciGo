@@ -76,7 +76,7 @@ describe('the offer card money', () => {
   });
 
   it('a promo code: less cash to collect, the same that stays (TriciGo pays for it)', async () => {
-    await showOffer(offer({ discount_amount_cup: 650 }));
+    await showOffer(offer({ discount_amount_cup: 650, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }));
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);
     expect(cell('commission')).toContain(`~${formatCUP(293)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
@@ -86,13 +86,13 @@ describe('the offer card money', () => {
   });
 
   it('a partner-place discount: TriciGo pays for it too (00560)', async () => {
-    await showOffer(offer({ discount_amount_cup: 300 }));
+    await showOffer(offer({ discount_amount_cup: 300, partner_discount_cup: 300 }));
     expect(cell('cash')).toContain(`~${formatCUP(2300)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
   });
 
   it('a discount that takes the whole fare: still says what stays, and its 0 is an estimate', async () => {
-    await showOffer(offer({ discount_amount_cup: 2600 }));
+    await showOffer(offer({ discount_amount_cup: 2600, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }));
     // The wait charged at the close turns into cash and commission even here.
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
     expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(0)}`);

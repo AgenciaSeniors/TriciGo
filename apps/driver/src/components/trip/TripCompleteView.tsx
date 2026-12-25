@@ -26,7 +26,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
-  driverFare, driverFareRows, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic, TRICICOIN_NAME,
+  driverFare, driverFareRows, driverRideUnit, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
@@ -184,7 +184,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   // out here: the general rate gave a wrong commission on a company ride. The answer that closed the
   // ride already had the commission (TG-109), so on a ride with no discount to cover nothing waits.
   // A company ride goes to the driver's TriciCoin balance too: the unit of the figures above.
-  const unit = isTrc || paidByCompany ? TRICICOIN_NAME : undefined;
+  const unit = driverRideUnit(activeTrip);
   const discounted = (activeTrip.discount_amount_cup ?? 0) > (activeTrip.shared_ride_discount_cup ?? 0);
   const money = {
     commissionCup: readMoney?.commissionCup ?? activeTrip.commission_amount ?? null,
@@ -369,7 +369,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               key={row.word}
               label={t(`trip.${row.word}`, row.vars)}
               // The commission in TriciCoin too: that is the balance it comes off (1 TriciCoin = 1 CUP).
-              amount={row.word.startsWith('platform_commission') && !unit
+              amount={row.word.startsWith('platform_commission') && unit === 'CUP'
                 ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
                 : row.amount}
             />
