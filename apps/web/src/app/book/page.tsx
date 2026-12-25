@@ -1538,7 +1538,7 @@ export default function BookPage() {
         </p>
       )}
       {noRoomText && (
-        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--ride-canceled-text)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {noRoomText}
         </p>
       )}
@@ -1943,6 +1943,9 @@ export default function BookPage() {
                       style={{
                         opacity: motoLocked ? 0.55 : 1,
                         display: 'flex',
+                        // With large text the price goes under the name, whole.
+                        flexWrap: motoLocked ? 'nowrap' : 'wrap',
+                        gap: '0.25rem 0.5rem',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         padding: '0.85rem 1rem',
@@ -1968,7 +1971,7 @@ export default function BookPage() {
                             {isMensajeria
                               ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
                               : !fitsPassengers(svc.slug, passengerCount) && serviceType !== 'mensajeria'
-                              ? <span style={{ color: 'var(--error)', fontWeight: 600 }}>{t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })}</span>
+                              ? <span style={{ color: 'var(--ride-canceled-text)', fontWeight: 600 }}>{t('rider:ride.no_room_cta', { defaultValue: 'No caben todos' })}</span>
                               : t(svc.descKey, { defaultValue: svc.defaultDesc })}
                             {pickupEta != null && (
                               <span style={{ color: '#16a34a', fontWeight: 600, marginLeft: 6 }}>
@@ -1978,7 +1981,7 @@ export default function BookPage() {
                           </div>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <div style={{ textAlign: 'right', marginLeft: 'auto', minWidth: 0, overflowWrap: 'anywhere' }}>
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
