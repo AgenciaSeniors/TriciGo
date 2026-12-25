@@ -57,6 +57,16 @@ vi.mock('react-native-safe-area-context', async (original) => ({
   ...await original<object>(), SafeAreaView: (await import('react-native')).View,
 }));
 
+// The shared stub leaves out the color of an icon.
+vi.mock('@expo/vector-icons', async (original) => {
+  const { createElement } = await import('react');
+  return {
+    ...await original<object>(),
+    Ionicons: ({ name, color }: { name: string; color?: string }) =>
+      createElement('span', { 'data-icon': `Ionicons:${name}`, 'aria-hidden': true, style: { color } }),
+  };
+});
+
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
@@ -190,6 +200,13 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
         const bg = behind(el);
         const ink = textColor(el, nw, mode)!.color;
         expect(contrast(over(ink, bg), bg), el.textContent ?? '').toBeGreaterThanOrEqual(4.5);
+      },
+      /** An icon, which needs 3:1 on what is behind it. */
+      mark(el: Element) {
+        const bg = behind(el);
+        const ink = paints(el, 'color', nw, mode);
+        expect(ink, `${el.getAttribute('data-icon')} has a color`).not.toBeNull();
+        expect(contrast(over(ink!.color, bg), bg), el.getAttribute('data-icon') ?? '').toBeGreaterThanOrEqual(3);
       },
       border: (el: Element, inDark: string, inLight: string) =>
         expect(paints(el, 'borderColor', nw, mode)?.color).toEqual(parseColor(dark ? inDark : inLight)),
@@ -328,6 +345,28 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
       expect(lines).toHaveLength(2);
       for (const line of lines) see.text(line, on ? elev2 : elev1, on ? colors.primary[50] : '#FFFFFF');
     }
+    // An icon needs 3:1. Those of the rows were #525252 on the navy card, 2.3:1, and in light an option
+    // that is not chosen had its icon at 2.5:1 and its empty ring at 1.5:1.
+    const icons = Array.from(document.querySelectorAll('[data-icon]'));
+    expect(icons.length).toBeGreaterThanOrEqual(5 + 4 + 2 * needs.length);
+    for (const icon of icons) see.mark(icon);
+  });
+
+  // On 360 points each third had 88 and «Da igual», once chosen, needs 91 for its two icons and its
+  // name. The buttons take the width of what they hold, and go down a line when they do not fit.
+  it('preferences: the three temperatures are as wide as what they say', async () => {
+    backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{
+      id: 'cp1', user_id: id, ride_preferences: { temperature: 'no_preference' },
+    }]));
+    await renderScreen(RidePreferencesScreen);
+    const chosen = await waitFor(() => getButton('Da igual'));
+    expect(chosen.querySelectorAll('[data-icon]')).toHaveLength(2);
+    for (const option of [getButton('Fresco'), getButton('Cálido'), chosen]) {
+      const { flexGrow, flexBasis } = getComputedStyle(option);
+      expect({ flexGrow, flexBasis }, option.textContent ?? '').toEqual({ flexGrow: '1', flexBasis: 'auto' });
+      expect(option.getAttribute('data-nw')).not.toMatch(/(?:^|\s)flex-1(?:\s|$)/);
+    }
+    expect(getComputedStyle(chosen.parentElement!).flexWrap).toBe('wrap');
   });
 
   it('dispute: the reasons, the description and the photo', async () => {

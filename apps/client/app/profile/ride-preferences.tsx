@@ -37,6 +37,9 @@ const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; icon: string }[]
 export default function RidePreferencesScreen() {
   const { t } = useTranslation('common');
   const isDark = useColorScheme() === 'dark';
+  // Icons read at 3:1 or more on their card in both themes (TG-101).
+  const rowIcon = isDark ? cubanDark.ink.secondary : colors.neutral[600];
+  const optionIcon = isDark ? colors.neutral[400] : colors.neutral[500];
   const userId = useAuthStore((s) => s.user?.id);
   const setRidePreferences = useRideStore((s) => s.setRidePreferences);
 
@@ -178,7 +181,7 @@ export default function RidePreferencesScreen() {
         <Card>
           <View className="flex-row items-center justify-between py-1">
             <View className="flex-row items-center gap-3 flex-1">
-              <Ionicons name="volume-mute-outline" size={22} color={colors.neutral[600]} />
+              <Ionicons name="volume-mute-outline" size={22} color={rowIcon} />
               <View className="flex-1">
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.quiet_mode')}
@@ -200,12 +203,13 @@ export default function RidePreferencesScreen() {
         <Card>
           <View className="gap-3">
             <View className="flex-row items-center gap-3">
-              <Ionicons name="thermometer-outline" size={22} color={colors.neutral[600]} />
+              <Ionicons name="thermometer-outline" size={22} color={rowIcon} />
               <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                 {t('preferences.temperature')}
               </Text>
             </View>
-            <View className="flex-row gap-2">
+            {/* Each as wide as what it holds: a third of 360 cut «Da igual» once chosen. */}
+            <View className="flex-row gap-2" style={{ flexWrap: 'wrap' }}>
               {TEMP_OPTIONS.map((opt) => {
                 const selected = (prefs.temperature ?? 'no_preference') === opt.value;
                 return (
@@ -218,11 +222,12 @@ export default function RidePreferencesScreen() {
                   aria-selected={selected}
                     // Dark: the card's own navy with a border, and one step lighter once chosen.
                     style={{
+                      flexGrow: 1,
                       borderWidth: selected ? 2 : 1,
                       borderColor: selected ? colors.primary[500] : isDark ? cubanDark.border : colors.neutral[200],
                       backgroundColor: selected ? isDark ? cubanDark.bg.elev2 : colors.primary[50] : isDark ? cubanDark.bg.elev1 : colors.brand.white,
                     }}
-                    className={`flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-xl border ${
+                    className={`flex-row items-center justify-center gap-1.5 px-1 py-2.5 rounded-xl border ${
                       selected
                         ? 'bg-primary-50 border-primary-500'
                         : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
@@ -231,7 +236,7 @@ export default function RidePreferencesScreen() {
                     <Ionicons
                       name={opt.icon as keyof typeof Ionicons.glyphMap}
                       size={16}
-                      color={selected ? colors.primary[500] : colors.neutral[400]}
+                      color={selected ? colors.primary[500] : optionIcon}
                     />
                     <Text
                       className={`text-sm font-medium ${
@@ -252,7 +257,7 @@ export default function RidePreferencesScreen() {
         <Card>
           <View className="flex-row items-center justify-between py-1">
             <View className="flex-row items-center gap-3 flex-1">
-              <Ionicons name="chatbubbles-outline" size={22} color={colors.neutral[600]} />
+              <Ionicons name="chatbubbles-outline" size={22} color={rowIcon} />
               <View className="flex-1">
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.conversation_ok')}
@@ -274,7 +279,7 @@ export default function RidePreferencesScreen() {
         <Card>
           <View className="flex-row items-center justify-between py-1">
             <View className="flex-row items-center gap-3 flex-1">
-              <Ionicons name="briefcase-outline" size={22} color={colors.neutral[600]} />
+              <Ionicons name="briefcase-outline" size={22} color={rowIcon} />
               <View className="flex-1">
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.luggage_trunk')}
@@ -296,7 +301,7 @@ export default function RidePreferencesScreen() {
         <Card>
           <View className="gap-3">
             <View className="flex-row items-center gap-3">
-              <Ionicons name="accessibility-outline" size={22} color={colors.neutral[600]} />
+              <Ionicons name="accessibility-outline" size={22} color={rowIcon} />
               <View className="flex-1">
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.accessibility_title')}
@@ -330,7 +335,7 @@ export default function RidePreferencesScreen() {
                   <Ionicons
                     name={opt.icon as keyof typeof Ionicons.glyphMap}
                     size={20}
-                    color={selected ? colors.primary[500] : colors.neutral[400]}
+                    color={selected ? colors.primary[500] : optionIcon}
                   />
                   <View className="flex-1">
                     <Text
@@ -347,7 +352,7 @@ export default function RidePreferencesScreen() {
                   <Ionicons
                     name={selected ? 'checkmark-circle' : 'ellipse-outline'}
                     size={22}
-                    color={selected ? colors.primary[500] : colors.neutral[300]}
+                    color={selected ? colors.primary[500] : optionIcon}
                   />
                 </Pressable>
               );
