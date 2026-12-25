@@ -18,6 +18,8 @@
 // - A tile pack that cannot be fetched is not an error, whatever the cause. The
 //   load goes on and ends "complete", short of some, with no word of why. That is
 //   what a download without signal looks like, so the phone is asked for the signal.
+// - A phone without room (12 MB) does end the load, with the words of a canceled one.
+//   The only thing done here that cancels a load is to delete its pack.
 // - "complete" is `completed === required` of the tiles: an empty region says it
 //   too, and so does the last tile pack with the style still on its way. The
 //   library stops listening at every "complete", so it has to be told again.
@@ -168,6 +170,8 @@ const CLOSED_AFTER_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 /** NetInfo looks once a minute, for up to 15 s. Until then the app believes that there is signal. */
 const NOTICED_LATE_MS = 90_000;
+/** The load of a pack that was deleted ends in this time. */
+const ENDS_AFTER_DELETE_MS = 60_000;
 /** A failure is told to analytics when it stops looking like a bad moment of the line. */
 const REPORT_AT_ATTEMPT = 3;
 
@@ -217,6 +221,7 @@ function reasonOf(error: unknown): OfflineFailureReason {
   const text = textOf(error);
   if (text === NO_ANSWER) return 'stalled';
   const reason = offlineFailureReason(text);
+  if (reason === 'stopped') return 'no-space';
   return reason === 'canceled' ? 'other' : reason;
 }
 
@@ -270,6 +275,8 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   const reached = new Map<string, number>();
   /** When a failure that nobody explained counted against a half pack (`brokenAttempts`): it can still turn out to be the signal. */
   const unexplainedAt = new Map<string, number[]>();
+  /** When each pack was deleted, on the clock of `now`. */
+  const deletedAt = new Map<string, number>();
   /** Packs deleted because finishing them got nowhere. If that did not help, doing it again only costs more data. */
   const startedOver = new Set<string>();
   /** Styles that a map has drawn without signal. */
@@ -487,9 +494,16 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
 
   const onError: OnError = (_pack, error) => {
     logger.debug('[OfflineMap] the SDK said', { pack: error.name, message: error.message });
-    const reason = offlineFailureReason(error.message ?? '');
+    const words = offlineFailureReason(error.message ?? '');
     // The load this one took the place of (a resume does that).
-    if (reason === 'canceled') return;
+    if (words === 'canceled') return;
+    lookAtTheClock();
+    if (words === 'stopped' && now - (deletedAt.get(error.name) ?? -Infinity) < ENDS_AFTER_DELETE_MS) {
+      // The load of the pack that was deleted, and not of the new one with its name. It ends once.
+      deletedAt.delete(error.name);
+      return;
+    }
+    const reason = words === 'stopped' ? 'no-space' : words;
     const pack = find(error.name);
     if (download?.name === error.name) {
       downloadFailed(download, reason);
@@ -710,6 +724,7 @@ export function createOfflineMapSync(deps: OfflineMapDeps): OfflineMapSync {
   async function remove(name: string, why: string): Promise<void> {
     const pack = find(name)!;
     const facts = { theme: themeOf(pack.styleURL), why };
+    deletedAt.set(name, now);
     const gone = await answer(sdk!.deletePack(name))
       // Android answers the same when it could not delete it, so its store is asked.
       .then(() => handles.get(name) && answer(handles.get(name)!.status()).then(() => false, () => true))

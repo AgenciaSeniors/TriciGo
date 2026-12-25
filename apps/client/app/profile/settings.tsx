@@ -22,9 +22,10 @@ import {
   type ServerNotifPref,
 } from '@/hooks/useNotifications';
 import { useTranslation } from '@tricigo/i18n';
+import { deleteAccountWithApple } from '@/lib/appleDeletion';
 import { saveEmailConsent, selectProfileLanguage } from '@/lib/profilePreferences';
 import { i18n } from '@tricigo/i18n';
-import { notificationService, authService, customerService, isAccountDeletionRefusal } from '@tricigo/api';
+import { notificationService, customerService, isAccountDeletionRefusal } from '@tricigo/api';
 import { triggerHaptic, logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -461,7 +462,7 @@ export default function SettingsScreen() {
               />
             }
           />
-          {/* Marketing consent: only the campaign emails read it (TG-93) */}
+          {/* Marketing consent: only the marketing e-mails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
@@ -520,8 +521,7 @@ export default function SettingsScreen() {
                       // BUG-Store-Readiness-Client: hard-delete via edge function
                       // derives user_id from JWT — no userId param needed.
                       try {
-                        await authService.deleteAccount();
-                        reset();
+                        if (await deleteAccountWithApple()) reset();
                       } catch (err) {
                         // A refusal (ride in progress, open report, debt...) carries
                         // the server's Spanish text: show it instead of the generic one.
