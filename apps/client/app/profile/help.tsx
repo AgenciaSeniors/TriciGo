@@ -16,7 +16,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
-import { rideService, supportService, useSupportPhones } from '@tricigo/api';
+import { onQueuedWorkSent, rideService, sendTicketOrQueue, supportService, useSupportPhones } from '@tricigo/api';
 import { logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, stripAccents, primarySupportPhone, supportWhatsAppUrl, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
@@ -113,6 +113,9 @@ export default function HelpScreen() {
   const [recentRides, setRecentRides] = useState<Ride[]>([]);
   const [rideId, setRideId] = useState<string | null>(null);
 
+  // Only a first read that fails is told, in the place of the list (TG-329). Later, without a
+  // connection, the tickets already read stay: covered by "Error", one just written looked lost (TG-334).
+  const readFor = useRef<string | null>(null);
   // Only the newest read writes the screen: one that ends later, with rows or
   // with a failure, is from before (TG-390).
   const latestRead = useRef(0);
@@ -123,10 +126,13 @@ export default function HelpScreen() {
     try {
       const data = await supportService.getUserTickets(userId);
       if (read !== latestRead.current) return;
+      readFor.current = userId;
       setTickets(data);
       setError(null);
     } catch (err) {
-      if (read === latestRead.current) setError(readErrorKey(err, 'rider.help_tickets'));
+      if (read !== latestRead.current) return;
+      const cause = readErrorKey(err, 'rider.help_tickets');
+      if (readFor.current !== userId) setError(cause);
     } finally {
       if (read === latestRead.current) setLoadingTickets(false);
     }
@@ -135,6 +141,8 @@ export default function HelpScreen() {
   // Again on every return to the screen and to the app: support changes a ticket's status from
   // the panel, and a list loaded once kept saying "Abierto" (TG-94).
   useRefreshOnFocus(fetchTickets);
+  // One that waited for a connection shows up when it goes out.
+  useEffect(() => onQueuedWorkSent('support.createTicket', fetchTickets), [fetchTickets]);
 
   useEffect(() => {
     if (!sheetVisible || !userId) return;
@@ -198,7 +206,7 @@ export default function HelpScreen() {
     }
     setSubmitting(true);
     try {
-      await supportService.createTicket({
+      const delivery = await sendTicketOrQueue({
         user_id: userId,
         ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
@@ -206,9 +214,11 @@ export default function HelpScreen() {
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      Toast.show({ type: 'success', text1: t('profile.help_ticket_created') });
+      Toast.show(delivery === 'sent'
+        ? { type: 'success', text1: t('profile.help_ticket_created') }
+        : { type: 'info', text1: t('offline_banner.ticket_queued'), text2: t('offline_banner.queued_note') });
       triggerHaptic('success');
-      fetchTickets();
+      if (delivery === 'sent') fetchTickets();
     } catch (err) {
       logger.warn('[Help] Failed to create ticket', { error: String(err) });
       Toast.show({ type: 'error', text1: t('profile.help_ticket_error') });
@@ -241,18 +251,6 @@ export default function HelpScreen() {
       </Pressable>
     );
   };
-
-  // TG-329: a failed first read keeps the screen and its header, so Back stays.
-  if (error) {
-    return (
-      <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
-          <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
-        </View>
-      </Screen>
-    );
-  }
 
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -398,6 +396,9 @@ export default function HelpScreen() {
                 <SkeletonListItem />
                 <SkeletonListItem />
               </View>
+            ) : error ? (
+              // The rest of Help stays: a ticket can be written without a connection.
+              <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchTickets(); }} />
             ) : (
               <EmptyState
                 icon="chatbubble-ellipses-outline"

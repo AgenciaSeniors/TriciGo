@@ -1343,7 +1343,17 @@
     "queued_minutes_ago_other": "há {{count}} min",
     "queued_hours_ago_one": "há {{count}} h",
     "queued_hours_ago_many": "há {{count}} h",
-    "queued_hours_ago_other": "há {{count}} h"
+    "queued_hours_ago_other": "há {{count}} h",
+    "ticket_queued": "Ticket salvo",
+    "review_queued": "Avaliação salva",
+    "review_already": "Você já avaliou esta viagem",
+    "queued_note": "O envio será feito quando a conexão voltar",
+    "unsent_ticket": "Não conseguimos enviar seu ticket de suporte",
+    "unsent_review": "Não conseguimos enviar sua avaliação da viagem",
+    "unsent_other": "Há algo que não conseguimos enviar",
+    "unsent_written": "Escrito em {{date}}",
+    "discard": "Descartar",
+    "discard_failed": "Não foi possível descartar. Tente de novo."
   },
   "checkout": {
     "cancel_title": "Cancelar o pagamento",
