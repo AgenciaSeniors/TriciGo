@@ -147,7 +147,7 @@ describe('page titles', () => {
 
 describe('search index', () => {
   const PRIVATE =
-    /^\/(account|app|auth|book|chat|complete-profile|driver-profile|gift|login|notifications|profile|promo|refer|resumen-diario|ride|rides|support\/\[|track|verify-phone|wallet)/;
+    /^\/(account|app|auth|book|chat|complete-profile|correos|driver-profile|gift|login|notifications|profile|promo|refer|resumen-diario|ride|rides|support\/\[|track|verify-phone|wallet)/;
 
   it('session, code and tracking pages say noindex; the others do not', async () => {
     const wrong: string[] = [];

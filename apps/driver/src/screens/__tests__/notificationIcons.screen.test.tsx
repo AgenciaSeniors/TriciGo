@@ -7,7 +7,7 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanupScreens, getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { NOTIFICATION_TYPES } from '@tricigo/types';
@@ -47,15 +47,16 @@ const INBOX = TYPES.map((type, i) => ({
   created_at: new Date().toISOString(),
 }));
 
-/** The list draws ten rows at first: the types are read in pages it draws whole. */
+/** The list draws ten rows at first: the types are read in pages it draws whole, each in its own test. */
 const PAGE = 8;
+const PAGES = Array.from({ length: Math.ceil(INBOX.length / PAGE) }, (_, i) => INBOX.slice(i * PAGE, (i + 1) * PAGE));
 
 let backend: FakeSupabase;
 let inbox: typeof INBOX;
 
 beforeEach(async () => {
   scheme = 'light';
-  inbox = INBOX.slice(0, PAGE);
+  inbox = PAGES[0]!;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -65,47 +66,22 @@ beforeEach(async () => {
   await backend.signIn(DRIVER);
 });
 
-/**
- * jsdom goes over every rule of the page to work out one style (50 ms here, 300 ms on a busy
- * runner), and there is one box per type. Boxes with the same classes and inline style share it.
- */
-function boxStyles() {
-  const known = new Map<string, { color: string; shape: string }>();
-  return (box: HTMLElement) => {
-    const key = `${box.className}|${box.getAttribute('style')}`;
-    let style = known.get(key);
-    if (!style) {
-      const { backgroundColor, width, height, borderTopLeftRadius } = getComputedStyle(box);
-      style = { color: backgroundColor, shape: `${width} x ${height}, ${borderTopLeftRadius}` };
-      known.set(key, style);
-    }
-    return style;
-  };
-}
-
-async function rows() {
-  const drawn = [];
-  const styleOf = boxStyles();
-  for (let from = 0; from < INBOX.length; from += PAGE) {
-    inbox = INBOX.slice(from, from + PAGE);
-    useNotificationStore.getState().reset();
-    await renderScreen(NotificationsScreen);
-    await waitFor(() => getButton(`${inbox[0]!.title}: Texto`));
-    for (const { type, title } of inbox) {
-      const icon = getButton(`${title}: Texto`).querySelector<HTMLElement>('[data-icon]')!;
-      const box = styleOf(icon.parentElement!);
-      drawn.push({
-        type,
-        drawing: icon.dataset.icon!,
-        size: icon.dataset.size,
-        color: toHex(icon.style.color),
-        box: box.color,
-        shape: box.shape,
-      });
-    }
-    await cleanupScreens();
-  }
-  return drawn;
+async function rows(page: typeof INBOX) {
+  inbox = page;
+  await renderScreen(NotificationsScreen);
+  await waitFor(() => getButton(`${page[0]!.title}: Texto`));
+  return page.map(({ type, title }) => {
+    const icon = getButton(`${title}: Texto`).querySelector<HTMLElement>('[data-icon]')!;
+    const box = getComputedStyle(icon.parentElement!);
+    return {
+      type,
+      drawing: icon.dataset.icon!,
+      size: icon.dataset.size,
+      color: toHex(icon.style.color),
+      box: box.backgroundColor,
+      shape: `${box.width} x ${box.height}, ${box.borderTopLeftRadius}`,
+    };
+  });
 }
 
 /** What is behind the box: the page (`lightPrimary`), and the white card of an unread notice. */
@@ -121,18 +97,18 @@ describe.each(['light', 'dark'] as const)('the inbox icons with the phone in the
   const [color, box] = ['#ff4d00', 'rgb(255, 243, 237)'];
   beforeEach(() => { scheme = theme; });
 
-  it('every type is drawn in the brand orange on the same soft orange box', async () => {
-    const drawn = await rows();
-    expect(drawn.map((r) => [r.type, r.color, r.box, r.shape, r.size])).toEqual(
-      TYPES.map((type) => [type, color, box, '36px x 36px, 11px', '20']),
-    );
-  });
-
-  it('the icon has 3:1 or more on its box, on a read and on an unread row', async () => {
-    const low = (await rows()).flatMap((r) => ROWS.map((row) => [r.type, contrast(r.color, seen(r.box, row))] as const))
-      .filter(([, ratio]) => ratio < 3);
-    expect(low).toEqual([]);
-  });
+  it.each(PAGES.map((page) => [page.map((n) => n.type).join(', '), page] as const))(
+    'the brand orange on the same soft orange box, with 3:1 or more on a read and on an unread row: %s',
+    async (_types, page) => {
+      const drawn = await rows(page);
+      expect(drawn.map((r) => [r.type, r.color, r.box, r.shape, r.size])).toEqual(
+        page.map(({ type }) => [type, color, box, '36px x 36px, 11px', '20']),
+      );
+      const low = drawn.flatMap((r) => ROWS.map((row) => [r.type, contrast(r.color, seen(r.box, row))] as const))
+        .filter(([, ratio]) => ratio < 3);
+      expect(low).toEqual([]);
+    },
+  );
 });
 
 describe('without the colour', () => {
