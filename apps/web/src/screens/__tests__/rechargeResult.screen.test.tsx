@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -377,6 +377,7 @@ describe('/recargar', () => {
     expect(screenText()).toContain('Total a pagar$26.27');
     await typeAndLeave(getField('Tu nombre'), 'Ana');
     await typeAndLeave(getField('Tu email (para el comprobante)'), 'ana@example.com');
+    await selectOption(document.querySelector<HTMLSelectElement>('#rec-country')!, 'ES');
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(backend.calls('create-netopia-recharge-intent')).toHaveLength(1));
     expect(backend.calls('create-netopia-recharge-intent')[0]!.body).toMatchObject({ amount_usd: 25.5 });

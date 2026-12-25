@@ -8,6 +8,8 @@ import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
@@ -20,6 +22,7 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { paymentService } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
@@ -65,6 +68,10 @@ export default function RechargeScreen() {
   // set `amount` but the input showed `customAmount`, leaving it blank).
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // TG-491: starts with the country of the account's phone; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, user?.phone);
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
   // Full-screen "redirecting to secure payment" overlay for the gap between
   // tapping Pay and the payment surface appearing (createRechargeIntent + proxy
   // prewarm) — so the form never just freezes. Hidden via present()'s onOpen.
@@ -148,6 +155,10 @@ export default function RechargeScreen() {
       });
       return;
     }
+    if (!cardCountry) {
+      setCountryMissing(true);
+      return;
+    }
 
     setSubmitting(true);
     setPreparingPayment(true);
@@ -167,6 +178,7 @@ export default function RechargeScreen() {
           provider: 'netopia',
           userId: user.id,
           amountUsd: selectedAmount,
+          billingCountry: cardCountry,
           rechargeType: 'tricicoin',
           returnUrl: RETURN_URL_BASE,
         }),
@@ -277,7 +289,7 @@ export default function RechargeScreen() {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, t]);
+  }, [user?.id, selectedAmount, cardCountry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -627,6 +639,16 @@ export default function RechargeScreen() {
           );
         })()}
 
+        <View style={{ marginTop: 16 }}>
+          <CardCountryField
+            variant="dark"
+            value={cardCountry}
+            onPress={() => setChoosingCountry(true)}
+            disabled={submitting}
+            error={countryMissing ? t('common:wallet.card_country_required') : null}
+          />
+        </View>
+
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
         <View
           style={{
@@ -666,6 +688,14 @@ export default function RechargeScreen() {
           })}
         </Text>
       </ScrollView>
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor="#1a1a2e">
+        <CardCountryPicker
+          variant="dark"
+          value={cardCountry}
+          onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+          onCancel={() => setChoosingCountry(false)}
+        />
+      </BottomSheet>
     </Screen>
   );
 }

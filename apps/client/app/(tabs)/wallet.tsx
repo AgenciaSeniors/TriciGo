@@ -47,6 +47,8 @@ import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, darkColors } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -808,6 +810,10 @@ function NativeWalletScreen() {
   // Recharge state — amount is in USD now (min 20 per business rules)
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
+  // TG-491: starts with the country of the account's phone; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, useAuthStore((s) => s.user?.phone));
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // Full-screen "redirecting to secure payment" overlay shown during the gap
   // between tapping Pay and the payment surface appearing (createRechargeIntent
@@ -1118,6 +1124,8 @@ function NativeWalletScreen() {
     // Open with an amount chosen (QA R2-10): an empty field with a grey "20"
     // placeholder looked chosen while "Pagar con tarjeta" stayed disabled.
     setRechargeAmount(defaultRechargeAmountUsd(RECHARGE_PRESETS_USD, MIN_RECHARGE_USD));
+    setCountryMissing(false);
+    setChoosingCountry(false);
     setRechargeSheetVisible(true);
   };
 
@@ -1162,6 +1170,11 @@ function NativeWalletScreen() {
       });
       return;
     }
+    // Said under the field, with the sheet still open: NETOPIA needs it and nobody makes it up (TG-491).
+    if (!cardCountry) {
+      setCountryMissing(true);
+      return;
+    }
 
     setRechargeSheetVisible(false);
     setPreparingPayment(true);
@@ -1178,6 +1191,7 @@ function NativeWalletScreen() {
           provider: 'netopia',
           userId,
           amountUsd: usd,
+          billingCountry: cardCountry,
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
@@ -1303,7 +1317,7 @@ function NativeWalletScreen() {
       setRechargeSubmitting(false);
       setIsProcessing(false);
     }
-  }, [userId, rechargeAmount, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeAmount, cardCountry, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
@@ -1937,8 +1951,17 @@ function NativeWalletScreen() {
       <BottomSheet
         avoidKeyboard
         visible={rechargeSheetVisible}
-        onClose={() => setRechargeSheetVisible(false)}
+        onClose={() => (choosingCountry ? setChoosingCountry(false) : setRechargeSheetVisible(false))}
       >
+        {choosingCountry ? (
+          <View className="px-4 pb-2">
+            <CardCountryPicker
+              value={cardCountry}
+              onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+              onCancel={() => setChoosingCountry(false)}
+            />
+          </View>
+        ) : (
         <View className="px-4 pb-6">
           <View style={{ alignItems: 'center', marginBottom: 12 }}>
             <Image source={tricoinStack} style={{ width: 80, height: 80 }} resizeMode="contain" />
@@ -2015,6 +2038,11 @@ function NativeWalletScreen() {
               </View>
             );
           })()}
+          <CardCountryField
+            value={cardCountry}
+            onPress={() => setChoosingCountry(true)}
+            error={countryMissing ? t('wallet.card_country_required') : null}
+          />
           {/* Post-NETOPIA cutover: the banner is now always shown — the
               recharge flow always uses NETOPIA's in-app browser. The
               dark-mode color tip (isDark ? amber-300 : amber-700) was
@@ -2063,6 +2091,7 @@ function NativeWalletScreen() {
             }
           />
         </View>
+        )}
       </BottomSheet>
 
     </Screen>

@@ -237,6 +237,17 @@
   "processing": "Processando…",
 
   "wallet": {
+    "card_country": "País do cartão",
+    "card_country_hint": "O país onde o cartão com que você paga está registrado.",
+    "card_country_choose": "Escolha o país",
+    "card_country_required": "Escolha o país do cartão.",
+    "card_country_change": "Toque para mudar",
+    "card_country_search": "Digite o nome do país",
+    "card_country_others": "Não está aqui? Digite o nome acima.",
+    "card_country_more": "Há mais países. Digite outra letra.",
+    "card_country_none": "Não encontramos esse país. Confira a grafia.",
+    "card_country_common": "Países frequentes",
+    "card_country_all": "Todos os países",
     "recharge_other_amount": "Outro valor",
     "title": "TriciCoin",
     "balance": "Saldo disponível",
