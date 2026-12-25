@@ -3,13 +3,13 @@
  * the business pilot. The two reasons that need somebody at the door open near the destination; the third
  * goes to support from anywhere and asks what happened.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Button } from '@tricigo/ui/Button';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { PARCEL_NOTE_MAX, PARCEL_NOTE_MIN, type ParcelState } from '@tricigo/api';
+import { PARCEL_NOTE_MAX, PARCEL_NOTE_MIN, type DriverParcel, type ParcelState } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
 import type { ParcelOutcome } from '@/hooks/useParcel';
 import { parcelErrorText } from './ParcelCard';
@@ -20,8 +20,10 @@ const c = midnightEmber;
 interface ParcelReportSheetProps {
   visible: boolean;
   busy: boolean;
-  /** Within the server's radius of the destination. */
+  /** Within the server's radius of the destination, or no position on this phone: then the server says. */
   near: boolean;
+  /** On a return it is the business that does not take it, and support decides. */
+  kind: DriverParcel['kind'];
   /** At the door, nobody there was already said; while the shop decides, only not being able to go on is left. */
   state: ParcelState;
   onNobodyThere: () => Promise<ParcelOutcome>;
@@ -36,6 +38,16 @@ export function ParcelReportSheet(p: ParcelReportSheetProps) {
   const [note, setNote] = useState('');
   const [error, setError] = useState<ParcelOutcome | null>(null);
   useEffect(() => { if (p.visible) { setWriting(false); setNote(''); setError(null); } }, [p.visible]);
+
+  // The parcel moved with the sheet open: the answer of the report was lost, or the shop or support decided.
+  // The card already says what comes next. What the driver is writing stays.
+  const { state, visible, onClose } = p;
+  const shown = useRef(state);
+  useEffect(() => {
+    if (shown.current === state) return;
+    shown.current = state;
+    if (visible && !writing) { setError(null); onClose(); }
+  }, [state, visible, writing, onClose]);
 
   const send = async (action: () => Promise<ParcelOutcome>) => {
     if (p.busy) return;
@@ -59,6 +71,7 @@ export function ParcelReportSheet(p: ParcelReportSheetProps) {
     </Pressable>
   );
   const atDoor = p.state === 'at_door';
+  const back = p.kind === 'return';
   const atDestination = (hint: string) => (p.near || atDoor ? hint : t('parcel.only_near'));
   const errorText = parcelErrorText(error, t);
   const noteReady = note.trim().length >= PARCEL_NOTE_MIN;
@@ -88,8 +101,8 @@ export function ParcelReportSheet(p: ParcelReportSheetProps) {
           </>
         ) : (
           <>
-            {p.state === 'on_board' && option(t('parcel.nobody_there'), atDestination(t('parcel.nobody_there_hint')), p.near, () => void send(p.onNobodyThere))}
-            {(p.state === 'on_board' || atDoor) && option(t('parcel.refused'), atDestination(t('parcel.refused_hint')), p.near || atDoor, () => void send(p.onRefused))}
+            {p.state === 'on_board' && option(t('parcel.nobody_there'), atDestination(t(back ? 'parcel.nobody_there_return_hint' : 'parcel.nobody_there_hint')), p.near, () => void send(p.onNobodyThere))}
+            {(p.state === 'on_board' || atDoor) && option(t('parcel.refused'), atDestination(t(back ? 'parcel.refused_return_hint' : 'parcel.refused_hint')), p.near || atDoor, () => void send(p.onRefused))}
             {option(t('parcel.cannot_continue'), t('parcel.cannot_continue_hint'), true, () => { setError(null); setWriting(true); })}
           </>
         )}

@@ -73,7 +73,8 @@ export function ParcelCard(p: ParcelCardProps) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [counting, readAt]);
-  useEffect(() => { setCall(null); setError(null); }, [parcel.state]);
+  // The answer of a call can be lost after the server counted it: the count going up closes the question.
+  useEffect(() => { setCall(null); setError(null); }, [parcel.state, parcel.failed_contacts]);
 
   const left = parcelSecondsLeft(parcel, readAt, now);
   const over = left === 0;

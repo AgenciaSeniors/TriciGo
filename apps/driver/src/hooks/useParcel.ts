@@ -3,7 +3,8 @@
 //
 // The server decides and the shop or support can answer at any moment, so the state is asked for every
 // 15 s while the driver has the parcel, and when the app comes back to the front. A ride that is not of the
-// pilot, or a server without the pilot, answers null once and is not asked again.
+// pilot, or a server without the pilot, answers null once and is not asked again. Once a ride was a parcel it
+// stays one: a null after that is a bad moment of the server, not a reason to give the cancel back.
 // ============================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -26,16 +27,20 @@ export function useParcel(ride: Pick<Ride, 'id' | 'status' | 'ride_mode' | 'corp
   const [busy, setBusy] = useState(false);
   const current = useRef<string | null>(null);
   current.current = rideId;
-  // Goes up when an action starts and when it ends: a read that was on its way in between is older than it.
-  const epoch = useRef(0);
+  // Every read takes a number and only a newer one than the last applied counts, so on a slow line the older
+  // of two cannot win. An action takes everything asked before its start and before its end.
+  const asked = useRef(0);
+  const applied = useRef(0);
   const acting = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!rideId || acting.current) return;
-    const asked = epoch.current;
+    const mine = ++asked.current;
     try {
       const parcel = await parcelService.get(rideId);
-      if (current.current === rideId && epoch.current === asked) setRead({ rideId, parcel, at: Date.now() });
+      if (current.current !== rideId || mine <= applied.current) return;
+      applied.current = mine;
+      setRead((last) => (!parcel && last?.rideId === rideId && last.parcel ? last : { rideId, parcel, at: Date.now() }));
     } catch (err) {
       logger.warn('[parcel] could not read the state', { rideId, error: String(err) });
     }
@@ -54,7 +59,7 @@ export function useParcel(ride: Pick<Ride, 'id' | 'status' | 'ride_mode' | 'corp
   const act = useCallback(async (send: (id: string) => Promise<DriverParcel | null>): Promise<ParcelOutcome> => {
     if (!rideId || acting.current) return 'failed';
     acting.current = true;
-    epoch.current += 1;
+    applied.current = asked.current;
     setBusy(true);
     let outcome: ParcelOutcome = 'ok';
     let known = false;
@@ -67,7 +72,7 @@ export function useParcel(ride: Pick<Ride, 'id' | 'status' | 'ride_mode' | 'corp
       logger.warn('[parcel] not done', { rideId, outcome, error: String(err) });
     }
     acting.current = false;
-    epoch.current += 1;
+    applied.current = asked.current;
     setBusy(false);
     // The answer may have been lost, or somebody else moved the parcel: the server says where it is.
     if (!known) void refresh();

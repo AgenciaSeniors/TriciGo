@@ -852,8 +852,10 @@ export function DriverTripView() {
   // the pilot. Once the driver has it nobody cancels: what goes wrong is reported and the shop decides.
   const parcelCase = useParcel(activeTrip);
   const parcel = parcelCase.parcel;
-  const hasParcel = !!parcel && parcel.state !== 'to_pickup';
+  const hasParcel = !!parcel && parcel.state !== 'to_pickup'
+    && (activeTrip?.status === 'in_progress' || activeTrip?.status === 'arrived_at_destination');
   const [parcelReportVisible, setParcelReportVisible] = useState(false);
+  const closeParcelReport = useCallback(() => setParcelReportVisible(false), []);
 
   // The far-pin sheet (00537) answers a «Llegué al destino» the server rejected
   // far from the pin. It closes by itself once that no longer holds: the driver
@@ -1022,6 +1024,8 @@ export function DriverTripView() {
   ) => {
     const outcome = await cancelTrip(code, note, expected);
     if (outcome !== 'verdict_changed') setCancelReasonVisible(false);
+    // TG-447: refused because the parcel is on board, and this phone had not heard so: ask again now.
+    if (outcome === 'failed') void parcelCase.refresh();
     return outcome;
   };
 
@@ -1844,12 +1848,13 @@ export function DriverTripView() {
         <ParcelReportSheet
           visible={parcelReportVisible && canReportParcel}
           busy={parcelCase.busy}
-          near={withinArrivalRadius}
+          near={!driverLocation || withinArrivalRadius}
+          kind={parcel.kind}
           state={parcel.state}
           onNobodyThere={() => parcelCase.startAbsence(driverLocation)}
           onRefused={() => parcelCase.report('refused', null, driverLocation)}
           onCannotContinue={(note) => parcelCase.report('cannot_continue', note, driverLocation)}
-          onClose={() => setParcelReportVisible(false)}
+          onClose={closeParcelReport}
         />
       )}
 

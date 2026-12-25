@@ -1,6 +1,7 @@
 // A parcel of the business pilot that nobody receives (TG-447, S13b). The server half (S13a) does not exist
 // yet: `server` below answers as the contract says (docs/superpowers/specs/2026-12-25-tg5-undelivered-parcel-contract.md).
 import { Linking } from 'react-native';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rideService, type DriverParcel } from '@tricigo/api';
 import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
@@ -14,9 +15,10 @@ import { useLocationStore } from '@/stores/location.store';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@/components/trip/TripSheetViewport', () => ({ TripSheetViewport: () => null }));
+const cancelTrip = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useDriverRide', () => ({
   requestTripSync: vi.fn(),
-  useDriverRideActions: () => ({ advanceStatus: vi.fn(), cancelTrip: vi.fn(), isAdvancing: false }),
+  useDriverRideActions: () => ({ advanceStatus: vi.fn(), cancelTrip, isAdvancing: false }),
 }));
 
 const p = (key: string, opts?: Record<string, unknown>) => tr(`parcel.${key}`, { ns: 'driver', ...opts });
@@ -190,17 +192,21 @@ describe('nobody receives it', () => {
     expect(screenText()).not.toContain(p('error_offline'));
   });
 
-  it('two quick taps send one report', async () => {
+  it('while something is on its way, nothing else is sent and nothing is read', async () => {
     server.row = row({ state: 'at_door', wait_left_s: 0, failed_contacts: 2 });
     await mount();
     let release!: () => void;
     server.hold = new Promise<void>((resolve) => { release = resolve; });
+    const reads = calls('get_driver_parcel').length;
     const button = getButton(p('not_delivered'));
-    await press(button);
-    await press(button);
+    // Before the screen is drawn again, as two fingers do: the button is not loading yet.
+    await act(async () => { button.click(); button.click(); });
+    await advance(20_000);
+    expect(calls('driver_report_parcel')).toHaveLength(1);
+    expect(calls('get_driver_parcel')).toHaveLength(reads);
     release();
     await settle();
-    expect(calls('driver_report_parcel')).toHaveLength(1);
+    expect(screenText()).toContain(p('waiting_title'));
   });
 
   it('the server has the last word on the time', async () => {
@@ -219,6 +225,23 @@ describe('nobody receives it', () => {
     await advance(1_000);
     expect(screenText()).toContain('3:20');
     expect(isDisabled(getButton(p('not_delivered')))).toBe(true);
+  });
+});
+
+describe('where the driver is', () => {
+  it('without a position the server decides: it may know from the trail', async () => {
+    await mount({}, null);
+    await tap(p('report'));
+    expect(isDisabled(getButton(p('refused')))).toBe(false);
+    await tap(p('nobody_there'));
+    expect(calls('driver_start_absence')[0]!.body).toEqual({ p_ride_id: RIDE, p_lat: null, p_lng: null });
+    expect(screenText()).toContain(p('error_position'));
+  });
+
+  it('before the trip starts nobody has the parcel yet, whatever the server says', async () => {
+    await mount({ status: 'arrived_at_pickup' });
+    expect(queryAllButtons(cancel())).toHaveLength(1);
+    expect(queryAllButtons(p('report'))).toHaveLength(0);
   });
 });
 
@@ -274,10 +297,123 @@ describe('after the report', () => {
     expect(screenText()).toContain(p('return_title'));
     expect(queryAllButtons(tr('trip.validate_otp', { ns: 'driver' })).length).toBeGreaterThan(0);
     expect(queryAllButtons(cancel())).toHaveLength(0);
+    // There it is the business that does not take it: support decides.
+    await tap(p('report'));
+    expect(screenText()).toContain(p('refused_return_hint'));
+    expect(screenText()).not.toContain(p('refused_hint'));
+  });
+});
+
+/** A closing modal leaves the page when its CSS animation ends, and jsdom runs none. */
+const endModalAnimations = () => act(async () => {
+  document.querySelectorAll('[aria-modal="true"]').forEach((content) => {
+    for (let el = content.parentElement; el && el !== document.body; el = el.parentElement) {
+      for (const type of ['animationend', 'webkitAnimationEnd']) el.dispatchEvent(new Event(type, { bubbles: true }));
+    }
   });
 });
 
 describe('with a bad connection', () => {
+  /** The next answers of the reader, each one when the test says so. */
+  const readsInHand = () => {
+    const waiting: { row: DriverParcel | null; send: () => void }[] = [];
+    backend.onPath('/rest/v1/rpc/get_driver_parcel', () => new Promise<Response>((resolve) => {
+      const read = { row: server.row, send: () => resolve(json(read.row)) };
+      waiting.push(read);
+    }));
+    return waiting;
+  };
+
+  it('of two reads that arrive the wrong way round, the older one is dropped', async () => {
+    server.row = row({ state: 'waiting', wait_left_s: 900 });
+    await mount();
+    const reads = readsInHand();
+    await advance(15_000);
+    server.row = row({ state: 'held' });
+    await advance(15_000);
+    expect(reads).toHaveLength(2);
+    reads[1]!.send();
+    await settle();
+    expect(screenText()).toContain(p('held_title'));
+    reads[0]!.send();
+    await settle();
+    expect(screenText()).toContain(p('held_title'));
+  });
+
+  it.each([
+    ['refused', 'waiting', 'waiting_title'], ['nobody_there', 'at_door', 'door_title'],
+  ] as const)('«%s» arrived and its answer did not: the sheet closes and the card says where it is', async (option, state, title) => {
+    await mount();
+    await tap(p('report'));
+    for (const rpc of ['driver_start_absence', 'driver_report_parcel']) {
+      backend.onPath(`/rest/v1/rpc/${rpc}`, () => {
+        server.row = row({ state, wait_left_s: 300 });
+        throw new TypeError('Network request failed');
+      });
+    }
+    await tap(p(option));
+    await endModalAnimations();
+    expect(screenText()).toContain(p(title));
+    expect(screenText()).not.toContain(p('error_offline'));
+    expect(queryAllButtons(p('cannot_continue'))).toHaveLength(0);
+  });
+
+  it('a call that arrived and its answer did not counts, and is not asked about again', async () => {
+    server.row = row({ state: 'at_door', wait_left_s: 200 });
+    await mount();
+    await tap(p('call', { name: 'Rosa' }));
+    backend.onPath('/rest/v1/rpc/driver_log_failed_contact', () => {
+      server.row = row({ state: 'at_door', wait_left_s: 190, failed_contacts: 1 });
+      throw new TypeError('Network request failed');
+    });
+    await tap(p('not_answered'));
+    await settle();
+    expect(screenText()).toContain(p('calls', { done: 1, needed: 2 }));
+    expect(queryAllButtons(p('not_answered'))).toHaveLength(0);
+    expect(screenText()).not.toContain(p('error_offline'));
+  });
+
+  it('coming back to the app asks at once', async () => {
+    server.row = row({ state: 'waiting', wait_left_s: 900 });
+    await mount();
+    server.row = row({ state: 'support' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(screenText()).toContain(p('support_title'));
+  });
+
+  it.each([
+    ['nothing', () => { server.row = null; }], ['a server that lost the function for a moment', () => { server.missing = true; }],
+  ])('a parcel stays a parcel after an answer with %s', async (_, fail) => {
+    server.row = row({ state: 'waiting', wait_left_s: 900 });
+    await mount();
+    fail();
+    await advance(15_000);
+    await settle();
+    expect(screenText()).toContain(p('waiting_title'));
+    expect(queryAllButtons(cancel())).toHaveLength(0);
+    server.missing = false;
+    server.row = row({ state: 'support' });
+    await advance(15_000);
+    await settle();
+    expect(screenText()).toContain(p('support_title'));
+  });
+
+  it('the server did not answer about the parcel and refuses the cancel: it is asked again, and the way out appears', async () => {
+    server.missing = true;
+    await mount();
+    server.missing = false;
+    cancelTrip.mockResolvedValue('failed');
+    await tap(cancel());
+    await tap(tr('trip.cancel_reason_breakdown', { ns: 'driver' }));
+    const confirm = queryAllButtons(tr('trip.cancel_submit', { ns: 'driver' })).filter((b) => b.closest('[aria-modal="true"]'));
+    await press(confirm[0]!);
+    await settle();
+    expect(cancelTrip).toHaveBeenCalledTimes(1);
+    expect(queryAllButtons(p('report'))).toHaveLength(1);
+    expect(queryAllButtons(cancel())).toHaveLength(0);
+  });
+
   it('a read that fails changes nothing and is asked again', async () => {
     server.down = true;
     await mount();

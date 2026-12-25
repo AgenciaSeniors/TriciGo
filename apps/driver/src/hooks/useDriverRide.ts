@@ -336,10 +336,15 @@ export function reconcilePendingRideCloses(driverId: string): Promise<void> {
 }
 
 /** Say that a ride appeared on screen without the driver accepting an offer. */
-function announceAssignedRide(): void {
+function announceAssignedRide(trip: Pick<Ride, 'ride_mode' | 'status'>): void {
   lastAssignedNoticeAt = Date.now();
   triggerHaptic('success');
   playSound('new_request');
+  // TG-447: a shipment already on its way is the return of a parcel, or this driver's trip on another phone.
+  if (trip.ride_mode === 'cargo' && trip.status === 'in_progress') {
+    Toast.show({ type: 'info', text1: i18next.t('driver:parcel.in_hand_title'), text2: i18next.t('driver:parcel.in_hand_body'), visibilityTime: 6000 });
+    return;
+  }
   Toast.show({
     type: 'success',
     text1: i18next.t('driver:trip.support_assigned_title', { defaultValue: 'Soporte te asignó un viaje' }),
@@ -599,7 +604,7 @@ export function useDriverRideInit() {
           now: Date.now(),
         })) {
           logger.info('[Reconcile] Loaded a ride the driver did not accept here', { ride_id: trip.id });
-          announceAssignedRide();
+          announceAssignedRide(trip);
         }
 
         logger.info('[Reconcile] Result', {

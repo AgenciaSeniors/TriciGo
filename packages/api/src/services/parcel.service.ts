@@ -45,15 +45,16 @@ export const parcelRefusal = (err: unknown): ParcelRefusal | null => {
 
 const STATES: readonly ParcelState[] = ['to_pickup', 'on_board', 'at_door', 'waiting', 'support', 'held'];
 
-/** Null for anything this version of the app does not know how to show. */
+/** A state this version of the app does not know is still a parcel: the driver keeps it and asks support. */
 function readParcel(data: unknown): DriverParcel | null {
   const r = data as Partial<DriverParcel> | null;
-  if (!r || typeof r.ride_id !== 'string' || !STATES.includes(r.state as ParcelState)) return null;
+  if (!r || typeof r.ride_id !== 'string') return null;
+  const known = STATES.includes(r.state as ParcelState);
   return {
     ride_id: r.ride_id,
     kind: r.kind === 'return' ? 'return' : 'delivery',
-    state: r.state as ParcelState,
-    wait_left_s: r.wait_left_s == null ? null : Math.max(0, Number(r.wait_left_s) || 0),
+    state: known ? (r.state as ParcelState) : 'support',
+    wait_left_s: !known || r.wait_left_s == null ? null : Math.max(0, Number(r.wait_left_s) || 0),
     failed_contacts: Number(r.failed_contacts) || 0,
     contacts_needed: Number(r.contacts_needed) || 0,
     instructions: r.instructions?.trim() || null,

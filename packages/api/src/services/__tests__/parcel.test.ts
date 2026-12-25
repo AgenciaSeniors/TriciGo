@@ -32,10 +32,14 @@ describe('parcelService (contract of 25 December, TG-447)', () => {
   });
 
   it.each([['the function is not there yet', { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }],
-    ['it is not a shipment of the pilot', { data: null, error: null }],
-    ['a state this app does not know', { data: { ...ROW, state: 'teleported' }, error: null }]])('null when %s', async (_, answer) => {
+    ['it is not a shipment of the pilot', { data: null, error: null }]])('null when %s', async (_, answer) => {
     rpc.mockResolvedValue(answer);
     expect(await parcelService.get(RIDE)).toBeNull();
+  });
+
+  it('a state this app does not know is still a parcel: keep it and ask support', async () => {
+    rpc.mockResolvedValue({ data: { ...ROW, state: 'teleported' }, error: null });
+    expect(await parcelService.get(RIDE)).toMatchObject({ state: 'support', wait_left_s: null });
   });
 
   it('a read that did not arrive is not "not a shipment"', async () => {

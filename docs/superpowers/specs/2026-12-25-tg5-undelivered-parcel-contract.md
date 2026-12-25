@@ -16,9 +16,36 @@ the shop, `ride_mode = 'cargo'`, with the shop as recipient and its own delivery
 
 The app already does the rest: it follows the next ride when one ends, navigates to the
 destination, and asks for the code and the photo to finish. The shop's code and that
-photo are the proof of the return. An older driver app can do a return too.
+photo are the proof of the return. An older driver app can do a return too: it says
+"support assigned you a ride", and the new one says that a delivery is under way. Two
+trips end up charged, so two summaries are shown: the return's, and after it the first
+trip's.
 
 A return that cannot be handed back goes to support. There is no return of a return.
+
+### How the server makes it
+
+Authorizing and moving are two steps, because the second one cannot run with the session
+of a person. With an admin of the shop signed in, `tg_rides_normalize_scheduling` turns
+the new ride into a search without a driver, `complete_ride_and_pay` refuses, and
+`enforce_ride_transition` and `enforce_ride_update_columns` refuse too.
+
+1. **The yes is recorded** (who, when, the quote, the hold of the return) in one short
+   transaction. The state stays `waiting`, `support` or `held` for the driver.
+2. **A job without a session makes the move**, once a minute, in one transaction and with
+   the authorization as its key: running it again finds the return already made. If the
+   service was turned off meanwhile (00816), or anything else refuses, the parcel goes to
+   `support` with the reason and nothing is charged.
+
+The return keeps the `customer_id` of the first ride. `accepted_at`, `pickup_at` and the
+vehicle are set, and its estimate snapshot carries the 15% like any booking of the pilot
+(S7). While the two rides are swapped the driver is free for an instant:
+`trg_redispatch_searching_on_ride_freed` (00388) has to skip it by a transaction flag,
+or it offers them another ride.
+
+Nobody accepts a return, so the message with the code does not go out by itself. S13a
+sends it to the contact phone of the place it goes back to, and shows it on the page of
+the shipment to the admins and to who asked for it.
 
 ## States
 
@@ -39,14 +66,29 @@ How it ends. In all three the ride leaves the driver's screen:
 | End | Who | Trip out | Return |
 | --- | --- | --- | --- |
 | Delivered, from `on_board`, `at_door`, `waiting` or `support` | The driver, with the code and the photo, as always | Charged in full | — |
-| `return_authorized`, then `returned` when the second ride is delivered | An admin of the shop, or support with the shop's yes on record. Silence is not a yes | Charged in full when it is authorized | Its own hold, charged in full when it is handed back |
-| `in_custody` | Support, when TriciGo has the parcel | Charged in full | — |
+| `return_authorized`, then `returned` when the second ride is delivered. From `waiting`, `support` or `held` | An admin of the shop, or support with the shop's yes on record. Silence is not a yes | Charged in full when it is authorized | Its own hold, charged in full when it is handed back |
+| `in_custody`. From `support` or `held` | Support, when TriciGo has the parcel | Charged in full | — |
 
 The first ride ends `completed`, not `canceled`: it was driven and it is charged, and
 the driver's earnings, the receipt and the statement read completed rides. So S13a has
 to let it finish without the delivery code and photo
-(`tg_rides_require_delivery_proof`), and give the shop and its contacts another text
-than "Paquete entregado" (`notify_ride_status_change`, `notify_ride_status_sms`).
+(`tg_rides_require_delivery_proof`), and nobody may read "Paquete entregado" about it:
+the push and the SMS (`notify_ride_status_change`, `notify_ride_status_sms`), the receipt
+by mail (`trg_send_delivery_receipt`), the recipient's page and the rider app.
+
+**Only one end wins.** Every end locks the ride first and looks again. A return or a
+custody is refused once the code was accepted (`delivery_otp_validated_at`), and
+`validate_delivery_otp` takes the same lock and refuses the code in `held` or on a ride
+that ended. Without that, a recipient who shows up at the last minute and a shop that
+says "bring it back" could both be told yes.
+
+`on_board` is a ride `in_progress`: with the driver still at the shop the parcel is in
+`to_pickup`, whatever they have in their hands. Support can also move a parcel from
+`on_board`, `at_door` or `waiting`, when the driver calls instead of using the app.
+
+**Who hears about it.** Reaching `support` alerts the team the way a request for help
+does (00628). When support answers, writes instructions, or the return is made, the
+driver gets a push: the app asks every 15 seconds only while it is open.
 
 The ride stays `in_progress` meanwhile, so the driver gets no other offer while they
 have the parcel.
@@ -92,6 +134,8 @@ only counts down; the server decides with its own clock.
   once, however many times it arrives. Opening the dialer counts nothing.
 - **`driver_report_parcel`**, by reason:
   - `nobody_there`: from `at_door`, with 300 seconds or more and two failed contacts. To `waiting`.
+    It records the position. If it is known and more than 100 m away: `parcel_too_far`. Without one it is
+    accepted, and that is recorded too: the arrival was already proved.
   - `refused`: from `on_board` or `at_door`, near the destination. To `waiting`.
   - `cannot_continue` (breakdown, accident, safety, a wrong address too far from the pin):
     from anywhere, `waiting` included, with a note of 3 to 500 characters. To `support`.
@@ -113,8 +157,9 @@ A refusal is `P0001` with a text for the person in `MESSAGE` and the code in `DE
 
 After pickup, `cancel_ride` and `driver_cancel_ride` refuse a shipment of the pilot, for
 the requester and for the driver, with `{"error": "parcel_on_board", "status": …}`. The
-new app does not offer the button; an older one shows that it could not cancel. Support
-does not cancel it either: it uses the ends above. Before pickup nothing changes.
+new app does not offer the button; an older one shows that it could not cancel.
+`admin_cancel_ride` refuses too: support uses the ends above. The requester's screens
+(S9, S10) need their own text for this refusal. Before pickup nothing changes.
 
 ## The driver's share
 
@@ -129,7 +174,8 @@ S7 also requires the recipient's phone: without it the driver cannot make the tw
 
 ## What this leaves to decide
 
-They do not stop the app. My recommendation is in each one.
+They do not stop the app. My recommendation is in each one. The 5% bonus for
+shipments (`apply_cargo_completion_bonus`) is not here: S8 decides it with the money.
 
 1. **The driver's 35 minutes.** Nothing pays the wait at the door or for the answer of
    the shop. I would start without paying it and measure how often it happens.
