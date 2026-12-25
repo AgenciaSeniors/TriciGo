@@ -178,6 +178,8 @@
     "sos_body": "Critical incident open.",
     "incidents": "Open incidents",
     "incidents_body": "Nobody has taken them yet",
+    "disputes": "Open disputes",
+    "disputes_body": "Nobody took them yet",
     "pending_drivers": "Drivers to approve",
     "pending_drivers_body": "Awaiting approval",
     "vehicles": "Vehicles to review",
@@ -2474,6 +2476,7 @@
   },
   "disputes": {
     "title": "Ride disputes",
+    "dispute_not_found": "That dispute no longer exists.",
     "queue": "Dispute queue",
     "resolve": "Resolve",
     "deny": "Deny",

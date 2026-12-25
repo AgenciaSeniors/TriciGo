@@ -1,5 +1,6 @@
 import type { AppNotification } from '@tricigo/types';
 import { supportTicketId } from '@tricigo/utils/supportTicketPush';
+import { openedDispute } from '@tricigo/utils/disputePush';
 import type { IconName } from '@/components/ui/Icon';
 
 const WALLET = ['wallet', 'payment', 'wallet_recharge', 'wallet_recharge_refund', 'wallet_credit', 'wallet_debit'];
@@ -18,6 +19,9 @@ export function notificationHref(notification: AppNotification): string {
   const type: string = notification.type;
   const ticketId = supportTicketId(notification.data);
   if (ticketId) return `/support/${ticketId}`;
+  // A dispute over the person's ride (00856): the ride shows it. A driver answers in his app.
+  const dispute = openedDispute(notification.data);
+  if (dispute) return dispute.respondent === 'rider' ? `/rides/${dispute.rideId}` : '/';
   const rideId = textOf(notification, 'ride_id');
   if (rideId) return `${type === 'chat' ? '/chat' : '/track'}/${rideId}`;
   if (WALLET.includes(type)) {

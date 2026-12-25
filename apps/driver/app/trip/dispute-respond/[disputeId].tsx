@@ -26,6 +26,9 @@ const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> 
   other: { labelKey: 'dispute.reason_other', defaultLabel: 'Otro' },
 };
 
+// The team already decided, or an admin has it. The push and the inbox open this screen at any time.
+const PAST_ANSWERING = ['escalated', 'resolved_rider', 'resolved_driver', 'closed'];
+
 export default function DisputeRespondScreen() {
   const { disputeId } = useLocalSearchParams<{ disputeId: string }>();
   const { t } = useTranslation('driver');
@@ -67,6 +70,9 @@ export default function DisputeRespondScreen() {
       setSubmitting(false);
     }
   };
+
+  const answered = !!dispute?.respondent_replied_at;
+  const closed = !!dispute && !answered && PAST_ANSWERING.includes(dispute.status);
 
   if (submitted) {
     return (
@@ -134,7 +140,20 @@ export default function DisputeRespondScreen() {
           )}
         </TintedCard>
 
+        {/* Answered or closed: nothing left to send. A second answer would replace the first one. */}
+        {(answered || closed) && (
+          <View>
+            <Text variant="label" color="primary" className="mb-2">
+              {answered ? t('dispute.responded') : t('dispute.no_answer_needed')}
+            </Text>
+            {!!dispute?.respondent_message && (
+              <Text variant="bodySmall" color="primary" className="opacity-80">{dispute.respondent_message}</Text>
+            )}
+          </View>
+        )}
+
         {/* Response form */}
+        {!answered && !closed && (<>
         <Text variant="label" color="primary" className="mb-2">{t('dispute.your_response')}</Text>
         <TextInput
           className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[160px] mb-6 text-neutral-900 bg-white"
@@ -157,6 +176,7 @@ export default function DisputeRespondScreen() {
           forceLight
           disabledReason={message.trim() ? '' : t('dispute.response_missing')}
         />
+        </>)}
       </View>
     </Screen>
   );

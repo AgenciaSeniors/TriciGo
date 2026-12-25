@@ -104,6 +104,14 @@ describe('adminService', () => {
     function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
       mockRpc.mockImplementation((name: string) =>
         Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
+      openDisputes({ count: 2, error: null });
+    }
+    // The third one: the open disputes, a count on the view every role of the page reads (00856).
+    function openDisputes(answer: { count: number | null; error: unknown }) {
+      const eq = vi.fn(() => Promise.resolve(answer));
+      const select = vi.fn(() => ({ eq }));
+      mockFrom.mockReturnValue({ select });
+      return { eq, select };
     }
     const metrics = {
       active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
@@ -121,7 +129,7 @@ describe('adminService', () => {
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
       expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
-      expect(result).toEqual({ ...metrics, vehicles_to_review: 3 });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3, open_disputes: 2 });
     });
 
     it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
@@ -129,7 +137,23 @@ describe('adminService', () => {
 
       const result = await adminService.getDashboardMetrics();
 
-      expect(result).toEqual({ ...metrics, vehicles_to_review: null });
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null, open_disputes: 2 });
+    });
+
+    it('counts the open disputes, and does not turn a failed count into 0', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+      const { eq, select } = openDisputes({ count: 0, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBe(0);
+      expect(mockFrom).toHaveBeenCalledWith('panel_ride_disputes');
+      expect(select).toHaveBeenCalledWith('id', { count: 'exact', head: true });
+      expect(eq).toHaveBeenCalledWith('status', 'open');
+
+      openDisputes({ count: null, error: { code: '57014', message: 'canceling statement' } });
+      const failed = await adminService.getDashboardMetrics();
+      expect(failed.open_disputes).toBeNull();
+      expect(failed.open_incidents).toBe(1);
+      openDisputes({ count: null, error: null });
+      expect((await adminService.getDashboardMetrics()).open_disputes).toBeNull();
     });
 
     it('a marketing account gets no vehicle number (the server answers null)', async () => {

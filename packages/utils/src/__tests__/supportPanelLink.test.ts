@@ -29,6 +29,16 @@ describe('supportPanelLink', () => {
     expect(supportPanelLink({ type: 'system', event: 'support_ride_update', url: URL })).toBe(URL);
   });
 
+  // The data _ride_dispute_opened sends to the team (00856).
+  it('opens the dispute of a new-dispute alert, and no other address of that page', () => {
+    const page = `https://admin.tricigo.com/disputes?dispute=${RIDE}`;
+    const link = (url: string) => supportPanelLink({ type: 'system', event: 'support_dispute_staff', dispute_id: RIDE, url });
+    expect(link(page)).toBe(page);
+    for (const url of ['https://admin.tricigo.com/disputes', `${page}&x=1`, `${page}#x`, `https://admin.tricigo.com/disputes?dispute=x`, page.replace('admin.', '')]) {
+      expect(link(url)).toBeNull();
+    }
+  });
+
   it('returns null without a usable url', () => {
     expect(supportPanelLink(undefined)).toBeNull();
     expect(supportPanelLink(null)).toBeNull();

@@ -31,6 +31,7 @@ vi.mock('@/lib/dashboardMetrics', async () => {
 });
 
 import BusinessesPage from '@/app/businesses/page';
+import DisputesPage from '@/app/disputes/page';
 import DriversPage from '@/app/drivers/page';
 import IncidentsPage from '@/app/incidents/page';
 import LiveMapPage from '@/app/live-map/page';
@@ -38,7 +39,7 @@ import HomePage from '@/app/page';
 import ReportsPage from '@/app/reports/page';
 import RidesPage from '@/app/rides/page';
 import { NotificationBell } from '@/components/layout/NotificationBell';
-import { serve } from './pagingFixture';
+import { countResponse, serve } from './pagingFixture';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 /** Every count is different, so a number on the page names the column it came from. */
@@ -57,6 +58,8 @@ const OLD_METRICS = {
 let backend: FakeSupabase;
 let rpcs: Record<string, unknown>;
 let rows: Record<string, unknown[]>;
+/** The open disputes: a HEAD count on the view (null: the read fails). */
+let openDisputes: number | null;
 
 beforeEach(() => {
   backend = installFakeSupabase();
@@ -67,8 +70,13 @@ beforeEach(() => {
   nav.path = '/';
   rpcs = { get_admin_dashboard_metrics: [METRICS], ops_vehicles_to_review: 4 };
   rows = {};
+  openDisputes = 8;
   backend.onPath('/rest/v1/', (req) => {
     const name = req.path.replace(/^\/rest\/v1\//, '').split('?')[0]!;
+    if (name === 'panel_ride_disputes' && req.method === 'HEAD') {
+      if (openDisputes === null) return new Response(null, { status: 500 });
+      return countResponse(req.path.includes('status=eq.open') ? openDisputes : 999);
+    }
     if (name.startsWith('rpc/')) return json(rpcs[name.slice(4)] ?? []);
     return restRowsResponse(req, rows[name] ?? []);
   });
@@ -118,6 +126,16 @@ describe('the panel home', () => {
     expect(linkText('/businesses?status=pending')).toContain('14');
     expect(linkText('/pois/submissions')).toContain('7');
     expect(linkText('/vehicle-review')).toContain('4');
+    expect(linkText('/disputes?status=open')).toContain('8');
+  });
+
+  // TG-496: a failed count is not "no dispute is open".
+  it('shows a dash for the disputes when their count cannot be read', async () => {
+    openDisputes = null;
+    await show(HomePage);
+    await waitFor(() => expect(linkText('/incidents?status=open')).toContain('2'), PATIENCE_MS);
+    expect(linkText('/disputes?status=open')).toMatch(/Disputas.*—/);
+    expect(linkText('/disputes?status=open')).not.toMatch(/\d/);
   });
 
   it('lists who sent the request, and keeps the unfinished sign-ups apart', async () => {
@@ -177,8 +195,9 @@ describe('the bell', () => {
   it('adds up the queues and links each one', async () => {
     await show(NotificationBell);
     await press(getButton('Novedades'));
-    // 2 incidents + 5 drivers + 4 vehicles + 6 tickets + 14 businesses + 7 places.
-    await waitFor(() => expect(screenText()).toContain('38'), PATIENCE_MS);
+    // 2 incidents + 8 disputes + 5 drivers + 4 vehicles + 6 tickets + 14 businesses + 7 places.
+    await waitFor(() => expect(screenText()).toContain('46'), PATIENCE_MS);
+    expect(linkText('/disputes?status=open')).toBe('Disputas abiertasNadie las tomó todavía8');
     expect(linkText('/drivers?status=under_review')).toBe('Conductores por aprobarEsperan aprobación5');
     expect(linkText('/vehicle-review')).toBe('Vehículos por revisarEsperan revisión o confirmar la chapa4');
     expect(linkText('/support')).toContain('6');
@@ -192,7 +211,7 @@ describe('the bell', () => {
     await show(NotificationBell);
     await press(getButton('Novedades'));
     // The operator reviews vehicles (00745), so they count for him.
-    await waitFor(() => expect(screenText()).toContain('31'), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('39'), PATIENCE_MS);
     expect(link('/pois/submissions')).toBeNull();
     expect(linkText('/vehicle-review')).toContain('4');
   });
@@ -204,12 +223,15 @@ describe('the bell', () => {
     await press(getButton('Novedades'));
     await waitFor(() => expect(backend.requests.some((r) => r.path.includes('ops_vehicles_to_review'))).toBe(true), PATIENCE_MS);
     expect(link('/vehicle-review')).toBeNull();
+    // Marketing opens Disputas to read, so they count for it.
+    expect(linkText('/disputes?status=open')).toContain('8');
   });
 
   const EMPTY = Object.fromEntries(Object.keys(METRICS).map((key) => [key, 0]));
   it('says there is nothing new only when every queue was read', async () => {
     rpcs.get_admin_dashboard_metrics = [EMPTY];
     rpcs.ops_vehicles_to_review = 0;
+    openDisputes = 0;
     await show(NotificationBell);
     await press(getButton('Novedades'));
     await waitFor(() => expect(screenText()).toContain('Sin novedades'), PATIENCE_MS);
@@ -217,10 +239,21 @@ describe('the bell', () => {
 
   it('does not say it while the vehicle queue cannot be read (00745 not applied)', async () => {
     rpcs.get_admin_dashboard_metrics = [EMPTY];
+    openDisputes = 0;
     delete rpcs.ops_vehicles_to_review;
     await show(NotificationBell);
     await press(getButton('Novedades'));
     await waitFor(() => expect(backend.requests.some((r) => r.path.includes('ops_vehicles_to_review'))).toBe(true), PATIENCE_MS);
+    expect(screenText()).not.toContain('Sin novedades');
+  });
+
+  it('does not say it while the disputes cannot be counted', async () => {
+    rpcs.get_admin_dashboard_metrics = [EMPTY];
+    rpcs.ops_vehicles_to_review = 0;
+    openDisputes = null;
+    await show(NotificationBell);
+    await press(getButton('Novedades'));
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('panel_ride_disputes'))).toBe(true), PATIENCE_MS);
     expect(screenText()).not.toContain('Sin novedades');
   });
 
@@ -284,6 +317,11 @@ describe('the lists open with the filter of the link', () => {
   it('/incidents?status=open', async () => {
     await show(IncidentsPage, '/incidents?status=open');
     await waitFor(() => expect(readsOf('incident_reports')).toContain('status=eq.open'), PATIENCE_MS);
+  });
+
+  it('/disputes?status=open, the filter of the count', async () => {
+    await show(DisputesPage, '/disputes?status=open');
+    await waitFor(() => expect(readsOf('ride_disputes')).toContain('status=eq.open'), PATIENCE_MS);
   });
 
   it('/businesses?status=pending', async () => {

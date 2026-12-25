@@ -21,6 +21,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { driverDisputeRoute } from '@tricigo/utils/disputePush';
 import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
@@ -243,6 +244,12 @@ export default function NotificationsScreen() {
     const ticketRoute = supportTicketRoute(data);
     if (ticketRoute) {
       router.push(ticketRoute);
+      return;
+    }
+    // Somebody opened a dispute over the person's ride (00856): open the screen to answer.
+    const disputeRoute = driverDisputeRoute(data);
+    if (disputeRoute) {
+      router.push(disputeRoute);
       return;
     }
     // Chat notifications carry ride_id but must open the conversation, not

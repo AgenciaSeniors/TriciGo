@@ -197,6 +197,8 @@ export interface DashboardMetrics {
   pending_businesses: number | null;
   open_tickets: number | null;
   pending_poi_submissions: number | null;
+  /** Disputes nobody took yet (status open), test accounts included, as /disputes lists them. */
+  open_disputes: number | null;
   /** Vehicles waiting in /vehicle-review: in review, or approved with a plate to confirm (00745). */
   vehicles_to_review: number | null;
 }
@@ -228,6 +230,7 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
     pending_businesses: n('pending_businesses'),
     open_tickets: n('open_tickets'),
     pending_poi_submissions: n('pending_poi_submissions'),
+    open_disputes: n('open_disputes'),
     vehicles_to_review: n('vehicles_to_review'),
   };
 }
@@ -746,14 +749,18 @@ export const adminService = {
     // The vehicle queue's number comes from 00745 (ops_vehicles_to_review), read at the same time.
     // Before 00745 is applied (PGRST202), or when that read fails, it is not known and the rest of
     // the metrics still show.
-    const [metrics, vehicles] = await Promise.all([
+    // The disputes are counted on the panel view, which every role that opens /disputes reads
+    // (marketing has no policy on the table: it would count 0).
+    const [metrics, vehicles, disputes] = await Promise.all([
       supabase.rpc('get_admin_dashboard_metrics'),
       supabase.rpc('ops_vehicles_to_review'),
+      supabase.from('panel_ride_disputes').select('id', exactHead).eq('status', 'open'),
     ]);
     if (metrics.error) throw metrics.error;
     return {
       ...parseDashboardMetrics(Array.isArray(metrics.data) ? metrics.data[0] : metrics.data),
       vehicles_to_review: vehicles?.error ? null : countOrNull(vehicles?.data),
+      open_disputes: disputes?.error ? null : countOrNull(disputes?.count),
     };
   },
 

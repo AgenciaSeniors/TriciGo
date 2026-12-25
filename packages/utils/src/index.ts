@@ -27,6 +27,7 @@ export {
 } from './receipt-template';
 export { escapeHtml, serializeJsonLd, safeInternalPath } from './htmlSafety';
 export { supportPanelLink } from './supportPanelLink';
+export { openedDispute, driverDisputeRoute, riderDisputeRoute, DISPUTE_OPENED_EVENT, type OpenedDispute } from './disputePush';
 export { supportTicketId, supportTicketRoute, SUPPORT_TICKET_PUSH_TYPE } from './supportTicketPush';
 export { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
 export { triggerHaptic, triggerSelection } from './haptics';

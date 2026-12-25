@@ -51,6 +51,36 @@ describe('dispute response: the disabled button says what is missing', () => {
   });
 });
 
+// TG-496: the push and the inbox open this screen at any time, also after the answer or the decision.
+describe('a dispute that no longer waits for an answer', () => {
+  const open = (over: object) => vi.spyOn(disputeService, 'getDisputeById').mockResolvedValue({
+    id: 'dispute-1', reason: 'wrong_fare', description: 'Me cobró de más', ride_final_fare_trc: null, status: 'open', ...over,
+  } as never);
+  const form = () => document.querySelector('textarea');
+
+  it('already answered: shows the answer and sends no other', async () => {
+    open({ status: 'under_review', respondent_replied_at: '2026-12-25T10:00:00Z', respondent_message: 'Hubo un desvío.' });
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('dispute.responded', { ns: 'driver' })));
+    expect(screenText()).toContain('Hubo un desvío.');
+    expect(form()).toBeNull();
+  });
+
+  it.each(['escalated', 'resolved_rider', 'resolved_driver', 'closed'])('%s: says it, without the form', async (status) => {
+    open({ status });
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('dispute.no_answer_needed', { ns: 'driver' })));
+    expect(form()).toBeNull();
+  });
+
+  it.each(['open', 'under_review'])('%s without an answer: the form is there', async (status) => {
+    open({ status });
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain('Me cobró de más'));
+    expect(form()).not.toBeNull();
+  });
+});
+
 // TG-390: PostgREST answers in technical English. The screen says it in the app language.
 describe('dispute response with the server down', () => {
   const down = { code: 'PGRST002', message: 'Could not query the database for the schema cache', details: null, hint: null };

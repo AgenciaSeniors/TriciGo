@@ -1067,6 +1067,7 @@
     "status_resolved": "Resolvida",
     "status_denied": "Negada",
     "response_missing": "Escreva sua resposta para poder enviá-la.",
+    "no_answer_needed": "Esta disputa já não espera a sua resposta.",
     "reason_wrong_fare": "Tarifa incorreta",
     "reason_wrong_route": "Rota incorreta",
     "reason_driver_behavior": "Comportamento do motorista",

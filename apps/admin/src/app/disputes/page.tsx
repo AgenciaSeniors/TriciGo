@@ -10,6 +10,7 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
@@ -57,6 +58,7 @@ export default function DisputesPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<PanelDispute | null>(null);
+  useUrlFilter<Filter>('status', ['open'], setStatusFilter);
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('disputes.filter_all', { defaultValue: 'Todas' }) },
@@ -197,7 +199,11 @@ export default function DisputesPage() {
     void refreshTray();
   };
 
+  /** Goes up with every choice made by hand: the dispute of a link never replaces it. */
+  const choices = useRef(0);
+
   const handleSelect = (d: PanelDispute) => {
+    choices.current += 1;
     setSelected(d);
     setAdminNotes(d.admin_notes ?? '');
     setRefundAmount('');
@@ -205,6 +211,29 @@ export default function DisputesPage() {
     setResolution('full_refund');
     setFormErrors({});
   };
+
+  // The new-dispute push opens /disputes?dispute=<id> (00856): show that dispute, whatever the tab.
+  // Read from window.location, like the ticket of /support. The staff only: the push goes to them,
+  // and marketing cannot read the table.
+  const openLinked = useRef(handleSelect);
+  openLinked.current = handleSelect;
+  useEffect(() => {
+    if (!ready || !fullData) return;
+    const id = new URLSearchParams(window.location.search).get('dispute');
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    let cancelled = false;
+    const before = choices.current;
+    const stale = () => cancelled || choices.current !== before;
+    disputeService.getDisputeById(id).then(
+      (dispute) => {
+        if (stale()) return;
+        if (dispute) openLinked.current(dispute as PanelDispute);
+        else showToast('error', t('disputes.dispute_not_found', { defaultValue: 'Esa disputa ya no existe.' }));
+      },
+      (err: unknown) => { if (!stale()) showToast('error', getErrorMessage(err)); },
+    );
+    return () => { cancelled = true; };
+  }, [ready, fullData, showToast, t]);
 
   const validateResolveForm = () => {
     const errors: Record<string, string> = {};
@@ -445,6 +474,7 @@ export default function DisputesPage() {
         tabs={TABS}
         activeTab={statusFilter}
         onTabChange={(id) => {
+          choices.current += 1;
           setStatusFilter(id);
           setSelected(null);
         }}

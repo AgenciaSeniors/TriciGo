@@ -24,6 +24,7 @@ import { claimNotificationResponse } from '@/utils/notificationResponses';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { driverDisputeRoute } from '@tricigo/utils/disputePush';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
 
@@ -114,6 +115,12 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
   const ticketRoute = supportTicketRoute(data);
   if (ticketRoute) {
     router.push(ticketRoute);
+    return;
+  }
+  // Somebody opened a dispute over the person's ride (00856): open the screen to answer.
+  const disputeRoute = driverDisputeRoute(data);
+  if (disputeRoute) {
+    router.push(disputeRoute);
     return;
   }
 

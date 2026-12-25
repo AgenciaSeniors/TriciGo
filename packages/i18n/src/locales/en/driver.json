@@ -1067,6 +1067,7 @@
     "status_resolved": "Resolved",
     "status_denied": "Denied",
     "response_missing": "Write your response to send it.",
+    "no_answer_needed": "This dispute no longer needs your answer.",
     "reason_wrong_fare": "Wrong fare",
     "reason_wrong_route": "Wrong route",
     "reason_driver_behavior": "Driver behavior",

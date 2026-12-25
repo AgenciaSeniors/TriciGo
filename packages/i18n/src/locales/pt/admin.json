@@ -178,6 +178,8 @@
     "sos_body": "Incidente crítico aberto.",
     "incidents": "Incidentes abertos",
     "incidents_body": "Ninguém os assumiu ainda",
+    "disputes": "Disputas abertas",
+    "disputes_body": "Ninguém as assumiu ainda",
     "pending_drivers": "Motoristas a aprovar",
     "pending_drivers_body": "Aguardando aprovação",
     "vehicles": "Veículos para revisar",
@@ -2474,6 +2476,7 @@
   },
   "disputes": {
     "title": "Disputas de viagens",
+    "dispute_not_found": "Essa disputa já não existe.",
     "queue": "Fila de disputas",
     "resolve": "Resolver",
     "deny": "Negar",
