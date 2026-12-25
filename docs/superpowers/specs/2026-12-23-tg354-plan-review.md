@@ -6,6 +6,9 @@
 - Wording draft: `docs/superpowers/plans/2026-12-19-tg354-privacy-copy.md` at `d2336452` (PR #1823).
 - Checked against `master` at `3723fd95`.
 - **Updated on 24 December 2026:** R2 is solved for new rides by migration 00814 (PR #2099).
+- **Updated on 25 December 2026:** the count of files of R12 is done. None of the six files belongs to a
+  ride that exists. The plan was rewritten with this review; this document describes the version at
+  `dea70d1a`.
 
 No production Storage bucket or file was read, and nothing was changed. The only production read is
 one count of rides, run on 24 December with the product owner's permission (R2). Every test below
@@ -365,6 +368,7 @@ the dry-run list. That is the smallest option of all.
 | Local Storage server v1.112.41: 8 delete cases and 3 calls at once | Table in R8 |
 | Tests of `upload-delivery-photo`, `storage-upload`, disputes and lost items | 77 passed |
 | Rider app tests of the dispute photo upload | 3 passed |
+| 25 December: the count of files in production (R12) | 6 files in `delivery-photos`, 0 whose ride exists; 0 in `dispute-evidence` |
 | 24 December: `supabase/tests/00814/run.sh`, without and with the migration | 11 `FAIL` lines and exit 1, then `PASS` |
 
 The prototype and the local servers were throwaway and are not in this branch.
@@ -373,7 +377,6 @@ The prototype and the local servers were throwaway and are not in this branch.
 
 | Check | Why |
 | --- | --- |
-| The count of files in production (R12) | Outside the limits of this review |
 | The plan's 22 synthetic scenarios, and the editorial checks of PR #1823 | Their scripts are not in the branches. The cases were covered again in the prototype |
 | Deleting in a bucket with versioning on | The local server left the bucket as `DISABLED` |
 | `net.http_delete` from SQL to the local Storage server | `pg_net` is not installed here. The same HTTP call was tested with `curl` |

@@ -24,34 +24,38 @@ Place this after the existing data retention paragraph. Keep the current
 wording on account deletion, ride history, addresses, notes and accounting
 records. These are alternatives by language for the same paragraph.
 
+**Changed on 25 December 2026**, after the review of the plan: the text says
+when the photo is deleted (within 30 days after the two years, question 2 of the
+[legal questions](2026-12-25-tg354-preguntas-legales.md)) and that deleting an
+account does not delete these photos earlier (question 6, review R10). The
+sentence about 29 February is gone: the 30 days cover it.
+
 ### ES
 
-Durante dos años desde la creación del viaje, guardamos las fotos de la
-recogida y la entrega de paquetes, las que aporte cualquiera de las partes
-en una disputa y las de objetos perdidos. Si el viaje se creó un 29 de
-febrero, el plazo se cumple el 1 de marzo del segundo año siguiente. Pasado
-ese plazo, eliminamos cada foto salvo si hay un caso abierto relacionado con
-ella o si la ley exige conservarla. En esos casos, la guardamos mientras se
-mantenga al menos uno de esos motivos.
+Las fotos de la recogida y la entrega de un paquete, las que aporte cualquiera
+de las partes en una disputa y las de objetos perdidos las guardamos dos años
+desde que se creó el viaje, y las borramos dentro de los 30 días siguientes.
+Eliminar tu cuenta no las borra antes, porque también protegen a la otra
+persona. Si hay un caso abierto sobre el viaje, o si la ley nos obliga a
+conservarlas, las guardamos mientras dure ese motivo.
 
 ### EN
 
-We keep photos of parcel pickup and delivery, photos submitted by either
-party in a dispute and photos of lost items for two years from the date the
-ride was created. For rides created on February 29, the period ends on March
-1 two years later. At the end of that period, we delete each photo unless it
-relates to an open case or the law requires us to keep it. We retain it
-while either reason still applies.
+We keep the photos of the pickup and delivery of a parcel, those that either
+party submits in a dispute and those of lost items for two years from the day
+the ride was created, and we delete them within the following 30 days. Deleting
+your account does not delete them earlier, because they also protect the other
+person. If there is an open case about the ride, or if the law requires us to
+keep them, we keep them for as long as that reason lasts.
 
 ### PT
 
-Por dois anos a partir da criação da viagem, guardamos as fotos da coleta e
-da entrega de pacotes, as que qualquer uma das partes apresentar em uma
-disputa e as de objetos perdidos. Se a viagem foi criada em 29 de fevereiro,
-o prazo termina em 1º de março dois anos depois. Ao fim desse prazo,
-excluímos cada foto, exceto se houver um caso em aberto relacionado a ela ou
-se a lei exigir que seja mantida. Nesses casos, guardamos a foto enquanto
-pelo menos um desses motivos continuar válido.
+As fotos da coleta e da entrega de um pacote, as que qualquer uma das partes
+apresentar em uma disputa e as de objetos perdidos ficam guardadas por dois anos
+a partir da criação da viagem, e nós as apagamos nos 30 dias seguintes. Excluir
+sua conta não as apaga antes, porque elas também protegem a outra pessoa. Se
+houver um caso aberto sobre a viagem, ou se a lei nos obrigar a conservá-las,
+nós as guardamos enquanto esse motivo durar.
 
 ## Scope checks at 0fd088a5
 
