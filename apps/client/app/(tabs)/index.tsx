@@ -91,9 +91,10 @@ import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
 import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
-import { searchMessagePhase } from '@tricigo/utils';
+import { searchMessagePhase, searchStartedAtMs } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
+import type { LayoutChangeEvent } from 'react-native';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
 import { FareLines } from '@/components/FareLines';
 import { FareRaiseCard } from '@/components/FareRaiseCard';
@@ -106,7 +107,7 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
+import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, MAX_SEATS, noRoomReason, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
@@ -119,6 +120,7 @@ import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { UnreadBadge } from '@/components/UnreadBadge';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
 import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
@@ -2962,12 +2964,14 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
           {/* TG-336: at 360 dp the right cluster overflowed (avatar 4 pt from the edge,
               weather touching the logo). The logo keeps its width, the cluster shrinks
-              and keeps 12 dp from the logo; the weather chip is what gives way. */}
+              and keeps 12 dp from the logo; the weather chip is what gives way.
+              The logo is a mark, not a text to read: with large text it stays as it is
+              and leaves its room to the buttons (P35). */}
           <View testID="home-logo" style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 0 }}>
-            <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
+            <Text allowFontScaling={false} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.ink.primary }}>
               Trici
             </Text>
-            <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.accent.orange }}>
+            <Text allowFontScaling={false} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 20, letterSpacing: -0.5, color: tokens.accent.orange }}>
               Go
             </Text>
           </View>
@@ -3019,20 +3023,13 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                 accessibilityLabel={t('notifications.title')}
               >
                 <Ionicons name={unreadCount > 0 ? 'notifications' : 'notifications-outline'} size={16} color={tokens.ink.primary} />
-                {unreadCount > 0 && (
-                  // primary[700] (#BF3800), not accent.orange: the 10 px cream count
-                  // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
-                  <View testID="home-unread-badge" style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, maxWidth: 28, height: 18, paddingHorizontal: 3, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
-                    <Text numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
-                      {unreadCount > 99 ? '99+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
+                <UnreadBadge testID="home-unread-badge" count={unreadCount} />
               </Pressable>
             )}
             {/* Avatar */}
             <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: tokens.accent.orange, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }}>
+              {/* Its circle does not grow, so neither does its letter past what fits. */}
+              <Text maxFontSizeMultiplier={1.3} style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }}>
                 {initial}
               </Text>
             </View>
@@ -4827,8 +4824,9 @@ function SelectingView({ openPicker }: {
         <ScrollView
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
           contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1 }}
+          // «Buscar cerca» is behind the keyboard: sliding the list closes it.
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="none"
+          keyboardDismissMode="on-drag"
         >
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
@@ -5255,7 +5253,14 @@ function SelectingView({ openPicker }: {
             <NativeGuestRideForm />
 
             {/* TG-90 / TG-395: above what a new price can change. */}
-            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+            {scheduledRidesEnabled && (
+              <ScheduleRideRow
+                value={draft.scheduledAt}
+                onChange={setScheduledAt}
+                // "Listo" came up behind the fixed button: a tap there books (iPhone 17).
+                onWheelShown={(end) => revealSection(sheetListRef.current, end, SHEET_LIST_FADE)}
+              />
+            )}
 
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
@@ -5584,6 +5589,15 @@ function RadarPulseAnimation() {
 
 // ── Searching View ─────────────────────────────────────────
 
+/** Left under a card that arrives while the rider waits, over the fixed buttons. */
+const ARRIVED_CARD_ROOM = 12;
+
+/** A finger already on its way when a card moves does not stop: for this long it touches nothing (ms). */
+const MOVED_CARD_HOLD_MS = 600;
+
+/** A move shorter than this leaves the same button under the finger. */
+const SMALL_CARD_MOVE = 20;
+
 function SearchingView() {
   const { t } = useTranslation('rider');
   // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
@@ -5623,6 +5637,48 @@ function SearchingView() {
     activeRide?.id ?? null,
     activeRide?.status === 'searching',
   );
+
+  // TG-34: "Sube tu oferta" came in at 45 s under the end of the list, behind "Pide ayuda" and
+  // "Cancelar viaje" (iPhone 17). Each card that arrives is brought into view once, when it does.
+  /** The search whose raise card arrived: the card can go and come back in the same one. */
+  const [fareRaiseArrival, setFareRaiseArrival] = useState<number | null>(null);
+  /** When the buttons of the two cards last changed places (`performance.now()`). */
+  const cardsMovedAtRef = useRef(-Infinity);
+  const onCardsMoved = () => { cardsMovedAtRef.current = performance.now(); };
+  const fareRaiseReveal = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM, { onMovedAgain: onCardsMoved });
+  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, { list: fareRaiseReveal });
+  const onFareRaiseShown = () => {
+    // Never away from a proposal the rider is answering: "+30 %" came to rest under "Aceptar".
+    if (activeRide && !proposalRef.current) setFareRaiseArrival(searchStartedAtMs(activeRide));
+  };
+
+  // The proposal is drawn over the raise. When it goes, "+10 %" moves up to where "Aceptar" was; when it
+  // comes, "Aceptar" lands where "+10 %" was. Neither asks for a confirmation, so while the raise has just
+  // moved, both cards let a tap go by. A card that comes up alone moves nothing and answers at once.
+  const raiseTopRef = useRef<number | null>(null);
+  /** When the place of the raise last moved, also with no card in it yet: one can come up there. */
+  const raiseMovedAtRef = useRef(-Infinity);
+  const onRaiseLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const from = raiseTopRef.current;
+    if (from !== null && Math.abs(layout.y - from) < SMALL_CARD_MOVE) return;
+    raiseTopRef.current = layout.y;
+    if (from === null) return;
+    raiseMovedAtRef.current = performance.now();
+    if (layout.height > 0) onCardsMoved();
+  };
+  const justNow = (at: number) => performance.now() - at < MOVED_CARD_HOLD_MS;
+  const cardsJustMoved = () => justNow(cardsMovedAtRef.current);
+  const raiseJustMoved = () => cardsJustMoved() || justNow(raiseMovedAtRef.current);
+
+  // Support can propose again before the first answer: the second proposal takes the same place.
+  const proposalId = proposal?.id ?? null;
+  const shownProposalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (proposalId && shownProposalRef.current && proposalId !== shownProposalRef.current) {
+      cardsMovedAtRef.current = performance.now();
+    }
+    shownProposalRef.current = proposalId;
+  }, [proposalId]);
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
@@ -5855,6 +5911,8 @@ function SearchingView() {
   return (
     <View className="flex-1">
       <ScrollView
+        ref={fareRaiseReveal.listRef}
+        {...fareRaiseReveal.listProps}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingTop: 16 }}
         showsVerticalScrollIndicator={false}
@@ -5964,26 +6022,31 @@ function SearchingView() {
       {!acceptedDriver ? (
         <>
           {proposal && (
-            <View className="w-full px-8 mb-4">
+            <View ref={proposalRef} collapsable={false} className="w-full px-8 mb-4">
               <ServiceProposalCard
                 proposal={proposal}
                 paymentMethod={activeRide?.payment_method}
                 sharedRide={!!activeRide?.shared_ride}
+                justMoved={cardsJustMoved}
                 onDone={(accepted) => void onProposalDone(proposal.id, accepted)}
               />
             </View>
           )}
           {activeRide && (
-            <FareRaiseCard
-              key={activeRide.id}
-              ride={activeRide}
-              onRaised={() => {
-                if (!customerId) return;
-                void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
-                  if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
-                }).catch(() => {});
-              }}
-            />
+            <View ref={fareRaiseReveal.sectionRef} collapsable={false} onLayout={onRaiseLayout} className="w-full">
+              <FareRaiseCard
+                key={activeRide.id}
+                ride={activeRide}
+                justMoved={raiseJustMoved}
+                onShown={onFareRaiseShown}
+                onRaised={() => {
+                  if (!customerId) return;
+                  void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
+                    if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
+                  }).catch(() => {});
+                }}
+              />
+            </View>
           )}
           <Animated.View style={{ opacity: searchFadeAnim }}>
             <Text variant="bodySmall" color="secondary" className="mb-2 text-center">

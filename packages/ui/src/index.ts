@@ -85,6 +85,7 @@ export type { DraggableSheetProps } from './DraggableSheet';
 // ── Cuban Modern home (client) ──
 export { DisplayHeading } from './DisplayHeading';
 export type { DisplayHeadingProps } from './DisplayHeading';
+export { isLargeText, LARGE_TEXT_SCALE } from './largeText';
 export { BalanceHeroCard } from './BalanceHeroCard';
 export type { BalanceHeroCardProps } from './BalanceHeroCard';
 export { ServiceIconButton } from './ServiceIconButton';
