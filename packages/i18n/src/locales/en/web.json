@@ -882,6 +882,7 @@
     "ride_completed": "Ride completed!",
     "rate_driver": "How was your experience with the driver?",
     "rating_tags_title": "What stood out?",
+    "rating_tags_title_low": "What went wrong?",
     "review_placeholder": "Optional comment...",
     "submitting_review": "Submitting...",
     "submit_review": "Submit rating",
