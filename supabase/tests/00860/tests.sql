@@ -1,0 +1,120 @@
+-- Checks of 00860. Each case has its own people. The exchange rate is 1000, so a dollar is 1,000 TriciCoin.
+\set ON_ERROR_STOP 1
+SET client_min_messages = warning;
+
+CREATE FUNCTION pg_temp.eq(p_name text, p_got anyelement, p_want anyelement) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO rehearsal._t_fail SELECT p_name, format('got %s, want %s', coalesce(p_got::text, 'NULL'), coalesce(p_want::text, 'NULL'))
+   WHERE p_got IS DISTINCT FROM p_want $$;
+-- What a statement answers, or the class of its error.
+CREATE FUNCTION pg_temp.try(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; BEGIN EXECUTE p_sql INTO v; RETURN v; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; END $$;
+-- What a person owes; the class of the error without the migration.
+CREATE FUNCTION pg_temp.owed(p_user text) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.try(format('SELECT public._recharge_shortfall(%L)', stub.id(p_user))) $$;
+-- What create-netopia-payment-intent keeps when the person agreed.
+CREATE FUNCTION pg_temp.agree(p_name text, p_cup integer) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN UPDATE public.payment_intents SET recovers_cup = p_cup WHERE id = stub.id(p_name); EXCEPTION WHEN undefined_column THEN NULL; END $$;
+-- A column of a recharge. NULL too when it does not exist, without the migration.
+CREATE FUNCTION pg_temp.col(p_name text, p_column text) RETURNS integer LANGUAGE sql AS $$ SELECT (to_jsonb(pi) ->> p_column)::integer FROM public.payment_intents pi WHERE id = stub.id(p_name) $$;
+CREATE FUNCTION pg_temp.movements(p_user text) RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(public._wallet_movement_kind(t.type::text, t.reference_type, t.metadata ->> 'kind') || ' ' || e.amount || ' = ' || e.balance_after, ', ' ORDER BY t.created_at, t.id)
+    FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id JOIN public.wallet_accounts w ON w.id = e.account_id
+   WHERE w.user_id = stub.id(p_user) AND t.reference_id <> stub.id('old ' || p_user) $$;
+
+-- ── Returned after it was spent ──────────────────────────────
+SELECT stub.owes('ana', 'old ana', 50, 20000);
+SELECT pg_temp.eq('R1 it is owed what the wallet could not give back', pg_temp.owed('ana'), '30000');
+SELECT pg_temp.eq('R2 the wallet gave what it had', stub.balance('ana'), 0);
+SELECT pg_temp.eq('R3 the notice of its return comes again: nothing changes', (SELECT stub.returned('old ana') IS NOT NULL AND pg_temp.owed('ana') = '30000'), true);
+SELECT pg_temp.eq('R4 the e-mail says it will be covered, and not to block the account',
+  (SELECT body ->> 'template' LIKE '%se descuenta solo de su próxima recarga%' AND body ->> 'template' LIKE '%La cuenta no se bloquea%' AND body ->> 'template' NOT LIKE '%hace falta bloquear%' FROM stub.http_calls), true);
+
+SELECT stub.wallet('bruno'), stub.recharge('old bruno', 'bruno', 50), stub.paid('old bruno'), stub.returned('old bruno');
+SELECT pg_temp.eq('R5 returned with the balance whole: nothing is owed', pg_temp.owed('bruno'), '0');
+SELECT stub.wallet('diego', 0, 0, 'tricicoin'), stub.recharge('old diego', 'diego', 50, 'tricicoin'), stub.paid('old diego');
+UPDATE public.wallet_accounts SET balance = 0 WHERE user_id = stub.id('diego');
+SELECT stub.returned('old diego');
+SELECT pg_temp.eq('R6 a driver''s wallet goes below zero, as before, and owes nothing here',
+  (SELECT balance || ' ' || pg_temp.owed('diego') FROM public.wallet_accounts WHERE user_id = stub.id('diego')), '-50000 0');
+
+-- ── The next recharge ────────────────────────────────────────
+SELECT stub.recharge('new ana', 'ana', 40), pg_temp.agree('new ana', 30000), stub.paid('new ana');
+SELECT pg_temp.eq('N1 it comes in whole, and then what was owed goes out, in that order', pg_temp.movements('ana'), 'recharge 40000 = 40000, recharge_recovery -30000 = 10000');
+SELECT pg_temp.eq('N2 the balance is the rest', stub.balance('ana'), 10000);
+SELECT pg_temp.eq('N3 nothing is owed any more', pg_temp.owed('ana'), '0');
+SELECT pg_temp.eq('N4 the dollars behind the balance are the ones of the rest', (SELECT anchor_usd_cents FROM public.wallet_accounts WHERE user_id = stub.id('ana'))::numeric(12,2), 1000.00);
+SELECT pg_temp.eq('N5 the paid notice comes again: it is not taken twice', (SELECT stub.paid('new ana') IS NOT NULL AND stub.balance('ana') = 10000), true);
+SELECT pg_temp.eq('N6 the recharge keeps what was taken', pg_temp.col('new ana', 'recovers_cup'), 30000);
+SELECT pg_temp.eq('N7 it shows with the recharges', public._wallet_movement_group('recharge_recovery'), 'recharges');
+
+SELECT stub.owes('carla', 'old carla', 50), stub.recharge('new carla', 'carla', 20), stub.paid('new carla');
+SELECT pg_temp.eq('N8 paid without having been told (somebody else paid it): it comes in whole and is still owed', stub.balance('carla') || ' ' || pg_temp.owed('carla'), '20000 50000');
+
+SELECT stub.owes('dora', 'old dora', 50), stub.recharge('new dora', 'dora', 20), pg_temp.agree('new dora', 20000), stub.paid('new dora');
+SELECT pg_temp.eq('N9 more is owed than what is recharged: all of it goes, and the rest waits', stub.balance('dora') || ' ' || pg_temp.owed('dora'), '0 30000');
+SELECT stub.recharge('next dora', 'dora', 50), pg_temp.agree('next dora', 30000), stub.paid('next dora');
+SELECT pg_temp.eq('N10 the one after covers it', stub.balance('dora') || ' ' || pg_temp.owed('dora'), '20000 0');
+
+-- ── What is not touched ──────────────────────────────────────
+SELECT stub.owes('elsa', 'old elsa', 50);
+UPDATE public.wallet_accounts SET balance = 7000, unbacked_cup = 7000 WHERE user_id = stub.id('elsa');  -- a gift
+SELECT stub.recharge('new elsa', 'elsa', 20), pg_temp.agree('new elsa', 20000), stub.paid('new elsa');
+SELECT pg_temp.eq('G1 a gift stays whole, and so does what is behind it',
+  (SELECT balance || ' ' || unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) FROM public.wallet_accounts WHERE user_id = stub.id('elsa')), '7000 7000 0.00');
+
+SELECT stub.owes('flor', 'old flor', 50), stub.recharge('one flor', 'flor', 60), stub.recharge('two flor', 'flor', 60), pg_temp.agree('one flor', 50000), pg_temp.agree('two flor', 50000);
+SELECT stub.paid('one flor'); SELECT stub.paid('two flor');
+SELECT pg_temp.eq('G2 two payments opened at once, both told: it is taken from one only', stub.balance('flor') || ' ' || pg_temp.owed('flor'), '70000 0');
+SELECT pg_temp.eq('G3 and the other says that nothing was taken', pg_temp.col('two flor', 'recovers_cup'), 0);
+
+SELECT stub.owes('gina', 'old gina', 20), stub.recharge('new gina', 'gina', 90), pg_temp.agree('new gina', 20000);
+SELECT stub.owes('gina', 'late gina', 30);
+SELECT stub.paid('new gina');
+SELECT pg_temp.eq('G4 another one is returned before this one is paid: only what was told is taken', stub.balance('gina') || ' ' || pg_temp.owed('gina'), '70000 30000');
+SELECT pg_temp.eq('G5 the oldest is covered first', pg_temp.col('old gina', 'shortfall_recovered_cup'), 20000);
+
+SELECT stub.owes('hugo', 'old hugo', 50);
+SET app.test_rate = 1500;
+SELECT pg_temp.eq('G6 it does not grow with the exchange rate', pg_temp.owed('hugo'), '50000');
+RESET app.test_rate;
+
+SELECT stub.recharge('new hugo', 'hugo', 60), pg_temp.agree('new hugo', 50000), stub.paid('new hugo'), stub.returned('new hugo');
+SELECT pg_temp.eq('G7 the recharge that covered it is returned too: the same is owed, not twice', stub.balance('hugo') || ' ' || pg_temp.owed('hugo'), '0 50000');
+
+SELECT stub.recharge('new diego', 'diego', 60, 'tricicoin'), pg_temp.agree('new diego', 10), stub.paid('new diego');
+SELECT pg_temp.eq('G8 nothing is taken from a driver''s recharge', (SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id('diego')), 10000);
+
+-- ── If taking it fails ───────────────────────────────────────
+CREATE FUNCTION stub.boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the ledger is out'; END $$;
+CREATE TRIGGER boom BEFORE INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.reference_type = 'recharge_shortfall') EXECUTE FUNCTION stub.boom();
+SELECT stub.owes('iris', 'old iris', 50), stub.recharge('new iris', 'iris', 60), pg_temp.agree('new iris', 50000), stub.paid('new iris');
+SELECT pg_temp.eq('F1 the recharge is credited whole, and it is still owed', stub.balance('iris') || ' ' || pg_temp.owed('iris'), '60000 50000');
+SELECT pg_temp.eq('F2 it does not say that something was taken', (SELECT status || ' ' || COALESCE(pg_temp.col('new iris', 'recovers_cup')::text, 'NULL') FROM public.payment_intents WHERE id = stub.id('new iris')), 'completed 0');
+SELECT pg_temp.eq('F3 and it is written down', (SELECT outcome || ' ' || (metadata ->> 'error') FROM public.rpc_attempt_log WHERE target_id = stub.id('new iris')), 'failed the ledger is out');
+DROP TRIGGER boom ON public.ledger_transactions;
+
+-- ── Every wallet adds up ─────────────────────────────────────
+SELECT pg_temp.eq('L1 the movements of a recharge add up to its balance: the credit, minus what covered another',
+  (SELECT count(*) FROM public.payment_intents pi JOIN public.ledger_transactions c ON c.id = pi.transaction_id JOIN public.ledger_entries ce ON ce.transaction_id = c.id
+    LEFT JOIN public.ledger_transactions r ON r.idempotency_key = 'recharge_shortfall_' || pi.id LEFT JOIN public.ledger_entries re ON re.transaction_id = r.id
+   WHERE ce.amount <> pi.amount_cup OR COALESCE(-re.amount, 0) <> COALESCE((to_jsonb(pi) ->> 'recovers_cup')::integer, 0)
+     AND pi.recharge_type = 'customer'), 0::bigint);
+SELECT pg_temp.eq('L2 what was covered is what was taken', (SELECT sum((to_jsonb(pi) ->> 'shortfall_recovered_cup')::integer) FROM public.payment_intents pi)::bigint,
+  (SELECT -sum(e.amount) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.reference_type = 'recharge_shortfall')::bigint);
+
+-- ── Who can do what ──────────────────────────────────────────
+CREATE TEMP TABLE seen (k text, v text); GRANT ALL ON seen TO PUBLIC;
+SELECT set_config('request.jwt.claim.sub', stub.id('carla')::text, false);
+SET ROLE authenticated;
+INSERT INTO seen VALUES ('own', pg_temp.try('SELECT public.get_my_recharge_shortfall()')), ('other', pg_temp.try(format('SELECT public._recharge_shortfall(%L)', stub.id('hugo')))),
+  ('take', pg_temp.try(format('SELECT public._recover_recharge_shortfall(%L)', stub.id('new hugo')))),
+  ('write', pg_temp.try(format('UPDATE public.payment_intents SET shortfall_recovered_cup = shortfall_cup WHERE id = %L RETURNING 1', stub.id('old carla'))));
+RESET ROLE; SET ROLE anon;
+INSERT INTO seen VALUES ('anon', pg_temp.try('SELECT public.get_my_recharge_shortfall()'));
+RESET ROLE; SELECT set_config('request.jwt.claim.sub', '', false);
+SELECT pg_temp.eq('P1 a person reads what they owe', (SELECT v FROM seen WHERE k = 'own'), '50000');
+SELECT pg_temp.eq('P2 and not what somebody else does', (SELECT v FROM seen WHERE k = 'other'), '42501');
+SELECT pg_temp.eq('P3 nobody takes it by hand', (SELECT v FROM seen WHERE k = 'take'), '42501');
+SELECT pg_temp.eq('P4 nor writes it off', (SELECT v FROM seen WHERE k = 'write'), '42501');
+SELECT pg_temp.eq('P5 without a session there is nothing to read', (SELECT v FROM seen WHERE k = 'anon'), '42501');
+SELECT pg_temp.eq('P6 more cannot be covered than what is owed', pg_temp.try(format('UPDATE public.payment_intents SET shortfall_recovered_cup = shortfall_cup + 1 WHERE id = %L', stub.id('old carla'))), '23514');
+SELECT pg_temp.eq('P7 nor taken from a recharge more than it brings', pg_temp.try(format('UPDATE public.payment_intents SET recovers_cup = amount_cup + 1 WHERE id = %L', stub.id('new carla'))), '23514');

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Rehearsal of 00860 (what a returned recharge left unpaid comes out of the next one). Contract: supabase/tests/README.md.
+#   supabase/tests/00860/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
+#   supabase/tests/00860/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
+# Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: run.sh none|<migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_$(basename "$DIR")"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+fresh() {
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+  db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+  db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+         GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
+}
+# As postgres, the scaffold's owner, which is not a superuser (as in production).
+apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+# A value from the database, without carriage returns. A failed read stops the script.
+value() { local out; out=$(db -c "$1") || { echo "could not read: $1" >&2; exit 2; }; printf '%s' "${out//$'\r'/}"; }
+FAILED=0
+check() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; FAILED=1; }; }
+BODIES="SELECT string_agg(proname || ' ' || md5(prosrc), ', ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
+
+if [ "$MIG" != none ]; then
+  # A body the migration does not know stops it, and leaves nothing half done.
+  for fn in process_recharge_payment process_recharge_refund _alert_recharge_refund_shortfall _wallet_movement_kind _wallet_movement_group; do
+    fresh
+    db -c "DO \$\$ DECLARE v text; BEGIN SELECT pg_get_functiondef(oid) INTO v FROM pg_proc WHERE proname = '$fn'; EXECUTE replace(v, 'END', 'END '); END \$\$" >/dev/null || exit 2
+    err=$(apply "$MIG" 2>&1) && { echo "FAIL X1 an unknown body of $fn did not stop the migration"; FAILED=1; }
+    case "$err" in *"unexpected body of public.$fn("*) ;; *) echo "FAIL X1 $fn stopped for another reason: $err"; FAILED=1;; esac
+    check "X2 $fn: it left nothing behind" "$(value "SELECT count(*) FROM information_schema.columns WHERE table_name = 'payment_intents' AND column_name ~ 'shortfall|recovers'")" 0
+  done
+fi
+
+fresh
+if [ "$MIG" != none ]; then
+  # One returned before the migration, with a part that the wallet could not give back.
+  db -c "SELECT stub.owes('before', 'old before', 50, 5000)" >/dev/null || exit 2
+  for pass in 1 2; do apply "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }; done
+  check "H1 one returned before the migration is owed too" "$(value "SELECT shortfall_cup FROM public.payment_intents WHERE id = stub.id('old before')")" 45000
+  want=$(value "$BODIES") || exit 2
+  while IFS='|' read -r type ref meta kind group; do
+    case "$type" in ''|'#'*) continue;; esac
+    check "K1 $type/$ref" "$(value "SELECT k || '|' || COALESCE(public._wallet_movement_group(k), '') FROM (SELECT public._wallet_movement_kind('$type', NULLIF('$ref', ''), NULLIF('$meta', '')) k) x")" "$kind|$group"
+  done < <(tr -d '\r' < "$DIR/kinds.psv")
+
+  # Two recharges of one person are paid at the same moment by two sessions, both told 50,000: the second
+  # one waits for the wallet and has to see what the first one covered. Nothing depends on timing.
+  db -c "SELECT stub.owes('race', 'old race', 50), stub.recharge('race 1', 'race', 60), stub.recharge('race 2', 'race', 60);
+         UPDATE public.payment_intents SET recovers_cup = 50000 WHERE id IN (stub.id('race 1'), stub.id('race 2'))" >/dev/null || exit 2
+  PGAPPNAME=race_first db -c "BEGIN; SELECT stub.paid('race 1');
+    DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'race_second' AND wait_event_type = 'Lock');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; COMMIT;" >/dev/null 2>"$TMP/first" & first=$!
+  PGAPPNAME=race_second db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'race_first' AND l.relation = 'public.wallet_accounts'::regclass AND l.mode = 'RowExclusiveLock');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; SELECT stub.paid('race 2');" >/dev/null 2>"$TMP/second" & second=$!
+  wait "$first" && wait "$second" || { echo "FAIL C1 a session failed: $(cat "$TMP/first" "$TMP/second")"; FAILED=1; }
+  check "C1 two recharges paid at once: it is taken once" "$(value "SELECT stub.balance('race') || ' ' || public._recharge_shortfall(stub.id('race')) || ' ' || (SELECT count(*) FROM public.rpc_attempt_log)")" "70000 0 0"
+  db -c "DELETE FROM stub.http_calls" >/dev/null
+fi
+
+# psql exits 3 when a statement of tests.sql raised an error: that is a result. Any other failure
+# (2: the connection was lost) is not a test result and must not pass for a RED.
+rc=0; db -f "$DIR/tests.sql" >/dev/null || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+[ "$rc" -eq 0 ] || { echo "FAIL tests.sql raised an error"; exit 1; }
+
+if [ "$MIG" != none ]; then
+  # Once more over the recharges of the tests: nothing changes.
+  state="SELECT md5(string_agg(id::text || coalesce(shortfall_cup, 0) || '/' || shortfall_recovered_cup || '/' || coalesce(recovers_cup, -1), ',' ORDER BY id)) FROM public.payment_intents"
+  before=$(value "$state") || exit 2
+  apply "$MIG" >/dev/null || { echo "FAIL migration (after the tests)"; exit 1; }
+  check "I1 applied again it changes nothing" "$(value "$state")" "$before"
+fi
+fails=$(value "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || exit 2
+
+if [ "$MIG" != none ]; then
+  # A copy with Windows line ends installs the same bodies.
+  fresh; sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
+  apply "$TMP/crlf.sql" >/dev/null || { echo "FAIL W1 a CRLF copy does not run"; FAILED=1; }
+  check "W2 with the same bodies" "$(value "$BODIES")" "$want"
+fi
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+if [ -n "$fails" ]; then while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"; FAILED=1; fi
+[ "$FAILED" = 0 ] || exit 1
+echo "PASS"

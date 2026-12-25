@@ -1,0 +1,429 @@
+-- The functions 00860 touches or leans on, as production had them on 2026-12-25. scaffold.sql checks their md5.
+
+CREATE OR REPLACE FUNCTION public.process_recharge_payment(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_intent RECORD;
+  v_account_id UUID;
+  v_account_user UUID;
+  v_account_type TEXT;
+  v_txn_id UUID;
+  v_idempotency_key TEXT;
+  v_provider TEXT;
+  v_provider_label TEXT;
+  v_webhook_amount_raw TEXT;
+  v_webhook_currency TEXT;
+  v_webhook_amount NUMERIC;
+  v_expected_amount NUMERIC;
+  v_tolerance NUMERIC := 0.05;
+  v_amount_delta NUMERIC;
+BEGIN
+  SELECT * INTO v_intent FROM payment_intents WHERE id = p_payment_intent_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Payment intent not found: %', p_payment_intent_id; END IF;
+  IF v_intent.status = 'completed' THEN RETURN v_intent.transaction_id; END IF;
+  IF v_intent.status NOT IN ('pending', 'processing') THEN
+    RAISE EXCEPTION 'Payment intent status is %, expected pending/processing', v_intent.status;
+  END IF;
+
+  IF p_webhook_payload IS NOT NULL THEN
+    v_webhook_amount_raw := p_webhook_payload->>'amount';
+    v_webhook_currency := UPPER(COALESCE(p_webhook_payload->>'currency', ''));
+    IF v_webhook_amount_raw IS NOT NULL AND v_webhook_currency = 'USD' AND v_intent.amount_usd IS NOT NULL THEN
+      BEGIN v_webhook_amount := v_webhook_amount_raw::NUMERIC; EXCEPTION WHEN OTHERS THEN v_webhook_amount := NULL; END;
+      IF v_webhook_amount IS NOT NULL THEN
+        v_expected_amount := v_intent.amount_usd::NUMERIC;
+        v_amount_delta := ABS(v_webhook_amount - v_expected_amount);
+        IF v_expected_amount > 0 AND (v_amount_delta / v_expected_amount) > v_tolerance THEN
+          UPDATE payment_intents SET error_message = format('webhook_amount_mismatch: webhook=%s %s, intent=%s USD, delta=%s (%.2f%%)', v_webhook_amount, v_webhook_currency, v_expected_amount, v_amount_delta, (v_amount_delta / v_expected_amount * 100)), updated_at = NOW() WHERE id = p_payment_intent_id;
+          RAISE EXCEPTION 'webhook_amount_mismatch for intent %: webhook=% %, expected=% USD, delta=% (%.2f%%) > tolerance %.0f%%', p_payment_intent_id, v_webhook_amount, v_webhook_currency, v_expected_amount, v_amount_delta, (v_amount_delta / v_expected_amount * 100), (v_tolerance * 100);
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+
+  v_provider := COALESCE(v_intent.payment_provider, 'unknown');
+  v_provider_label := CASE v_provider WHEN 'netopia' THEN 'NETOPIA' WHEN 'stripe' THEN 'Stripe' WHEN 'euplatesc' THEN 'EuPlatesc' WHEN 'tropipay' THEN 'TropiPay' ELSE v_provider END;
+
+  IF v_intent.corporate_account_id IS NOT NULL THEN
+    SELECT created_by INTO v_account_user FROM corporate_accounts WHERE id = v_intent.corporate_account_id;
+    IF v_account_user IS NULL THEN RAISE EXCEPTION 'Corporate account % not found for intent %', v_intent.corporate_account_id, p_payment_intent_id; END IF;
+    v_account_type := 'corporate_cash';
+  ELSIF v_intent.recharge_type IN ('tricicoin', 'driver_quota') THEN
+    v_account_user := v_intent.user_id;
+    v_account_type := 'tricicoin';
+  ELSE
+    v_account_user := v_intent.user_id;
+    v_account_type := 'customer_cash';
+  END IF;
+
+  SELECT id INTO v_account_id FROM wallet_accounts WHERE user_id = v_account_user AND account_type = v_account_type::wallet_account_type;
+  IF v_account_id IS NULL THEN
+    INSERT INTO wallet_accounts (user_id, account_type, balance, held_balance, currency, is_active)
+    VALUES (v_account_user, v_account_type::wallet_account_type, 0, 0, 'TRC', true)
+    RETURNING id INTO v_account_id;
+  END IF;
+
+  v_idempotency_key := 'stripe_recharge_' || p_payment_intent_id::TEXT;
+  SELECT id INTO v_txn_id FROM ledger_transactions WHERE idempotency_key = v_idempotency_key;
+  IF v_txn_id IS NOT NULL THEN
+    UPDATE payment_intents SET status = 'completed', transaction_id = v_txn_id, webhook_payload = COALESCE(p_webhook_payload, webhook_payload), paid_at = COALESCE(paid_at, NOW()), updated_at = NOW() WHERE id = p_payment_intent_id;
+    RETURN v_txn_id;
+  END IF;
+
+  INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)
+  VALUES (v_idempotency_key, 'recharge', 'posted', 'payment_intent', p_payment_intent_id,
+    'Recarga vía ' || v_provider_label || ': ' || v_intent.amount_cup || ' CUP (~$' || COALESCE(v_intent.amount_usd::TEXT, '?') || ' USD)',
+    jsonb_build_object('payment_provider', v_provider, 'provider_intent_id', v_intent.stripe_payment_intent_id, 'amount_usd', v_intent.amount_usd, 'exchange_rate', v_intent.exchange_rate, 'fee_usd', v_intent.fee_usd, 'account_type', v_account_type, 'recharge_type', v_intent.recharge_type, 'corporate_account_id', v_intent.corporate_account_id, 'webhook_amount_validated', COALESCE(v_webhook_amount, NULL), 'webhook_currency', NULLIF(v_webhook_currency, '')),
+    v_intent.user_id
+  ) RETURNING id INTO v_txn_id;
+
+  INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
+  VALUES (v_txn_id, v_account_id, v_intent.amount_cup, (SELECT balance FROM wallet_accounts WHERE id = v_account_id) + v_intent.amount_cup);
+
+  UPDATE wallet_accounts SET balance = balance + v_intent.amount_cup, updated_at = NOW() WHERE id = v_account_id;
+  UPDATE payment_intents SET status = 'completed', transaction_id = v_txn_id, webhook_payload = COALESCE(p_webhook_payload, webhook_payload), paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
+
+  RETURN v_txn_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_intent RECORD;
+  v_account_id UUID;
+  v_account_user UUID;
+  v_account_type TEXT;
+  v_refund_txn_id UUID;
+  v_idempotency_key TEXT;
+  v_orig_usd_cents numeric;
+  v_rate_today numeric;
+  v_debit_cup integer;
+  v_bal_before integer;
+  v_metadata jsonb;
+  v_shortfall integer := 0;
+BEGIN
+  SELECT * INTO v_intent FROM payment_intents WHERE id = p_payment_intent_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment intent not found: %', p_payment_intent_id;
+  END IF;
+  IF v_intent.status = 'refunded' THEN
+    SELECT id INTO v_refund_txn_id FROM ledger_transactions
+    WHERE idempotency_key = 'recharge_refund_' || p_payment_intent_id::TEXT;
+    RETURN v_refund_txn_id;
+  END IF;
+  IF v_intent.status <> 'completed' THEN
+    RAISE EXCEPTION 'Cannot refund intent in status %; expected completed', v_intent.status;
+  END IF;
+  IF v_intent.corporate_account_id IS NOT NULL THEN
+    SELECT created_by INTO v_account_user FROM corporate_accounts WHERE id = v_intent.corporate_account_id;
+    IF v_account_user IS NULL THEN
+      RAISE EXCEPTION 'Corporate account % not found', v_intent.corporate_account_id;
+    END IF;
+    v_account_type := 'corporate_cash';
+  ELSE
+    v_account_user := v_intent.user_id;
+    IF v_intent.recharge_type IN ('tricicoin', 'driver_quota') THEN
+      v_account_type := 'tricicoin';
+    ELSE
+      v_account_type := 'customer_cash';
+    END IF;
+  END IF;
+  SELECT id INTO v_account_id FROM wallet_accounts
+  WHERE user_id = v_account_user AND account_type = v_account_type::wallet_account_type;
+  IF v_account_id IS NULL THEN
+    RAISE EXCEPTION 'Wallet account not found';
+  END IF;
+
+  v_idempotency_key := 'recharge_refund_' || p_payment_intent_id::TEXT;
+  SELECT id INTO v_refund_txn_id FROM ledger_transactions WHERE idempotency_key = v_idempotency_key;
+  IF v_refund_txn_id IS NOT NULL THEN
+    UPDATE payment_intents SET status = 'refunded',
+      webhook_payload = COALESCE(p_webhook_payload, webhook_payload),
+      updated_at = NOW() WHERE id = p_payment_intent_id;
+    RETURN v_refund_txn_id;
+  END IF;
+
+  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,
+                               v_intent.amount_cup / NULLIF(v_intent.exchange_rate, 0) * 100);
+  v_metadata := jsonb_build_object(
+    'payment_provider', v_intent.payment_provider,
+    'provider_intent_id', v_intent.stripe_payment_intent_id,
+    'refund_amount_cup', v_intent.amount_cup,
+    'refund_amount_usd', v_intent.amount_usd,
+    'corporate_account_id', v_intent.corporate_account_id,
+    'webhook_payload', p_webhook_payload
+  );
+
+  IF v_orig_usd_cents IS NOT NULL AND v_orig_usd_cents > 0 THEN
+    v_rate_today := public.get_current_exchange_rate();
+    v_debit_cup  := ROUND(v_orig_usd_cents / 100.0 * v_rate_today)::int;
+    v_metadata := v_metadata || jsonb_build_object(
+      'refund_debited_cup', v_debit_cup,
+      'refund_original_usd_cents', v_orig_usd_cents,
+      'anchor_directives', jsonb_build_array(jsonb_build_object(
+        'account_id', v_account_id,
+        'anchor_usd_cents_delta', -v_orig_usd_cents
+      ))
+    );
+  ELSE
+    v_debit_cup := v_intent.amount_cup;
+  END IF;
+
+  -- 00639: a rider's wallet cannot go below zero (CHECK
+  -- wallet_accounts_customer_balance_non_negative). If the recharge was
+  -- already spent, the debit used to fail, NETOPIA retried for ever and the
+  -- refund or chargeback was never recorded. Take what is left, record the
+  -- rest as a shortfall, and alert ops. The lock keeps a ride payment from
+  -- spending the balance between this read and the debit.
+  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
+  IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
+    v_shortfall := v_debit_cup - GREATEST(v_bal_before, 0);
+    v_debit_cup := GREATEST(v_bal_before, 0);
+    v_metadata := v_metadata || jsonb_build_object(
+      'refund_debited_cup', v_debit_cup,
+      'refund_shortfall_cup', v_shortfall);
+  END IF;
+
+  INSERT INTO ledger_transactions (
+    idempotency_key, type, status, reference_type, reference_id,
+    description, metadata, created_by
+  ) VALUES (
+    v_idempotency_key, 'refund', 'posted', 'payment_intent', p_payment_intent_id,
+    'Refund of wallet recharge: -' || v_debit_cup || ' CUP (~-$' || COALESCE(v_intent.amount_usd::TEXT, '?') || ' USD)',
+    v_metadata,
+    v_intent.user_id
+  ) RETURNING id INTO v_refund_txn_id;
+
+  INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
+  VALUES (v_refund_txn_id, v_account_id, -v_debit_cup, v_bal_before - v_debit_cup);
+  UPDATE wallet_accounts SET balance = balance - v_debit_cup, updated_at = NOW()
+  WHERE id = v_account_id;
+
+  IF v_shortfall > 0 THEN
+    -- The wallet is empty now: nothing may stay behind to back it, or the
+    -- next FX revaluation would rebuild a balance from the leftover anchor.
+    UPDATE wallet_accounts
+       SET anchor_usd_cents = CASE WHEN anchor_usd_cents IS NULL THEN NULL ELSE 0 END,
+           unbacked_cup = 0,
+           updated_at = NOW()
+     WHERE id = v_account_id;
+    PERFORM public._alert_recharge_refund_shortfall(p_payment_intent_id, v_intent.user_id, v_shortfall, v_debit_cup);
+  END IF;
+
+  UPDATE payment_intents SET status = 'refunded',
+    webhook_payload = COALESCE(p_webhook_payload, webhook_payload),
+    error_message = CASE WHEN v_shortfall > 0
+      THEN format('refund_shortfall: %s CUP not recovered from the wallet', v_shortfall)
+      ELSE error_message END,
+    updated_at = NOW() WHERE id = p_payment_intent_id;
+  RETURN v_refund_txn_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_ledger_maintain_usd_anchor()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_type     public.wallet_account_type;
+  v_txn_type public.ledger_entry_type;
+  v_rate     numeric;
+  v_spend    integer;
+  v_meta     jsonb;
+  v_dir      jsonb;
+BEGIN
+  SELECT account_type INTO v_type FROM public.wallet_accounts WHERE id = NEW.account_id;
+  IF v_type IS NULL OR v_type NOT IN ('customer_cash', 'corporate_cash', 'tricicoin') THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT type, metadata INTO v_txn_type, v_meta FROM public.ledger_transactions WHERE id = NEW.transaction_id;
+  IF v_txn_type IN ('fx_revaluation', 'ride_hold', 'ride_hold_release') THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.amount = 0 THEN RETURN NEW; END IF;
+
+  IF v_meta ? 'anchor_directives' AND jsonb_typeof(v_meta->'anchor_directives') = 'array' THEN
+    SELECT d INTO v_dir
+    FROM jsonb_array_elements(v_meta->'anchor_directives') d
+    WHERE (d->>'account_id')::uuid = NEW.account_id
+    LIMIT 1;
+    IF v_dir IS NOT NULL THEN
+      UPDATE public.wallet_accounts
+         SET anchor_usd_cents = GREATEST(0, COALESCE(anchor_usd_cents, 0) + COALESCE((v_dir->>'anchor_usd_cents_delta')::numeric, 0)),
+             unbacked_cup     = GREATEST(0, unbacked_cup + COALESCE((v_dir->>'unbacked_cup_delta')::integer, 0)),
+             updated_at = now()
+       WHERE id = NEW.account_id;
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  IF v_txn_type = 'promo_credit' THEN
+    IF NEW.amount < 0 THEN
+      PERFORM 1 FROM public.wallet_accounts WHERE id = NEW.account_id AND unbacked_cup + NEW.amount < 0;
+      IF FOUND THEN
+        RAISE NOTICE 'promo_credit clawback exceeds unbacked balance for wallet % (entry %)', NEW.account_id, NEW.id;
+      END IF;
+    END IF;
+    UPDATE public.wallet_accounts
+       SET unbacked_cup = GREATEST(0, unbacked_cup + NEW.amount), updated_at = now()
+     WHERE id = NEW.account_id;
+    RETURN NEW;
+  END IF;
+
+  v_rate := public.get_current_exchange_rate();
+  IF v_rate IS NULL OR v_rate <= 0 THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.amount > 0 THEN
+    UPDATE public.wallet_accounts
+       SET anchor_usd_cents = COALESCE(anchor_usd_cents, 0) + NEW.amount / v_rate * 100,
+           updated_at = now()
+     WHERE id = NEW.account_id;
+  ELSE
+    v_spend := -NEW.amount;
+    UPDATE public.wallet_accounts
+       SET unbacked_cup = unbacked_cup - LEAST(unbacked_cup, v_spend),
+           anchor_usd_cents = GREATEST(
+             0,
+             COALESCE(anchor_usd_cents, 0) - (v_spend - LEAST(unbacked_cup, v_spend)) / v_rate * 100
+           ),
+           updated_at = now()
+     WHERE id = NEW.account_id;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.log_rpc_attempt(p_rpc_name text, p_caller_uid uuid, p_target_id uuid, p_outcome text, p_metadata jsonb DEFAULT NULL::jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  INSERT INTO rpc_attempt_log (rpc_name, caller_uid, target_id, outcome, metadata)
+  VALUES (p_rpc_name, p_caller_uid, p_target_id, p_outcome, p_metadata);
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._alert_recharge_refund_shortfall(
+  p_intent_id uuid, p_user_id uuid, p_shortfall_cup integer, p_debited_cup integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+-- 00639: e-mails every address in business_notification_email when a NETOPIA
+-- refund or chargeback could not be taken back in full from a rider's wallet.
+-- Through cron_http_post, so a send that send-email rejects shows up in
+-- check_cron_http_failures. Never raises: the refund is recorded either way.
+DECLARE
+  v_to_raw      text;
+  v_rcpt        text;
+  v_service_key text;
+  v_headers     jsonb;
+  v_subject     text;
+  v_html        text;
+  v_sent        integer := 0;
+BEGIN
+  SELECT value #>> '{}' INTO v_to_raw FROM platform_config WHERE key = 'business_notification_email';
+  IF v_to_raw IS NULL OR position('@' IN v_to_raw) = 0 THEN
+    RAISE WARNING '_alert_recharge_refund_shortfall: business_notification_email unset (intent %)', p_intent_id;
+    RETURN 0;
+  END IF;
+
+  v_subject := '[TriciGo] Devolución de recarga sin cubrir: ' || COALESCE(p_shortfall_cup, 0) || ' CUP';
+  v_html :=
+       '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
+    || '<h2 style="color:#dc2626;border-bottom:2px solid #dc2626;padding-bottom:8px">Devolución de recarga sin cubrir</h2>'
+    || '<p>NETOPIA devolvió una recarga (reembolso o contracargo), pero la billetera del pasajero ya no tenía todo el saldo. '
+    || 'Se descontó lo que había y el resto quedó sin recuperar.</p>'
+    || '<table style="width:100%;border-collapse:collapse;margin:16px 0">'
+    || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Recarga (payment_intent)</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || COALESCE(p_intent_id::text, '-') || '</td></tr>'
+    || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Usuario</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || COALESCE(p_user_id::text, '-') || '</td></tr>'
+    || '<tr><td style="padding:6px;border-bottom:1px solid #eee"><b>Descontado</b></td><td style="padding:6px;border-bottom:1px solid #eee;text-align:right">' || COALESCE(p_debited_cup, 0) || ' CUP</td></tr>'
+    || '<tr><td style="padding:6px"><b>Sin recuperar</b></td><td style="padding:6px;text-align:right">' || COALESCE(p_shortfall_cup, 0) || ' CUP</td></tr>'
+    || '</table>'
+    || '<p><b>Qué revisar:</b> la recarga en el panel (Pagos) y si hace falta bloquear la cuenta.</p>'
+    || '<p style="color:#777;font-size:12px">Alerta automática de operaciones. No responder.</p>'
+    || '</body></html>';
+
+  v_service_key := get_service_role_key();
+  v_headers := jsonb_build_object(
+    'Content-Type', 'application/json',
+    'Authorization', 'Bearer ' || v_service_key,
+    'apikey', v_service_key);
+  FOR v_rcpt IN
+    SELECT btrim(x) FROM unnest(string_to_array(v_to_raw, ',')) AS t(x) WHERE position('@' IN x) > 0
+  LOOP
+    PERFORM public.cron_http_post('refund-shortfall-alert',
+      url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-email',
+      headers := v_headers,
+      -- Raw HTML, accepted by send-email's legacy path.
+      body    := jsonb_build_object('recipient_email', v_rcpt, 'subject', v_subject,
+                                    'template', v_html, 'data', '{}'::jsonb));
+    v_sent := v_sent + 1;
+  END LOOP;
+  RETURN v_sent;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '_alert_recharge_refund_shortfall failed for intent %: % %', p_intent_id, SQLSTATE, SQLERRM;
+  RETURN 0;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._wallet_movement_kind(p_type text, p_reference_type text, p_meta_kind text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT CASE
+    WHEN p_meta_kind = 'gift_reversal' THEN 'gift_reversal'
+    WHEN p_meta_kind = 'gift' THEN 'gift'
+    WHEN p_reference_type = 'tip' THEN 'tip'
+    WHEN p_reference_type = 'cancellation_penalty' THEN 'penalty'
+    WHEN p_type IN ('recharge', 'quota_recharge') THEN 'recharge'
+    WHEN p_type IN ('ride_payment', 'ride_hold', 'ride_hold_release', 'redemption') THEN 'ride'
+    WHEN p_type = 'commission' THEN 'commission'
+    WHEN p_type = 'promo_credit' OR p_reference_type = 'referral' THEN 'bonus'
+    WHEN p_type = 'insurance_premium' THEN 'insurance'
+    WHEN p_type = 'refund' THEN 'refund'
+    WHEN p_type = 'fx_revaluation' THEN 'fx'
+    WHEN p_type IN ('adjustment', 'quota_purchase', 'quota_deduction') THEN 'adjustment'
+    WHEN p_type IN ('transfer_in', 'transfer_out') THEN 'transfer'
+    ELSE 'other'
+  END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._wallet_movement_group(p_kind text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT CASE
+    WHEN p_kind = 'ride' THEN 'rides'
+    WHEN p_kind = 'recharge' THEN 'recharges'
+    WHEN p_kind IN ('gift', 'gift_reversal') THEN 'gifts'
+    WHEN p_kind = 'bonus' THEN 'bonuses'
+    WHEN p_kind IN ('adjustment', 'fx') THEN 'adjustments'
+    ELSE NULL
+  END
+$function$;
