@@ -21,7 +21,7 @@ describe.each([
   { lang: 'es', driver: published[1]!, app: es, web: esWeb, search: 'precio', band: /hora del día/i, weather: /mal tiempo/i,
     floor: /tarifa mínima/i, stops: /puede subir por las paradas, según cuánto te desvíen/i, minute: /cada minuto completo, hasta un máximo/i, cars: esRider.service_type, pickup: /recogida/i, wait: /espera/i },
   { lang: 'en', driver: published[3]!, app: en, web: enWeb, search: 'price', band: /time of day/i, weather: /bad weather/i,
-    floor: /minimum fare/i, stops: /stops can raise it, depending on how far/i, minute: /each full minute is charged, up to a limit/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
+    floor: /minimum fare/i, stops: /stops can raise (?:it|the price), depending on how far/i, minute: /each full minute is charged, up to a limit/i, cars: enRider.service_type, pickup: /pickup/i, wait: /wait/i },
   { lang: 'pt', driver: published[5]!, app: pt, web: ptWeb, search: 'preço', band: /horário|hora do dia/i, weather: /mau tempo/i,
     floor: /tarifa mínima/i, stops: /pode subir com as paradas, conforme o desvio/i, minute: /cada minuto completo é cobrado, até um limite/i, cars: ptRider.service_type, pickup: /embarque/i, wait: /espera/i },
 ])('fare FAQ in $lang (TG-36)', ({ driver, app, web, search, band, weather, floor, stops, minute, cars, pickup, wait }) => {
