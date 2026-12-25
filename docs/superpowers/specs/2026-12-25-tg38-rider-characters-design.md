@@ -1,0 +1,50 @@
+# The characters of the passenger assistant: La Parada (TG-38)
+
+Asked by Luis on 2026-12-25: new characters for the passengers, not the ones of the drivers, and four of them.
+He makes the pictures (the prompts are in his page "Personajes de La Parada"). The conversation itself does not
+change: [the assistant of the passengers](2026-12-24-tg38-rider-assistant-design.md).
+
+## Who they are
+
+They wait at a stop: they know what it is to need a ride. Nobody real is behind them, and nobody famous.
+
+| Id | Who | Where | On the screen |
+| --- | --- | --- | --- |
+| `nena` | Nena, 72, grandmother | Matanzas | Orange shawl, shopping bag |
+| `yoel` | Yoel, 19, student | Holguín | Orange headphones, skateboard |
+| `keyla` | Keyla, 34, baker | Cienfuegos | Orange apron, cake box |
+| `chago` | Chago, 55, farmer and musician | Viñales | Hat with an orange band, tres |
+
+## What a character changes, and what not
+
+- The opening of an answer (`rider/phrases.ts`), the greeting, what is said while it looks, the face and, in
+  Spanish, a recorded greeting. The rules, the prices and what is read are the same with any of them.
+- Nobody smiles with somebody in danger: the serious face from the question on, without waiting for the answer,
+  the neutral text, no voice, and the two numbers (106 and 104).
+- It says that they are automatic assistants before the first question, and under the name all the time.
+
+## How it works
+
+- The first time, La Parada: the four in the street, one tap each. The choice stays on the phone, for each account.
+  "Cambiar" opens it again; going back without choosing changes nothing.
+- What one of them was told is not shown as said to another (`conversation.character`).
+- The stage, the street, the mouth and the voice are one code for the two apps: `@tricigo/ui/character`. Each app
+  brings its pictures, recordings and words.
+- **`CAST` (`apps/client/src/components/assistant/looks.ts`) is null until the pictures exist.** Then there is
+  nobody to choose, the conversation is of `tricigo`, and the screen is the plain one. It is all of them or none:
+  a recording can be missing, and that one is silent.
+
+## Approaches
+
+1. **The drivers' four.** Cheaper, but they talk of driving, and a passenger would meet the one who "drives".
+2. **One character.** Fewer pictures, and no choice; the drivers already choose, and people like it.
+3. **Four new ones (chosen).** 41 pictures and four recordings, made apart. The app works without them.
+
+## To add the pictures
+
+1. The files go to `apps/client/assets/assistant/` as `.webp`, 720 × 907 for the bodies, like the drivers'.
+2. Fill `CAST`: the pictures, where the mouth and the eyes are (fractions of the body), how high each one stands
+   (`up`), the width over height of the arrival, and where each one is in the street (`spot`).
+3. The recordings, with the letters of the mouth, as in
+   [the spoken greetings](2026-12-24-tg38-voice-greetings-design.md).
+4. Look at the four on a phone of 360 points, with the letters at 200 %, and in dark mode.

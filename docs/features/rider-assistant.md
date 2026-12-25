@@ -1,7 +1,8 @@
 # The passenger assistant
 
-The automatic assistant of the passenger app. It has no character: it is "Asistente de TriciGo". It is
-the same Edge Function, provider and storage as [the driver assistant](driver-assistant.md), with its own
+The automatic assistant of the passenger app. The passenger chooses who answers, one of the four of
+[La Parada](../superpowers/specs/2026-12-25-tg38-rider-characters-design.md); until their pictures are in the
+app (`CAST`) it has no character and is "Asistente de TriciGo". It is the same Edge Function, provider and storage as [the driver assistant](driver-assistant.md), with its own
 pack of sentences, guides, readings and limits. The design and its decisions are in
 [the design](../superpowers/specs/2026-12-24-tg38-rider-assistant-design.md); operating it is in
 [the runbook](../runbooks/driver-assistant.md).

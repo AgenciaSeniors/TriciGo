@@ -19,7 +19,7 @@ The **TriciGo assistant** answers right away about the app, your trips and your 
 3. To know how much a ride costs, say where you leave from, where you are going and, if it is for another day, when. A card appears: choose the places that are missing and see the price of each vehicle. If it is for later, it uses the weather forecast of that time. Tap a vehicle to open the request, which you review before you confirm.
 4. If you need a person, it prepares a ticket for you. It sends nothing on its own: you have to tap **Confirm and send**.
 
-If you are in danger, call 106 without waiting for an answer. When you write that you are in danger, the button to call appears at once.
+If you are in danger, call 106 without waiting for an answer. When you write that you are in danger, the buttons to call the police (106) and an ambulance (104) appear at once.
 
 There is a maximum number of questions per day. When you reach it you can write to support or continue the next day. The assistant does not request or cancel rides, return money or change your balance.
 

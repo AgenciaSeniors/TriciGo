@@ -19,7 +19,7 @@ El **Asistente de TriciGo** contesta al momento sobre la app, tus viajes y tu sa
 3. Para saber cuánto cuesta un viaje, dile de dónde sales, a dónde vas y, si es para otro día, cuándo. Aparece una tarjeta: elige los lugares que falten y mira el precio de cada vehículo. Si es para más tarde, usa el pronóstico del tiempo de esa hora. Toca un vehículo para abrir el pedido, que revisas antes de confirmar.
 4. Si hace falta una persona, te prepara un ticket. No envía nada por su cuenta: tienes que tocar **Confirmar y enviar**.
 
-Si estás en peligro, llama al 106 sin esperar una respuesta. Cuando escribes que estás en peligro, el botón para llamar aparece al momento.
+Si estás en peligro, llama al 106 sin esperar una respuesta. Cuando escribes que estás en peligro, los botones para llamar a la policía (106) y a una ambulancia (104) aparecen al momento.
 
 Hay un máximo de preguntas por día. Al llegar puedes escribir a soporte o seguir al día siguiente. El asistente no pide ni cancela viajes, no devuelve dinero y no cambia tu saldo.
 

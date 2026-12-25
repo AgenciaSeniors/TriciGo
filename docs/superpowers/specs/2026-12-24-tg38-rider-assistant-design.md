@@ -28,7 +28,7 @@ forecast; with rain in the forecast it recommends a car; the web comes later.
 ## Not in this version
 
 - The web, voice, e-mail and WhatsApp.
-- Characters. The cast is Eduardo's decision and it is open (famous Cubans need their written
+- Characters. (Added afterwards: [La Parada](2026-12-25-tg38-rider-characters-design.md).) The cast is Eduardo's decision and it is open (famous Cubans need their written
   permission). The assistant is "Asistente de TriciGo", with the brand icon and one neutral voice.
   A character is only a set of openings and a picture, so it can be added later without touching the rest.
 - Quotes for deliveries, for trips with stops, for Moto Deportiva and for company trips. It points to

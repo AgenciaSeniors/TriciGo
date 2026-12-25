@@ -5888,12 +5888,14 @@ Cuatro personajes de plastilina (Pancho, Yani, Rafa y Mariela) contestan dudas d
 
 ### El asistente de los pasajeros (TG-38; 00831, 2026-12-24)
 
-Es la misma función `driver-assistant`, con `audience: 'rider'`: un «pack» por app (`driver.ts`, `rider/pack.ts`) dice qué se lee, qué frases hay y qué se ofrece; el motor, el dinero y la regla de que no se muestra nada escrito por el modelo son uno solo. No tiene personajes. Está en Perfil → Ayuda de la app, apagado (`rider_assistant_mode`). Qué hace: `docs/features/rider-assistant.md`; encenderlo: `docs/runbooks/driver-assistant.md`.
+Es la misma función `driver-assistant`, con `audience: 'rider'`: un «pack» por app (`driver.ts`, `rider/pack.ts`) dice qué se lee, qué frases hay y qué se ofrece; el motor, el dinero y la regla de que no se muestra nada escrito por el modelo son uno solo. Sus personajes son los cuatro de La Parada (Nena, Yoel, Keyla y Chago): mientras `CAST` (`apps/client/src/components/assistant/looks.ts`) sea null, porque faltan sus dibujos, contesta «Asistente de TriciGo» y nadie elige. Está en Perfil → Ayuda de la app, apagado (`rider_assistant_mode`). Qué hace: `docs/features/rider-assistant.md`; encenderlo: `docs/runbooks/driver-assistant.md`.
 
 - **Las firmas y los tipos de retorno de los conductores no cambiaron.** Lo del pasajero entra por un parámetro con valor por defecto o por una función aparte (`admin_assistant_conversations_of`). `p_audience` se manda solo para pasajeros, así la función nueva anda también antes de la 00831.
 - **Cada app tiene su tope del mes.** Un aviso nuevo que cueste dinero dice de cuál sale.
 - **El modelo nunca ve una dirección, un nombre ni un id de viaje.** Los datos de un viaje llevan `rideId`, que se le quita antes de preguntar; la app lee el destino con la sesión de la persona.
 - **Cotizar: el modelo dice de dónde, a dónde y cuándo, nunca un precio.** Un lugar queda solo si sus palabras están en lo que escribió la persona (`rider/quote.ts`), y una hora solo si nombró una. Lo que dijo y no se entendió va en `unclear` y la tarjeta lo pregunta: nunca se toma «aquí» o «ahora» en su lugar. El precio es `getLocalFareEstimate`, el del pedido, con el clima de esa hora (00830).
+- **El escenario, la calle, la boca y la voz son un solo código para las dos apps** (`@tricigo/ui/character`). Cada app trae sus dibujos, grabaciones y textos.
+- **El susto que nadie nombra** («huele a ron», «no me abre») lo ve la lista `RIDER` de `danger.ts` o el modelo. En los dos casos `compose` pone primero las dos frases de peligro, con el 106 y el 104. Una frase nueva para la lista va con otra corriente que se le parezca, en `RIDER_ORDINARY`.
 - **Una pantalla que ya tiene un viaje armado abre el pedido con `startBooking`** (store del pasajero). Una calle o una zona va con `unconfirmed`: el inicio pide confirmar el alfiler en el mapa antes de dejar pedir (00537). No llenar el borrador campo por campo.
 
 ### Pruebas de pantallas: `@tricigo/screen-test` (2026-11-28)

@@ -117,7 +117,7 @@ The same function answers the passenger app when the request says `audience: 'ri
 | Migration | `00801_driver_assistant.sql` | `00831_rider_assistant.sql`, after 00801 |
 | Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
 | Model | `driver_assistant_model` | the same one |
-| Where | La Piquera, several screens | Perfil → Ayuda, without characters |
+| Where | La Piquera, several screens | Perfil → Ayuda; La Parada when its pictures are in the app |
 | Sentences | `phrases.ts`, `facts.ts` | `rider/phrases.ts`, `rider/facts.ts` |
 | Guides | `docs/help/conductor/` | `docs/help/pasajero/`, without what is only on the website |
 | Questions of Help | panel, tab Conductores | panel, tab Pasajeros |
