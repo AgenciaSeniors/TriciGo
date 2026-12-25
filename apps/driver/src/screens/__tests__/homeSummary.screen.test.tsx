@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import * as Notifications from 'expo-notifications';
+import { Dimensions } from 'react-native';
+import { i18n } from '@tricigo/i18n';
 import { formatCUP } from '@tricigo/utils';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -72,7 +74,7 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
 
   it('shows the TriciCoin balance read from the wallet, offline', async () => {
     await renderScreen(HomeScreen);
-    await waitFor(() => expect(summary()?.textContent).toContain(formatCUP(7350)));
+    await waitFor(() => expect(summary()?.textContent).toContain('7,350'));
     expect(summary()!.textContent).toContain(tr('wallet.balance_label', D));
   });
 
@@ -128,7 +130,7 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
     });
     goOnline();
     await renderScreen(HomeScreen);
-    await waitFor(() => expect(summary()?.textContent).toContain(formatCUP(7350)));
+    await waitFor(() => expect(summary()?.textContent).toContain('7,350'));
     await waitFor(() => { expect(failed).toBeGreaterThan(0); expect(yesterdayRead).toBeGreaterThan(0); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(lines()).toContain('—');
@@ -169,14 +171,47 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
 
   it('a balance that could not be read again is named as the last one known', async () => {
     await renderScreen(HomeScreen);
-    await waitFor(() => expect(lines()).toContain(formatCUP(7350)));
+    await waitFor(() => expect(lines()).toContain('7,350'));
     expect(lines()).toContain(tr('wallet.balance_label', D));
     backend.onPath('/rest/v1/wallet_accounts', () => json({ message: 'upstream' }, { status: 500 }));
     // Closing a trip takes its commission out of the balance: it is read again, and that read fails.
     await act(async () => { useLastRideStore.getState().setLast({ driverId: PROFILE, rideId: 'r9', netCup: null as never }); });
     await waitFor(() => expect(lines()).toContain(tr('home.balance_last_known', D)));
-    expect(lines()).toContain(formatCUP(7350));
+    expect(lines()).toContain('7,350');
     expect(lines()).not.toContain(tr('wallet.balance_label', D));
+  });
+
+  it('the balance says TriciCoin once, in the label, and never CUP, also when it is the last one known', async () => {
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(lines()).toContain('7,350'));
+    const balance = () => (summary()!.firstElementChild as HTMLElement).textContent!;
+    expect(balance()).toBe(`${tr('wallet.balance_label', D)}7,350`);
+    backend.onPath('/rest/v1/wallet_accounts', () => json({ message: 'upstream' }, { status: 500 }));
+    await act(async () => { useLastRideStore.getState().setLast({ driverId: PROFILE, rideId: 'r9', netCup: null as never }); });
+    await waitFor(() => expect(balance()).toBe(`${tr('home.balance_last_known', D)}7,350`));
+    for (const lng of ['es', 'en', 'pt']) {
+      for (const key of ['wallet.balance_label', 'home.balance_last_known']) {
+        expect(i18n.getResource(lng, 'driver', key), `${key} in ${lng}`).toContain('TriciCoin');
+      }
+    }
+  });
+
+  it('with 130 % text the balance and today are drawn in the same size', async () => {
+    const window = Dimensions.get('window');
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ ...window, width: 360, height: 800, fontScale: 1.3 });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, req.path.includes('completed_at=lt.') ? [] : [{
+      id: 'r1', status: 'completed', final_fare_cup: 12345, estimated_fare_cup: 12345, tip_amount: 0,
+      completed_at: new Date().toISOString(), ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 0 }],
+    }]));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(lines()).toContain(formatCUP(12345)));
+    // jsdom lays nothing out: the width a 360 dp phone gives the column.
+    const column = summary()!.firstElementChild as HTMLElement & { __reactLayoutHandler?: (e: unknown) => void };
+    await act(async () => { column.__reactLayoutHandler!({ nativeEvent: { layout: { x: 0, y: 0, width: 137, height: 44 } } }); });
+    const size = (text: string) => parseFloat(getComputedStyle(
+      [...summary()!.querySelectorAll('*')].find((el) => !el.children.length && el.textContent === text)!).fontSize);
+    expect(size('7,350')).toBe(size(formatCUP(12345)));
+    expect(size('7,350')).toBeLessThan(20);
   });
 
   it('the sheet stops under the header', async () => {

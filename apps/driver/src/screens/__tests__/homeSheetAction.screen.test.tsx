@@ -94,7 +94,7 @@ describe('home sheet: the credit and today\'s earnings open it', () => {
     const box = summary();
     expect(box).not.toBeNull();
     expect(box!.textContent).toContain(tr('wallet.balance_label', D));
-    expect(box!.textContent).toContain(formatCUP(5000));
+    expect(box!.textContent).toContain('5,000');
     expect(box!.textContent).toContain(formatCUP(4420));
     expect(box!.textContent).toContain(tr('home.trips_count_other', { ...D, count: 2 }));
     // First on the sheet: before the state line, the notice and the rest.

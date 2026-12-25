@@ -32,6 +32,7 @@ import {
   Platform,
   StyleSheet,
   Text as RNText,
+  useWindowDimensions,
   useColorScheme,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -49,6 +50,7 @@ import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
+import { balanceNumber, commonAmountSize } from '@/utils/fitAmounts';
 import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
 import {
   HOME_CONNECTION_LINE,
@@ -1374,9 +1376,17 @@ function HomeSummary({
     fontSize: compact ? 11 : 12, lineHeight: m.label, fontWeight: '600' as const,
     color: palette.ink.secondary, marginBottom: m.labelGap,
   };
+  // The balance and today's amount in one size, whatever the phone's text size: neither may read as
+  // the smaller one. The label names the TriciCoin, so the balance is only its number.
+  const { fontScale } = useWindowDimensions();
+  const [columnW, setColumnW] = useState(0);
+  const creditText = credit == null ? '—' : balanceNumber(credit);
+  const todayText = today?.amount == null ? '—' : formatCUP(today.amount);
   const amount = {
     fontFamily: 'Inter_800ExtraBold',
-    fontSize: compact ? 16 : 20,
+    fontSize: commonAmountSize([creditText, todayText], {
+      base: compact ? 16 : 20, width: columnW, fontScale, letterSpacing: -0.4,
+    }),
     lineHeight: m.amount,
     letterSpacing: -0.4,
     color: palette.ink.primary,
@@ -1402,21 +1412,21 @@ function HomeSummary({
         dimmed && { opacity: 0.8 },
       ]}
     >
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} onLayout={(e) => setColumnW(Math.floor(e.nativeEvent.layout.width))}>
         <RNText style={label} numberOfLines={1} adjustsFontSizeToFit={creditStale}>
           {creditStale
-            ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido' })
+            ? t('home.balance_last_known', { defaultValue: 'Último saldo TriciCoin' })
             : t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
         </RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
-          {credit == null ? '—' : formatCUP(credit)}
+          {creditText}
         </RNText>
       </View>
       <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: palette.line }} />
       <View style={{ flex: 1 }}>
         <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
         <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
-          {today?.amount == null ? '—' : formatCUP(today.amount)}
+          {todayText}
         </RNText>
         {homeSummaryHasTrips(variant, unread) && (
           <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>

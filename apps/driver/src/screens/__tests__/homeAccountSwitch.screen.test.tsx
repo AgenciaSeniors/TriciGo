@@ -93,13 +93,13 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
 
   it('from the switch to B, nothing of A; then B\'s balance', async () => {
     await renderScreen(HomeScreen);
-    await waitFor(() => expect(summary()).toContain(formatCUP(7350)));
+    await waitFor(() => expect(summary()).toContain('7,350'));
     await waitFor(() => expect(summary()).toContain(formatCUP(2550)));
     expect(screenText()).toContain(plusA());
 
     // useAuth claims B's session; B's user and profile have not loaded yet.
     await act(async () => { useAuthStore.setState({ sessionUserId: B.id, sessionGeneration: 1 }); });
-    expect(summary()).not.toContain(formatCUP(7350));
+    expect(summary()).not.toContain('7,350');
     expect(summary()).not.toContain(formatCUP(2550));
     expect(screenText()).not.toContain(plusA());
 
@@ -108,8 +108,8 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
       useAuthStore.getState().setUser(B as never);
       useDriverStore.setState({ profile: { id: PROFILE_B, user_id: B.id, status: 'approved', is_online: false } as never } as never);
     });
-    await waitFor(() => expect(summary()).toContain(formatCUP(4210)));
-    expect(summary()).not.toContain(formatCUP(7350));
+    await waitFor(() => expect(summary()).toContain('4,210'));
+    expect(summary()).not.toContain('7,350');
     expect(summary()).not.toContain(formatCUP(2550));
     expect(screenText()).not.toContain(plusA());
   });
@@ -123,11 +123,11 @@ describe('home on a change of account (TG-110 m2 B1)', { timeout: 30_000 }, () =
       useAuthStore.getState().setUser(B as never);
       useDriverStore.setState({ profile: { id: PROFILE_B, user_id: B.id, status: 'approved', is_online: false } as never } as never);
     });
-    await waitFor(() => expect(summary()).toContain(formatCUP(4210)));
+    await waitFor(() => expect(summary()).toContain('4,210'));
     // Now A's held reads answer.
     await act(async () => { heldA.splice(0).forEach((r) => r()); await new Promise((r) => setTimeout(r, 20)); });
-    expect(summary()).toContain(formatCUP(4210));
-    expect(summary()).not.toContain(formatCUP(7350));
+    expect(summary()).toContain('4,210');
+    expect(summary()).not.toContain('7,350');
     expect(summary()).not.toContain(formatCUP(2550));
   });
 
