@@ -3784,8 +3784,8 @@ function SelectingView({ openPicker }: {
   // under it when both do not fit ("Mensajer|ía" at 200 %). A minimum width, and not a basis: Yoga
   // ignores the basis when only one part of a row can grow. `Text` grows up to twice.
   const { fontScale } = useWindowDimensions();
-  const vehicleRowLargeText = fontScale > 1 ? ({ flexWrap: 'wrap', justifyContent: 'flex-end' } as const) : null;
-  const vehicleNameLargeText = fontScale > 1 ? { minWidth: VEHICLE_NAME_ROOM * Math.min(fontScale, 2) } : null;
+  const vehicleRowWraps = { flexWrap: 'wrap', justifyContent: 'flex-end' } as const;
+  const vehicleNameRoom = { minWidth: VEHICLE_NAME_ROOM * Math.min(fontScale, 2) };
   const mapRef = useRef<RideMapViewHandle>(null);
   // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
   // Android): the sheet sits on the keyboard while it is open. Android counts the
@@ -4975,6 +4975,9 @@ function SelectingView({ openPicker }: {
             ).map((slug) => {
               const meta = SERVICE_META[slug];
               const motoLocked = slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+              // The locked row also at the normal size: why it cannot be asked for in a company or
+              // scheduled ride takes the line, and the name was left one letter to a line.
+              const nameNeedsRoom = fontScale > 1 || motoLocked;
               // Mensajería muestra el precio del VEHÍCULO elegido (no su config
               // plano): resuelve al slug del vehículo. Alinea con la web.
               // TG-106: sin vehículo no hay precio (el plano no es de ningún vehículo).
@@ -4988,9 +4991,9 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...vehicleRowLargeText, opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
-                  <View style={{ flex: 1, ...vehicleNameLargeText }}>
+                  <View style={{ flex: 1, ...(nameNeedsRoom ? vehicleNameRoom : null) }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
                     <Text variant="caption" color="tertiary">
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}

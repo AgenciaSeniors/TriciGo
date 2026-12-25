@@ -3,6 +3,7 @@
 // jsdom does not lay out, so this checks the styles that decide it on the real sheet. The room
 // itself was measured with Yoga, the engine that lays out the app (see the pull request).
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -30,11 +31,16 @@ const VEHICLES = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'];
 /** Points of a name per letter at the normal size, with the widest letters of both phones («Motorcycle», 77 in 10). */
 const LETTER = 7.7;
 
+/** What the server says of the sport motorbike: null leaves its row out. */
+let moto: { status: string; waiting: boolean } | null;
+
 beforeEach(async () => {
+  moto = null;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json(moto));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => json(JSON.stringify(req.body).includes(PLACE.name) ? [PLACE] : []));
   backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
     json(['moto', 'triciclo', 'auto', 'confort'].map((vehicle_type) => ({
@@ -111,6 +117,23 @@ it.each([[1, '0'], [1.15, '40%'], [2, '40%']])('with text at %s each vehicle of 
     const chip = await waitFor(() => getButton(vehicle));
     expect(parseFloat(getComputedStyle(chip).flexBasis), vehicle).toBe(parseFloat(basis));
   }
+}, 30_000);
+
+// For a company or a scheduled ride the locked row says a whole sentence beside the name, at any
+// text size: it left the name 5 points of 360, one letter to a line.
+it.each([1, 2])('the locked Moto Deportiva of a scheduled ride keeps room for its name with text at %s', async (scale) => {
+  moto = { status: 'available', waiting: false };
+  await openSheet(scale);
+  await waitFor(() => getByText('Moto Deportiva'));
+  await act(async () => useRideStore.getState().setScheduledAt(new Date(Date.now() + 2 * 3600_000)));
+  await waitFor(() => getByText('No disponible para viajes de empresa o programados'));
+  const { row, name } = rowOf('Moto Deportiva');
+  expect(row.flexWrap).toBe('wrap');
+  expect(row.justifyContent).toBe('flex-end');
+  // «Deportiva», with the widest letters of both phones.
+  expect(parseFloat(name.minWidth)).toBeGreaterThanOrEqual(9 * LETTER * scale);
+  // The rows beside it are the ones of their text size.
+  expect(rowOf('Moto').row.flexWrap === 'wrap').toBe(scale > 1);
 }, 30_000);
 
 it('no vehicle has a word longer than that room in any language', () => {
