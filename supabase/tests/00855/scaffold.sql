@@ -99,6 +99,11 @@ CREATE FUNCTION public.recompute_cup_from_usd_prices() RETURNS void LANGUAGE sql
 CREATE FUNCTION public._ops_user_push(src text, target uuid, u uuid, t text, b text, d jsonb) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO public.pushes VALUES (src, target, u, t, b, d) $$;
 CREATE FUNCTION public._user_id_by_verified_phone(p text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+CREATE FUNCTION public._dispatch_same_test_world(p_customer_id uuid, p_driver_user_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_catalog AS $fn$
+  SELECT COALESCE((SELECT u.is_test FROM public.users u WHERE u.id = p_customer_id), false)
+       = COALESCE((SELECT u.is_test FROM public.users u WHERE u.id = p_driver_user_id), false);
+$fn$;
 CREATE FUNCTION public.get_driver_user_id(p uuid) RETURNS uuid LANGUAGE sql STABLE AS
 $$ SELECT user_id FROM public.driver_profiles WHERE id = p $$;
 

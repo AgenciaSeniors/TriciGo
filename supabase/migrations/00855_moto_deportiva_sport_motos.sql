@@ -26,6 +26,26 @@
 
 SET lock_timeout = '500ms';
 
+-- ── 0. The functions replaced whole must be the production bodies of 2026-12-25 (or ours) ─────
+DO $guard$
+DECLARE r record; v text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public._md_driver_allowed(uuid,text)', '05d838b86f232c27e1009a24400ee503', '83cbcb42e9dfc692124a74685a042aa3'),
+    ('public._moto_deportiva_raw_status()', '581e11222b5ec618940afe99845abbc8', '5f8db4e4bf305f3353225638d188a7ad'),
+    ('public.admin_moto_deportiva_overview()', 'd5200bdd8be7175644ac3fe7c1f3fd97', '7783b12a0109380c9ac31af183ca1336'),
+    ('public.admin_add_moto_deportiva_pilot(text)', '1e49369a4303d6bd9ac9892ebcbf494a', '447826fba96d960e5466e876ae8f87c5'),
+    ('public.admin_remove_moto_deportiva_pilot(uuid)', '9e887ad102b765d31ebdc9a921ed1f89', '40e0379339218570a0b757b87293a004')
+  ) AS t(fn, old_md5, new_md5)
+  LOOP
+    SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF v IS DISTINCT FROM r.old_md5 AND v IS DISTINCT FROM r.new_md5 THEN
+      RAISE EXCEPTION '00855: % is not the expected body (md5 %): read it again before replacing it', r.fn, v;
+    END IF;
+  END LOOP;
+END
+$guard$;
+
 -- ── A. Column, notes, guard trigger ───────────────────────────
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS sport_status text;
 COMMENT ON COLUMN public.vehicles.sport_status IS
@@ -69,6 +89,12 @@ BEGIN
       NEW.sport_status := CASE WHEN OLD.sport_status = 'approved' THEN 'approved' ELSE 'pending' END;
     END IF;
   END IF;
+  -- The mark was approved on what the moto looked like: a new make, model or photo is reviewed again.
+  IF TG_OP = 'UPDATE' AND auth.uid() IS NOT NULL AND NEW.sport_status = 'approved'
+     AND (NEW.make IS DISTINCT FROM OLD.make OR NEW.model IS DISTINCT FROM OLD.model
+          OR NEW.photo_url IS DISTINCT FROM OLD.photo_url) THEN
+    NEW.sport_status := 'pending';
+  END IF;
   -- A vehicle sent back to review is a different moto until reviewed: its mark is reviewed again.
   IF TG_OP = 'UPDATE' AND NEW.sport_status = 'approved'
      AND NEW.review_status = 'pending' AND OLD.review_status IS DISTINCT FROM 'pending' THEN
@@ -106,13 +132,14 @@ CREATE OR REPLACE FUNCTION public._moto_deportiva_has_sport_motos()
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  -- 00855: at least one approved sport moto chosen by an approved driver. Without one the card hides.
+  -- 00855: at least one approved sport moto chosen by an approved driver of the caller's world (test
+  -- accounts and real ones never dispatch to each other, 00685). Without one the card hides.
   SELECT EXISTS (SELECT 1 FROM public.vehicles v
                    JOIN public.driver_profiles dp ON dp.id = v.driver_id
                   WHERE v.is_active AND v.removed_at IS NULL AND v.type::text = 'moto'
                     AND v.sport_status = 'approved' AND v.review_status = 'approved'
                     AND dp.status = 'approved'
-                    AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = dp.user_id AND u.is_test))
+                    AND public._dispatch_same_test_world(auth.uid(), dp.user_id))
 $function$;
 REVOKE ALL ON FUNCTION public._moto_deportiva_has_sport_motos() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._moto_deportiva_has_sport_motos() TO service_role;
@@ -136,6 +163,7 @@ BEGIN
       AND NOT public._driver_offers_paused(dp.id)  -- 00726
       AND NOT dp.cargo_only  -- 00781
       AND public._md_driver_allowed(dp.id, 'moto_deportiva')
+      AND public._dispatch_same_test_world(auth.uid(), dp.user_id)  -- the caller's world (00685)
       AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = dp.id
                        AND r.status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination'))
   ) THEN
@@ -312,9 +340,10 @@ BEGIN
     RETURN jsonb_build_object('status', 'hidden', 'waiting', v_waiting);
   END IF;
   v_status := public._moto_deportiva_raw_status();$r$),
-    ('public.tg_moto_deportiva_pilot_online()', '7202a74f24208a83967e6e5b3abd7be3', 'fa9dd6f009a589a47d65259f9bffaa69',
+    ('public.tg_moto_deportiva_pilot_online()', '7202a74f24208a83967e6e5b3abd7be3', '85a81832d0b1486bc3853f0889588fde',
      $f$     OR NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = NEW.id) THEN$f$,
-     $r$     OR NOT public._md_driver_allowed(NEW.id, 'moto_deportiva') THEN  -- 00855: a sport moto$r$),
+     $r$     OR NOT public._md_driver_allowed(NEW.id, 'moto_deportiva')  -- 00855: a sport moto,
+     OR EXISTS (SELECT 1 FROM public.users u WHERE u.id = NEW.user_id AND u.is_test) THEN  -- of a real driver$r$),
     ('public.admin_set_moto_deportiva(boolean)', '83268b75e4518ed4345a1551babbb8e2', '38f5707d1e327fb4e6a573e10a7a04f9',
      $f$    SELECT 1 FROM public.moto_deportiva_pilots mp
     JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
@@ -447,11 +476,11 @@ DECLARE r record; v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public._md_driver_allowed(uuid,text)', '83cbcb42e9dfc692124a74685a042aa3'),
-    ('public._moto_deportiva_has_sport_motos()', '1fe86779f4647cd8304ec6351bc142f4'),
-    ('public._moto_deportiva_raw_status()', '4cff6f137c4b3090ccc4e9c82504b88a'),
+    ('public._moto_deportiva_has_sport_motos()', '0cb33bf1f768243123c9a6b3ab9d463b'),
+    ('public._moto_deportiva_raw_status()', '5f8db4e4bf305f3353225638d188a7ad'),
     ('public.admin_moto_deportiva_overview()', '7783b12a0109380c9ac31af183ca1336'),
     ('public.ops_review_vehicle_sport(uuid,text,text,text)', '997352a1f73ee4dbafdad3ac93ed2c05'),
-    ('public.tg_vehicles_sport()', '2fed2ccea21b36e55bb9c500f6ad5c38')) AS t(fn, m)
+    ('public.tg_vehicles_sport()', '32319d5d34feb3405244e4ef5a297c1a')) AS t(fn, m)
   LOOP
     SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00855: % has md5 %, expected %', r.fn, v, r.m; END IF;

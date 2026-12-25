@@ -69,6 +69,12 @@ BEGIN
   RESET ROLE;
   PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
   SET LOCAL ROLE authenticated;
+  UPDATE public.vehicles SET model = 'CBR 125' WHERE id = '00000000-0000-0000-0000-0000000000e3';
+  SELECT sport_status INTO v FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3';
+  f := f || pg_temp.chk('C1 new model reviews again', v = 'pending', v);
+  RESET ROLE;
+  UPDATE public.vehicles SET sport_status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000e3';
+  SET LOCAL ROLE authenticated;
   UPDATE public.vehicles SET plate_number = 'M301' WHERE id = '00000000-0000-0000-0000-0000000000e3';
   SELECT sport_status INTO v FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3';
   f := f || pg_temp.chk('C1 new plate reviews again', v = 'pending', v);
@@ -101,6 +107,29 @@ EXCEPTION
   WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
   WHEN OTHERS THEN PERFORM pg_temp.t('R1', false, SQLERRM);
 END $$;
+
+-- R2. Test accounts stay apart (00685): a test sport moto online neither shows the card to a real
+-- rider nor sends the waitlist notice; a test rider sees it.
+DO $$
+DECLARE v jsonb; f text[] := '{}';
+BEGIN
+  UPDATE public.users SET is_test = true WHERE id = '00000000-0000-0000-0000-0000000000b3';
+  UPDATE public.driver_profiles SET is_online = true, last_heartbeat_at = now()
+   WHERE id = '00000000-0000-0000-0000-0000000000d3';
+  f := f || pg_temp.chk('R2 no notice from a test driver',
+    NOT EXISTS (SELECT 1 FROM net.http_calls WHERE url = 'moto-deportiva-waitlist'));
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000c1');
+  v := public.get_moto_deportiva_status();
+  f := f || pg_temp.chk('R2 real rider: hidden', v->>'status' = 'hidden', v::text);
+  UPDATE public.users SET is_test = true WHERE id = '00000000-0000-0000-0000-0000000000c1';
+  v := public.get_moto_deportiva_status();
+  f := f || pg_temp.chk('R2 test rider: available', v->>'status' = 'available', v::text);
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('R2', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
 
 -- O1. The operator's decision: queue, card, approve, reject with reason, stale card, permissions.
 DO $$
