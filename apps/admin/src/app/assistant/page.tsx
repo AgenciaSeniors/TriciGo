@@ -223,7 +223,7 @@ function Conversation({ audience, conversation, message }: { audience: Assistant
       <header className="flex flex-wrap items-center gap-3">
         <Face character={conversation.character} size={48} />
         <div className="min-w-0">
-          <h2 className="font-display text-[18px] font-semibold text-ink">
+          <h2 className="font-display text-title-lg font-semibold text-ink">
             {profile ? <Link className="hover:underline" href={profile}>{name}</Link> : name}
           </h2>
           <p className="text-[13px] text-ink-muted">{t('assistant_page.with', { name: character })} · {t(`assistant_page.language_${conversation.locale}`)}</p>
