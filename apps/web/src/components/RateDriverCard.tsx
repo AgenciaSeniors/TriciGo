@@ -160,7 +160,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, d
         <>
           {tagsEnabled && (
             <>
-              <p>{t('web:track.rating_tags_title')}</p>
+              <p>{t(positive ? 'web:track.rating_tags_title' : 'web:track.rating_tags_title_low')}</p>
               <div className="rate-driver-tags">
                 {(positive ? positiveTags : negativeTags).slice(0, 3).map((key) => {
                   const on = tags.includes(key);

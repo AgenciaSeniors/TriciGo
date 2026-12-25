@@ -53,6 +53,8 @@ interface ConfirmLocationScreenProps {
   seeded?: boolean;
   /** The other end of the trip, drawn static for orientation while picking. */
   counterpart?: { location: GeoPoint; mode: 'pickup' | 'dropoff' } | null;
+  /** The space of the clock, when something above the picker already takes it. */
+  topInset?: number;
   onConfirm: (address: string, location: GeoPoint) => void;
   onClose: () => void;
 }
@@ -82,6 +84,7 @@ export function ConfirmLocationScreen({
   confirmHint,
   seeded,
   counterpart,
+  topInset,
   onConfirm,
   onClose,
 }: ConfirmLocationScreenProps) {
@@ -91,6 +94,7 @@ export function ConfirmLocationScreen({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
+  const clock = topInset ?? insets.top;
   // The picker is drawn in place of the screen that opened it, so Android back
   // would skip it: it does what its arrow does instead.
   useAndroidBack(() => {
@@ -412,7 +416,7 @@ export function ConfirmLocationScreen({
         compassEnabled={true}
         compassFadeWhenNorth={true}
         compassViewPosition={1}
-        compassViewMargins={{ x: 16, y: insets.top + 80 }}
+        compassViewMargins={{ x: 16, y: clock + 80 }}
         scaleBarEnabled={false}
         scrollEnabled={true}
         zoomEnabled={true}
@@ -543,9 +547,10 @@ export function ConfirmLocationScreen({
 
       {/* Top address bar */}
       <View
+        testID="picker-address"
         style={{
           position: 'absolute',
-          top: insets.top + 12,
+          top: clock + 12,
           left: 16,
           right: 16,
           backgroundColor: isDark ? darkColors.card : '#fff',
