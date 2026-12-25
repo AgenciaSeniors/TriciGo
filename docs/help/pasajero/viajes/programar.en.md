@@ -26,8 +26,8 @@ To travel later, look for **Schedule ride** when choosing a service on the websi
 
 When the screen with the time says that the price can change, we look at the forecast again a day before the ride and about three hours before:
 
-- **If it improves**, the price goes down by itself and we tell you.
-- **If bad weather is expected**, we ask you. Open the ride, look at the two prices and choose. The price only goes up if you accept it; if you do not answer, it stays the same. In bad weather it can be harder to find a driver.
+- If it improves, the price goes down by itself and we tell you.
+- If bad weather is expected, we ask you. Open the ride, look at the two prices and choose. The price only goes up if you accept it; if you do not answer, it stays the same. In bad weather it can be harder to find a driver.
 
 A ride paid by a company, or that you split with another person, can only go down.
 

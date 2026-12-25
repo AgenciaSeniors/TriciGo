@@ -26,8 +26,8 @@ Para viajar mais tarde, procure **Agendar viagem** ao escolher o serviço no sit
 
 Quando a tela do horário diz que o preço pode mudar, olhamos a previsão de novo um dia antes e cerca de três horas antes da viagem:
 
-- **Se melhorar**, o preço baixa sozinho e avisamos você.
-- **Se houver previsão de mau tempo**, perguntamos. Abra a viagem, veja os dois preços e escolha. O preço só sobe se você aceitar; se não responder, continua igual. Com mau tempo pode ser mais difícil encontrar motorista.
+- Se melhorar, o preço baixa sozinho e avisamos você.
+- Se houver previsão de mau tempo, perguntamos. Abra a viagem, veja os dois preços e escolha. O preço só sobe se você aceitar; se não responder, continua igual. Com mau tempo pode ser mais difícil encontrar motorista.
 
 Uma viagem paga por uma empresa, ou que você divide com outra pessoa, só pode baixar.
 

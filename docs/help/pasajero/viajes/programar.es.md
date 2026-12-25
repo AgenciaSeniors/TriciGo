@@ -26,8 +26,8 @@ Si quieres viajar más tarde, busca **Programar viaje** al elegir el servicio en
 
 Cuando la pantalla de la hora dice que el precio puede cambiar, volvemos a mirar el pronóstico un día antes y unas tres horas antes del viaje:
 
-- **Si mejora**, el precio baja solo y te avisamos.
-- **Si se espera mal tiempo**, te preguntamos. Abre el viaje, mira los dos precios y elige. El precio solo sube si lo aceptas; si no respondes, sigue igual. Con mal tiempo puede costar más encontrar conductor.
+- Si mejora, el precio baja solo y te avisamos.
+- Si se espera mal tiempo, te preguntamos. Abre el viaje, mira los dos precios y elige. El precio solo sube si lo aceptas; si no respondes, sigue igual. Con mal tiempo puede costar más encontrar conductor.
 
 Un viaje que paga una empresa o que divides con otra persona solo puede bajar.
 

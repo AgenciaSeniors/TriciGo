@@ -38,8 +38,9 @@ export function ScheduledPriceNotice({ ride, onAnswered }: { ride: Ride; onAnswe
     if (all && turn === lastRead.current) setChange(all.find((c) => c.ride_id === rideId) ?? null);
   }, [rideId]);
   useEffect(() => {
+    const turns = lastRead;
     void read();
-    return () => { lastRead.current++; };
+    return () => { turns.current++; };
   }, [read, ride]);
 
   async function answer(accept: boolean) {

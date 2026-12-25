@@ -1023,7 +1023,8 @@
     "scheduled-rides": {
       "state": "flag",
       "flags": [
-        "scheduled_rides_enabled"
+        "scheduled_rides_enabled",
+        "scheduled_weather_reprice_enabled"
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
