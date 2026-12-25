@@ -100,6 +100,16 @@ describe('the service of the link goes through the login (TG-129)', () => {
     expect(sanitizeReturnTo(back)).toBe(`/book?service=${service}`);
   });
 
+  // The script had its own reading of the link: it lost the first and took a service from the second.
+  it.each([
+    ['?service=auto%5Fstandard', '/book?service=auto_standard'],
+    ['?next=/foo?service=mensajeria', '/book'],
+    ['?next=/foo?service=mensajeria&service=moto_standard', '/book?service=moto_standard'],
+  ])('the script reads %s as the page does', (search, back) => {
+    expect(run({ search }).went).toEqual([bookSignedOutTarget(search)]);
+    expect(new URL(bookSignedOutTarget(search), 'https://tricigo.com').searchParams.get('return')).toBe(back);
+  });
+
   it.each(['?service=nave', '?service=', '?service=moto_standard%20', '?myservice=moto_standard', "?service=moto_standard';alert(1)//", '?service=moto_standard/../x'])(
     'anything else in the link is left out: %s', (search) => {
       expect(run({ search }).went).toEqual([BOOK_SIGNED_OUT_TARGET]);

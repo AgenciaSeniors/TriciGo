@@ -96,8 +96,11 @@ describe('the maps of the web', () => {
 describe('the page of a ride', () => {
   const css = files.find(({ file }) => file === 'app/track/[id]/track.css')!.text;
 
-  it('says the state of the ride in the colours of the brand, not in blue', () => {
-    expect(css).toMatch(/\.track-status-badge--searching,\s*\.track-status-badge--active \{[^}]*var\(--primary-text\)/);
+  // The state is words and small bars (RideStatusCard, TG-18): there is no badge any more.
+  it('says the state of the ride in the tokens of the page, not in blue', () => {
+    const state = [...css.matchAll(/\.track-status[^{}]*\{([^}]*)\}/g)].flatMap(([, body]) => [...body!.matchAll(/(?:color|background): ([^;]+);/g)].map((m) => m[1]!));
+    expect(state.length).toBeGreaterThanOrEqual(6);
+    expect(state.filter((colour) => !/^var\(--(?:text-(?:primary|secondary|tertiary)|switch-off|primary(?:-text)?)\)$/.test(colour))).toEqual([]);
     expect(css).not.toMatch(/#3b82f6|59, 130, 246/);
   });
 
@@ -108,11 +111,25 @@ describe('the page of a ride', () => {
   });
 });
 
+// The dots of an address are the pins of the map: with the page's green and red they were others, and
+// without the <style> of the colours of the map they are not drawn at all (/rides has no map).
+it('the dots next to the addresses are the pins of the map', () => {
+  const text = (name: string) => files.find(({ file }) => file === name)!.text;
+  for (const [css, dot] of [['app/track/[id]/track.css', '.track-route-dot'], ['app/book/book.css', '.book-endpoint-dot']] as const) {
+    expect(text(css).split(`\n${dot}--pickup {`)[1]!.split('}')[0]).toContain('var(--map-pickup-disc)');
+    expect(text(css).split(`\n${dot}--dropoff {`)[1]!.split('}')[0]).toContain('var(--map-dropoff-fill)');
+  }
+  for (const page of ['app/track/RouteCard.tsx', 'app/book/page.tsx']) expect(text(page)).toContain('<MapThemeStyle />');
+});
+
 // With the text at 200 % the promo field was 571 px wide on a 360 px phone, and
 // the fixed bar with "Solicitar viaje" grew with it, out of the screen.
 it('the promo field of /book lets its button go to the next line', () => {
   const book = files.find(({ file }) => file === 'app/book/page.tsx')!.text;
   const field = book.slice(book.lastIndexOf('<div', book.indexOf('value={promoCode}')), book.indexOf("t('rider:ride.apply_promo'"));
-  expect(field).toContain("flexWrap: 'wrap'");
-  expect(field).toContain('minWidth: 0');
+  expect(field).toMatch(/^<div className="book-promo">\s*<input\b[^>]*className="input-base"/);
+  const css = files.find(({ file }) => file === 'app/book/book.css')!.text;
+  const rule = (selector: string) => css.split(`\n${selector} {`)[1]!.split('}')[0];
+  expect(rule('.book-promo')).toContain('flex-wrap: wrap;');
+  expect(rule('.book-promo .input-base')).toContain('min-width: 0;');
 });

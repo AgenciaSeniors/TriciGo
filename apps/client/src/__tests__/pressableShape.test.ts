@@ -32,11 +32,12 @@ it.each([
 });
 
 // White on the amber of the pill reads at 1.8:1.
-it('the receipt pill is written in black, like in the driver app', () => {
+it('the receipt pill is written in the dark ink, like in the driver app', () => {
   const code = source('app/(tabs)/wallet.tsx');
   const from = code.indexOf('openReceiptNative(receipt.pdf_storage_path!');
   const pill = code.slice(from, code.indexOf('</Pressable>', from));
   expect(pill).toContain('backgroundColor: tokens.accent.warm');
-  expect(pill.match(/color(?:=\{|: )colors\.brand\.black/g)).toHaveLength(2);
+  expect(code).toContain('const ON_ORANGE = colors.neutral[950];');
+  expect(pill.match(/color(?:=\{|: )ON_ORANGE/g)).toHaveLength(2);
   expect(pill).not.toMatch(/#fff/i);
 });
