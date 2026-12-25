@@ -54,7 +54,7 @@ export function paintBase(map: GlMap, theme: MapThemeName) {
 
 const LAYOUT = new Set(['line-cap', 'line-join']);
 
-/** Draws or updates a line under the street names; without points it takes it out. */
+/** Draws a line under the street names, or brings the one that is there up to date; without points it takes it out. */
 export function drawLine(map: GlMap, source: string, points: readonly GeoPoint[] | null, lines: RouteLine[]) {
   if (!points || points.length < 2) {
     for (const { id } of lines) if (map.getLayer(id)) map.removeLayer(id);
@@ -67,11 +67,8 @@ export function drawLine(map: GlMap, source: string, points: readonly GeoPoint[]
     geometry: { type: 'LineString' as const, coordinates: points.map((p) => [p.longitude, p.latitude]) },
   };
   const existing = map.getSource(source);
-  if (existing) {
-    (existing as import('mapbox-gl').GeoJSONSource).setData(data);
-    return;
-  }
-  map.addSource(source, { type: 'geojson', data });
+  if (existing) (existing as import('mapbox-gl').GeoJSONSource).setData(data);
+  else map.addSource(source, { type: 'geojson', data });
   const names = map.getLayer(MAP_STYLE_FIRST_LABEL_LAYER_ID) ? MAP_STYLE_FIRST_LABEL_LAYER_ID : undefined;
   for (const { id, style } of lines) {
     const spec: { layout: Record<string, unknown>; paint: Record<string, unknown> } = { layout: {}, paint: {} };
@@ -79,7 +76,11 @@ export function drawLine(map: GlMap, source: string, points: readonly GeoPoint[]
       const name = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       if (value !== undefined) spec[LAYOUT.has(name) ? 'layout' : 'paint'][name] = value;
     }
-    map.addLayer({ id, type: 'line', source, ...spec } as never, names);
+    if (map.getLayer(id)) {
+      for (const [name, value] of Object.entries(spec.paint)) map.setPaintProperty(id, name as never, value as never);
+    } else {
+      map.addLayer({ id, type: 'line', source, ...spec } as never, names);
+    }
   }
 }
 

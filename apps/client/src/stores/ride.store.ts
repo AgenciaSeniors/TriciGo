@@ -18,6 +18,7 @@ import type {
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
+import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/rideDetail';
 import { coordsEqual, logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { newerReading, type PositionReading } from '@/lib/positionReading';
@@ -244,68 +245,6 @@ function rideTimestampMicros(at: string | null | undefined): number {
 }
 
 /** Both server clocks matter: neither a lower row version nor an older timestamp can land. */
-/**
- * TG-170: the groups of the driver card that getRideWithDriver could not read because of a
- * transient failure (`detail_unresolved` from @tricigo/api). Client-only, never persisted.
- */
-export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
-const DETAIL_GROUP_FIELDS: Record<RideDetailGroup, readonly (keyof RideWithDriver)[]> = {
-  driver: ['driver_user_id', 'driver_rating', 'driver_total_rides'],
-  profile: ['driver_name', 'driver_avatar_url'],
-  vehicle: ['vehicle_make', 'vehicle_model', 'vehicle_color', 'vehicle_plate', 'vehicle_photo_url', 'vehicle_year'],
-};
-
-/** The groups a driver card still has to read again (empty when it is complete). */
-export function unresolvedDetailGroups(card: RideWithDriver | null | undefined): RideDetailGroup[] {
-  const groups = (card as { detail_unresolved?: unknown } | null | undefined)?.detail_unresolved;
-  return Array.isArray(groups) ? groups.filter((g): g is RideDetailGroup => g in DETAIL_GROUP_FIELDS) : [];
-}
-
-/**
- * Which vehicle a ride row means: its vehicle id, 'none' for an explicit null (00713: the ride has
- * no vehicle) or 'legacy-active' when the row has no vehicle_id column (before 00713, the driver's
- * active vehicle). Explicit null and a missing column are different keys.
- */
-export function rideVehicleKey(row: Partial<Ride> | null | undefined): string {
-  if (!row || !Object.prototype.hasOwnProperty.call(row, 'vehicle_id')) return 'legacy-active';
-  return (row as { vehicle_id?: string | null }).vehicle_id ?? 'none';
-}
-
-/** The key a driver card belongs to: (ride, driver, vehicle). Fields never merge across keys. */
-export function rideDetailKey(row: Partial<Ride> | null | undefined): string {
-  return `${row?.id ?? ''}|${row?.driver_id ?? ''}|${rideVehicleKey(row)}`;
-}
-
-/**
- * TG-170: put a fresh driver card over the one on screen. Within the same key, a group the fresh
- * read could not reach keeps the last good fields; every resolved group (legitimate nulls
- * included) replaces them. A different key never borrows anything.
- */
-export function mergeRideDetail(previous: RideWithDriver | null, fresh: RideWithDriver): RideWithDriver {
-  const groups = unresolvedDetailGroups(fresh);
-  if (!previous || groups.length === 0 || rideDetailKey(previous) !== rideDetailKey(fresh)) return fresh;
-  const merged: Record<string, unknown> = { ...fresh };
-  for (const group of groups) {
-    for (const field of DETAIL_GROUP_FIELDS[group]) {
-      if (merged[field] == null && previous[field] != null) merged[field] = previous[field];
-    }
-  }
-  return merged as unknown as RideWithDriver;
-}
-
-/** The card after its ride moved to another vehicle with the same driver: no old vehicle field. */
-function withoutVehicle(card: RideWithDriver, ride: Ride): RideWithDriver {
-  const vehicleId = (ride as { vehicle_id?: string | null }).vehicle_id ?? null;
-  const cleared: Record<string, unknown> = { ...card, vehicle_id: vehicleId };
-  for (const field of DETAIL_GROUP_FIELDS.vehicle) cleared[field] = null;
-  const others = unresolvedDetailGroups(card).filter((g) => g !== 'vehicle');
-  // A new vehicle id still has to be read; an explicit null is final (no legacy lookup).
-  const groups = vehicleId ? [...others, 'vehicle' as const] : others;
-  if (groups.length > 0) cleared.detail_unresolved = groups;
-  else delete cleared.detail_unresolved;
-  return cleared as unknown as RideWithDriver;
-}
-
 function isOlderRide(incoming: Ride, held: Ride): boolean {
   return (incoming.version != null && held.version != null && incoming.version < held.version)
     || rideTimestampMicros(incoming.updated_at) < rideTimestampMicros(held.updated_at);

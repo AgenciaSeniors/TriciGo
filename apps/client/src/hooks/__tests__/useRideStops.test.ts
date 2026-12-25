@@ -53,6 +53,15 @@ describe('useRideStops', () => {
     expect(latest).toEqual([]);
   });
 
+  it('the list read before a cut does not stay when the newer one comes', async () => {
+    act(() => root.render(React.createElement(Probe, { rideId: 'ride-A' })));
+    act(() => { for (const listener of [...reconnect]) listener(); });
+    expect(calls).toHaveLength(2);
+    await act(async () => { calls[0]!.resolve([{ sort_order: 1, address: 'One' }]); });
+    await act(async () => { calls[1]!.resolve([{ sort_order: 1, address: 'One' }, { sort_order: 2, address: 'Two' }]); });
+    expect(latest.map((stop) => stop.address)).toEqual(['One', 'Two']);
+  });
+
   it('asks again for the stops it could not read, and stops asking when it has them', async () => {
     vi.useFakeTimers();
     act(() => root.render(React.createElement(Probe, { rideId: 'ride-A' })));
