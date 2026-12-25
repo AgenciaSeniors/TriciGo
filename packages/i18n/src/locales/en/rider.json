@@ -18,7 +18,9 @@
     "sos_body": "You will call emergency services and send a report about this ride. Continue?",
     "sos_started": "SOS activated.",
     "arrival_yes": "Yes, the driver arrived",
-    "arrival_no": "I cannot confirm"
+    "arrival_no": "I cannot confirm",
+    "confirm_destination": "Check with the passenger whether they reached their destination.",
+    "destination_yes": "Yes, they arrived"
   },
   "wallet": {
     "usd_protected_part": "{{amount}} with protected value",
@@ -261,6 +263,7 @@
     "clear_search_a11y": "Clear search",
     "no_price": "We couldn't calculate the fare",
     "too_close_cta": "The pickup and the destination are too close",
+    "too_far_cta": "The trip is too long",
     "too_close_hint": "To see prices, choose a destination more than {{meters}} m from the pickup.",
     "request_delivery": "Request delivery",
     "out_of_area_title": "Outside the service area",
@@ -826,7 +829,7 @@
     "wait_charge": "Waiting charge",
     "tip": "Tip",
     "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare.",
-    "already_closed_msg": "It was canceled automatically because no driver was found.",
+    "already_closed_msg": "There was no need to cancel it: it had already closed. You can request another ride whenever you want.",
     "already_closed_title": "The ride had already closed",
     "arriving": "Arriving",
     "balance_check_failed_msg": "We couldn't check your balance. Try again or switch to cash.",
@@ -840,10 +843,20 @@
     "mixed_split_amounts": "{{wallet}} wallet + {{cash}} cash",
     "promo_discount_applied_exclaim": "{{amount}} discount applied!",
     "submit_review_hint": "Send your rating to the driver",
-    "receipt_dialog_title": "TriciGo receipt"
+    "receipt_dialog_title": "TriciGo receipt",
+    "arrival_destination_title": "Have you reached your destination?",
+    "arrival_destination_yes": "Yes, I arrived",
+    "arrival_destination_no": "Not yet",
+    "arrival_refusal_saved_pickup": "We told your driver you cannot see them yet.",
+    "arrival_refusal_saved_destination": "We told your driver you have not arrived yet.",
+    "arrival_answer_failed": "We could not save your answer. Please try again.",
+    "arrival_no_not_sent": "We could not tell your driver. Call them or write in the chat.",
+    "arrival_request_changed": "The request changed. Check the screen and try again."
   },
 
   "dispute": {
+    "description_short": "Describe the problem in at least {{limit}} characters.",
+    "description_long": "The description cannot exceed {{limit}} characters.",
     "whatsapp_cta": "Message us on WhatsApp",
     "whatsapp_text": "Hi, I need help with my trip {{code}}.",
     "title": "Ride dispute",
@@ -1202,6 +1215,22 @@
     "form_comments_placeholder": "Any additional details…",
     "form_comment_too_long": "The comment can have up to {{max}} characters.",
     "form_session_changed": "Your session changed while you were filling in the request. Nothing was sent. Open this screen again to start over with your current account.",
+    "form_storage_failed": "We couldn't save your request on this device, so we didn't send it. Free up some space and try again.",
+    "form_request_changed": "We already received this request with different details. Open this screen again to see its status.",
+    "form_storage_corrupt": "We couldn't read the request saved on this device, so we didn't send anything to avoid a duplicate. Contact support so we can check it.",
+    "form_lock_unavailable": "This device can't send the request without risking a duplicate. Update the browser or use another one.",
+    "form_checking": "Checking whether you already sent this request…",
+    "result_title_pending": "Request sent",
+    "result_title_approved": "Your request was already approved",
+    "result_title_rejected": "Your request was rejected",
+    "result_name": "Company: {{name}}",
+    "result_pending_desc": "An administrator will review it within 24 business hours, and you'll get a notification when it's approved.",
+    "result_approved_desc": "You can now use your corporate account from your profile.",
+    "result_rejected_desc": "See the reason in your profile. If you correct the details, you can send a new request.",
+    "result_recovered_note": "You had already sent this request.",
+    "result_conflict_note": "We already had a request from you with other details, so your changes were not applied. These are the details we received.",
+    "result_status_unavailable": "We couldn't refresh the status of your request. We already received it, so you don't need to send it again.",
+    "result_refresh": "Refresh status",
     "form_submitting": "Sending…",
     "form_submit": "Send request"
   },
@@ -1378,6 +1407,8 @@
     "list_delivered": "Delivered"
   },
   "deeplink": {
+    "lookup_failed": "Could not load the trip",
+    "lookup_retry": "Check your connection and try again.",
     "loading": "Loading...",
     "ride_not_found": "Ride not found",
     "ride_not_found_desc": "The ride link is invalid or has expired.",

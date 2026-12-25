@@ -23,7 +23,7 @@ import type {
   SelfieCheck,
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
+import { isVehicleDocument, logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
@@ -60,6 +60,31 @@ export interface RideVersionFields {
 }
 
 export type FinishRideResult = (FinishRideCompleted | FinishRideAwaitingRider) & RideVersionFields;
+
+/** TG-160 (00783): what a gated arrival answers about the current request. Absent without 00783. */
+export interface ArrivalGateFields {
+  request_id?: string | null;
+  requested_at?: string | null;
+  answer?: 'pending' | 'rejected' | null;
+  rejection_id?: string | null;
+  /** Destination only. */
+  deadline?: string | null;
+  remaining_s?: number | null;
+}
+
+/** TG-160 (00783): get_destination_arrival_eligibility, read by the driver sheet. */
+export interface DestinationArrivalEligibility {
+  manualEnabled: boolean;
+  eligible: boolean;
+  reason: string;
+  requestId: string | null;
+  target: 'pickup' | 'destination' | null;
+  answer: 'pending' | 'rejected' | 'confirmed' | null;
+  rejectionId: string | null;
+  remainingS: number | null;
+  rideVersion: number | null;
+  rideStatus: string | null;
+}
 
 /** Versioned trip actions the server answered PGRST202 for (00731 not applied): not asked again. */
 const missingVersionedRpcs = new Set<string>();
@@ -979,7 +1004,7 @@ export const driverService = {
     offline_trail_used?: boolean;
     trail_arrived_at?: string;
     far_from_pin_override?: boolean;
-  } & RideVersionFields> {
+  } & ArrivalGateFields & RideVersionFields> {
     if (status === 'completed') {
       throw new Error('Use completeRide() for ride completion');
     }
@@ -1035,7 +1060,7 @@ export const driverService = {
       trail_arrived_at?: string;
       far_from_pin_override?: boolean;
       new_status?: string;
-    } & RideVersionFields;
+    } & ArrivalGateFields & RideVersionFields;
     // If gated, the caller decides what to do (show "rider confirm?" prompt)
     if (result?.gated) {
       return result;
@@ -1104,15 +1129,70 @@ export const driverService = {
   },
 
   /**
-   * BUG-244: rider confirms driver arrived (used when GPS gate is between
-   * 100m and 500m and the rider can visually confirm).
+   * TG-160 (00783): whether the audited destination arrival can be offered now. Read-only. Any
+   * failure, a missing RPC or a malformed answer is null: the app then hides the manual action.
+   * The action is shown only when the server says manual_enabled is true (the switch) and eligible.
    */
-  async riderConfirmDriverArrival(rideId: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase.rpc('rider_confirm_driver_arrival', {
+  async getDestinationArrivalEligibility(rideId: string): Promise<DestinationArrivalEligibility | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_destination_arrival_eligibility', { p_ride_id: rideId });
+      if (error || !data || typeof data !== 'object') return null;
+      const r = data as Record<string, unknown>;
+      if (typeof r.error === 'string') return null;
+      const text = (v: unknown) => (typeof v === 'string' ? v : null);
+      return {
+        manualEnabled: r.manual_enabled === true,
+        eligible: r.eligible === true,
+        reason: text(r.reason) ?? 'unknown',
+        requestId: text(r.request_id),
+        target: r.target === 'pickup' || r.target === 'destination' ? r.target : null,
+        answer: r.answer === 'pending' || r.answer === 'rejected' || r.answer === 'confirmed' ? r.answer : null,
+        rejectionId: text(r.rejection_id),
+        remainingS: typeof r.remaining_s === 'number' ? r.remaining_s : null,
+        rideVersion: typeof r.ride_version === 'number' ? r.ride_version : null,
+        rideStatus: text(r.ride_status),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * TG-160 (00783): the driver attests, after 60 s of rider silence, that the passenger reached
+   * the destination. It records the arrival only; it never completes the ride or charges anyone.
+   * Refusals are AppError codes ARRIVAL_MANUAL_<ERROR> (..._TOO_SOON, ..._RIDER_REJECTED,
+   * ..._MANUAL_ARRIVAL_DISABLED, ..._REQUEST_CHANGED, ..._GPS_REQUIRED, ...). A missing RPC is
+   * ARRIVAL_MANUAL_UNAVAILABLE.
+   */
+  async manualDestinationArrival(
+    rideId: string,
+    requestId: string,
+    position: { latitude: number; longitude: number },
+  ): Promise<{ success: true; ride_status: string; ride_version: number | null; replayed: boolean }> {
+    const { data, error } = await getSupabaseClient().rpc('driver_manual_destination_arrival', {
       p_ride_id: rideId,
+      p_request_id: requestId,
+      p_driver_lat: position.latitude,
+      p_driver_lng: position.longitude,
     });
-    if (error) throw new Error(error.message || JSON.stringify(error));
+    if (error) {
+      if (error.code === 'PGRST202') throw new AppError('manual arrival unavailable', 'ARRIVAL_MANUAL_UNAVAILABLE', 503);
+      throw new Error(error.message || JSON.stringify(error));
+    }
+    const r = (data ?? {}) as Record<string, unknown>;
+    if (typeof r.error === 'string') {
+      const { error: code, ...details } = r as { error: string } & Record<string, unknown>;
+      throw new AppError(code, `ARRIVAL_MANUAL_${code.toUpperCase()}`, 409, details);
+    }
+    if (r.success !== true || typeof r.ride_status !== 'string') {
+      throw new AppError('unexpected manual arrival answer', 'ARRIVAL_MANUAL_FAILED', 502);
+    }
+    return {
+      success: true,
+      ride_status: r.ride_status,
+      ride_version: typeof r.ride_version === 'number' ? r.ride_version : null,
+      replayed: r.replayed === true,
+    };
   },
 
   /**
@@ -1833,9 +1913,8 @@ export const driverService = {
    * dedup, "Mis documentos" in the driver app would render the old
    * rejected tile *and* the new pending tile side by side — confusing.
    *
-   * We keep only the most recent row per `document_type`, mirroring
-   * the dedup the admin already does in
-   * `adminService.getDriverById` (admin.service.ts:253-263).
+   * Vehicle history is independent per vehicle. Legacy unassigned rows
+   * have their own group. Identity documents still belong to the driver.
    */
   async getDocumentVerificationStatus(
     driverId: string,
@@ -1849,12 +1928,13 @@ export const driverService = {
     if (error) throw error;
 
     // Rows come back ordered by uploaded_at DESC, so the first
-    // occurrence per type is the latest.
+    // occurrence in each group is the latest.
     const latestByType = new Map<string, DriverDocument>();
     for (const doc of ((data ?? []) as DriverDocument[])) {
-      if (!latestByType.has(doc.document_type)) {
-        latestByType.set(doc.document_type, doc);
-      }
+      const key = isVehicleDocument(doc.document_type)
+        ? doc.document_type + ':' + (doc.vehicle_id ?? '')
+        : doc.document_type;
+      if (!latestByType.has(key)) latestByType.set(key, doc);
     }
     return Array.from(latestByType.values());
   },

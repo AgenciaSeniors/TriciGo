@@ -70,6 +70,10 @@
     "passenger_no_show": "The passenger did not show up",
     "user_canceled": "Canceled by the passenger"
   },
+  "sheet": {
+    "handle_label": "Panel height",
+    "handle_hint": "Drag up or down to make it larger or smaller."
+  },
   "loading": "Loading...",
   "error": "An error occurred",
   "retry": "Retry",
@@ -504,6 +508,7 @@
     "support_label": "Support",
     "ticket_no_messages": "No messages yet. Write the first one.",
     "ticket_message_placeholder": "Write a message...",
+    "ticket_send_failed": "Your message could not be sent. Check the conversation in case it arrived, then tap send to try again.",
     "ticket_closed_message": "This ticket is {{status}}",
     "location_label_placeholder": "Home, Work...",
     "location_kind_home": "Home",
@@ -744,6 +749,11 @@
   },
 
   "errors": {
+    "ride_too_far": "This trip is over {{km}} km, the longest we do. Change the pickup or the destination.",
+    "upload_failed": "We couldn't upload the file. Check your connection and try again.",
+    "upload_too_large": "The file is larger than {{mb}} MB. Choose a smaller one or take a new photo.",
+    "upload_unsupported_type": "We can't upload that type of file. Choose a photo (JPG, PNG, WEBP or HEIC) or a PDF.",
+    "upload_refused": "We couldn't upload the file. Choose it again and, if it keeps failing, write to Support.",
     "city_not_active": "There are no rides in this city yet.",
     "contact_phone_invalid": "Check the phone: a Cuban mobile has 8 digits and starts with 5 or 6, and one from another country starts with +.",
     "generic": "Something went wrong. Please try again.",

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, RefreshControl, ScrollView, useColorScheme } from 'react-native';
+import { View, Pressable, RefreshControl, ScrollView } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import i18next from 'i18next';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -20,7 +21,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 export default function BlogScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   // Posts are bilingual (title_es/en, excerpt_es/en, body_es/en); pick the
@@ -114,6 +115,7 @@ export default function BlogScreen() {
             {posts.map((post) => (
               <Pressable
                 key={post.id}
+                accessibilityRole="button"
                 onPress={() => setSelectedPost(post)}
                 className="rounded-2xl p-4 mb-3"
                 style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}

@@ -864,6 +864,48 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     expect(useRideStore.getState().isLoading).toBe(false);
   }, 60_000);
 
+  // TG-95: the reason went in the app's language ("Canceled by passenger", "Cancelado pelo
+  // passageiro"), so the same tap was stored three ways. It is now the code the web sends.
+  it('cancels a search with the rider_canceled code, whatever the app language (TG-95)', async () => {
+    const own = ownRide();
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
+      own.status = 'canceled';
+      return json({ success: true, status: 'canceled' });
+    });
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [own].filter((ride) => ride.status !== 'canceled')));
+    useAuthStore.setState({ isInitialized: true });
+    const en = (key: string) => String(i18n.t(key, { ns: 'rider', lng: 'en' }));
+    await i18n.changeLanguage('en');
+    try {
+      await renderScreen(HomeWithWatcher);
+      await waitFor(() => getButton(en('ride.cancel_ride')), 15_000);
+      await press(getButton(en('ride.cancel_ride')));
+      await press(await waitFor(() => getButton(en('ride.cancel_search_confirm'))));
+      await waitFor(() => expect(cancelCalls()).toHaveLength(1), 15_000);
+      expect(cancelCalls()[0]!.body).toMatchObject({ p_ride_id: own.id, p_reason: 'rider_canceled' });
+    } finally {
+      await i18n.changeLanguage('es');
+    }
+  }, 60_000);
+
+  // TG-95: when the server had already closed the search, the app said it "was canceled
+  // automatically because no driver was found". The server does not say why it closed.
+  it('does not invent a reason when the search had already closed (TG-95)', async () => {
+    const own = ownRide();
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: false, error: 'ride_already_closed', status: 'canceled' }));
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [own]));
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(tr('ride.cancel_ride', rider)), 15_000);
+    await confirmCancel();
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      text1: tr('ride.already_closed_title', rider), text2: tr('ride.already_closed_msg', rider),
+    })), 15_000);
+    expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('no se encontró conductor');
+  }, 60_000);
+
   it.each([
     ['with only the own ride active', true],
     ['with no ride active', false],

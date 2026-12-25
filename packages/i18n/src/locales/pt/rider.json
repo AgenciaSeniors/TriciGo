@@ -18,7 +18,9 @@
     "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
     "sos_started": "SOS ativado.",
     "arrival_yes": "Sim, chegou",
-    "arrival_no": "Não consigo confirmar"
+    "arrival_no": "Não consigo confirmar",
+    "confirm_destination": "Confirme com quem viaja se já chegou ao destino.",
+    "destination_yes": "Sim, já chegou"
   },
   "wallet": {
     "usd_protected_part": "{{amount}} com valor protegido",
@@ -261,6 +263,7 @@
     "clear_search_a11y": "Limpar busca",
     "no_price": "Não conseguimos calcular a tarifa",
     "too_close_cta": "O embarque e o destino estão muito perto",
+    "too_far_cta": "A viagem é longa demais",
     "too_close_hint": "Para ver os preços, escolha um destino a mais de {{meters}} m do embarque.",
     "request_delivery": "Solicitar entrega",
     "out_of_area_title": "Fora da área de serviço",
@@ -826,7 +829,7 @@
     "wait_charge": "Taxa de espera",
     "tip": "Gorjeta",
     "stop_estimate_unavailable": "Não conseguimos calcular agora quanto custa a parada. Se você a adicionar, o custo é somado à tarifa da viagem.",
-    "already_closed_msg": "Ela foi cancelada automaticamente porque nenhum motorista foi encontrado.",
+    "already_closed_msg": "Não era preciso cancelar: a viagem já estava encerrada. Você pode pedir outra quando quiser.",
     "already_closed_title": "A viagem já tinha sido encerrada",
     "arriving": "Chegando",
     "balance_check_failed_msg": "Não foi possível verificar seu saldo. Tente de novo ou mude para dinheiro.",
@@ -840,10 +843,20 @@
     "mixed_split_amounts": "{{wallet}} carteira + {{cash}} dinheiro",
     "promo_discount_applied_exclaim": "Desconto de {{amount}} aplicado!",
     "submit_review_hint": "Enviar a avaliação ao motorista",
-    "receipt_dialog_title": "Recibo do TriciGo"
+    "receipt_dialog_title": "Recibo do TriciGo",
+    "arrival_destination_title": "Você já chegou ao seu destino?",
+    "arrival_destination_yes": "Sim, já cheguei",
+    "arrival_destination_no": "Ainda não",
+    "arrival_refusal_saved_pickup": "Avisamos ao seu motorista que você ainda não o vê.",
+    "arrival_refusal_saved_destination": "Avisamos ao seu motorista que você ainda não chegou.",
+    "arrival_answer_failed": "Não conseguimos salvar sua resposta. Tente de novo.",
+    "arrival_no_not_sent": "Não conseguimos avisar seu motorista. Ligue para ele ou escreva no chat.",
+    "arrival_request_changed": "A solicitação mudou. Confira a tela e tente de novo."
   },
 
   "dispute": {
+    "description_short": "Descreva o problema com pelo menos {{limit}} caracteres.",
+    "description_long": "A descrição não pode ter mais de {{limit}} caracteres.",
     "whatsapp_cta": "Fale conosco pelo WhatsApp",
     "whatsapp_text": "Olá, preciso de ajuda com a minha viagem {{code}}.",
     "title": "Disputa de viagem",
@@ -1202,6 +1215,22 @@
     "form_comments_placeholder": "Qualquer detalhe adicional…",
     "form_comment_too_long": "O comentário pode ter até {{max}} caracteres.",
     "form_session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Abra esta tela de novo para começar de novo com sua conta atual.",
+    "form_storage_failed": "Não conseguimos salvar sua solicitação neste dispositivo, então não a enviamos. Libere espaço e tente de novo.",
+    "form_request_changed": "Já recebemos esta solicitação com outros dados. Abra esta tela de novo para ver o status.",
+    "form_storage_corrupt": "Não conseguimos ler a solicitação salva neste dispositivo, então não enviamos nada para não duplicá-la. Fale com o suporte para revisá-la.",
+    "form_lock_unavailable": "Este dispositivo não permite enviar a solicitação sem risco de duplicá-la. Atualize o navegador ou use outro.",
+    "form_checking": "Verificando se você já enviou esta solicitação…",
+    "result_title_pending": "Solicitação enviada",
+    "result_title_approved": "Sua solicitação já foi aprovada",
+    "result_title_rejected": "Sua solicitação foi recusada",
+    "result_name": "Empresa: {{name}}",
+    "result_pending_desc": "Um administrador vai revisá-la em menos de 24 horas úteis e você receberá uma notificação quando for aprovada.",
+    "result_approved_desc": "Você já pode usar sua conta corporativa no seu perfil.",
+    "result_rejected_desc": "Veja o motivo no seu perfil. Se corrigir os dados, você pode enviar uma nova solicitação.",
+    "result_recovered_note": "Você já tinha enviado esta solicitação.",
+    "result_conflict_note": "Já tínhamos uma solicitação sua com outros dados, então as alterações não foram aplicadas. Estes são os dados que recebemos.",
+    "result_status_unavailable": "Não conseguimos atualizar o status da sua solicitação. Já a recebemos, então não é preciso enviá-la de novo.",
+    "result_refresh": "Atualizar status",
     "form_submitting": "Enviando…",
     "form_submit": "Enviar solicitação"
   },
@@ -1378,6 +1407,8 @@
     "list_delivered": "Entregue"
   },
   "deeplink": {
+    "lookup_failed": "Não foi possível consultar a viagem",
+    "lookup_retry": "Confira sua conexão e tente novamente.",
     "loading": "Carregando...",
     "ride_not_found": "Viagem não encontrada",
     "ride_not_found_desc": "O link da viagem é inválido ou expirou.",

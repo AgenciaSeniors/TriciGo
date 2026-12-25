@@ -2,21 +2,23 @@
 
 // Web port of apps/client/src/components/CorporateRequestForm.tsx.
 // Rendered by /profile/corporate when the user has no corporate membership
-// and no in-flight request. Submits via corporateService.submitClientRequest.
+// and no in-flight request. Submits via corporateService.submitClientRequest,
+// with one request id per submission shared with /empresas/registro (TG-273).
 // Web keeps its own (inline-style) design; the fields + payload match the
 // native form exactly.
 
-import { useState } from 'react';
-import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService } from '@tricigo/api';
+import { useEffect, useRef, useState } from 'react';
+import type { CorporateRequestOutcome } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateRequestCommentTooLong,
-  getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
 } from '@tricigo/utils';
 import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
+import { requestErrorText } from '@/lib/corporateRequests';
+import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 
 // Labels are keys of the web namespace, translated where the chips render.
 const SECTORS = [
@@ -82,11 +84,18 @@ const sectionTitle: React.CSSProperties = {
 
 interface Props {
   userId: string;
-  onSubmitted: () => void;
+  /**
+   * The request the server has, sent now or recovered after a lost response.
+   * The page shows it and drops the stored pointer once its status card shows
+   * that account (TG-273): a failed status read keeps the confirmation.
+   */
+  onSubmitted: (outcome: CorporateRequestOutcome) => void;
   initialError?: string;
+  /** The request the page already shows (a rejected one): not recovered again. */
+  shownAccountId?: string | null;
 }
 
-export default function CorporateRequestForm({ userId, onSubmitted, initialError }: Props) {
+export default function CorporateRequestForm({ userId, onSubmitted, initialError, shownAccountId }: Props) {
   const { t } = useTranslation('web');
   // The draft belongs to the account that opened the form. The service
   // refuses to send it if the session is now another account or none.
@@ -106,6 +115,18 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
+  // One send at a time: a second click before the first render reuses it.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const onSubmittedRef = useRef(onSubmitted);
+  onSubmittedRef.current = onSubmitted;
+  // This form's draft: one request id for every send from it (TG-273).
+  const draft = useCorporateRequestDraft(draftOwner, shownAccountId);
+
+  // A request whose response was lost after the server committed, on this
+  // route, on /empresas/registro or in another tab: hand it to the page.
+  useEffect(() => {
+    if (draft.recovered) onSubmittedRef.current(draft.recovered);
+  }, [draft.recovered]);
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
@@ -125,38 +146,41 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
             : commentTooLong
               ? t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })
               : null;
-  const canSubmit = missing === null && !submitting;
+  const canSubmit = missing === null && !submitting && !draft.checking && !draft.corrupt;
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (inFlight.current) return inFlight.current;
     if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
-    try {
-      await corporateService.submitClientRequest({
-        name: name.trim(),
-        contact_phone: normalizeCubanPhone(contactPhone.trim()),
-        contact_email: contactEmail.trim() || undefined,
-        tax_id: taxId.trim() || undefined,
-        created_by: draftOwner,
-        sector,
-        employees_count_range: size,
-        estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
-        operating_hours_start: hoursStart.trim() || undefined,
-        operating_hours_end: hoursEnd.trim() || undefined,
-        preferred_payment: payment || undefined,
-        requires_invoice: requiresInvoice,
-        comments: comments.trim() || undefined,
-      });
-      onSubmitted();
-    } catch (err) {
-      setError(
-        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
-          ? t('corporate_request.session_changed')
-          : getErrorMessage(err),
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    const send = (async () => {
+      try {
+        const outcome = await draft.submit({
+          name: name.trim(),
+          contact_name: contactName.trim() || undefined,
+          contact_phone: normalizeCubanPhone(contactPhone.trim()),
+          contact_email: contactEmail.trim() || undefined,
+          tax_id: taxId.trim() || undefined,
+          sector,
+          employees_count_range: size,
+          estimated_rides_per_month: estimatedRides.trim() ? Number(estimatedRides) : undefined,
+          operating_hours_start: hoursStart.trim() || undefined,
+          operating_hours_end: hoursEnd.trim() || undefined,
+          preferred_payment: payment || undefined,
+          requires_invoice: requiresInvoice,
+          comments: comments.trim() || undefined,
+        });
+        // null: the form was left while it was in flight; the next mount recovers it.
+        if (outcome) onSubmittedRef.current(outcome);
+      } catch (err) {
+        setError(requestErrorText(err, t));
+      } finally {
+        inFlight.current = null;
+        setSubmitting(false);
+      }
+    })();
+    inFlight.current = send;
+    return send;
   };
 
   const Chip = ({ selected, onClick, label }: { selected: boolean; onClick: () => void; label: string }) => (
@@ -178,11 +202,22 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
     </button>
   );
 
+  // Not offered before the stored request was looked up (TG-273).
+  if (draft.checking) {
+    return (
+      <p style={{ marginTop: '1rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+        {t('corporate_request.checking')}
+      </p>
+    );
+  }
+
+  const shownError = error ?? (draft.corrupt ? t('corporate_request.storage_corrupt') : null);
+
   return (
     <div style={{ marginTop: '1rem' }}>
-      {error && (
+      {shownError && (
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
-          <p style={{ color: '#c53030', margin: 0, fontSize: '0.88rem' }}>{error}</p>
+          <p style={{ color: '#c53030', margin: 0, fontSize: '0.88rem' }}>{shownError}</p>
         </div>
       )}
 
@@ -217,8 +252,8 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       {/* Contacto */}
       <div style={cardStyle}>
         <h3 style={sectionTitle}>{t('corporate_form.section_contact', { defaultValue: 'Contacto' })}</h3>
-        <label style={labelStyle}>{t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}</label>
-        <input style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
+        <label htmlFor="contact-name" style={labelStyle}>{t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}</label>
+        <input id="contact-name" maxLength={200} style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
         <div style={{ height: '0.75rem' }} />
         <label style={labelStyle}>{t('corporate_form.phone_label', { defaultValue: 'Teléfono *' })}</label>
         <input

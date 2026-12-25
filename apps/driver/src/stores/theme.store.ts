@@ -14,14 +14,26 @@ const THEME_STORAGE_KEY = '@tricigo/theme_mode';
 // but NativeWind stays in light mode so color="inverse" gives white text.
 const themeStore = createThemeStore('light');
 
-// Load persisted theme on startup
-AsyncStorage.getItem(THEME_STORAGE_KEY).then((stored) => {
-  if (stored === 'light' || stored === 'dark' || stored === 'system') {
-    const systemScheme = (Appearance.getColorScheme() ?? 'light') as 'light' | 'dark';
-    themeStore.getState().setSystemScheme(systemScheme);
-    themeStore.getState().setMode(stored);
+/**
+ * The driver app has no theme picker, so a theme saved by an older build must
+ * not decide the scheme: its profile cards are white (`theme="light"`), and with
+ * a saved dark theme the text inside them followed NativeWind's dark scheme and
+ * was near white on white, 1.03 to 1.05:1 (TG-358). The app stays light; the
+ * screens that are meant to be dark (map, home, active trip) force their own
+ * colors and never read this scheme. The stale value is cleared so it cannot
+ * come back if a picker is added later.
+ */
+export async function restoreSavedTheme(): Promise<void> {
+  try {
+    const stored = await AsyncStorage.getItem(THEME_STORAGE_KEY);
+    if (stored !== null && stored !== 'light') await AsyncStorage.removeItem(THEME_STORAGE_KEY);
+  } catch {
+    // Unreadable storage leaves the default light theme.
   }
-}).catch(() => {});
+  themeStore.getState().setMode('light');
+}
+
+void restoreSavedTheme();
 
 /**
  * Hook to access and control the theme.

@@ -2126,3 +2126,9 @@ describe('driverService: several vehicles (00745)', () => {
     });
   });
 });
+
+describe('driverService arrival answers (TG-160, R5)', () => {
+  it('has no copy of the rider answer method: the rider answers through rideService only', () => {
+    expect('riderConfirmDriverArrival' in driverService).toBe(false);
+  });
+});

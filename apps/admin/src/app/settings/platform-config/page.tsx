@@ -34,6 +34,9 @@ const isEditableValue = (value: unknown) => isScalar(value) || isScalarList(valu
 const inputValue = (value: unknown): string =>
   isScalarList(value) ? value.join(', ') : isScalar(value) ? String(value) : '';
 
+// D06. Keep legacy settings in storage for history, outside both editors.
+const retiredKeys = new Set(['auto_close_incidents_enabled', 'auto_close_incidents_hours']);
+
 /** Well-known config keys with input type + help text key */
 type KnownKey = {
   type: 'number' | 'text' | 'select';
@@ -79,16 +82,9 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   netopia_environment: { type: 'text', helpKey: 'platform_config.netopia_environment_help' },
   netopia_sandbox_signature: { type: 'text', helpKey: 'platform_config.netopia_sandbox_signature_help' },
   netopia_live_signature: { type: 'text', helpKey: 'platform_config.netopia_live_signature_help' },
-  netopia_min_recharge_cup: { type: 'number', helpKey: 'platform_config.netopia_min_recharge_cup_help' },
-  netopia_max_recharge_cup: { type: 'number', helpKey: 'platform_config.netopia_max_recharge_cup_help' },
-  netopia_fee_usd: { type: 'number', helpKey: 'platform_config.netopia_fee_usd_help' },
-  netopia_fee_type: { type: 'text', helpKey: 'platform_config.netopia_fee_type_help' },
   netopia_proxy_alert_after_s: { type: 'number', helpKey: 'platform_config.netopia_proxy_alert_after_s_help' },
   // ── Stripe legacy (kept as a row but no longer used) ──
   stripe_enabled: { type: 'text', helpKey: 'platform_config.stripe_enabled_help' },
-  // ── Other ──
-  cash_enabled: { type: 'text', helpKey: 'platform_config.cash_enabled_help' },
-  wallet_enabled: { type: 'text', helpKey: 'platform_config.wallet_enabled_help' },
   // ── Login-code SMS pause switch (00705) ──
   // true stops every login-code SMS from send-sms-otp; SOS, trusted contacts and
   // bulk SMS keep sending. Read on each request, so it takes effect at once.
@@ -116,8 +112,9 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   // ── Operations notifications ──
   business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
   // ── Platform config ──
-  max_driver_rate_multiplier: { type: 'number', helpKey: 'platform_config.max_driver_rate_multiplier_help' },
-  default_per_km_rate_cup: { type: 'number', helpKey: 'platform_config.default_per_km_rate_cup_help' },
+  // Removed in TG-138 part B (00790 deletes the rows): cash_enabled, wallet_enabled,
+  // default_per_km_rate_cup, max_driver_rate_multiplier and the four netopia_* recharge
+  // limits and fees. No code read them; NETOPIA limits and fees are fixed in its Edge Function.
   commission_rate: { type: 'number', helpKey: 'platform_config.commission_rate_help' },
   exchange_rate_fallback_cup: { type: 'number', helpKey: 'platform_config.exchange_rate_fallback_cup_help' },
   openweather_api_key: { type: 'text', helpKey: 'platform_config.openweather_api_key_help' },
@@ -270,7 +267,7 @@ export default function PlatformConfigPage() {
     let cancelled = false;
     async function fetch() {
       try {
-        const data = await adminService.getPlatformConfig();
+        const data = (await adminService.getPlatformConfig()).filter(row => !retiredKeys.has(row.key));
         if (!cancelled) {
           setConfigs(data);
           const vals: Record<string, string> = {};
@@ -290,6 +287,7 @@ export default function PlatformConfigPage() {
   }, []);
 
   async function handleSave(key: string) {
+    if (retiredKeys.has(key)) return;
     const raw = editValues[key];
     const config = configs.find((c) => c.key === key);
     if (raw === undefined || !config || !isEditableValue(config.value)) return;

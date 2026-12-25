@@ -122,7 +122,6 @@ describe('panel people', () => {
       { amount: 10, account: { user_id: 'unreadable', owner: null } },
     ] });
     await show(Wallet);
-    await press(getButton('Libro mayor'));
     await waitFor(() => link('/users/account-123', user.full_name));
     link('/users/unreadable', 'unreadab…');
     expect(document.querySelector('a[href="/users/staff"]')).toBeNull();

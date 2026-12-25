@@ -1,6 +1,6 @@
 'use client';
 
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, isValidContactPhone, normalizeGuestRideName, type GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -14,7 +14,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
@@ -188,20 +188,14 @@ export default function BookPage() {
   const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
     && !walletCoversFare(walletBalance, selectedEstimate.estimated_fare_trc ?? selectedEstimate.estimated_fare_cup);
 
-  // Deep link: /book?service=<slug> preselects the service. Campaign CTAs use
-  // it (announcementCtaWebHref maps "Enviar paquete" → /book?service=mensajeria)
-  // and it makes the booking link shareable with a service preselected.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const param = new URLSearchParams(window.location.search).get('service');
-    if (param && SERVICE_TYPE_KEYS.some((s) => s.slug === param)) {
-      setServiceType(param as ServiceTypeSlug);
-    }
-  }, []);
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // TG-357: the route the pricing refused as longer than the longest ride, with the
+  // refusal. It belongs to the route, not to `error`: changing the vehicle, a request
+  // that failed or a cleared error leave it, and only another route removes it.
+  const [tooFarRoute, setTooFarRoute] = useState<{ route: string; err: unknown } | null>(null);
 
   /* ─── Route & address state ─── */
   // TG-126 review round 1 (B10): each endpoint is one pick (name, original
@@ -620,9 +614,12 @@ export default function BookPage() {
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
 
-  // Coming back from "Cambiar a Moto" (track page): restore the same trip with
-  // the regular moto preselected.
+  // A supported campaign link takes priority over the previous trip's
+  // motorcycle preference. Both can use the same saved endpoints.
   useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get('service');
+    const requested = SERVICE_TYPE_KEYS.find(service => service.slug === param);
+    if (requested) setServiceType(requested.slug);
     try {
       const raw = sessionStorage.getItem('tricigo_book_draft');
       if (!raw) return;
@@ -637,7 +634,7 @@ export default function BookPage() {
       };
       if (ok(d.pickup)) { autoSetPickupRef.current = true; handleSetPickup(kept(d.pickup)); }
       if (ok(d.dropoff)) handleSetDropoff(kept(d.dropoff));
-      if (d.serviceType === 'moto_standard') setServiceType('moto_standard');
+      if (!requested && d.serviceType === 'moto_standard') setServiceType('moto_standard');
     } catch { /* ignore a broken draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -947,7 +944,9 @@ export default function BookPage() {
       if (gen !== scheduleGenRef.current) return;
       setEstimate(result);
     } catch (err) {
-      setError(t('book.error_estimate'));
+      // TG-357: a trip over the longest ride priced: a notice of the route, not "try again".
+      if (isRideTooFarError(err)) setTooFarRoute({ route: routeKeyRef.current, err });
+      else setError(t('book.error_estimate'));
       console.error(err);
     } finally {
       setIsEstimating(false);
@@ -991,6 +990,11 @@ export default function BookPage() {
       // Another hour was chosen meanwhile: these are the prices of the old one, and
       // the effect below asks again.
       if (gen !== scheduleGenRef.current) return;
+      // TG-357: a trip over the longest ride priced has no price for any vehicle, and
+      // trying again cannot change that: say to change the pickup or the destination.
+      // The notice is kept for this route; another route never shows it (see tooFarText).
+      const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
+      setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
       fareEstimatedAtRef.current = Date.now();
     } catch {
@@ -1101,7 +1105,11 @@ export default function BookPage() {
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
   const guestRidesEnabled = useGuestRidesEnabled();
-  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const [guestDraft, setGuestDraft] = useState<{
+    owner: string | undefined;
+    contact: GuestRideContact;
+    issue: ReturnType<typeof guestRideContactError>;
+  } | null>(null);
   const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
     cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
     scheduled: isScheduled,
@@ -1109,14 +1117,29 @@ export default function BookPage() {
     corporate: !!selectedCorporateId,
     paymentMethod,
   });
-  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
-  useEffect(() => setGuest(null), [user?.id]);
+  const currentGuest = showGuestRideForm && guestDraft?.owner === user?.id ? guestDraft : null;
+  useEffect(() => {
+    if (!showGuestRideForm) setGuestDraft(null);
+  }, [showGuestRideForm]);
+  useEffect(() => setGuestDraft(null), [user?.id]);
+
+  function handleGuestChange(next: GuestRideContact | null) {
+    if (!next) {
+      setGuestDraft(null);
+      return;
+    }
+    // Retire only the submitted field's issue. A different field waits for the next submit.
+    let issue = currentGuest?.issue ?? null;
+    if (issue === 'invalid_name' && normalizeGuestRideName(next.name)) issue = null;
+    if (issue === 'invalid_phone' && isValidContactPhone(next.phone)) issue = null;
+    setGuestDraft({ owner: user?.id, contact: next, issue });
+  }
 
   async function handleRequest() {
-    const contact = showGuestRideForm ? guest : null;
+    const contact = currentGuest?.contact ?? null;
     const problem = contact && guestRideContactError(contact);
-    if (problem) {
-      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+    if (problem && currentGuest) {
+      setGuestDraft({ ...currentGuest, issue: problem });
       return;
     }
     if (!pickup || !dropoff || !selectedEstimate) return;
@@ -1498,11 +1521,25 @@ export default function BookPage() {
 
   // By the request button, inline and in the bar fixed on a phone: an error in
   // the middle of the page was hidden behind that bar (F32).
+  // TG-357: shown while the route on screen is the one refused, in the current language.
+  const tooFarText = tooFarRoute && tooFarRoute.route === routeKeyRef.current
+    ? getErrorMessage(tooFarRoute.err, t)
+    : null;
   const requestNotices = (
     <>
-      {error && (
+      {tooFarText && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {tooFarText}
+        </p>
+      )}
+      {error && error !== tooFarText && (
         <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
           {error}
+        </p>
+      )}
+      {currentGuest?.issue && (
+        <p role="alert" style={{ margin: '0 0 0.5rem', color: 'var(--error)', fontSize: '0.875rem', fontWeight: 600, textAlign: 'center' }}>
+          {currentGuest.issue === 'invalid_name' ? t('guest_ride.invalid_name') : t('guest_ride.invalid_phone')}
         </p>
       )}
       {walletShort && (
@@ -1991,7 +2028,7 @@ export default function BookPage() {
             const inputBase = {
               width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.6rem',
               fontSize: '0.85rem', boxSizing: 'border-box' as const, marginTop: '0.25rem',
-              outline: 'none', transition: 'border-color 0.15s',
+              transition: 'border-color 0.15s',
               background: 'var(--bg-card)', color: 'var(--text-primary)',
             };
             const labelStyle = { fontSize: '0.75rem', fontWeight: 600 as const, color: 'var(--text-secondary)', letterSpacing: '0.02em' };
@@ -2021,7 +2058,7 @@ export default function BookPage() {
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
-              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
+              <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem' }}>
                 <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
@@ -2658,7 +2695,7 @@ export default function BookPage() {
           )}
 
           {showGuestRideForm && (
-            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
+            <GuestRideForm value={currentGuest?.contact ?? null} onChange={handleGuestChange} disabled={isRequesting} />
           )}
 
           {/* A phone shows the bar fixed at the bottom instead (I24). */}

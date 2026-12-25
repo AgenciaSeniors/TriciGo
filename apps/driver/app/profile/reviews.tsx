@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, RefreshControl, useColorScheme, Pressable, Alert } from 'react-native';
+import { View, FlatList, RefreshControl, Pressable, Alert } from 'react-native';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,7 +50,7 @@ export default function DriverReviewsScreen() {
   const userId = useAuthStore((s) => s.user?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
+  const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const CARD_SHADOW = {
@@ -256,14 +257,23 @@ export default function DriverReviewsScreen() {
     </View>
   );
 
+  // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <ErrorState
-        title={t('common.error', { defaultValue: 'Error' })}
-        description={error}
-        onRetry={onRetry}
-        retrying={retrying}
-      />
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+          <ScreenHeader
+            title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
+            onBack={() => router.back()}
+          />
+          <ErrorState
+            title={t('common.error', { defaultValue: 'Error' })}
+            description={error}
+            onRetry={onRetry}
+            retrying={retrying}
+          />
+        </View>
+      </Screen>
     );
   }
 

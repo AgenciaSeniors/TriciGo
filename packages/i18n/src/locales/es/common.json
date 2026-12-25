@@ -70,6 +70,10 @@
     "passenger_no_show": "El pasajero no apareció",
     "user_canceled": "Cancelado por el pasajero"
   },
+  "sheet": {
+    "handle_label": "Altura del panel",
+    "handle_hint": "Arrastra hacia arriba o hacia abajo para agrandarlo o achicarlo."
+  },
   "loading": "Cargando...",
   "error": "Ha ocurrido un error",
   "retry": "Reintentar",
@@ -504,6 +508,7 @@
     "support_label": "Soporte",
     "ticket_no_messages": "No hay mensajes aún. Escribe el primero.",
     "ticket_message_placeholder": "Escribe un mensaje...",
+    "ticket_send_failed": "No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.",
     "ticket_closed_message": "Este ticket está {{status}}",
     "location_label_placeholder": "Casa, Trabajo...",
     "location_kind_home": "Casa",
@@ -744,6 +749,11 @@
   },
 
   "errors": {
+    "ride_too_far": "El viaje mide más de {{km}} km, el máximo que hacemos. Cambia la recogida o el destino.",
+    "upload_failed": "No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.",
+    "upload_too_large": "El archivo pesa más de {{mb}} MB. Elige uno más liviano o toma una foto nueva.",
+    "upload_unsupported_type": "No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.",
+    "upload_refused": "No pudimos subir el archivo. Vuelve a elegirlo y, si sigue fallando, escríbenos a Soporte.",
     "city_not_active": "Todavía no hay viajes en esta ciudad.",
     "contact_phone_invalid": "Revisa el teléfono: un móvil cubano tiene 8 dígitos y empieza por 5 o 6, y uno de otro país empieza con +.",
     "generic": "Algo salió mal. Inténtalo de nuevo.",

@@ -5,7 +5,7 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { clearConsent, onConsentChange, readConsent, type ConsentChoice } from '@/lib/cookieConsent';
 
@@ -17,6 +17,7 @@ const CURRENT: Record<ConsentChoice | 'none', string> = {
 
 export function CookieChoiceButton() {
   const { t } = useTranslation('web');
+  const statusId = useId();
   // undefined until mounted, so the server HTML does not depend on the browser.
   const [choice, setChoice] = useState<ConsentChoice | null | undefined>(undefined);
   const [notSaved, setNotSaved] = useState(false);
@@ -32,10 +33,13 @@ export function CookieChoiceButton() {
   return (
     <div style={{ marginTop: '0.75rem' }}>
       {choice !== undefined && (
-        <p style={{ margin: '0 0 0.75rem' }}>{t(notSaved ? 'cookie_consent.not_saved' : CURRENT[choice ?? 'none'])}</p>
+        <p id={statusId} role="status" style={{ margin: '0 0 0.75rem' }}>
+          {t(notSaved ? 'cookie_consent.not_saved' : CURRENT[choice ?? 'none'])}
+        </p>
       )}
       <button
         type="button"
+        aria-describedby={choice === undefined ? undefined : statusId}
         onClick={() => setNotSaved(!clearConsent())}
         style={{
           padding: '0.6rem 1rem',
