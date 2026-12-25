@@ -19,7 +19,7 @@ DECLARE
   v_base  jsonb;
 BEGIN
   v_base := jsonb_build_object('id', rehearsal.id(p_name), 'customer_id', rehearsal.id('rider'), 'status', 'searching', 'service_type', 'moto_standard',
-    'ride_mode', 'passenger', 'payment_method', 'cash', 'pickup_location', 'home', 'dropoff_location', 'work', 'estimated_fare_cup', v_total, 'estimated_fare_trc', v_total,
+    'ride_mode', 'passenger', 'payment_method', 'cash', 'pickup_location', 'home', 'dropoff_location', 'work', 'estimated_fare_cup', v_way, 'estimated_fare_trc', v_way,
     'surge_multiplier', p_mult, 'discount_amount_cup', 0, 'partner_discount_cup', 0, 'shared_ride', false, 'shared_ride_discount_cup', 0, 'insurance_selected', false,
     'insurance_premium_cup', 0, 'fare_raise_pct', 0, 'fare_raise_cup', 0, 'is_scheduled', true, 'scheduled_notified', false,
     'scheduled_at', now() + p_in, 'created_at', now() - p_booked_ago, 'updated_at', now()) || p_more;
@@ -27,6 +27,10 @@ BEGIN
   INSERT INTO public.rides SELECT v_ride.*;
   INSERT INTO public.ride_pricing_snapshots (ride_id, snapshot_type, surge_multiplier, subtotal, total, commission_amount, pre_waypoints_total)
   VALUES (v_ride.id, 'estimate', p_mult, v_total, v_total, round(v_total * 0.15), CASE WHEN p_stops IS NOT NULL THEN v_way END);
+  -- As in production: the ride is booked first, with its discounts, and then its stops raise the fare.
+  IF p_stops IS NOT NULL THEN
+    UPDATE public.rides SET estimated_fare_cup = v_total, estimated_fare_trc = v_total WHERE id = v_ride.id;
+  END IF;
 END
 $f$;
 -- The forecast of the hour of a ride (NULL: there is none).
@@ -86,6 +90,13 @@ SELECT rehearsal.ride('lie', 3, p_way => 200);
 SELECT rehearsal.eq('D06 a surcharge that was never there does not take a ride under the minimum fare', rehearsal.look('lie', 1) || ' ' || rehearsal.state('lie'), 'lowered 580 580 x1 | 580 87 - | lowered 600>580');
 SELECT rehearsal.ride('min', 1.3, p_way => 440);
 SELECT rehearsal.eq('D07 one that is already at the minimum stays', rehearsal.look('min', 1) || ' ' || rehearsal.state('min'), 'same 572 572 x1.3 | 572 86 - | ');
+SELECT rehearsal.ride('dollar', 1, p_way => 580);
+UPDATE public.ride_pricing_snapshots SET min_fare = 580 WHERE ride_id = rehearsal.id('dollar');
+SELECT rehearsal.look('dollar', 1.7);
+SELECT rehearsal.answer('dollar', true);
+UPDATE public.service_type_configs SET min_fare_cup = 640 WHERE slug = 'moto_standard';
+SELECT rehearsal.eq('D07 the minimum is the one of the booking, not the one of the dollar of today', rehearsal.look('dollar', 1) || ' ' || rehearsal.state('dollar'), 'lowered 580 580 x1 | 580 87 - | accepted 580>986, lowered 986>580');
+UPDATE public.service_type_configs SET min_fare_cup = 580 WHERE slug = 'moto_standard';
 SELECT rehearsal.ride('other', 1.7, '{"service_type": "gone"}');
 SELECT rehearsal.eq('D08 a vehicle without a minimum fare goes down too', rehearsal.look('other', 1), 'lowered');
 
@@ -96,6 +107,10 @@ INSERT INTO public.promotions (id, type, discount_percent, discount_fixed_cup, f
 SELECT rehearsal.ride('p' || x.p, 1.7, jsonb_build_object('promo_code_id', rehearsal.id(x.p))) FROM (VALUES ('promo25'), ('promo500'), ('ended'), ('first'), ('grant')) x(p);
 SELECT rehearsal.eq('P01 booked with 25 % off', rehearsal.state('ppromo25'), '4187 3140 x1.7 | 4187 628 - | ');
 SELECT rehearsal.eq('P01 the discount follows the price', rehearsal.look('ppromo25', 1) || ' ' || rehearsal.state('ppromo25'), 'lowered 2463 1847 x1 | 2463 369 - | lowered 3140>1847');
+SELECT rehearsal.ride('pstops', 1.7, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
+SELECT rehearsal.ride('pdry', 1, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
+SELECT rehearsal.eq('P01 the discount is of the way: the stops have none, neither before nor after', rehearsal.look('pstops', 1) || ' ' || rehearsal.state('pstops'), 'lowered 2963 2347 x1 | 2963 444 2463 | lowered 3990>2347');
+SELECT rehearsal.eq('P01 as in a ride booked without rain', rehearsal.state('pdry'), '2963 2347 x1 | 2963 444 2463 | ');
 SELECT rehearsal.eq('P02 a fixed one stays', rehearsal.look('ppromo500', 1) || ' ' || rehearsal.state('ppromo500'), 'lowered 2463 1963 x1 | 2463 369 - | lowered 3687>1963');
 UPDATE public.promotions SET is_active = false, valid_until = now() - interval '1 day' WHERE id = rehearsal.id('ended');
 SELECT rehearsal.eq('P03 a promotion that ended after booking is kept', rehearsal.look('pended', 1) || ' ' || rehearsal.state('pended'), 'lowered 2463 1847 x1 | 2463 369 - | lowered 3140>1847');
@@ -158,7 +173,7 @@ SELECT rehearsal.ride('between', 1.7);
 SELECT rehearsal.eq('U10 from rain to storm it is asked too', rehearsal.look('between', 2.2) || ' ' || rehearsal.answer('between', true) || ' ' || rehearsal.state('between'), 'asked accepted 5419 5419 5419 x2.2 | 5419 813 - | accepted 4187>5419');
 SELECT rehearsal.ride('updisc', 1, jsonb_build_object('promo_code_id', rehearsal.id('promo25')), p_stops => 500);
 SELECT rehearsal.eq('U11 with stops and a discount the question has what would be charged', rehearsal.look('updisc', 1.7) || ' ' || rehearsal.answer('updisc', true) || ' ' || rehearsal.state('updisc'),
-  'asked accepted 3778 5037 3778 x1.7 | 5037 756 4187 | accepted 2222>3778');
+  'asked accepted 3990 5037 3990 x1.7 | 5037 756 4187 | accepted 2347>3990');
 
 -- 4. Who is not asked, and until when. ----------------------------------------------------------------
 INSERT INTO public.corporate_accounts (id, status, created_by) VALUES (rehearsal.id('company'), 'approved', rehearsal.id('boss'));
@@ -229,6 +244,24 @@ INSERT INTO public.ride_splits (ride_id) VALUES (rehearsal.id('y5'));
 SELECT rehearsal.eq('A11 the fare is shared since then', rehearsal.answer('y5', true) || ' ' || rehearsal.state('y5'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
 SELECT rehearsal.sky('y6', NULL);
 SELECT rehearsal.eq('A12 without a forecast to say otherwise the yes counts', rehearsal.answer('y6', true), 'accepted 4187');
+-- In the last two hours the quote uses the weather of now. The yes is still of the rain that was expected.
+SELECT rehearsal.ride('z' || n, 1) FROM generate_series(1, 5) n;
+SELECT rehearsal.look('z' || n, 1.7) FROM generate_series(1, 5) n;
+UPDATE public.rides SET scheduled_at = now() + interval '110 minutes' WHERE id IN (SELECT rehearsal.id('z' || n) FROM generate_series(1, 5) n);
+SELECT rehearsal.sky('z1', 1);
+SELECT rehearsal.eq('A13 110 minutes before, it is dry and no rain is expected', rehearsal.answer('z1', true) || ' ' || rehearsal.state('z1'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
+SELECT rehearsal.sky('z2', 1.7);
+SELECT rehearsal.eq('A13 it is dry now and rain is expected at that hour', rehearsal.answer('z2', true), 'accepted 4187');
+SELECT rehearsal.sky('z3', NULL);
+SELECT rehearsal.eq('A13 it is dry now and nobody knows of that hour', rehearsal.answer('z3', true), 'question_gone');
+UPDATE public.platform_config SET value = '1.7' WHERE key = 'weather_surge_multiplier';
+SELECT rehearsal.sky('z4', 1);
+SELECT rehearsal.eq('A13 it rains now', rehearsal.answer('z4', true), 'accepted 4187');
+SELECT rehearsal.sky('z5', 1.7);
+UPDATE public.platform_config SET value = 'false' WHERE key = 'weather_surge_enabled';
+SELECT rehearsal.eq('A13 the team switched the weather surcharge off', rehearsal.answer('z5', true), 'question_gone');
+UPDATE public.platform_config SET value = 'true' WHERE key = 'weather_surge_enabled';
+UPDATE public.platform_config SET value = '1' WHERE key = 'weather_surge_multiplier';
 
 -- 5. What a client can touch. ------------------------------------------------------------------------
 DO $t$

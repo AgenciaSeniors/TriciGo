@@ -87,7 +87,8 @@ What was still open, and how it is built:
 - The new price is the booked fare without its surcharge, multiplied again. Nothing is quoted anew: the
   server does not work out fares, and a new quote would also bring the changes of the tariff and of the
   dollar. The discounts are worked out on the new price, with the promotion and the partner place the ride
-  was booked with. It never goes under the minimum of the vehicle or of the zone.
+  was booked with, and on the fare without the stops, as at booking (00633). It never goes under the minimum of
+  the vehicle or of the zone, both as they were at booking: the ones of today move with the dollar.
 - What the question says is what would be charged: the change is made and undone to know it. If the ride
   changed before the answer (a stop), nothing is charged and it is asked again with the new amounts. If the
   rain is no longer expected when the yes arrives, or the fare is shared since, the question is over.
