@@ -136,3 +136,22 @@ it('still supplies vertical scrolling when the direct scroll view is horizontal'
   const choices = document.querySelector<HTMLElement>('[data-testid="choices"]')!;
   expect(scrollers(choices)).toHaveLength(1);
 });
+
+// TG-491: "Pagar con tarjeta" was at the end of a form taller than the sheet.
+it('keeps the footer under what scrolls, and above the keyboard', async () => {
+  await renderScreen(() => (
+    <BottomSheet visible avoidKeyboard footer={<Pressable accessibilityRole="button" accessibilityLabel="Pay"><Text>Pay</Text></Pressable>}>
+      <TextInput placeholder="Amount" />
+    </BottomSheet>
+  ));
+  const pay = getButton('Pay');
+  const panel = pay.closest<HTMLElement>('[data-testid="bottom-sheet-panel"]')!;
+  expect(scrollers(pay)).toHaveLength(0);
+  expect(scrollers(getField('Amount'))).toHaveLength(1);
+  // After the form, so a screen reader reads it last, and inside the padding the keyboard takes.
+  expect(getField('Amount').compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await keyboard(true);
+  expect(getButton('Pay')).toBe(pay);
+  expect(panel.contains(pay)).toBe(true);
+  expect(parseFloat(panel.style.paddingBottom)).toBeGreaterThanOrEqual(275);
+});

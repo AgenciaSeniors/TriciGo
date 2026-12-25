@@ -57,7 +57,8 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     await open();
     await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 3,000 TriciCoin: una recarga anterior se devolvió a la tarjeta cuando ya habías usado ese saldo.'));
     // 20 USD at 500.
-    expect(screenText()).toContain('Te llegan 7,000 TriciCoin.');
+    // Next to the button, which is in view wherever the form is.
+    expect(document.querySelector('[data-testid="bottom-sheet-footer"]')!.textContent).toBe('Se descuentan 3,000 y te llegan 7,000 TriciCoin.Pagar con tarjeta');
     expect(screenText()).not.toMatch(/para la próxima|Si estás de acuerdo/);
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(payments()).toHaveLength(1));
@@ -68,7 +69,7 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     owed = () => json(25000);
     await open();
     await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 10,000 TriciCoin'));
-    expect(screenText()).toContain('Te llegan 0 TriciCoin.');
+    expect(screenText()).toContain('Se descuentan 10,000 y te llegan 0 TriciCoin.');
     expect(screenText()).toContain('Quedan 15,000 TriciCoin para la próxima.');
   });
 
@@ -80,7 +81,7 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     await open();
     expect(screenText()).not.toMatch(OWED);
     await press(getButton('Pagar con tarjeta'));
-    await waitFor(() => expect(screenText()).toContain('Te llegan 7,000 TriciCoin.'));
+    await waitFor(() => expect(screenText()).toContain('Se descuentan 3,000 y te llegan 7,000 TriciCoin.'));
     expect(screenText()).toContain('Si estás de acuerdo, continúa con el pago.');
     expect(vi.mocked(Toast.show)).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(payments()).toHaveLength(1);

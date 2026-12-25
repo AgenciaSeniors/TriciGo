@@ -120,6 +120,16 @@ export function revealFocusedField(
 }
 
 /**
+ * Scrolls until `view` is at the start of the list. `content` is what the list scrolls, and `view` is in it.
+ * Measured when it is asked: what is above it can have come or gone since it was drawn. On Android both
+ * need `collapsable={false}`.
+ */
+export function scrollToView(scroll: ScrollView | null, content: View | null, view: View | null): void {
+  if (!scroll || !content) return;
+  view?.measureLayout(content, (_x, top) => scroll.scrollTo({ y: Math.max(0, top - GAP), animated: true }), () => {});
+}
+
+/**
  * Once the keyboard is up, the whole field being typed in is above it. `contentRef` is
  * the form, inside the ScrollView.
  *
