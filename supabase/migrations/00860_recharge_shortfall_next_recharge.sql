@@ -133,6 +133,7 @@ BEGIN
   SELECT id, user_id, amount_cup, recovers_cup INTO STRICT v_intent
     FROM payment_intents WHERE id = p_payment_intent_id;
   -- Two recharges of one person are credited one after the other: the second one reads what the first covered.
+  -- process_recharge_payment has just written this wallet, so its row is already locked; this does not rely on it.
   SELECT id, balance INTO STRICT v_wallet
     FROM wallet_accounts WHERE user_id = v_intent.user_id AND account_type = 'customer_cash' FOR UPDATE;
 
