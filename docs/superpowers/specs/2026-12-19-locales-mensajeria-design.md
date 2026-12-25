@@ -4,7 +4,9 @@
 selects the web for deliveries of goods already sold outside TriciGo.
 The business prepays transport from a separate balance. Authorized staff
 can each have one active shipment. The existing driver network handles
-delivery and the recipient can track the parcel. The pilot ships separately from 2.0.0.
+delivery and the recipient can track the parcel.
+[It ships in 2.0.0, switched off](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=14980)
+(Eduardo, 25 December).
 
 [Eduardo approved the five roles and settlement rules on 21 December](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=13971).
 The [implementation plan](../plans/2026-12-21-tg5-business-deliveries.md)
@@ -165,7 +167,8 @@ require a separate operational handoff.
 
 The [independent review of the plan](2026-12-23-tg5-plan-review.md) left six
 questions. Eduardo answered them on 23 December and chose to start building,
-in parallel with 2.0.0 and still outside it. The pilot stays off.
+in parallel with 2.0.0 and still outside it. On 25 December he decided that it goes
+in 2.0.0. The pilot stays off.
 
 | | Question | Answer |
 | --- | --- | --- |
