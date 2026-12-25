@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildGuides, RIDER_OUTPUT } from '../../../../scripts/assistant/guides.mjs';
 import { runTurn, type TurnInput } from '../engine.ts';
 import { GREETINGS, LIGHT, sentences } from '../phrases.ts';
@@ -86,6 +86,25 @@ describe('the words of the passenger app', () => {
     expect(result.answer!.text).toBe(RIDER_OPENINGS.hola!.chago!.es);
     expect(requests[0]!.messages[0]!.content).toContain(`hola ${RIDER_OPENINGS.hola!.chago!.es}`);
     expect(requests[0]!.messages[0]!.content).not.toContain(RIDER_OPENINGS.hola!.nena!.es);
+  });
+  it('a top-up that is missing: not to pay twice, and always a person', async () => {
+    const { result } = await run([answer({ frases: ['recarga_falta'] })], {}, { question: 'paguei a recarga ontem e não caiu, já posso pagar de novo?', locale: 'pt' });
+    expect(result.answer).toMatchObject({ text: 'Se você acabou de pagar uma recarga, espere alguns minutos e confira os movimentos. Se já passou mais tempo, não pague de novo: uma pessoa da equipe a procura.', action: { type: 'ticket' } });
+    expect(RIDER_PHRASES).not.toHaveProperty('recarga_espera');
+  });
+  it('a package can go without them', async () => {
+    const { result } = await run([answer({ frases: ['paquete'] })], {}, { question: 'quiero mandarle un paquete a mi tia en guanabacoa sin ir yo, se puede?' });
+    expect(result.answer).toMatchObject({ text: 'Puedes mandar un paquete sin ir tú: elige Mensajería, describe el paquete y escribe el nombre y el teléfono de quien lo recibe.', action: { type: 'navigate', screen: 'book' } });
+  });
+  it.each([
+    [['lost_item.1', 'lost_item.2'], 'trips'], [['solo_ultimos'], 'trips'], [['abre_viaje'], 'trips'], [['request.1'], 'book'],
+  ])('%j says where to go, and the button is there although the model forgot it', async (frases, screen) => {
+    expect((await run([answer({ frases })])).result.answer!.action).toEqual({ type: 'navigate', screen });
+  });
+  it('what the model offered is kept, and nobody in danger gets that button', async () => {
+    expect((await run([answer({ frases: ['lost_item.1'], accion: 'ticket' })])).result.answer!.action).toEqual({ type: 'ticket' });
+    expect((await run([answer({ frases: ['sos', 'lost_item.1'] })])).result.answer!.action).toEqual({ type: 'ticket' });
+    expect((await run([answer({ frases: ['language.1'] })])).result.answer!.action).toBeNull();
   });
   it('no fixed number of seats: how many people fit in a tricycle depends on its model', () => {
     expect(RIDER_PHRASES.triciclo_modelo!.text).toEqual({
@@ -235,6 +254,9 @@ describe('what is offered under the answer', () => {
 });
 
 describe('a quote', () => {
+  // A Thursday, 20:40 in Cuba.
+  beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-25T00:40:00Z'), toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
   const quote = async (args: Record<string, unknown>, question: string, history: TurnInput['history'] = []) =>
     (await run([answer({ frases: ['cotizo'], accion: 'cotizar', ...args })], {}, { question, history })).result.answer!;
   it('fills in only what the passenger wrote', async () => {
@@ -251,6 +273,16 @@ describe('a quote', () => {
     // A place that was said and cannot be used is not one that was not said: the app has to ask.
     [{ desde: 'Capitolio', hasta: 'Hotel Nacional' }, '¿Cuánto cuesta un viaje al hotel nacional?', { from: null, to: 'Hotel Nacional', unclear: ['from'] }],
     [{ desde: 'Capitolio', hasta: 'Regla' }, 'del capitollio a regla', { from: null, to: 'Regla', unclear: ['from'] }],
+    // Written as it sounds, it is the same place, and the model's spelling is the one that is found.
+    [{ desde: 'Vedado', hasta: 'Habana Vieja' }, 'cuanto me sale del vedado a la abana vieja en moto', { from: 'Vedado', to: 'Habana Vieja', unclear: [] }],
+    [{ desde: 'La Víbora', hasta: 'Centro Habana' }, 'de la bibora a sentro abana', { from: 'Víbora', to: 'Centro Habana', unclear: [] }],
+    // But one letter is a street: C is not K, and H is not nothing.
+    [{ desde: 'C y 23', hasta: 'H y 21' }, 'de K y 23 a la y 21', { from: null, to: null, unclear: ['from', 'to'] }],
+    // The airport, by any of its names, in the words of the passenger. Not the one of another place.
+    [{ hasta: 'José Martí International Airport' }, 'how much is a motorbike to the airport?', { from: null, to: 'airport', unclear: [] }],
+    [{ hasta: 'Aeropuerto José Martí' }, 'cuanto cuesta ir al aeropuerto', { to: 'aeropuerto', unclear: [] }],
+    [{ hasta: 'Aeropuerto José Martí' }, 'cuanto cuesta ir al aeropuerto de Varadero', { to: null, unclear: ['to'] }],
+    [{ hasta: 'Aeropuerto José Martí' }, 'cuanto cuesta ir a Regla', { to: null, unclear: ['to'] }],
     [{ hasta: 'x'.repeat(200) }, 'x'.repeat(200), { from: null, to: null, unclear: ['to'] }],
     [{ hasta: 'Santa Clara' }, 'quiero ir a santa y a clara', { from: null, to: null, unclear: ['to'] }],
     // Somebody else's house is not theirs, and the post office is not their office.
@@ -294,6 +326,20 @@ describe('a quote', () => {
     ['mañana', 'mañana', null, true],
     [undefined, 'mañana a las 5', null, true],
     [undefined, 'un viaje dentro de diez días', null, true],
+    // The day of the model has to be the one they said (the real one answered "now" to the first).
+    ['2026-12-24T20:40', '¿Cuánto cuesta un viaje dentro de 10 días?', null, true],
+    ['2027-01-03T10:00', 'un viaje dentro de diez días a las 10', '2027-01-03T10:00', false],
+    ['2026-12-31T10:00', 'en una semana a las 10', '2026-12-31T10:00', false],
+    ['2026-12-25T05:00', 'el martes a las 5', null, true],
+    ['2026-12-26T10:00', 'mañana a las 10', null, true],
+    ['2026-12-26T10:00', 'pasado mañana a las 10', '2026-12-26T10:00', false],
+    ['2026-12-25T10:00', 'pasado mañana a las 10', null, true],
+    ['2026-12-29T10:00', 'el martes por la mañana', '2026-12-29T10:00', false],
+    ['2026-12-28T10:00', 'mañana no, el lunes a las 10', '2026-12-28T10:00', false],
+    ['2026-12-26T10:00', 'on Saturday at 10', '2026-12-26T10:00', false],
+    ['2026-12-27T10:00', 'on Saturday at 10', null, true],
+    ['2026-12-27T10:00', 'no domingo às 10', '2026-12-27T10:00', false],
+    ['2026-12-25T01:00', 'esta noche a la 1', '2026-12-25T01:00', false],
     [1, 'a la 1', null, true],
   ])('the hour %s of "%s"', async (cuando, question, when, unclear) => {
     expect((await quote({ cuando }, question)).action).toMatchObject({ when, unclear: unclear ? ['when'] : [] });
@@ -312,11 +358,8 @@ describe('a quote', () => {
     expect((await quote({ desde, hasta }, question)).action).toMatchObject({ from, to, unclear: [] });
   });
   it('the model is told what time it is in Cuba', async () => {
-    vi.useFakeTimers({ now: new Date('2026-12-25T00:40:00Z'), toFake: ['Date'] });
-    try {
-      const { requests } = await run([answer({ frases: ['no_se'] })]);
-      expect(requests[0]!.messages[0]!.content).toContain('jueves, 24 de diciembre de 2026, 20:40');
-    } finally { vi.useRealTimers(); }
+    const { requests } = await run([answer({ frases: ['no_se'] })]);
+    expect(requests[0]!.messages[0]!.content).toContain('jueves, 24 de diciembre de 2026, 20:40');
   });
   it('the sentence that announces the price is not said without it', async () => {
     const { result } = await run([answer({ frases: ['cotizo', 'efectivo'], accion: 'ticket' })]);

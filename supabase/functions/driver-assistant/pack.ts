@@ -27,6 +27,8 @@ export interface Pack {
   read: (tool: AccountTool, data: unknown, locale: Locale, approved: boolean) => Reading | null;
   /** What goes under the answer. Only what the readings of this turn allow, and what the person `said` in this conversation. */
   action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean, said: readonly string[]) => Action | null;
+  /** The screen that a sentence, or a published question, sends to: its button is there although the model forgets it. */
+  goes?: Readonly<Record<string, Action>>;
   /** From the data and not from the model: nobody jokes about a suspension. */
   feeling: (data: Partial<Record<AccountTool, Record<string, unknown>>>) => 'bad' | 'good' | null;
 }

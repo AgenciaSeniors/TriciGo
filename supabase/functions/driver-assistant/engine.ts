@@ -25,6 +25,9 @@ const ROOM_FOR_CORRECTION = 2_500;
 const MAX_FAQ_CHARS = 15_000;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
+/** Scaleway counts what is asked per minute, all of us together: asking again at once is told the same. */
+const RETRY_AFTER_MS = 2000;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export interface TurnInput {
   character: Voice;
@@ -42,6 +45,7 @@ export interface TurnDeps {
   readAccount: (tool: AccountTool) => Promise<unknown>;
   /** Milliseconds left of the whole request. */
   timeLeft: () => number;
+  pause?: (ms: number) => Promise<void>;
 }
 export interface TurnResult {
   /** null when the turn failed. */
@@ -186,8 +190,10 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
       } catch (error) {
         // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
         if (!(error instanceof ProviderError && error.code === 'http')) spend(asked, MAX_OUTPUT_TOKENS);
-        if (error instanceof ProviderError && error.retryable && failures === 0) {
+        const spare = deps.timeLeft() - MIN_CALL_MS;
+        if (error instanceof ProviderError && error.retryable && failures === 0 && spare >= 0) {
           failures += 1;
+          await (deps.pause ?? wait)(Math.min(RETRY_AFTER_MS, spare));
           continue;
         }
         return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
@@ -276,7 +282,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const inDanger = named.some(isSafety);
     // Nobody in danger is sent to look at a receipt: the ticket is about that trip.
     const offered: Action | null = inDanger && asked?.type === 'ride' ? { type: 'ticket', rideId: asked.rideId }
-      : (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate' || asked.type === 'quote') ? { type: 'ticket' } : asked;
+      : (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate' || asked.type === 'quote') ? { type: 'ticket' }
+      : asked ?? named.map(({ id, from }) => pack.goes?.[id] ?? pack.goes?.[from ?? '']).find((action) => action !== undefined) ?? null;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);

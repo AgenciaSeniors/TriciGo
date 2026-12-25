@@ -2,6 +2,7 @@
 // wrote themselves is kept: a wrong place is a false price. What they said and cannot be used is marked as
 // `unclear`, because empty means that they said nothing, and then the app takes where they are and now.
 // The price is worked out by the app (getLocalFareEstimate), which also decides if that hour is possible.
+import { cubaTimeZone } from '../../_shared/cuba-time.ts';
 import type { Action } from '../types.ts';
 
 type Quote = Extract<Action, { type: 'quote' }>;
@@ -12,13 +13,19 @@ const BEFORE = /^(?:(?:a|al|de|del|desde|hasta|para|from|da|do|dos|das|el|la|los
 /** The saved places of the passenger, unless it is somebody else's: "casa de mi mamá", "oficina de correos". */
 const OWN = /^(?:casa|home|house|trabajo|trabalho|work|oficina|office|job)$/;
 const MAX_PLACE = 80;
+/** A word as it sounds: "abana bieja" is Habana Vieja. A letter alone is a street: C is not K. */
+const sound = (words: string): string => words.split(' ').map((word) => (word.length < 3 ? word : word
+  .replace(/(?<!c)h/g, '').replace(/v/g, 'b').replace(/z|c(?=[ei])/g, 's').replace(/qu(?=[ei])|c(?!h)/g, 'k').replace(/ll/g, 'y').replace(/(\p{L})\1+/gu, '$1'))).join(' ');
+/** There is one that is just "the airport". "Aeropuerto de Varadero" is another place. */
+const AIRPORT = /^(?:jose marti )?(?:international )?(?:aeropuerto|airport|aeroporto)(?: internacional)?(?: jose marti)?(?: de la habana)?$/;
+const AN_AIRPORT = /\b(aeropuerto|airport|aeroporto)\b(?! (?:de|del|of|in|en|em|do|da) (?!la habana))/;
 
 /** The place as the model wrote it, with its signs ("Neptuno # 160"), if those words are in one of the passenger's messages. */
 function place(value: string, said: readonly string[]): string | null {
   const words = plain(value).replace(BEFORE, '');
   if (!words || words.length > MAX_PLACE) return null;
-  const found = new RegExp(`(?:^| )${words}(?= |$)${OWN.test(words) ? '(?! (?:de|del|da|do|das|dos|of) )' : ''}`);
-  if (!said.some((message) => found.test(message))) return null;
+  const found = new RegExp(`(?:^| )${sound(words)}(?= |$)${OWN.test(words) ? '(?! (?:de|del|da|do|das|dos|of) )' : ''}`);
+  if (!said.some((message) => found.test(sound(message)))) return (AIRPORT.test(words) && said.map((message) => AN_AIRPORT.exec(message)?.[1]).find(Boolean)) || null;
   const kept = value.trim().split(/\s+/);
   while (kept.length > 1 && plain(kept.join(' ')) !== words) kept.shift();
   return kept.join(' ');
@@ -44,6 +51,33 @@ function isMoment(value: unknown): value is string {
   return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value);
 }
 
+const NUMBERS = ['', 'un|una|one|a|um|uma', 'dos|two|dois|duas', 'tres|three', 'cuatro|four|quatro', 'cinco|five', 'seis|six', 'siete|seven|sete', 'ocho|eight|oito', 'nueve|nine|nove', 'diez|ten|dez'].map((names) => names.split('|'));
+const IN_DAYS = /\b(?:dentro de|en|in|em|daqui a) (\d{1,2}|[a-z]+) (dias?|days?|semanas?|weeks?)\b/g;
+const WEEKDAYS = [
+  'domingos?|sundays?', 'lunes|mondays?|segunda feira|na segunda(?! avenida)', 'martes|tuesdays?|terca feira|na terca(?! avenida)', 'miercoles|wednesdays?|quarta feira|na quarta(?! avenida)',
+  'jueves|thursdays?|quinta feira|na quinta(?! avenida)', 'viernes|fridays?|sexta feira|na sexta(?! avenida)', 'sabados?|saturdays?',
+].map((names) => new RegExp(`\\b(?:${names})\\b`));
+const DAY_MS = 86_400_000;
+
+/** Whether it is one of the days that were named. An hour with no day, or with one that is not in here, is not judged. */
+function isTheDay(when: string, messages: readonly string[]): boolean {
+  const now = Date.now();
+  const today = Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: cubaTimeZone(now) }).format(now));
+  const day = Date.parse(when.slice(0, 10));
+  const named: boolean[] = [];
+  for (const message of messages) {
+    const after = (days: number) => named.push(day === today + days * DAY_MS);
+    for (const [, count, unit] of message.matchAll(IN_DAYS)) {
+      const many = /\d/.test(count!) ? Number(count) : NUMBERS.findIndex((names) => names.includes(count!));
+      if (many > 0) after(/^(?:s|w)/.test(unit!) ? many * 7 : many);
+    }
+    if (/\b(?:pasado manana|day after tomorrow|depois de amanha)\b/.test(message)) after(2);
+    else if (/(?<!\b(?:la|esta|de) )\bmanana\b|\b(?:tomorrow|amanha)\b/.test(message)) after(1);
+    WEEKDAYS.forEach((names, index) => { if (names.test(message)) named.push(new Date(day).getUTCDay() === index); });
+  }
+  return !named.length || named.includes(true);
+}
+
 /** `said`: what the passenger wrote in this conversation, the question of now last. */
 export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, said: readonly string[]): Quote {
   const messages = said.map(plain);
@@ -57,7 +91,7 @@ export function quoteAction({ desde, hasta, cuando }: Record<string, unknown>, s
   const from = read(desde, 'from');
   const to = read(hasta, 'to');
   const timed = said.map((message) => TIME.test(withHours(message)));
-  const when = isMoment(cuando) && timed.includes(true) ? cuando : null;
+  const when = isMoment(cuando) && timed.includes(true) && isTheDay(cuando, messages) ? cuando : null;
   if (!when && (cuando ? timed.includes(true) || messages.some((message) => MAYBE.test(message)) : timed.at(-1))) unclear.push('when');
   return { type: 'quote', from, to, when, unclear };
 }

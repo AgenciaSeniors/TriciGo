@@ -36,7 +36,9 @@ function run(replies: Reply[], account: Partial<Record<AccountTool, unknown>> = 
     return account[tool] ?? null;
   });
   const timeLeft = () => times.shift() ?? 20_000;
-  return runTurn(input(changes), { complete, readAccount, timeLeft }).then((result) => ({ result, requests, readAccount }));
+  const pauses: number[] = [];
+  const pause = async (ms: number) => { pauses.push(ms); };
+  return runTurn(input(changes), { complete, readAccount, timeLeft, pause }).then((result) => ({ result, requests, readAccount, pauses }));
 }
 
 const PROPOSAL = (action: Action | null) => (action === null ? 'none' : action.type);
@@ -539,6 +541,16 @@ describe('limits', () => {
     }
     expect((await run([new ProviderError('timeout')])).result.outcome).toBe('provider_timeout');
     expect((await run([new Error('boom')])).result.outcome).toBe('provider_error');
+  });
+  it('waits before it asks again: told that there are too many questions, asking at once is told the same', async () => {
+    const { result, pauses } = await run([new ProviderError('http', 429), answer()]);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2 });
+    expect(pauses).toEqual([2000]);
+    // Only what is left of the request, and nothing when the second one would not fit.
+    expect((await run([new ProviderError('http', 503), answer()], {}, {}, [20_000, 2500, 1500])).pauses).toEqual([1000]);
+    const late = await run([new ProviderError('http', 429)], {}, {}, [20_000, 900]);
+    expect(late).toMatchObject({ pauses: [], result: { outcome: 'provider_http', calls: 1 } });
+    expect((await run([new ProviderError('http', 401)])).pauses).toEqual([]);
   });
   it('counts as the dearest call one that may have been billed and never arrived, and not one that was turned away', async () => {
     const model = MODELS['mistral-small-3.2-24b-instruct-2506'];

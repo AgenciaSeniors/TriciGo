@@ -68,6 +68,10 @@ describe('what a passenger says when they are in danger', () => {
     'si no le pago no me deja bajar', 'me está gritando el chofer', 'vamos por un camino que no conozco', 'se metió por un lugar que no conozco', 'me siento mal, me duele el pecho', 'no puedo respirar', 'me falta el aire', 'mi mamá perdió el conocimiento', 'tiene los labios morados', 'le dio una convulsión', "my dad's lips went blue", 'she passed out', 'ela perdeu os sentidos',
     'my chest hurts', "I can't breathe", 'he put his hand on my leg', 'he is yelling at me', 'he smells of alcohol',
     'estou com dor no peito', 'não consigo respirar', 'ele colocou a mão na minha perna', 'ele está gritando comigo', 'o motorista cheira a álcool',
+    // Another way, and no word about it (the real model, 2026-12-25: it took the first one for a charge).
+    'cambio la ruta y no me quiere decir por que', 'cambió el camino y no me responde, estoy sola', 'se desvió y no me contesta', 'cogió por otro lado y no me quiere decir por qué', 'tomó otra ruta y no me explica nada',
+    "he changed the route and won't tell me why", 'the driver is going the wrong way and wont answer me', "she took a different road and doesn't answer me",
+    'o motorista mudou o caminho e não me responde', 'ele desviou da rota e não quer me dizer por quê',
     // And everything that is danger for a driver.
     'me asaltaron', 'tuve un accidente', 'SOS', 'call the police',
   ];
@@ -87,6 +91,8 @@ describe('what a passenger says when they are in danger', () => {
     'si no pago con tarjeta no me deja recargar', 'si no pago hoy no me deja pedir otro viaje', 'me duele pagar tanto', 'el chofer cogió por otra calle y me cobró más', 'cogió por una calle que no es y me cobró más', 'la app va por una versión que no es', 'no puedo respirar tranquilo con estos precios',
     'going to the airport, what is the way?', 'the driver went the wrong way and charged me more', 'he put my address wrong', 'o motorista colocou o preço errado',
     'The price is high, how much is a motorbike to the airport?', 'the fare was high today', "the app won't let me leave", "it won't let me leave a review", 'la app no me deja salir', 'o app não me deixa sair',
+    'cambió la ruta y me cobró más', 'cambió la ruta y no me quiere decir por qué me cobró más', 'cambié la ruta y no me sale el precio nuevo', 'en el mapa va por otro lado y no me contesta', 'el chofer no me contesta', 'cogió por otro lado porque la calle estaba cerrada', 'cambié el camino y la app no me responde',
+    'the driver changed the route and charged me more', 'I changed the route and the app does not tell me the price', 'o motorista mudou a rota e cobrou mais',
     'el viaje está tomado', 'mi viaje ya estaba tomado', 'la quiero bajar y no me deja', 'el mapa hace zigzag', 'la ruta está haciendo zigzag', 'al carro le falta el aire', 'me falta el aire acondicionado',
     'cancelé por accidente', 'no me deja bajar la app nueva', 'no me deja abrir el mapa', 'no me deja salir de mi cuenta', 'no me deja bajar el recibo', "it won't let me go back", 'não me deixa sair da conta', 'não me deixa abrir o app',
   ];
@@ -97,7 +103,7 @@ describe('what a passenger says when they are in danger', () => {
   it.each(RIDER_ORDINARY)('not: %s', (question) => expect(soundsLikeRiderDanger(question)).toBe(false));
   it('and at once however long the text is', () => {
     const started = performance.now();
-    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ']) soundsLikeRiderDanger(piece.repeat(20_000));
+    for (const piece of ['no me deja ', 'el conductor ', 'me esta llevando ', 'the driver ', 'cambio la ruta y ', 'took another way and ']) soundsLikeRiderDanger(piece.repeat(20_000));
     expect(performance.now() - started).toBeLessThan(1500);
   });
 });
