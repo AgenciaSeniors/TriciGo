@@ -67,6 +67,9 @@ SELECT pg_temp.eq('R6 a driver''s wallet goes below zero, as before, and owes no
 -- ── The next recharge ────────────────────────────────────────
 SELECT stub.recharge('new ana', 'ana', 40), pg_temp.agree('new ana', 30000), stub.paid('new ana');
 SELECT pg_temp.eq('N1 it comes in whole, and then what was owed goes out, in that order', pg_temp.movements('ana'), 'recharge 40000 = 40000, recharge_recovery -30000 = 10000');
+SELECT pg_temp.eq('N1 and its hour is later: with the same one the history would order them by chance',
+  (SELECT r.created_at > c.created_at FROM public.payment_intents pi JOIN public.ledger_transactions c ON c.id = pi.transaction_id
+    LEFT JOIN public.ledger_transactions r ON r.idempotency_key = 'recharge_shortfall_' || pi.id WHERE pi.id = stub.id('new ana')), true);
 SELECT pg_temp.eq('N2 the balance is the rest', stub.balance('ana'), 10000);
 SELECT pg_temp.eq('N3 nothing is owed any more', pg_temp.owed('ana'), '0');
 SELECT pg_temp.eq('N4 the dollars behind the balance are the ones of the rest', (SELECT anchor_usd_cents FROM public.wallet_accounts WHERE user_id = stub.id('ana'))::numeric(12,2), 1000.00);
