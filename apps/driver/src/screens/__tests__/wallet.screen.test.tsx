@@ -11,7 +11,8 @@
 import { act } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllByText, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
 import {
@@ -69,6 +70,29 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate. Once, under the dollars it prices.
+describe('driver Credit tab: the rate says it is from elTOQUE', () => {
+  const SOURCE = 'Tasa informal de elTOQUE';
+  beforeEach(() => exchangeRateService.invalidateCache());
+  afterEach(() => exchangeRateService.invalidateCache());
+
+  it('once, right under the dollars', async () => {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(getByText('≈ 5.48 USD').parentElement!.nextElementSibling).toBe(getByText(SOURCE));
+  });
+
+  it('not for a rate typed by an admin', async () => {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ id: 'r1', usd_cup_rate: 980, is_current: true, source: 'manual' }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('≈ 5.48 USD'));
+    expect(screenText()).not.toContain(SOURCE);
+  });
 });
 
 describe('driver Credit tab: commission coverage and ride details', () => {

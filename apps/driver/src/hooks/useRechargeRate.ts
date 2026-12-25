@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
+import { exchangeRateService, isElToqueSource } from '@tricigo/api/services/exchange-rate';
 import { serverNowMs, walletService } from '@tricigo/api';
 import { rechargeRateMaxAgeHours, usableRechargeRate } from '@/lib/rechargeCredit';
 import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export type RechargeRate =
   | { status: 'loading' }
-  | { status: 'ready'; rate: number; expiresAtMs: number }
+  | { status: 'ready'; rate: number; expiresAtMs: number; fromElToque: boolean }
   /** No current rate, a stale one, or the request failed: the server would refuse it too. */
   | { status: 'unavailable' };
 
@@ -41,7 +41,10 @@ export function useRechargeRate(): RechargeRate {
       const stamp = row?.fetched_at ?? row?.created_at;
       setState(rate == null || !stamp
         ? { status: 'unavailable' }
-        : { status: 'ready', rate, expiresAtMs: Date.parse(stamp) + maxAgeHours * 3_600_000 });
+        : {
+          status: 'ready', rate, expiresAtMs: Date.parse(stamp) + maxAgeHours * 3_600_000,
+          fromElToque: isElToqueSource(row.source),
+        });
     } catch {
       if (attempt !== loadRef.current) return;
       setState({ status: 'unavailable' });

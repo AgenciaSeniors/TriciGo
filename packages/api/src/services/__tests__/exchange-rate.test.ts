@@ -39,7 +39,7 @@ vi.mock('../../client', () => ({
 import { DEFAULT_EXCHANGE_RATE } from '@tricigo/utils';
 import { exchangeRateService } from '../exchange-rate.service';
 
-const answer = (index: number, rate: number) => pending[index]!({ data: { usd_cup_rate: rate }, error: null });
+const answer = (index: number, rate: number, source?: string) => pending[index]!({ data: { usd_cup_rate: rate, source }, error: null });
 // The exchange_rates read fails; the fallback setting has no row either, so the
 // read answers with a local stand-in.
 const fail = (index: number) => pending[index]!({ data: null, error: { code: '08006', message: 'network down' } });
@@ -57,6 +57,61 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate, so a screen has to know
+// whether the rate it shows is theirs or one an admin typed.
+describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
+  async function read(rate: number, source?: string) {
+    exchangeRateService.invalidateCache();
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    answer(pending.length - 1, rate, source);
+    await expect(reading).resolves.toBe(rate);
+  }
+
+  it.each([
+    ['eltoque_api', true],
+    ['eltoque_scraping', true],
+    ['manual', false],
+    [undefined, false],
+  ])('a rate whose source is %s: %s', async (source, expected) => {
+    await read(970, source);
+    expect(exchangeRateService.isRateFromElToque()).toBe(expected);
+  });
+
+  it('is false before any read, after a rate typed by an admin, and for the fallback setting', async () => {
+    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+
+    await read(970, 'eltoque_api');
+    await exchangeRateService.setManualRate(900);
+    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+
+    exchangeRateService.invalidateCache();
+    configRate = 650;
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    fail(pending.length - 1);
+    await expect(reading).resolves.toBe(650);
+    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+  });
+
+  it('the last rate read keeps its source while nothing newer can be read', async () => {
+    await read(970, 'eltoque_api');
+    clock += 60_000;
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    fail(pending.length - 1);
+    await expect(reading).resolves.toBe(970);
+    expect(exchangeRateService.isRateFromElToque()).toBe(true);
+  });
+
+  it('an older read that answers last does not change whose rate it is', async () => {
+    const older = exchangeRateService.getConfirmedUsdCupRate();
+    const newer = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 900, 'manual');
+    await newer;
+    answer(0, 970, 'eltoque_api');
+    await older;
+    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+  });
 });
 
 describe('exchangeRateService cache order (TG-111)', () => {

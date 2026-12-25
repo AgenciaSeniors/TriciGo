@@ -574,6 +574,12 @@ export default function RechargeScreen() {
             );
           })}
         </View>
+        {/* elTOQUE's terms ask to be named: once, under the first amounts its rate gives (TG-489). */}
+        {rechargeRate.status === 'ready' && rechargeRate.fromElToque && (
+          <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: -12, marginBottom: 24 }}>
+            {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+          </Text>
+        )}
 
         {/* Custom amount (USD) */}
         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>

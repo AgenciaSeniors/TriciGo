@@ -101,7 +101,7 @@ export type { SupportShiftStatus, SupportShiftChange } from './services/support-
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
 export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {

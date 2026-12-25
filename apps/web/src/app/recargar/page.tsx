@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getSupabaseClient, useFeatureFlagState } from '@tricigo/api';
+import { getSupabaseClient, isElToqueSource, useFeatureFlagState } from '@tricigo/api';
 import {
   checkRechargeAmount,
   computeRechargeFeeUsd,
@@ -11,6 +11,7 @@ import {
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
 } from '@tricigo/utils';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
@@ -59,6 +60,7 @@ export default function RechargePage() {
   const [payerName, setPayerName] = useState('');
   const [email, setEmail] = useState('');
   const [rate, setRate] = useState<number | null>(null);
+  const [rateFromElToque, setRateFromElToque] = useState(false);
   const [rateAgeH, setRateAgeH] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +88,9 @@ export default function RechargePage() {
   useEffect(() => {
     (async () => {
       const { data } = await getSupabaseClient()
-        .from('exchange_rates').select('usd_cup_rate, fetched_at').eq('is_current', true).single();
+        .from('exchange_rates').select('usd_cup_rate, fetched_at, source').eq('is_current', true).single();
       if (data?.usd_cup_rate) setRate(Number(data.usd_cup_rate));
+      setRateFromElToque(isElToqueSource(data?.source));
       if (data?.fetched_at) {
         // Math.abs: a clock-skewed future timestamp reads as stale, never as fresh.
         setRateAgeH(Math.abs(Date.now() - new Date(data.fetched_at as string).getTime()) / 3_600_000);
@@ -425,6 +428,7 @@ export default function RechargePage() {
             value={rate ? `${rate.toLocaleString('es-CU')} CUP / USD` : '—'}
             hint={rate && rateAge ? t('recharge.rate_updated', { ago: rateAge }) : undefined}
           />
+          {rate && rateFromElToque && <RateSource style={{ marginBottom: '0.3rem' }} />}
           <SummaryRow label={t('recharge.fee')} value={fee} />
           <SummaryRow label={t('recharge.total')} value={total} bold />
           <div style={{ height: 1, background: 'var(--border-light)', margin: '0.65rem 0' }} />

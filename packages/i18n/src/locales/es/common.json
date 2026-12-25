@@ -314,6 +314,7 @@
     "recharge_amount_usd": "Monto (USD)",
     "recharge_preview_charge": "Pagas ${{charge}} USD (incluye ${{fee}} de comisión)",
     "recharge_preview_credit": "Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)",
+    "rate_source": "Tasa informal de elTOQUE",
     "recharge_min_warning": "Mínimo ${{min}} USD por recarga.",
     "recharge_max_warning": "Máximo ${{max}} USD por recarga.",
     "recharge_inapp_hint": "Pagas con tarjeta de forma segura sin salir de la app.",

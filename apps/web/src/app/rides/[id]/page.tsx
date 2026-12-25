@@ -14,6 +14,7 @@ import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { FareLines } from '@/components/FareLines';
+import { RateSource } from '@/components/RateSource';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
@@ -648,6 +649,7 @@ export default function RideDetailPage() {
                     {t('web:ride_detail.rate_at_time', { defaultValue: 'Tasa al momento: 1 USD = {{rate}} CUP', rate: ride.exchange_rate_usd_cup })}
                   </p>
                 )}
+                {isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <RateSource style={{ fontSize: '0.7rem' }} />}
               </div>
               )}
 

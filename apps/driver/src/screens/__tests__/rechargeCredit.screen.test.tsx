@@ -77,6 +77,7 @@ const ESTIMATE_PREFIX = () => estimate('').trim().split(' ').slice(0, 2).join(' 
 
 function showsNoCredit() {
   const text = screenText();
+  expect(text).not.toContain('elTOQUE');
   expect(text).not.toContain('≈');
   expect(text).not.toContain(ESTIMATE_PREFIX());
   expect(text).not.toContain('1 USD =');
@@ -168,6 +169,32 @@ describe('driver recharge: CUP for each amount', () => {
     await renderScreen(RechargeScreen);
 
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+  });
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate.
+describe('driver recharge: the rate says it is from elTOQUE', () => {
+  const source = () => tr('wallet.rate_source', { ns: 'common' });
+
+  it('once, under the amounts, before and after one is chosen', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(source()).toBe('Tasa informal de elTOQUE');
+    expect(queryAllByText(source())).toHaveLength(1);
+    const line = queryAllByText(source())[0]!;
+    expect(getComputedStyle(line).color).toBe(darkPageTertiary);
+
+    await typeInto(getField(AMOUNT_FIELD), '25');
+    expect(screenText()).toContain('1 USD =');
+    expect(queryAllByText(source())).toHaveLength(1);
+  });
+
+  it('not for a rate typed by an admin, nor without a rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ ...rateRow(695), source: 'manual' }]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(screenText()).not.toContain(source());
   });
 });
 

@@ -1639,6 +1639,12 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
+                      {balanceKind !== 'unknown' && heroSubtitle && exchangeRateService.isRateFromElToque() && (
+                        <Text style={{ fontSize: 12, color: tokens.ink.secondary, marginTop: 4, marginLeft: 14 }}>
+                          {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                        </Text>
+                      )}
                       {heroNotice && (
                         <Text
                           accessibilityLiveRegion="polite"
@@ -1999,6 +2005,11 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>}
+                {cupCredited !== null && exchangeRateService.isRateFromElToque() && (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
+                    {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                  </Text>
+                )}
                 {issue && (
                   <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
                     {issue === 'below_min'

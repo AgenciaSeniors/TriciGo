@@ -26,6 +26,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -356,6 +357,12 @@ function WalletView({ userId }: { userId: string }) {
   // (00778). It is not what the person spent: a shared or company ride counts whole.
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
+  // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
+  // shows none, and then they are the ones of the month or of the movements.
+  const rateSourceAt = !isUsableUsdCupRate(exchangeRate) || !exchangeRateService.isRateFromElToque() ? null
+    : balanceUsdLine ? 'balance'
+    : monthRides > 0 && monthValue != null ? 'month'
+    : 'movements';
 
   const movementsFailed = (
     <WebEmptyState
@@ -445,6 +452,7 @@ function WalletView({ userId }: { userId: string }) {
                   {balanceUsdLine}
                 </p>
               )}
+              {rateSourceAt === 'balance' && <RateSource style={{ color: 'inherit', opacity: 0.85 }} />}
               {wallet.failed && (
                 <p role="status" style={{ fontSize: '0.8rem', margin: '0.5rem 0 0' }}>{t('rider:home.balance_last_known')}</p>
               )}
@@ -763,6 +771,7 @@ function WalletView({ userId }: { userId: string }) {
                 </div>
               ))}
             </div>
+            {rateSourceAt === 'month' && <RateSource style={{ marginTop: '0.4rem' }} />}
           </div>
         )}
 
@@ -857,6 +866,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
+          {rateSourceAt === 'movements' && history.items.length > 0 && <RateSource style={{ marginBottom: '0.5rem' }} />}
           {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {

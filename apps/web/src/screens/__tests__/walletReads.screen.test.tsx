@@ -924,6 +924,49 @@ describe('the history with large text and in both themes', { timeout: 30_000 }, 
   });
 });
 
+// TG-489: elTOQUE's terms ask to be named as the source of its rate. Once in the page, under the first
+// dollars it prices: with no balance those are the ones of the month, or of the movements.
+describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => {
+  const SOURCE = 'Tasa informal de elTOQUE';
+  const serveRate = (source: string) => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true, source }]));
+  };
+  const serveMonth = () => backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 2, total_fare_cup: 4850 }]));
+  afterEach(() => exchangeRateService.invalidateCache());
+
+  it.each([
+    ['the balance', 970, true, '≈ $1.00 USD'],
+    ['the month, with no balance', 0, true, 'Promedio por viaje'],
+    ['the movements, with no balance and no rides', 0, false, 'Todos'],
+  ])('under %s', async (_where, balance, rides, before) => {
+    serveRate('eltoque_api');
+    wallet.balance = balance;
+    wallet.rows = [gift('in', 'Para Ana', 970)];
+    if (rides) serveMonth();
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ +$1.00'));
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    const text = screenText();
+    expect(text.indexOf(SOURCE)).toBeGreaterThan(text.indexOf(before));
+    // Above whatever comes next: nothing between the first dollars and their source.
+    expect(text.slice(text.indexOf(before), text.indexOf(SOURCE))).not.toContain('≈ +$1.00');
+  });
+
+  it.each([['typed by an admin', 'manual', 970], ['with no dollars on the page', 'eltoque_api', 0]])(
+    'not for a rate %s', async (_why, source, balance) => {
+      serveRate(source);
+      wallet.balance = balance;
+      wallet.rows = [];
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(screenText()).toContain(balance ? '≈ $1.00 USD' : 'Sin transacciones'));
+      await flush();
+      expect(screenText()).not.toContain(SOURCE);
+    },
+  );
+});
+
 describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () => {
   function serveGift(row: Record<string, unknown> | null) {
     backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id

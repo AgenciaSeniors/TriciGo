@@ -637,6 +637,12 @@ function WalletView({ userId }: { userId?: string }) {
                       {balanceUsdLine}
                     </Text>
                   </View>}
+                  {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
+                  {balanceUsdLine && exchangeRateService.isRateFromElToque() && (
+                    <Text style={{ fontSize: 12, color: palette.ink.secondary, marginTop: 4, marginLeft: 14 }}>
+                      {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                    </Text>
+                  )}
                   {tripsCovered != null && (
                     <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
                       {tripsCovered === 0

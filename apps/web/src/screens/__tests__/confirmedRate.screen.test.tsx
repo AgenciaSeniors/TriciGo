@@ -1,6 +1,6 @@
 import { act, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
@@ -84,7 +84,10 @@ describe('TG-167 web historical conversions', () => {
     if (rate === 520) {
       expect(screenText()).toContain('~$2.00');
       expect(screenText()).toContain('1 USD = 520 CUP');
+      // TG-489: elTOQUE's terms ask to be named where its rate is shown.
+      expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
     } else {
+      expect(screenText()).not.toContain('elTOQUE');
       expect(screenText()).not.toContain('~$');
       expect(screenText()).not.toContain('1 USD =');
       expect(screenText()).not.toMatch(/TriciCoin\s*·\s*$/);

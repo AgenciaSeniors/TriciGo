@@ -599,6 +599,56 @@ describe('buying TriciCoin by card', () => {
 });
 
 
+// TG-489: elTOQUE's terms ask to be named as the source of its rate. Once, under the dollars it prices.
+describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => {
+  const SOURCE = 'Tasa informal de elTOQUE';
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  const serve = (source: string | undefined, balance = 5371) => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true, source }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, balance, anchor_usd_cents: null, unbacked_cup: balance }]));
+  };
+
+  it('once in the balance card, right under the dollars', async () => {
+    serve('eltoque_api');
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(getByText('≈ $5.48').parentElement!.nextElementSibling).toBe(getByText(SOURCE));
+  });
+
+  it.each([['an admin typed the rate', 'manual', 5371], ['the card shows no dollars', 'eltoque_api', 0]])(
+    'not when %s', async (_why, source, balance) => {
+      serve(source, balance);
+      await renderScreen(WalletScreen);
+      await waitFor(() => getByText(balance ? '≈ $5.48' : '0 TriciCoin'));
+      await settle();
+      expect(screenText()).not.toContain(SOURCE);
+    },
+  );
+
+  it('in the recharge sheet, under what the amount gives', async () => {
+    serve('eltoque_api', 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('0 TriciCoin'));
+    await settle();
+    await press(getButton('Recargar'));
+    await waitFor(() => expect(screenText()).toContain('980 CUP/USD'));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(getByText(SOURCE).previousElementSibling!.textContent).toContain('980 CUP/USD');
+  });
+
+  it('the recharge sheet does not name elTOQUE for a rate typed by an admin', async () => {
+    serve('manual', 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('0 TriciCoin'));
+    await settle();
+    await press(getButton('Recargar'));
+    await waitFor(() => expect(screenText()).toContain('980 CUP/USD'));
+    expect(screenText()).not.toContain(SOURCE);
+  });
+});
+
 describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, () => {
   beforeEach(() => {
     exchangeRateService.invalidateCache();

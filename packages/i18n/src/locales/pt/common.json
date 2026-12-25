@@ -314,6 +314,7 @@
     "recharge_amount_usd": "Valor (USD)",
     "recharge_preview_charge": "Você paga US${{charge}} (inclui US${{fee}} de taxa)",
     "recharge_preview_credit": "Você recebe {{cup}} TriciCoin (≈ {{cup}} CUP no câmbio de hoje: {{rate}} CUP/USD)",
+    "rate_source": "Taxa informal do elTOQUE",
     "recharge_min_warning": "Mínimo de US${{min}} por recarga.",
     "recharge_max_warning": "Máximo de US${{max}} por recarga.",
     "recharge_inapp_hint": "Você paga com cartão com segurança, sem sair do app.",
