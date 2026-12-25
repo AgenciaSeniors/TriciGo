@@ -226,7 +226,11 @@ done
 // A call that runs tests.sql exits with FAKE_RC, after letting the first FAKE_PASS_FIRST such calls
 // through. Every other call succeeds and prints nothing, except a count of pg_locks, which reads 1:
 // 00743 waits for another session to hold a lock before its L checks, and would stop with exit 2.
+// 00795 stops with exit 2 without its three stops on each ride, and 00798, 00810 and 00814 wait until
+// another session shows in pg_stat_activity. 00798 also needs its racing delete refused to reach N1.
 // 00732 also checks its scaffold's two body hashes before it can run tests.sql.
+// 00816 reaches its CRLF copy (N2) only after the migration refuses a body it does not know (N1, kept
+// in FAKE_BODY_CHANGED) and a broken condition (N3, a statement in the same call).
 // 00731 must refuse N1's late trigger to reach its CRLF checks; remember that setup for the next
 // migration call (matched without a slash: on Windows the path reaches bash with backslashes). 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
 // those failure labels for the final read (their other negative checks are outside this fake).
@@ -301,12 +305,27 @@ if [ "$FAKE_LOST_FROM" -gt 0 ] && [ "$call" -ge "$FAKE_LOST_FROM" ]; then
   echo "psql: error: server closed the connection unexpectedly (substitute psql, call $call)" >&2
   exit 2
 fi
+broken=""
 for a in "$@"; do
   case "$a" in
     */tests.sql)
       echo x >> "$FAKE_CALLS"
       [ "$(wc -l < "$FAKE_CALLS")" -le "$FAKE_PASS_FIRST" ] || exit "$FAKE_RC" ;;
     *"FROM pg_locks"*) echo 1 ;;
+    *"SELECT EXISTS (SELECT "*"FROM pg_stat_activity"*) echo t ;;
+    *"SELECT count(*) FROM pg_stat_activity"*"wait_event = 'PgSleep'"*) echo 1 ;;
+    *"SELECT count(*) FROM public.ride_waypoints WHERE ride_id"*) echo '3|3' ;;
+    *"DELETE FROM public.promotions WHERE id"*) echo 'ERROR: todavía no salió' >&2; exit 3 ;;
+    *"SELECT promo_code_id FROM public.campaigns WHERE id"*) echo 91000000-0000-4000-8000-0000000000a2 ;;
+    *"EXECUTE replace(d, 'BEGIN' || chr(10), 'BEGIN  -- another change'"*) touch "$FAKE_BODY_CHANGED" ;;
+    *"EXECUTE replace(d, 'BEGIN  -- another change'"*) rm -f "$FAKE_BODY_CHANGED" ;;
+    *"SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname)"*)
+      if [ -f "$FAKE_BODY_CHANGED" ]; then echo changed; else echo known; fi ;;
+    "GRANT EXECUTE ON FUNCTION public.accept_ride_v2"*) broken='wrong grants' ;;
+    "ALTER TABLE public.rides DROP CONSTRAINT rides_service_type_fkey") broken='rides.service_type no longer references' ;;
+    "ALTER FUNCTION public.complete_ride_and_pay"*) broken='unexpected function body' ;;
+    *00816_*.sql)
+      if [ -n "$broken" ] || [ -f "$FAKE_BODY_CHANGED" ]; then echo "00816 check: $broken" >&2; exit 3; fi ;;
     *"SELECT string_agg(md5(prosrc), ',' ORDER BY proname)"*)
       echo 'd20d12828bc22e58cadc2445f6cc5af6,3e0f20ffb58b3a944e45754dfbbf54c5' ;;
     *"CREATE TRIGGER zzz_late"*) touch "$FAKE_LATE_TRIGGER" ;;
@@ -331,10 +350,11 @@ const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc
   const calls = join(fake, 'calls');
   const failures = join(fake, 'failures');
   const lateTrigger = join(fake, 'late-trigger');
+  const bodyChanged = join(fake, 'body-changed');
   const seq = join(fake, 'seq');
   const copies = join(fake, 'copies');
   for (const file of [calls, failures, seq, copies]) writeFileSync(file, '');
-  rmSync(lateTrigger, { force: true });
+  for (const file of [lateTrigger, bodyChanged]) rmSync(file, { force: true });
   // An empty TMPDIR of its own, so a file the run leaves behind shows. Its name marks the copy.
   const tmp = mkdtempSync(join(fake, 'tmp-'));
   const r = spawnSync('bash', [join(ROOT, 'supabase/tests', folder, 'run.sh'), target], {
@@ -347,7 +367,7 @@ const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc
       FAKE_LOST_FROM: String(lostFrom),
       ...(old ? { PSQL: `${join(fake, 'psql')} -h 127.0.0.1 -p 5433 -U pgtest`,
         PATH: `${fake}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}` } : {}),
-      FAKE_LATE_TRIGGER: lateTrigger, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(old ? (OLD_SETUP_CALLS[folder] ?? 0) : passFirst) },
+      FAKE_LATE_TRIGGER: lateTrigger, FAKE_BODY_CHANGED: bodyChanged, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(old ? (OLD_SETUP_CALLS[folder] ?? 0) : passFirst) },
   });
   assert.ifError(r.error);
   const lines = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
@@ -381,7 +401,8 @@ for (const folder of RUNNERS) {
   test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
     const passed = realRunner(folder, 'none', { rc: 0 });
     assert.equal(passed.status, 0, passed.stdout + passed.stderr);
-    assert.equal(passed.stdout, 'PASS\n');
+    // 00805 says after it how many checks ran.
+    assert.match(passed.stdout, /^PASS( \(.*\))?\n$/);
 
     // psql exits 3 when a statement raised an error (ON_ERROR_STOP).
     const raised = realRunner(folder, 'none', { rc: 3 });
@@ -441,7 +462,7 @@ test('the CRLF copy runners are found by the line that writes the copy', () => {
   const found = COPY_RUNNERS.map((c) => c.folder);
   for (const folder of ['00698', '00699', '00702', '00704', '00710', '00711', '00712', '00715', '00723', '00725',
     '00728', '00729', '00730', '00731', '00732', '00734', '00737', '00738', '00741', '00743', '00744', '00775',
-    '00777', '00778', '00784']) {
+    '00777', '00778', '00784', '00794', '00798', '00799', '00813', '00816']) {
     assert.ok(found.includes(folder), `${folder} is not in ${found.join(' ')}`);
   }
   assert.deepEqual(COPY_RUNNERS.filter((c) => c.inFolder).map((c) => c.folder), ['00738', '00744']);
