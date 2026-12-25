@@ -666,10 +666,34 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
       await getMargins();
       expect(scrollTo.mock.calls).toEqual([[{ y: short, animated: true }], [{ y: whole, animated: true }]]);
 
-      // The same place told again, and a list that gets shorter later, move nothing.
+      // The same place told again, and a list that gets shorter much later, move nothing.
       await listLaidOut();
-      await advance(2500);
+      await advance(10_500);
       missing = { top: 0, bottom: -40 };
+      await listLaidOut();
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+    });
+
+    // Measured on an iPhone 17: the final height came between 0.7 and 2.6 s after the card, later with the
+    // Mac busy, and after 2 s it did not count: the raise stayed covered 5 times out of 9.
+    it.each(['the raise', 'the proposal'] as const)('%s too when the margins take 3 s', async (card) => {
+      const { short, whole } = await arrive(card);
+      await advance(3000);
+      await getMargins();
+      expect(scrollTo.mock.calls).toEqual([[{ y: short, animated: true }], [{ y: whole, animated: true }]]);
+    });
+
+    it.each([
+      ['gets taller, as when a notice goes', -60],
+      ['gets shorter and the card still shows whole', 40],
+    ])('a list that %s leaves a card in view where it is', async (_what, shorter) => {
+      await arrive('the raise');
+      await getMargins();
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      // The card has 60 points free under it.
+      scrolled += 60;
+      await advance(3000);
+      missing = { top: 0, bottom: -shorter };
       await listLaidOut();
       expect(scrollTo).toHaveBeenCalledTimes(2);
     });

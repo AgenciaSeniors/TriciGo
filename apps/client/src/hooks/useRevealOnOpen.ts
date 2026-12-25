@@ -32,8 +32,11 @@ export function revealSection(
   });
 }
 
-/** How long after a section came into view its list can still get its final height (ms). */
-const LIST_SETTLES_MS = 2000;
+/**
+ * How long after a section came into view its list can still get its final height (ms).
+ * Measured on an iPhone 17: between 0.7 and 2.6 s, later on a busy machine.
+ */
+const LIST_SETTLES_MS = 10_000;
 
 /** A section that was brought into view: when, and where the list went for it (null if it stayed). */
 interface Reveal {
