@@ -17,6 +17,7 @@ export default function BookError({
 
   return (
     <div
+      role="alert"
       style={{
         minHeight: '60vh',
         display: 'flex',
@@ -30,7 +31,6 @@ export default function BookError({
         textAlign: 'center',
       }}
     >
-      <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🚧</div>
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
         {t('book.error_page_title', { defaultValue: 'Error al cargar la reserva' })}
       </h2>
@@ -47,17 +47,20 @@ export default function BookError({
         }}
       >
         <button
+          type="button"
           onClick={() => window.location.reload()}
           style={{
-            background: '#FF4D00',
+            background: 'var(--primary)',
             color: 'var(--on-primary)',
             border: 'none',
+            minHeight: 44,
             paddingBlock: '0.65rem',
             paddingInline: 'min(1.5rem, 4vw)',
             maxWidth: '100%',
             whiteSpace: 'normal',
             overflowWrap: 'break-word',
             borderRadius: '0.5rem',
+            fontFamily: 'inherit',
             fontSize: '0.875rem',
             fontWeight: 600,
             cursor: 'pointer',
@@ -66,17 +69,20 @@ export default function BookError({
           {t('book.error_page_reload', { defaultValue: 'Recargar página' })}
         </button>
         <button
+          type="button"
           onClick={reset}
           style={{
             background: 'transparent',
             color: 'var(--primary-text)',
-            border: '2px solid #FF4D00',
+            border: '2px solid var(--primary)',
+            minHeight: 44,
             paddingBlock: '0.65rem',
             paddingInline: 'min(1.5rem, 4vw)',
             maxWidth: '100%',
             whiteSpace: 'normal',
             overflowWrap: 'break-word',
             borderRadius: '0.5rem',
+            fontFamily: 'inherit',
             fontSize: '0.875rem',
             fontWeight: 600,
             cursor: 'pointer',
