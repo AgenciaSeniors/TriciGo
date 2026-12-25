@@ -40,6 +40,51 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// Review of #2070 (R1): four screens of the driver came in one section after the other on every phone.
+describe('a cascade', () => {
+  const cascade = (done = vi.fn()) => {
+    const values = [0, 0, 0].map(() => new Animated.Value(0));
+    Motion.stagger(80, values.map((value) => Motion.timing(value, { toValue: 1, duration: 380, ...native }))).start(done);
+    return { values, done };
+  };
+
+  it('comes in one after the other on a phone that takes it', async () => {
+    const { values, done } = cascade();
+    await advance(60);
+    expect(values.map((value) => read(value) > 0)).toEqual([true, false, false]);
+    await advance(80);
+    expect(values.map((value) => read(value) > 0)).toEqual([true, true, false]);
+    await advance(600);
+    expect(values.map(read)).toEqual([1, 1, 1]);
+    expect(done.mock.calls).toEqual([[{ finished: true }]]);
+  });
+
+  it('comes in all at once at the simple level, and still tells who waits', async () => {
+    resetMotionForTests();
+    configureMotion({ device: { os: 'android', totalMemory: 2.5 * GB, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    expect(getMotionLevel()).toBe('simple');
+    const { values, done } = cascade();
+    await advance(60);
+    expect(values.map((value) => read(value) > 0)).toEqual([true, true, true]);
+    expect(new Set(values.map(read)).size).toBe(1);
+    await advance(400);
+    expect(values.map(read)).toEqual([1, 1, 1]);
+    expect(done.mock.calls).toEqual([[{ finished: true }]]);
+  });
+
+  it('that has not started yet takes the level of the moment it starts', async () => {
+    const values = [0, 0].map(() => new Animated.Value(0));
+    const waiting = Motion.stagger(80, values.map((value) => Motion.timing(value, { toValue: 1, duration: 380, ...native })));
+    resetMotionForTests();
+    configureMotion({ device: { os: 'android', totalMemory: 2.5 * GB, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    waiting.start();
+    await advance(60);
+    expect(values.map((value) => read(value) > 0)).toEqual([true, true]);
+  });
+});
+
 describe('Motion, stopped on its way', () => {
   it('goes to its end, tells once who waits, and no later frame moves it', async () => {
     const value = new Animated.Value(0);

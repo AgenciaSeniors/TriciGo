@@ -79,8 +79,20 @@ const spring: typeof Animated.spring = (value, config) =>
 
 const delay: typeof Animated.delay = (ms) => calmable(() => Animated.delay(ms), () => {});
 
+/** The wait of a turn in a cascade. Only the full level has cascades. */
+const turn = (ms: number): Animated.CompositeAnimation => {
+  const wait = delay(ms) as Animation;
+  return {
+    ...wait,
+    start(callback?: Animated.EndCallback, isLooping?: boolean) {
+      if (getMotionLevel() === 'full') wait.start(callback, isLooping);
+      else callback?.({ finished: true });
+    },
+  };
+};
+
 const stagger: typeof Animated.stagger = (ms, animations) =>
-  Animated.parallel(animations.map((animation, i) => (i === 0 ? animation : Animated.sequence([delay(ms * i), animation]))));
+  Animated.parallel(animations.map((animation, i) => (i === 0 ? animation : Animated.sequence([turn(ms * i), animation]))));
 
 const loop: typeof Animated.loop = (animation, config) => {
   let made: Animated.CompositeAnimation | undefined;
@@ -113,9 +125,10 @@ const loop: typeof Animated.loop = (animation, config) => {
 /**
  * Animated.timing, spring, delay, stagger and loop for movement that decorates.
  * At the basic level ("reduce motion", or a phone that cannot take it) they go
- * straight to the end and tell whoever waits; a loop does not run. The same
- * happens to what is on its way when the person turns "reduce motion" on: a
- * loop goes back to where it started.
+ * straight to the end and tell whoever waits; a loop does not run. What is on
+ * its way when the person turns "reduce motion" on does the same, and a loop
+ * goes back to where it started. At the simple level a stagger starts
+ * everything at once.
  *
  * Use it for everything the apps move, instead of Animated: a test in @tricigo/utils
  * fails with a direct call (motionGuard.test.ts). What informs keeps Animated
