@@ -765,6 +765,44 @@ describe('rideService.addWaypointToActiveRide', () => {
     expect(mockInsert).toHaveBeenCalledTimes(1);
   });
 
+  // Review of #2065: a second try looked for the stop and then inserted it, and the first one could be saved in
+  // between. The id of the row is the same in every try, so the server keeps one.
+  describe('the same stop sent twice, because the first answer was lost', () => {
+    const STOP = 'aaaaaaaa-0000-4000-8000-0000000000aa';
+    const again = () => rideService.addWaypointToActiveRide('r-1', 'Stop B', 23.13, -82.36, ends, STOP);
+    const mine = { ...stop(2, 23.13, -82.36), id: STOP };
+    /** The first try is saved right after this one read the stops, and the server refuses with `error`. */
+    const savedMeanwhile = (before: unknown[], after: unknown[], error: Record<string, unknown>) => {
+      mockRpc.mockResolvedValueOnce({ data: before, error: null }).mockResolvedValue({ data: after, error: null });
+      mockInsert.mockImplementation(() => ({ select: () => ({ single: () => Promise.resolve({ data: null, error }) }) }));
+    };
+
+    it('is the one it already has, without another insert', async () => {
+      mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), mine, stop(3, 23.13, -82.38)], error: null });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 2 });
+      expect(mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('is the one the server kept when the first try arrives between the read and the insert', async () => {
+      savedMeanwhile([stop(1, 23.13, -82.37)], [stop(1, 23.13, -82.37), mine], { code: '23505', message: 'duplicate key value violates unique constraint "ride_waypoints_pkey"' });
+      await expect(again()).resolves.toMatchObject({ id: STOP });
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockInsert.mock.calls[0]![0]).toMatchObject({ id: STOP });
+    });
+
+    it('also as the third stop, which the server refuses for the limit before it looks at the id', async () => {
+      const two = [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)];
+      savedMeanwhile(two, [...two, { ...mine, sort_order: 3 }], { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 3 });
+    });
+
+    it('a refusal of a stop that is not there is still a refusal', async () => {
+      const three = [1, 2, 3].map((n) => stop(n, 23.13, -82.37));
+      savedMeanwhile(three.slice(0, 2), three, { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    });
+  });
+
   it('saves nothing when the stops of the ride cannot be read', async () => {
     mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST002', message: 'schema cache' } });
     await expect(rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends)).rejects.toMatchObject({ code: 'PGRST002' });
@@ -4788,7 +4826,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
   const DENIED = { data: null, error: { code: '42501', message: 'permission denied' }, status: 403 };
   type Answer = { data: unknown; error: unknown; status?: number };
 
-  function wire(o: { assigned?: Answer; parties?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
+  function wire(o: { assigned?: Answer; parties?: Answer; contact?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
     const rideChain = createMockQueryChain({ data: o.ride ?? baseRide, error: null });
     const vehicleChain = createMockQueryChain((o.vehicle ?? { data: vehicleRow, error: null }) as never);
     // The direct users read is denied to a rider by RLS (PGRST116 from .single()).
@@ -4803,6 +4841,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
       if (fn === 'get_ride_party_profiles') {
         return createMockQueryChain((o.parties ?? { data: { driver_name: 'Carlos H.', driver_avatar_url: null, driver_rating: 4.8 }, error: null }) as never);
       }
+      if (fn === 'get_ride_contact_info') return createMockQueryChain((o.contact ?? { data: null, error: null }) as never);
       if (fn === 'get_finished_ride_driver') return createMockQueryChain((o.finished ?? { data: [], error: null }) as never);
       return createMockQueryChain({ data: null, error: null });
     }) as never);
@@ -4836,7 +4875,53 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBeNull();
     expect(r?.vehicle_plate).toBe('A222222');
-    expect(unresolved(r)).toEqual(['profile']);
+    expect(unresolved(r)).toEqual(['profile', 'contact']);
+  });
+
+  it('marks the phone unresolved when its read does not get through, and not when the server has none', async () => {
+    wire({ contact: NET });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['contact']);
+    wire({ contact: DENIED });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toBeUndefined();
+  });
+
+  describe('the ride changes driver while its card is read', () => {
+    const SECOND = 'd0000000-0000-4000-8000-00000000000b';
+    const party = (driver_id: string, driver_name: string) => ({ data: { driver_id, driver_name, driver_avatar_url: null, driver_rating: 5 }, error: null });
+
+    it('never puts the name of one with the plate of the other: it reads the whole card again', async () => {
+      let rides = 0;
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const base = mockFrom.getMockImplementation()!;
+      const second = { ...baseRide, driver_id: SECOND, vehicle_id: 'c0000000-0000-4000-8000-00000000000b' };
+      mockFrom.mockImplementation(((t: string) => {
+        if (t === 'rides') return createMockQueryChain({ data: ++rides === 1 ? baseRide : second, error: null });
+        if (t === 'vehicles') return createMockQueryChain({ data: rides === 1 ? vehicleRow : { ...vehicleRow, plate_number: 'B111111' }, error: null });
+        return base(t);
+      }) as never);
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: SECOND, driver_name: 'Beatriz S.', vehicle_plate: 'B111111', driver_phone: '+5352222222' });
+      expect(unresolved(r)).toBeUndefined();
+    });
+
+    it('twice in a row: the name and the phone are left for the next read', async () => {
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: DRIVER_ID, driver_name: null, driver_phone: null });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('and whose name it is could not be read: the phone, which may be of the other one, waits too', async () => {
+      wire({ parties: DOWN, contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_name: null, driver_phone: null, driver_masked_phone: null, vehicle_plate: 'A222222' });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('a server that does not say whose name it is keeps working', async () => {
+      wire();
+      expect(await rideService.getRideWithDriver(RIDE_ID)).toMatchObject({ driver_name: 'Carlos H.', vehicle_plate: 'A222222' });
+    });
   });
 
   it('treats a 429 as retryable', async () => {
@@ -4855,11 +4940,11 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(unresolved(r)).toEqual(['vehicle']);
   });
 
-  it('a failed driver lookup marks driver, profile and vehicle unresolved even with a history name', async () => {
+  it('a failed driver lookup marks the whole card unresolved, even with a history name', async () => {
     wire({ assigned: NET, finished: { data: [{ driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' }], error: null } });
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBe('Carlos H.');
-    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle']);
+    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle', 'contact']);
   });
 
   it.each([

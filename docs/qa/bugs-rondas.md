@@ -139,6 +139,13 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
   1290 px at 1025 px. Verify the FAQ with Enter and Space and check that
   all steps and services fit. See [measurements and captures](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md).
 
+## Before round A · Web guest contact fields · TG-10 (2026-12-20)
+
+- **Jira** [TG-414](https://edua56621636.atlassian.net/browse/TG-414), related to TG-10 and TG-14. Medium severity. Fix proposed.
+- **Observed** In a 320 px Chromium fixture with forced colors, Tab to the name and phone under “Para otra persona”. On `f60c0ff7` the browser removed the shadow and the field had no outline. The remaining one-pixel border changed color by less than 3:1.
+- **Expected** The active field has a distinct keyboard outline in system colors. Ordinary color themes keep their existing focus treatment.
+- **Retest** [Synthetic field checks and captures](../superpowers/plans/2026-12-20-tg10-web-forced-focus.md). Check forward and reverse Tab with native high contrast on the full booking page before closing.
+
 ## Before round A · Sharing a blog article · TG-14 item 1 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-298](https://edua56621636.atlassian.net/browse/TG-298).

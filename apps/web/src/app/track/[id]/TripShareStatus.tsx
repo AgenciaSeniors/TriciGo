@@ -34,36 +34,19 @@ export function TripShareStatus({ shared, guestRide = false, revoking, onRevoke 
   if (!shared && notice !== 'revoked') return null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, margin: 'var(--space-sm) 0 0' }}>
+    <div className="track-text">
       {shared ? (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-          {!guestRide && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
-            🔗 {t('track.trip_shared')}
-          </span>}
-          <button
-            type="button"
-            onClick={handleRevoke}
-            disabled={revoking}
-            style={{
-              minHeight: 44, padding: '0 14px', borderRadius: 'var(--radius-full)',
-              border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)',
-              fontSize: 'var(--text-xs)', fontWeight: 600, cursor: revoking ? 'default' : 'pointer', fontFamily: 'inherit',
-              opacity: revoking ? 0.7 : 1,
-            }}
-          >
+        <div className="track-row" style={{ alignItems: 'center' }}>
+          {/* The passenger already got the link by SMS: nobody has to share it first. */}
+          <span style={{ flex: '1 1 8rem' }}>{guestRide ? t('track.shared_guest') : t('track.trip_shared')}</span>
+          <button type="button" className="track-btn" onClick={() => { void handleRevoke(); }} disabled={revoking}>
             {revoking ? t('track.stopping_sharing') : t('track.stop_sharing')}
           </button>
         </div>
       ) : (
-        <p role="status" style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textAlign: 'center' }}>
-          {t('track.share_revoked')}
-        </p>
+        <p role="status">{t('track.share_revoked')}</p>
       )}
-      {notice === 'failed' && shared && (
-        <p role="alert" style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', textAlign: 'center' }}>
-          {t('track.share_revoke_failed')}
-        </p>
-      )}
+      {notice === 'failed' && shared && <p role="alert" className="track-error">{t('track.share_revoke_failed')}</p>}
     </div>
   );
 }
