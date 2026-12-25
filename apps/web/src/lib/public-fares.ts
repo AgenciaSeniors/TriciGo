@@ -103,6 +103,17 @@ export interface FareTrip {
   seconds: number;
 }
 
+/** What get_zone_fare_minimums answered for one trip. With `read` false the minimum is not known. */
+export interface ZoneRead {
+  rows: ZoneMinimumRow[];
+  read: boolean;
+}
+
+type Stop = readonly [latitude: number, longitude: number];
+
+/** The key of a trip from the airport in PublicFaresData.tripMinimums: where it ends. */
+export const tripKey = (stop: Stop): string => stop.join(',');
+
 /**
  * The price of a measured trip as the page says it. It is an approximation, so it goes to the
  * nearest 50 CUP. The minimum is known to the peso: it stays as it is, and nothing goes under it.
@@ -179,13 +190,17 @@ export interface RouteFares {
   rows: { start: string; end: string; amounts: number[] }[];
 }
 
-/** The prices of a trip from the airport, or null when they are not known for certain. */
+/**
+ * The prices of a trip from the airport, or null when they are not known for certain. The minimum
+ * is the one of this trip: the server looks at both ends, and the destination can have its own.
+ */
 export function buildRouteFares(
-  data: { configs: FareConfigRow[]; rules: FareRuleRow[]; zoneMinimums: ZoneMinimumRow[]; zoneMinimumsRead: boolean },
-  trip: FareTrip,
+  data: { configs: FareConfigRow[]; rules: FareRuleRow[]; tripMinimums: Record<string, ZoneRead> },
+  trip: FareTrip & { stop: Stop },
 ): RouteFares | null {
-  if (!data.zoneMinimumsRead) return null;
-  const { vehicles } = buildFareTable([...AIRPORT_VEHICLES], data.configs, data.rules, { trip, zoneMinimums: data.zoneMinimums });
+  const zone = data.tripMinimums[tripKey(trip.stop)];
+  if (!zone?.read) return null;
+  const { vehicles } = buildFareTable([...AIRPORT_VEHICLES], data.configs, data.rules, { trip, zoneMinimums: zone.rows });
   if (vehicles.length === 0) return null;
   const rows: RouteFares['rows'] = [];
   BANDS.forEach(({ start, end }, i) => {
