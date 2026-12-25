@@ -164,6 +164,15 @@ describe('and so is its weather (00830)', () => {
     expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 1250, surge_multiplier: 1, weather_source: 'none' });
   });
 
+  it('says that the price can still follow the forecast only when the server says so (00832)', async () => {
+    weatherAt = { status: 200, body: { multiplier: 1, source: 'none', condition: null, may_change: true } };
+    expect((await price({ scheduled_at: another() })).weather_may_change).toBe(true);
+    weatherAt = { status: 200, body: { multiplier: 1, source: 'none', condition: null, may_change: false } };
+    expect((await price({ scheduled_at: another() })).weather_may_change).toBeUndefined();
+    weatherAt = forecast(1.7); // a server of before
+    expect((await price({ scheduled_at: another() })).weather_may_change).toBeUndefined();
+  });
+
   it('a ride that leaves soon pays the weather of now: the server decides it', async () => {
     weatherAt = { status: 200, body: { multiplier: 1.7, source: 'now', condition: null } };
     expect(await price({ scheduled_at: another() })).toMatchObject({ estimated_fare_cup: 2125, weather_source: 'now' });

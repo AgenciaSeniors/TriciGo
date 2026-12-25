@@ -249,6 +249,7 @@ export {
   SCHEDULED_DETAIL_REFRESH_MS,
   waitStartsAt,
   schedulePriceNote,
+  isScheduledPriceNotice,
   SCHEDULE_PRICE_NOTE_TEXT,
 } from './scheduleRide';
 export type { SchedulePriceNote, ScheduleProblem, ScheduledRideLike, WaitStartRideLike } from './scheduleRide';

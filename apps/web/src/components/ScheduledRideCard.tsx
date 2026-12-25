@@ -10,6 +10,7 @@ import {
 import type { Ride } from '@tricigo/types';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideCanceled } from '@/lib/rideEvents';
+import { ScheduledPriceNotice } from './ScheduledPriceNotice';
 
 const BOX = { padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--primary)', background: 'var(--bg-card)' } as const;
 
@@ -115,6 +116,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </p>
+      <ScheduledPriceNotice ride={ride} onAnswered={onRefresh} />
       {unavailable || freeCancel === false ? (
         <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
           {t('schedule.cancel_unavailable', {

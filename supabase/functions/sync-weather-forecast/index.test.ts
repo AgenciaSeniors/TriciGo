@@ -95,11 +95,13 @@ describe('sync-weather-forecast', () => {
   });
 
   it('stores one row per three hours, with the worst point', async () => {
-    owm[String(HAVANA_POINTS[2]!.lat)] = [step({ weather: [{ id: 501 }], pop: 0.85, rain: { '3h': 4 } }), step({ dt: SLOT + 10_800 })];
+    const later = step({ dt: SLOT + 10_800 });
+    HAVANA_POINTS.slice(0, 3).forEach((p) => { owm[String(p.lat)] = [step(), later]; });
+    owm[String(HAVANA_POINTS[2]!.lat)] = [step({ weather: [{ id: 501 }], pop: 0.85, rain: { '3h': 4 } }), later];
     await run();
     expect(stored()).toHaveLength(2);
     expect(stored()[0]).toMatchObject({ slot_at: '2026-12-29T09:00:00.000Z', multiplier: 1.7, condition: 'rain', rain_chance_pct: 85, points_ok: 5 });
-    expect(stored()[1]).toMatchObject({ slot_at: '2026-12-29T12:00:00.000Z', multiplier: 1, condition: 'clear', points_ok: 1 });
+    expect(stored()[1]).toMatchObject({ slot_at: '2026-12-29T12:00:00.000Z', multiplier: 1, condition: 'clear', points_ok: 3 });
     expect(Date.parse(String(stored()[0]!.fetched_at))).toBeGreaterThan(Date.now() - 60_000);
   });
 
@@ -136,6 +138,24 @@ describe('sync-weather-forecast', () => {
     delete owm[String(HAVANA_POINTS[1]!.lat)];
     expect((await run()).body).toMatchObject({ ok: true, points_ok: 4 });
     expect(stored()[0]).toMatchObject({ points_ok: 4 });
+    delete owm[String(HAVANA_POINTS[2]!.lat)];
+    expect((await run()).body).toMatchObject({ ok: true, points_ok: 3 });
+  });
+
+  it('with fewer than three points it keeps what was stored: the storm may be where nobody answered', async () => {
+    for (const p of HAVANA_POINTS.slice(2)) delete owm[String(p.lat)];
+    expect(await run()).toMatchObject({ status: 502, body: { ok: false, points_ok: 2 } });
+    expect(db.saves).toBe(0);
+  });
+
+  it('nor stores a step that only two points know', async () => {
+    const later = step({ dt: SLOT + 3 * 3600 });
+    HAVANA_POINTS.slice(0, 2).forEach((p) => { owm[String(p.lat)] = [step(), later]; });
+    expect((await run()).body).toMatchObject({ ok: true, slots: 1 });
+    HAVANA_POINTS.forEach((p, i) => { owm[String(p.lat)] = [step({ dt: SLOT + i * 3 * 3600 })]; });
+    db.saves = 0;
+    expect((await run()).status).toBe(502);
+    expect(db.saves).toBe(0);
   });
 
   it('keeps what was stored and fails out loud when nobody answers, there is no key or it cannot be saved', async () => {
@@ -153,7 +173,7 @@ describe('sync-weather-forecast', () => {
   });
 
   it('skips the steps that make no sense and keeps the good ones', async () => {
-    owm = { [String(HAVANA_POINTS[0]!.lat)]: [{ nonsense: true }, step({ dt: 'tomorrow' }), step({ weather: [] }), step()] };
+    owm = Object.fromEntries(HAVANA_POINTS.map((p) => [String(p.lat), [{ nonsense: true }, step({ dt: 'tomorrow' }), step({ weather: [] }), step()]]));
     expect((await run()).body).toMatchObject({ ok: true, slots: 1 });
   });
 });

@@ -30,6 +30,10 @@ CREATE FUNCTION cron.unschedule(p_name text) RETURNS boolean LANGUAGE sql AS $$
 CREATE FUNCTION public.cron_http_post(p_job text, url text, headers jsonb DEFAULT '{}', body jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 30000)
 RETURNS bigint LANGUAGE sql AS 'SELECT 1::bigint';
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $$ SELECT 'the vault' $$;
+-- Production's cuba_tz, unless the test says in which zone it is: that is how it is noon, or ten at night, now.
+CREATE FUNCTION public.cuba_tz(p_at timestamptz DEFAULT now()) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(NULLIF(current_setting('test.zone', true), ''),
+    CASE WHEN p_at >= timestamptz '2026-11-01 05:00:00+00' AND p_at < timestamptz '2027-11-07 05:00:00+00' THEN 'America/Santo_Domingo' ELSE 'America/Havana' END) $$;
 
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE public.platform_config ENABLE ROW LEVEL SECURITY;   -- no policy here: a client reads nothing

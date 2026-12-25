@@ -1,6 +1,8 @@
 # The weather in the price of a scheduled ride: design
 
-Asked by Luis's side on 2026-12-24. Part A is built in this branch; part B needs a decision and is not built.
+Asked by Luis's side on 2026-12-24. Part A (00830) prices a ride with the weather of its hour. Part B (00832)
+moves that price afterwards, decided on 2026-12-25: "the idea is that the price can change with the forecast".
+Both are built in this branch. Part B is switched off until the apps that show the question are out.
 
 ## The problem
 
@@ -31,7 +33,7 @@ The app says "El precio es el de esa hora y no cambia". The second half is true 
 
 - The 2 hours close a loophole: scheduling for half an hour later to skip the rain of now.
 - The 60 % is `weather_forecast_min_rain_chance_pct`, editable in Settings → Platform config.
-- The price keeps its promise: it is worked out when booking and does not change.
+- By itself, part A keeps the price as it was booked; part B moves it.
 - The passenger reads why: bad weather is expected at that hour and the price includes it, or there is no
   forecast yet and the price has no surcharge.
 - With `weather_surge_enabled` off, no ride has a surcharge.
@@ -43,7 +45,8 @@ The app says "El precio es el de esa hora y no cambia". The second half is true 
 - The rule that turns weather into a multiplier moves from `sync-weather` to `_shared/weather-rules.ts`,
   so the weather of now and the forecast cannot disagree.
 - `sync-weather-forecast` (Edge Function, hourly through `cron_http_post`) reads the forecast at the same
-  five points of Havana, the worst one wins, and stores one row per 3 hours in `weather_forecast`.
+  five points of Havana, the worst one wins, and stores one row per 3 hours in `weather_forecast`. A step
+  that fewer than three points know is not stored: the storm may be where nobody answered.
 - `get_weather_surge_at(p_at)` decides in one place, for the app and the web:
   `{multiplier, source: now | forecast | none | off, condition}`.
 - `getLocalFareEstimate` asks it when the ride has an hour. Without the migration it does what it does today.
@@ -56,28 +59,43 @@ The app says "El precio es el de esa hora y no cambia". The second half is true 
 | Never a weather surcharge on scheduled rides | Simplest | On a rainy day a scheduled ride pays the driver less than the one next to it, and nobody takes it |
 | No surcharge when booking, and add it when the ride starts | Always the real weather | The passenger learns the price at the door: it breaks "no cambia", and the balance and the company budget were reserved for less |
 
-## Part B: the forecast changes after booking (to decide)
+## Part B: the price follows the forecast after booking
 
-Three ways:
+Three ways were on the table:
 
-1. **The price stays, always.** What part A leaves. If the forecast improves, the passenger can cancel for
-   free and schedule again cheaper. If it gets worse, the passenger keeps the good price.
-2. **The price follows the forecast by itself.** Not recommended: somebody who read "no cambia" finds
-   another price, and what was reserved of their balance or of a company no longer covers it.
-3. **It can go down by itself and only goes up with a yes (recommended).** One review, the day before:
-   - cheaper: the price goes down and a notification says so;
-   - dearer: a notification asks "Se espera lluvia: el viaje pasa de 2,463 a 4,187 CUP. ¿Lo aceptas?".
-     Without an answer the price stays;
-   - at the hour, if it rains and nobody takes it, the passenger can raise their offer, as in a ride for now
-     ("Sube tu oferta", 00708, which leaves scheduled rides out today).
+1. The price stays, always. A rider with a better forecast cancels for free and books again cheaper.
+2. The price follows the forecast by itself, both ways. Somebody finds a dearer ride than the one they
+   booked, and what was reserved of a balance or of a company no longer covers it.
+3. **It goes down by itself and goes up only with a yes** (built). The answer said that the price can change;
+   that a rise needs a yes is ours, and it is the part to confirm.
 
-Way 3 changes money that is already agreed (the fare snapshot, promotions, balance and company
-reservations), so it goes in its own change, after somebody decides these three things:
+What was still open, and how it is built:
 
-- whether the price may go down by itself (the platform and the driver receive less);
-- whether a dearer price is asked for, and how long before the ride;
-- if the passenger says no and it rains, whether the platform pays the driver the difference or the ride
-  goes out at its price.
+- **It may go down by itself**, never under the minimum fare. The driver and the platform receive less, as
+  for a ride booked on that dry day.
+- **A dearer price is asked for**, once per ride, a day before or three hours before. No answer, or a no, keeps
+  the price. The question says that in bad weather it can be harder to find a driver, and once the search
+  opens the rider can raise the offer ("Sube tu oferta", 00708).
+- **If it rains and the rider said no**, the ride goes out at its price. The platform does not add anything.
+
+### How it is made
+
+- `review_scheduled_prices()` runs every 15 minutes and looks at each waiting ride twice: 24 hours and 3 hours
+  before. A look that falls between 21:45 and 8:00 is done at 21:00 of the evening before. The timetable is one
+  function, `_scheduled_price_next_look`, and the quote asks it whether its price can still move: a ride of
+  tomorrow at 7:00 booked at 22:00 will not be looked at, and the booking screen says that it stays.
+- The new price is the booked fare without its surcharge, multiplied again. Nothing is quoted anew: the
+  server does not work out fares, and a new quote would also bring the changes of the tariff and of the
+  dollar. The discounts are worked out on the new price, with the promotion and the partner place the ride
+  was booked with. It never goes under the minimum of the vehicle or of the zone.
+- What the question says is what would be charged: the change is made and undone to know it. If the ride
+  changed before the answer (a stop), nothing is charged and it is asked again with the new amounts. If the
+  rain is no longer expected when the yes arrives, or the fare is shared since, the question is over.
+- A price moves only while the search is closed and nobody has an offer of the ride. The answer takes the
+  lock of the ride, as an acceptance does.
+- A company's ride and a split one only go down: the amount is not of one person.
+- `scheduled_weather_reprice_enabled` switches it off. Then no price moves, no question is shown, and the
+  booking screen says that the price does not change.
 
 ## Out of scope
 
@@ -87,5 +105,8 @@ reservations), so it goes in its own change, after somebody decides these three 
 ## Order of deployment
 
 1. `sync-weather-forecast` (new). `sync-weather` behaves the same; it is redeployed when convenient.
-2. The migration, which also schedules the job.
+2. The migrations 00830 and 00832, which also schedule the jobs. 00832 needs 00739, applied in production.
 3. The web (merge) and the apps.
+4. When the apps are out, `scheduled_weather_reprice_enabled` to true in Settings, Platform config. An older
+   app gets the push of the question and has nowhere to answer it: look at `app_opens` first, to see how many
+   riders still open one.

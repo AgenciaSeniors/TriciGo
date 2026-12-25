@@ -14,6 +14,7 @@ import {
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { ScheduledPriceNotice } from './ScheduledPriceNotice';
 
 /**
  * On the detail of a ride booked for later (TG-86): its hour and the way to cancel it for free, until
@@ -132,6 +133,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </Text>
+      <ScheduledPriceNotice ride={ride} onAnswered={onRefresh} />
       {unavailable || freeCancel === false ? (
         <Text variant="bodySmall" color="secondary" accessibilityRole="alert">
           {t('schedule.cancel_unavailable', {

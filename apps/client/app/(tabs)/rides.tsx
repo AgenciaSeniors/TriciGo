@@ -7,7 +7,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { useGuestRidesEnabled } from '@tricigo/api';
+import { useGuestRidesEnabled, useScheduledPriceQuestions } from '@tricigo/api';
 import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, readErrorKey, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
@@ -507,6 +507,7 @@ function NativeRidesScreen() {
 
   const [rides, setRides] = useState<Ride[]>([]);
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
+  const priceQuestions = useScheduledPriceQuestions(scheduledRides);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // TG-390: why the next page did not come. The rides already here stay.
@@ -1002,6 +1003,9 @@ function NativeRidesScreen() {
                       dropoffAddress={shownAddress(ride.dropoff_address)}
                       compact
                     />
+                    {priceQuestions.has(ride.id) && (
+                      <Text variant="bodySmall" className="mt-2" style={{ fontWeight: '600' }}>{t('common:schedule.price_ask_list')}</Text>
+                    )}
                   </View>
                 </Pressable>
               ))}

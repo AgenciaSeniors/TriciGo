@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, useGuestRidesEnabled } from '@tricigo/api';
+import { rideService, getSupabaseClient, useGuestRidesEnabled, useScheduledPriceQuestions } from '@tricigo/api';
 import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -102,6 +102,7 @@ export default function RidesPage() {
   // Upcoming scheduled rides (one-off future trips not yet dispatched). They
   // arrive in the same getRideHistoryFiltered payload — separated below.
   const [scheduledRides, setScheduledRides] = useState<Ride[]>([]);
+  const priceQuestions = useScheduledPriceQuestions(scheduledRides);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -424,6 +425,11 @@ export default function RidesPage() {
                         </div>
                       </div>
                     </div>
+                    {priceQuestions.has(ride.id) && (
+                      <div style={{ marginTop: '0.6rem', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {t('common:schedule.price_ask_list')}
+                      </div>
+                    )}
                   </button>
                 );
               })}

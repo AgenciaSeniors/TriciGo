@@ -7,6 +7,7 @@ import { RecordSectionState } from '@/components/panel/RecordSectionState';
 import { RideRecordTimeline } from '@/components/panel/RideRecordTimeline';
 import { RideRecordOffers } from '@/components/panel/RideRecordOffers';
 import { RideRecordMap } from '@/components/panel/RideRecordMap';
+import { ScheduledPriceHistory } from '@/components/panel/ScheduledPriceHistory';
 import { adminService } from '@tricigo/api/services/admin';
 import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
 import { PersonCell } from '@/components/data/PersonCell';
@@ -587,6 +588,7 @@ function AdminRideDetailPage() {
       </div>
 
       {detail.pricingUnavailable && ride.status !== 'canceled' && <section className="mb-5"><h2>{t('panel_view.ride_pricing')}</h2><RecordSectionState retry={() => void refetch()} /></section>}
+      {ride.is_scheduled && <ScheduledPriceHistory rideId={ride.id} />}
       {/* Pricing snapshot. A canceled ride has none to show (TG-123). */}
       {pricing && ride.status !== 'canceled' && (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">

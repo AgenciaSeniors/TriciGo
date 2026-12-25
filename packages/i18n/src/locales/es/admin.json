@@ -627,6 +627,12 @@
     "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "price_forecast_section": "Cambios de precio por el pronóstico",
+    "price_forecast_lowered": "Bajó de {{before}} a {{after}}: mejoró el pronóstico",
+    "price_forecast_asked": "Se le preguntó si pasa de {{before}} a {{after}}: sin respuesta",
+    "price_forecast_accepted": "Aceptó pasar de {{before}} a {{after}}",
+    "price_forecast_declined": "No aceptó pasar de {{before}} a {{after}}",
+    "price_forecast_withdrawn": "Pregunta retirada (de {{before}} a {{after}}): el pronóstico o el viaje cambió",
     "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
@@ -2108,6 +2114,8 @@
     "scheduled_search_lead_min_help": "Minutos antes de la hora en que un viaje programado empieza a buscar conductor (por defecto 20; 0, a la hora del viaje; hasta 120). La espera que paga el pasajero se cuenta desde la hora acordada.",
     "scheduled_support_early_min": "Ofrecer o asignar un viaje programado antes de su búsqueda (minutos)",
     "scheduled_support_early_min_help": "Cuántos minutos antes de que empiece la búsqueda de un viaje programado puede soporte ofrecerlo o asignarlo a mano (por defecto 120; 0, solo desde que empieza la búsqueda; hasta 1440). El conductor que lo toma queda ocupado con él hasta su hora.",
+    "scheduled_weather_reprice_enabled": "El precio de un viaje programado sigue al pronóstico del tiempo",
+    "scheduled_weather_reprice_enabled_help": "Con «true», el precio de un viaje programado cambia si cambia el pronóstico: un día antes y tres horas antes, si mejora baja solo y se avisa al pasajero; si empeora se le pregunta y solo sube si acepta. Los viajes que paga una empresa o que se dividen solo pueden bajar. Con «false», el precio no cambia después de reservar.",
     "support_alert_after_s": "Aviso al soporte después de (segundos)",
     "support_alert_after_s_help": "Segundos de búsqueda sin conductor tras los que el viaje entra en el aviso del panel y se manda el push y el correo al soporte (por defecto 60).",
     "support_offer_ttl_s": "Duración de la oferta del soporte (segundos)",

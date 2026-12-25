@@ -6,14 +6,17 @@
 // weather_forecast. get_weather_surge_at() reads it. The weather of now stays with sync-weather, and
 // the rule of both is _shared/weather-rules.ts.
 //
-// When nobody answers it writes nothing: the rows that are there serve until they are 6 hours old, and
-// after that a scheduled ride has no weather surcharge. The 502 is what check_cron_http_failures sees.
+// A step needs three of the five points: with fewer, the storm may be where nobody answered, and 00832
+// lowers prices with this. Without them it writes nothing: the rows that are there serve until they are
+// 6 hours old, and after that a scheduled ride has no weather surcharge. The 502 is what check_cron_http_failures sees.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import {
   DEFAULT_COLD_MULTIPLIER, DEFAULT_COLD_THRESHOLD_C, DEFAULT_MIN_RAIN_CHANCE_PCT, forecastSlots, HAVANA_POINTS, parseConfigNumber,
   type ForecastItem,
 } from '../_shared/weather-rules.ts';
+
+const MIN_POINTS = 3;
 
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
@@ -53,14 +56,15 @@ Deno.serve(async (req) => {
     if (!apiKey || apiKey === 'YOUR_API_KEY') return json({ ok: false, error: 'no OpenWeather key' }, 502);
 
     const points = (await Promise.all(HAVANA_POINTS.map((point) => readPoint(apiKey, point)))).filter((steps): steps is ForecastItem[] => steps !== null);
-    if (points.length === 0) return json({ ok: false, error: 'no point answered' }, 502);
+    if (points.length < MIN_POINTS) return json({ ok: false, error: 'too few points answered', points_ok: points.length }, 502);
 
     const chance = parseConfigNumber(config.get('weather_forecast_min_rain_chance_pct'), DEFAULT_MIN_RAIN_CHANCE_PCT);
     const slots = forecastSlots(points, {
       minRainChancePct: chance >= 0 && chance <= 100 ? chance : DEFAULT_MIN_RAIN_CHANCE_PCT,
       coldThresholdC: parseConfigNumber(config.get('weather_cold_threshold_c'), DEFAULT_COLD_THRESHOLD_C),
       coldMultiplier: parseConfigNumber(config.get('weather_cold_multiplier'), DEFAULT_COLD_MULTIPLIER),
-    });
+    }).filter((slot) => slot.points >= MIN_POINTS);
+    if (slots.length === 0) return json({ ok: false, error: 'no step with enough points' }, 502);
 
     const fetchedAt = new Date().toISOString();
     const { error } = await supabase.from('weather_forecast').upsert(

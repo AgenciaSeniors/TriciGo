@@ -375,7 +375,7 @@ function quoteExchangeRate(): Promise<number | null> {
 /** The weather surcharge of a quote. It is global (city-wide), so the prices of all the vehicles that are
  *  worked out together share the call. A ride for later pays the weather of its own hour, which the server
  *  chooses (get_weather_surge_at, 00830); before that migration it paid the one of now. */
-interface QuoteWeather { multiplier: number; source?: WeatherSource }
+interface QuoteWeather { multiplier: number; source?: WeatherSource; mayChange?: boolean }
 const WEATHER_SOURCES: readonly WeatherSource[] = ['now', 'forecast', 'none', 'off'];
 
 function weatherOfNow(supabase: ReturnType<typeof getSupabaseClient>): Promise<QuoteWeather> {
@@ -396,10 +396,10 @@ function quoteWeather(supabase: ReturnType<typeof getSupabaseClient>, scheduledA
     try {
       const { data, error } = await supabase.rpc('get_weather_surge_at', { p_at: scheduledAt });
       if (error?.code === 'PGRST202') return await weatherOfNow(supabase);
-      const answer = data as { multiplier?: unknown; source?: unknown } | null;
+      const answer = data as { multiplier?: unknown; source?: unknown; may_change?: unknown } | null;
       const source = WEATHER_SOURCES.find((known) => known === answer?.source);
       const multiplier = Number(answer?.multiplier);
-      if (!error && source && Number.isFinite(multiplier)) return { multiplier: Math.max(multiplier, 1), source };
+      if (!error && source && Number.isFinite(multiplier)) return { multiplier: Math.max(multiplier, 1), source, mayChange: answer?.may_change === true };
       console.warn('[ride.service] get_weather_surge_at did not answer: no surcharge');
     } catch {
       console.warn('[ride.service] get_weather_surge_at failed: no surcharge');
@@ -1281,6 +1281,7 @@ export const rideService = {
         surge_multiplier: surgeMultiplier,
         surge_type: surgeType,
         ...(weather.source ? { weather_source: weather.source } : {}),
+        ...(weather.mayChange ? { weather_may_change: true } : {}),
         pricing_rule_id: ruleId,
         per_km_rate_cup: perKmRate,
         base_fare_cup: baseFare,

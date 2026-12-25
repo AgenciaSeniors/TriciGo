@@ -1,4 +1,5 @@
 import type { AppNotification } from '@tricigo/types';
+import { isScheduledPriceNotice } from '@tricigo/utils';
 import { supportTicketId } from '@tricigo/utils/supportTicketPush';
 import type { IconName } from '@/components/ui/Icon';
 
@@ -19,6 +20,8 @@ export function notificationHref(notification: AppNotification): string {
   const ticketId = supportTicketId(notification.data);
   if (ticketId) return `/support/${ticketId}`;
   const rideId = textOf(notification, 'ride_id');
+  // The price of a ride for later (00832): its detail has the question, and the live page knows nothing of it yet.
+  if (rideId && isScheduledPriceNotice(notification.data as Record<string, unknown> | null)) return `/rides/${rideId}`;
   if (rideId) return `${type === 'chat' ? '/chat' : '/track'}/${rideId}`;
   if (WALLET.includes(type)) {
     // A gift opens on the movement it announces, whatever came after it (TG-122).

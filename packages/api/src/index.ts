@@ -76,6 +76,8 @@ export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
 export { rideOfferService } from './services/ride-offer.service';
 export type { RideOfferRejectStatus } from './services/ride-offer.service';
+export { scheduledPriceService } from './services/scheduled-price.service';
+export type { ScheduledPriceChange, ScheduledPriceHistoryRow } from './services/scheduled-price.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
@@ -121,6 +123,7 @@ export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { MAX_ASSISTANT_QUESTION, useAssistantChat } from './hooks/useAssistantChat';
 export type { AssistantChat, AssistantExchange } from './hooks/useAssistantChat';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
+export { useScheduledPriceQuestions } from './hooks/useScheduledPriceQuestions';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';

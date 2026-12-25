@@ -35,7 +35,8 @@ export const SCHEDULE_PROBLEM_TEXT: Record<ScheduleProblem, string> = {
   too_far: 'Puedes programar un viaje hasta con 7 días de anticipación.',
 };
 
-export type SchedulePriceNote = 'price_note' | 'price_note_forecast' | 'price_note_now' | 'price_note_no_forecast';
+export type SchedulePriceNote = 'price_note' | 'price_note_forecast' | 'price_note_now' | 'price_note_no_forecast'
+  | 'price_note_follows' | 'price_note_forecast_follows' | 'price_note_no_forecast_follows';
 
 /** What the price of a scheduled ride says of the weather: key under `common:schedule` and its Spanish text. */
 export const SCHEDULE_PRICE_NOTE_TEXT: Record<SchedulePriceNote, string> = {
@@ -43,16 +44,28 @@ export const SCHEDULE_PRICE_NOTE_TEXT: Record<SchedulePriceNote, string> = {
   price_note_forecast: 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.',
   price_note_now: 'Ahora hay mal tiempo: el precio ya incluye ese recargo y no cambia.',
   price_note_no_forecast: 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.',
+  price_note_follows: 'El precio es el de esa hora. Si después se espera mal tiempo, te preguntamos antes de subirlo.',
+  price_note_forecast_follows: 'Se espera mal tiempo a esa hora y el precio ya incluye ese recargo. Si el pronóstico mejora, el precio baja.',
+  price_note_no_forecast_follows: 'Aún no hay pronóstico del tiempo para esa hora. Si se espera mal tiempo, te preguntamos antes de subir el precio.',
 };
 
-/** The one for this quote. A server that does not say which weather it used (before 00830) gets the plain one. */
+/**
+ * The one for this quote. A server that does not say which weather it used (before 00830) gets the plain
+ * one, and one whose prices do not follow the forecast (00832 off), one that says that it does not change.
+ */
 export function schedulePriceNote(
-  estimate: { surge_multiplier: number; weather_source?: 'now' | 'forecast' | 'none' | 'off' } | null | undefined,
+  estimate: { surge_multiplier: number; weather_source?: 'now' | 'forecast' | 'none' | 'off'; weather_may_change?: boolean } | null | undefined,
 ): SchedulePriceNote {
-  if (estimate?.weather_source === 'none') return 'price_note_no_forecast';
-  if (!estimate || !(estimate.surge_multiplier > 1)) return 'price_note';
-  if (estimate.weather_source === 'forecast') return 'price_note_forecast';
+  const follows = estimate?.weather_may_change === true;
+  if (estimate?.weather_source === 'none') return follows ? 'price_note_no_forecast_follows' : 'price_note_no_forecast';
+  if (!estimate || !(estimate.surge_multiplier > 1)) return follows ? 'price_note_follows' : 'price_note';
+  if (estimate.weather_source === 'forecast') return follows ? 'price_note_forecast_follows' : 'price_note_forecast';
   return estimate.weather_source === 'now' ? 'price_note_now' : 'price_note';
+}
+
+/** Is this notice about the price of a scheduled ride (00832)? Its question is in the detail of the ride. */
+export function isScheduledPriceNotice(data: Record<string, unknown> | null | undefined): boolean {
+  return data?.event === 'scheduled_price_up' || data?.event === 'scheduled_price_down';
 }
 
 /** The hour offered first: in an hour, on the next five minutes. */

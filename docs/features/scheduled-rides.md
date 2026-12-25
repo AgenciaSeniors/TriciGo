@@ -24,6 +24,17 @@ cancellation action calls `cancel_scheduled_ride` when available. A driver
 may accept before that call completes. On refusal, open the live ride.
 If cancellation is unavailable, follow the support instructions.
 
+## The price after booking
+
+With `scheduled_weather_reprice_enabled` on, the job `review_scheduled_prices`
+(00832) compares the price of a waiting ride with the forecast of its hour a
+day before and three hours before. A better forecast lowers the price and
+tells the rider. A worse one writes a question that the detail of the ride
+shows (`ScheduledPriceNotice`), and the price goes up only with a yes. A ride
+paid by a company or split is never asked. The quote says whether its price
+can still move (`weather_may_change`), and the note under the hour changes
+with it. Support reads the changes in the detail of the ride in the panel.
+
 ## Checks
 
 Check disabled scheduling and a device abroad, including a different
