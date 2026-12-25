@@ -1541,6 +1541,13 @@
     "receipt_title": "Recibo"
   },
   "chat": {
+    "not_sent": "Não foi enviada: “{{message}}”",
+    "not_sent_count_one": "{{count}} mensagem não foi enviada",
+    "not_sent_count_many": "{{count}} mensagens não foram enviadas",
+    "not_sent_count_other": "{{count}} mensagens não foram enviadas",
+    "not_sent_closed": "O chat já foi encerrado.",
+    "not_sent_open": "Abrir o chat",
+    "not_sent_dismiss": "Fechar",
     "quick_five_more_min": "Mais 5 minutos",
     "quick_on_my_way": "Estou a caminho",
     "quick_wait_please": "Me espere, por favor",
@@ -1614,6 +1621,22 @@
   },
   "auth": {
     "authenticating": "Entrando..."
+  },
+  "email_optout": {
+    "loading": "Um momento…",
+    "title": "Quer deixar de receber nossos e-mails?",
+    "desc": "Se você confirmar, paramos de enviar promoções e novidades. Os recibos e os avisos da sua conta continuam chegando.",
+    "confirm": "Deixar de receber",
+    "saving": "Salvando…",
+    "done_title": "Pronto, não vamos mais enviar",
+    "done_desc": "Se mudar de ideia, ative «{{setting}}» nas Configurações do seu perfil.",
+    "bad_link_title": "Este link não funciona mais",
+    "bad_link_desc": "Ele pode estar incompleto ou ser de um e-mail antigo. Escreva para nós e tiramos você da lista, ou confira se «{{setting}}» está desligado nas Configurações do seu perfil:",
+    "failed_title": "Não conseguimos salvar sua escolha",
+    "failed_desc": "Tente de novo em alguns minutos. Se continuar, escreva para nós e tiramos você da lista:",
+    "network_title": "Não conseguimos conectar",
+    "network_desc": "Verifique sua conexão com a internet e tente de novo.",
+    "retry": "Tentar de novo"
   },
   "email_confirmed": {
     "verifying": "Confirmando seu e-mail…",
