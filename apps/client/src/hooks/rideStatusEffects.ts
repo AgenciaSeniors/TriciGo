@@ -10,7 +10,7 @@ import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { rideService, serverNowMs } from '@tricigo/api';
-import { triggerHaptic, trackEvent, playSound } from '@tricigo/utils';
+import { formatRideAmount, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
@@ -103,6 +103,19 @@ export interface RideStatusEffectsOptions {
   loadDriverDetail?: (ride: Ride) => void;
 }
 
+/**
+ * What was charged and how, short enough for the one line a toast has. The end of the ride,
+ * which opens with it, gives the two parts of a mixed payment and each person's in a split.
+ */
+function chargedLine(ride: Ride, fare: number): string {
+  const amount = formatRideAmount(ride, fare);
+  if (ride.is_split) return `${i18next.t('ride.split_ride_total', { ns: 'rider' })}: ${amount}`;
+  // The amount already names how it was paid.
+  if (rideAmountsInTriciCoin(ride)) return amount;
+  const method = i18next.t(`ride.payment_method_${ride.payment_method ?? 'cash'}`, { ns: 'rider', defaultValue: '' });
+  return method ? i18next.t('ride.payment_confirmed_body', { ns: 'rider', amount, method }) : amount;
+}
+
 export function fireRideStatusEffects(
   prevStatus: string | null | undefined,
   ride: Ride,
@@ -181,17 +194,13 @@ export function fireRideStatusEffects(
     notify(copy('ride.trip_completed_notif'), '');
     invalidatePredictionCache().catch(() => {});
 
-    const fare = ride.final_fare_cup ?? ride.final_fare_trc;
+    // Never final_fare_trc: rides completed before 00379 hold USD cents there (TG-102).
+    const fare = ride.final_fare_cup;
     if (fare && fare > 0) {
-      const methodKey = `ride.payment_method_${ride.payment_method ?? 'cash'}`;
       Toast.show({
         type: 'success',
         text1: i18next.t('ride.payment_confirmed_title', { ns: 'rider' }),
-        text2: i18next.t('ride.payment_confirmed_body', {
-          ns: 'rider',
-          amount: fare,
-          method: i18next.t(methodKey, { ns: 'rider', defaultValue: ride.payment_method ?? 'cash' }),
-        }),
+        text2: chargedLine(ride, fare),
         visibilityTime: 5000,
       });
     }
