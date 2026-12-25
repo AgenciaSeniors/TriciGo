@@ -99,6 +99,10 @@ BEGIN
     'UPDATE public.rides SET status = ''completed'' RETURNING 1' || s || money, '20/2.00/0 68/6.80 12');
   PERFORM rehearsal.t('R3 not before it ends', NULL, NULL, one || s || settle, 'not_completed');
   PERFORM rehearsal.t('R4 nor one that was given back', NULL, NULL, one || s || 'UPDATE public.rides SET pickup_at = NULL, status = ''canceled'' RETURNING 1' || s || 'UPDATE public.rides SET status = ''completed'', completed_at = now() RETURNING 1' || s || settle, 'already_released');
+  PERFORM rehearsal.t('R4b and that is written down: a delivery nobody paid', NULL, NULL, one || s || 'UPDATE public.rides SET pickup_at = NULL, status = ''canceled'' RETURNING 1' || s || 'UPDATE public.rides SET status = ''completed'', completed_at = now() RETURNING 1' || s ||
+    'SELECT string_agg(outcome || ''/'' || (metadata->>''error''), '' '') FROM public.rpc_attempt_log', 'failed/already_released');
+  PERFORM rehearsal.t('R4c a dispute that opens and closes writes nothing', NULL, NULL, one || s || end_ || s || 'UPDATE public.rides SET status = ''disputed'' RETURNING 1' || s ||
+    'UPDATE public.rides SET status = ''completed'' RETURNING 1' || s || 'SELECT count(*)::text FROM public.rpc_attempt_log', '0');
   PERFORM rehearsal.t('R5 nor a ride without a reserve', NULL, NULL, 'SELECT public._business_settle(gen_random_uuid())', 'no_hold');
 
   -- ── What does not change ── Beto's company is out of the pilot; Ana's wallet pays a ride of hers.
@@ -118,12 +122,23 @@ BEGIN
   PERFORM rehearsal.t('F4 the job charges it later, once', NULL, NULL, one || s || down || s || end_ || s || up || s || job || s || job || s || money, '20/2.00/0 68/6.80 12');
   PERFORM rehearsal.t('F5 also with a dispute open meanwhile', NULL, NULL, one || s || down || s || end_ || s || up || s || 'UPDATE public.rides SET status = ''disputed'' RETURNING 1' || s || job, '1');
   PERFORM rehearsal.t('F6 while it can charge none, the job fails and says which', NULL, NULL, one || s || down || s || end_ || s || job,
-    'P0001:settle_business_shipments: 1 shipment(s) could not be settled; last: ride 99999999-0000-4000-8000-000000000001: P0001 the ledger is down');
+    'P0001:settle_business_shipments: 1 shipment(s) could not be settled: ride 99999999-0000-4000-8000-000000000001: P0001 the ledger is down');
+  PERFORM rehearsal.t('F6b with two, it says both', NULL, NULL, one || s || 'SELECT rehearsal.parcel(100, 50, 50, 0, 2)' || s || down || s || end_ || s || job,
+    'P0001:settle_business_shipments: 2 shipment(s) could not be settled: ride 99999999-0000-4000-8000-000000000001: P0001 the ledger is down; ride 99999999-0000-4000-8000-000000000002: P0001 the ledger is down');
   PERFORM rehearsal.t('F7 one that cannot be charged does not stop the others', NULL, NULL, one || s || 'SELECT rehearsal.parcel(100, 50, 50, 0, 2)' || s || down || s || end_ || s || up || s ||
     'UPDATE public.rides SET driver_id = NULL WHERE id = ''99999999-0000-4000-8000-000000000001'' RETURNING 1' || s || job || s || 'SELECT string_agg(status, ''/'' ORDER BY ride_id) FROM public.business_holds', 'active/captured');
   PERFORM rehearsal.t('F8 without a final price there is nothing to charge yet', NULL, NULL, one || s || 'DELETE FROM public.ride_pricing_snapshots RETURNING 1' || s || end_ || s || settle, 'P0001:business_nothing_to_settle');
+  PERFORM rehearsal.t('F8b a dispute from before the end, closed as completed: nobody priced it, and it is not forgotten', NULL, NULL, one || s || 'DELETE FROM public.ride_pricing_snapshots RETURNING 1' || s ||
+    'UPDATE public.rides SET status = ''disputed'', final_fare_cup = NULL RETURNING 1' || s || 'UPDATE public.rides SET status = ''completed'' RETURNING 1' || s ||
+    'SELECT string_agg(outcome || ''/'' || (metadata->>''error''), '' '') FROM public.rpc_attempt_log', 'failed/The shipment has no driver or no final price to settle (, commission ).');
+  PERFORM rehearsal.t('F8c and the job says so', NULL, NULL, one || s || 'UPDATE public.rides SET status = ''disputed'', final_fare_cup = NULL RETURNING 1' || s || 'UPDATE public.rides SET status = ''completed'' RETURNING 1' || s || job,
+    'P0001:settle_business_shipments: 1 shipment(s) could not be settled: ride 99999999-0000-4000-8000-000000000001: P0001 The shipment has no driver or no final price to settle (, commission ).');
   PERFORM rehearsal.t('F9 with nothing to do, it does nothing', NULL, NULL, one || s || job, '0');
   PERFORM rehearsal.t('F10 the job is scheduled', NULL, NULL, 'SELECT schedule || '' '' || command FROM cron.job WHERE jobname = ''settle-business-shipments''', '2-59/5 * * * * SELECT public.settle_business_shipments();');
+
+  -- ── The driver leaves before being paid ──
+  PERFORM rehearsal.t('D1 the driver cannot delete the account while a delivery has to be paid', NULL, NULL, one || s || down || s || end_ || s || format('SELECT public.prepare_account_deletion(%L)::text', fede), 'P0001:deletion_payment_pending');
+  PERFORM rehearsal.t('D2 and once paid, they can', NULL, NULL, one || s || end_ || s || format('SELECT (public.prepare_account_deletion(%L) IS NOT NULL)::text', fede), 'true');
 
   -- ── Nobody but the server ──
   FOR v IN SELECT * FROM (VALUES ('A1 an admin of the business', ana, 'authenticated'), ('A2 the driver', fede, 'authenticated'), ('A3 the publishable key', NULL, 'anon')) x(who, uid, role) LOOP

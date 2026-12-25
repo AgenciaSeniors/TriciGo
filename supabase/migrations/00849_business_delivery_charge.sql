@@ -22,9 +22,12 @@
 --   3. Two functions of today leave these shipments alone: the charge of 00447, and the extra 5 % for a
 --      delivery (00419), because the pilot was agreed at 85 % for the driver and 15 % for TriciGo.
 --
---   Lock order: the ride, its hold, and every account by ascending id in one statement, without waiting. When a
---   ride ends its transaction may already have accounts in hand (a referral, a bonus), and waiting for
---   another one with those is how the nightly revaluation gets into a deadlock. The job comes minutes later.
+--   4. A driver cannot delete the account while one of those deliveries has not been paid.
+--
+--   Lock order: the ride, its hold, and every account by ascending id in one statement, none of them waited for:
+--   the end of a ride may have paid a referral or a bonus before, and the job has the accounts of the shipments
+--   before. Waiting for another one with those in hand is how the nightly revaluation gets into a deadlock. For
+--   anything else (the key of a person who is deleting the account) it waits half a second at most.
 --
 -- Needs 00848. Rehearsal: supabase/tests/00849/run.sh.
 -- ============================================================
@@ -64,6 +67,7 @@ CREATE OR REPLACE FUNCTION public._business_settle(p_ride_id uuid)
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
+ SET lock_timeout TO '500ms'
 AS $function$
 DECLARE
   c_platform  CONSTANT uuid := '00000000-0000-0000-0000-000000000001';
@@ -80,15 +84,15 @@ DECLARE
   v_unbacked  integer;
   v_tx        uuid;
 BEGIN
-  SELECT * INTO v_ride FROM public.rides r WHERE r.id = p_ride_id FOR NO KEY UPDATE;
-  SELECT * INTO v_hold FROM public.business_holds h WHERE h.ride_id = p_ride_id FOR UPDATE;
+  SELECT * INTO v_ride FROM public.rides r WHERE r.id = p_ride_id FOR NO KEY UPDATE NOWAIT;
+  SELECT * INTO v_hold FROM public.business_holds h WHERE h.ride_id = p_ride_id FOR UPDATE NOWAIT;
   IF v_hold.ride_id IS NULL THEN
     RETURN 'no_hold';
   ELSIF v_hold.status = 'captured' THEN
     RETURN 'already_settled';
   ELSIF v_hold.status <> 'active' THEN
     RETURN 'already_' || v_hold.status;
-  ELSIF v_ride.status NOT IN ('completed', 'disputed') OR v_ride.completed_at IS NULL THEN  -- a dispute comes after the end
+  ELSIF v_ride.status <> 'completed' AND (v_ride.status <> 'disputed' OR v_ride.completed_at IS NULL) THEN  -- a dispute may be from before the end
     RETURN 'not_completed';
   END IF;
 
@@ -150,10 +154,15 @@ CREATE OR REPLACE FUNCTION public.tg_rides_business_settle()
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
+DECLARE
+  v_answer text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = NEW.id AND h.status = 'active') THEN
+  IF EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = NEW.id) THEN
     BEGIN
-      PERFORM public._business_settle(NEW.id);
+      v_answer := public._business_settle(NEW.id);
+      IF v_answer NOT IN ('settled', 'already_settled') THEN  -- its reserve was given back: the driver is unpaid
+        PERFORM public.log_rpc_attempt('business_settle', auth.uid(), NEW.id, 'failed', jsonb_build_object('error', v_answer));
+      END IF;
     EXCEPTION WHEN OTHERS THEN
       -- The parcel was delivered: that stands. The job tries again in a few minutes.
       PERFORM public.log_rpc_attempt('business_settle', auth.uid(), NEW.id, 'failed',
@@ -180,12 +189,11 @@ AS $function$
 DECLARE
   v_ride    uuid;
   v_settled integer := 0;
-  v_failed  integer := 0;
-  v_error   text;
+  v_errors  text[] := '{}';
 BEGIN
   FOR v_ride IN
     SELECT h.ride_id FROM public.business_holds h JOIN public.rides r ON r.id = h.ride_id
-     WHERE h.status = 'active' AND r.status IN ('completed', 'disputed') AND r.completed_at IS NOT NULL
+     WHERE h.status = 'active' AND (r.status = 'completed' OR (r.status = 'disputed' AND r.completed_at IS NOT NULL))
      ORDER BY r.completed_at, h.ride_id
   LOOP
     BEGIN
@@ -193,14 +201,13 @@ BEGIN
         v_settled := v_settled + 1;
       END IF;
     EXCEPTION WHEN OTHERS THEN
-      v_failed := v_failed + 1;
-      v_error := format('ride %s: %s %s', v_ride, SQLSTATE, SQLERRM);
+      v_errors := v_errors || format('ride %s: %s %s', v_ride, SQLSTATE, left(SQLERRM, 200));
       PERFORM public.log_rpc_attempt('business_settle', NULL, v_ride, 'failed',
         jsonb_build_object('sqlstate', SQLSTATE, 'error', left(SQLERRM, 300), 'retry', true));
     END;
   END LOOP;
-  IF v_failed > 0 AND v_settled = 0 THEN
-    RAISE EXCEPTION 'settle_business_shipments: % shipment(s) could not be settled; last: %', v_failed, v_error;
+  IF v_settled = 0 AND v_errors <> '{}' THEN  -- this undoes the rows of the log, so it says which ones
+    RAISE EXCEPTION 'settle_business_shipments: % shipment(s) could not be settled: %', cardinality(v_errors), array_to_string(v_errors[1:5], '; ');
   END IF;
   RETURN v_settled;
 END;
@@ -210,33 +217,40 @@ $function$;
 SELECT cron.unschedule('settle-business-shipments') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'settle-business-shipments');
 SELECT cron.schedule('settle-business-shipments', '2-59/5 * * * *', 'SELECT public.settle_business_shipments();');
 
--- 4. What pays or charges today for a delivery, and must not for these. -----------------------
+-- 4. What pays or charges today for a delivery, and must not for these; and the account of who is owed one. ----
 DO $patch$
 DECLARE
-  c_skip CONSTANT text := '  IF EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = NEW.id) THEN RETURN NEW; END IF;  -- 00849' || chr(10);
+  c_skip CONSTANT text := '  IF EXISTS (SELECT 1 FROM public.business_holds h WHERE h.ride_id = NEW.id) THEN RETURN NEW; END IF;  -- 00849';
+  c_owed CONSTANT text := '     -- 00849: a delivery of a business that is still to be paid.
+     OR EXISTS (SELECT 1 FROM public.business_holds h JOIN public.rides r ON r.id = h.ride_id
+                  JOIN public.driver_profiles dp ON dp.id = r.driver_id
+                 WHERE h.status = ''active'' AND dp.user_id = p_user_id)';
   v_fn   regprocedure;
   v_old  text;
   v_new  text;
   v_at   text;
+  v_add  text;
   v_md5  text;
   v_def  text;
 BEGIN
-  FOR v_fn, v_old, v_new, v_at IN VALUES
+  FOR v_fn, v_old, v_new, v_at, v_add IN VALUES
     -- The charge to the creator's wallet (00447).
     ('public.handle_corporate_ride_completion()'::regprocedure, 'c1cbad89d4fdb57bfde52269d1670580', '2f1333559c752757ab2aecb2d9f827b1',
-     '  IF NEW.status <> ''completed'' OR OLD.status = ''completed'' THEN RETURN NEW; END IF;'),
+     '  IF NEW.status <> ''completed'' OR OLD.status = ''completed'' THEN RETURN NEW; END IF;' || chr(10), c_skip || chr(10)),
     -- The extra 5 % of a delivery (00419).
     ('public.apply_cargo_completion_bonus()'::regprocedure, '991f6bcc78d8d93849792c5d2134cde6', '3c8bded6de02111e5b5e069379a0c8f4',
-     '  IF NEW.driver_id IS NULL OR NEW.final_fare_cup IS NULL THEN RETURN NEW; END IF;')
+     '  IF NEW.driver_id IS NULL OR NEW.final_fare_cup IS NULL THEN RETURN NEW; END IF;' || chr(10), c_skip || chr(10)),
+    -- Who deletes an account (00657, 00845).
+    ('public.prepare_account_deletion(uuid)'::regprocedure, '155753c7de8682f6f050622f6b1d9c5b', 'b906b710e893123f225669073032f3e3',
+     '                AND pi.created_at > now() - interval ''2 hours'')', chr(10) || replace(c_owed, chr(13), ''))
   LOOP
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_fn;
     IF v_md5 = v_old THEN
       v_def := pg_get_functiondef(v_fn);
-      v_at := v_at || chr(10);
       IF (length(v_def) - length(replace(v_def, v_at, ''))) / length(v_at) <> 1 THEN
         RAISE EXCEPTION '00849: the patched segment is not exactly once in %', v_fn;
       END IF;
-      EXECUTE replace(v_def, v_at, v_at || c_skip);
+      EXECUTE replace(v_def, v_at, v_at || v_add);
     ELSIF v_md5 <> v_new THEN
       RAISE EXCEPTION '00849: % has an unknown body (md5 %): re-read it from prod and redo the patch', v_fn, v_md5;
     END IF;

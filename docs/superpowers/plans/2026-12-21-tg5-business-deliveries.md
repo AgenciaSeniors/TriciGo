@@ -67,7 +67,8 @@ requests of one person line up) and the pickup with `FOR SHARE`, and never locks
 A transaction that already holds an account does not wait for another one: it takes
 it at once or leaves the work to the cron job. One statement can cancel shipments of
 several shops, and waiting there is what a deadlock with the nightly job needs.
-The settlement never waits: what ends a ride may have paid a referral or a bonus before.
+The settlement waits for no ride, hold or account: what ends a ride may have paid a
+referral or a bonus before, and the job has the accounts of the shipments before.
 
 **Dispatch comes after the money, and the money after the dispatch of others.** The
 booking (S7) opens the hold **before** it inserts `delivery_details`: that insert
@@ -350,7 +351,7 @@ After S1 these go in parallel: S2 with S3, S4, and S11. After S4, S5 with S6.
 
 Order in production: 00722 and 00780 have to be applied before these; then 00840,
 00845, 00846 and 00847, each in its own transaction (00847 uses a value of an enum
-that 00845 adds), and after them and 00843, 00848.
+that 00845 adds), and after them and 00843, 00848 and then 00849.
 
 **No business enters the pilot before S8 is applied, nor before S14.** With S7 and
 without S8, a delivered shipment would be charged by the old path (00447) to the wallet
@@ -366,7 +367,10 @@ What the reviews of S4, S5 and S6 left for later:
 - **What is missing after a shipment** (S14). `business_extras` has a row for each one:
   the approval by an admin of the business, its charge with a key of its own, and the
   limit of D3, which should stop new bookings and never the driver's payment. The limit
-  and who may raise it are Eduardo's to say.
+  and who may raise it are Eduardo's to say. Until an extra is approved,
+  `get_platform_earnings`, the panel's `commission_today` and `_team_digest_totals` count
+  it as earned, because they add up the final snapshot: whoever adds the approval takes
+  the pending ones out of those three.
 - **The 5% bonus of a delivery** (Eduardo). Today TriciGo adds 5% to the driver of any
   delivery that ends with its code and its photo. S8 leaves it out of the pilot, where
   85% and 15% were agreed. If it has to be paid, it goes inside the settlement, because

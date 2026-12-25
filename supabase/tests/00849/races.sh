@@ -10,7 +10,7 @@ end_="UPDATE public.rides SET status = 'completed', completed_at = now() WHERE i
 job="SELECT public.settle_business_shipments()"
 
 again
-from=$(date +%s%N); two "SELECT public.revalue_anchored_wallets()" "$end_"; 
+two "SELECT public.revalue_anchored_wallets()" "$end_"
 is "the ride ends during the nightly job: it does not wait, and the charge is for later" "$(cat "$TMP/two") $(now_) $(db -c "SELECT metadata->>'sqlstate' FROM public.rpc_attempt_log")" "ended 120/12.00/80 0/0.00 0 active 55P03"
 is "and the job charges it" "$(db -c "$job") $(now_)" "1 120/12.00/0 68/6.80 12 captured"
 
@@ -30,3 +30,18 @@ again; db -c "SELECT rehearsal.parcel(120, 50, 50, 0, 2)" >/dev/null
 two "$end_" "${end_/0001\'/0002\'}"
 is "two shipments of one business end at once: the second does not wait" "$(cat "$TMP/two") $(now_)" "ended 70/7.00/50 68/6.80 12 captured/active"
 is "and nothing is lost" "$(db -c "$job") $(now_)" "1 70/7.00/0 110/11.00 20 captured/captured"
+
+# Two deliveries of one driver wait for the job. A tip locks the ride first and the driver's wallet after; the job
+# already has that wallet, from the delivery before.
+again; db -c "SELECT rehearsal.parcel(120, 50, 50, 0, 2)" -c "SELECT set_config('rehearsal.ledger_down', '1', false)" -c "UPDATE public.rides SET status = 'completed', completed_at = now()" \
+  -c "SELECT public.ensure_wallet_account('f0000000-0000-4000-8000-000000000006', 'tricicoin')" >/dev/null
+s_ -c BEGIN -c "SELECT 1 FROM public.rides WHERE id = '99999999-0000-4000-8000-000000000002' FOR UPDATE" -c "SELECT pg_sleep(0.6)" \
+  -c "SELECT 1 FROM public.wallet_accounts WHERE user_id = 'f0000000-0000-4000-8000-000000000006' AND account_type = 'tricicoin' FOR UPDATE" -c COMMIT > "$TMP/one" & sleep 0.2
+s_ -c "$job" > "$TMP/two"; wait
+is "the job leaves a ride somebody else has, and does not keep the wallets while it waits" "$(grep -c ERROR "$TMP/one") $(cat "$TMP/two") $(now_) $(db -c "SELECT metadata->>'sqlstate' FROM public.rpc_attempt_log WHERE metadata ? 'retry'")" "0 1 70/7.00/50 68/6.80 12 captured/active 55P03"
+is "and charges it the next time" "$(db -c "$job") $(now_)" "1 70/7.00/0 110/11.00 20 captured/captured"
+
+again; from=$(date +%s%3N)
+s_ -c BEGIN -c "SELECT 1 FROM public.users WHERE id = 'c0000000-0000-4000-8000-000000000003' FOR UPDATE" -c "SELECT pg_sleep(1.6)" -c COMMIT > "$TMP/one" & sleep 0.2
+s_ -c "$end_" > "$TMP/two"; took=$(( $(date +%s%3N) - from )); wait
+is "who asked for it is deleting the account: the driver waits half a second at most" "$(cat "$TMP/two") $([ "$took" -lt 1200 ] && echo soon || echo "$took ms") $(now_)" "ended soon 120/12.00/80 0/0.00 0 active"
