@@ -10,16 +10,32 @@ const DEADLINE_MS = { session: 9000, anon: 6000 };
 /** The session is in memory. When it has to be renewed first, the search does not wait for it. */
 const TOKEN_WAIT_MS = 300;
 
-type ReadToken = () => Promise<string | null | undefined>;
-let readToken: ReadToken | null = null;
+/**
+ * What the search takes from the app's Supabase client. The three go together: the token of a person is
+ * sent only to the address of the client that gave it.
+ */
+export interface SearchClient {
+  url: string;
+  key: string;
+  readToken: () => Promise<string | null | undefined>;
+}
+let registered: SearchClient | null = null;
 
-/** Where the token of the person comes from. @tricigo/api registers it: this package has no client. */
-export function setSearchSession(read: ReadToken | null): void {
-  readToken = read;
+/** @tricigo/api registers its client: this package has none. Without one the search asks as a guest. */
+export function setSearchClient(client: SearchClient | null): void {
+  registered = client;
 }
 
-async function sessionToken(): Promise<string | null> {
-  if (!readToken) return null;
+/** The project of the variables, for a guest. Each name is written whole: the bundlers replace only that. */
+function guest(): SearchClient {
+  return {
+    url: (typeof process !== 'undefined' && (process.env?.NEXT_PUBLIC_SUPABASE_URL ?? process.env?.EXPO_PUBLIC_SUPABASE_URL)) || '',
+    key: (typeof process !== 'undefined' && (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY)) || '',
+    readToken: async () => null,
+  };
+}
+
+async function sessionToken(readToken: SearchClient['readToken']): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), TOKEN_WAIT_MS); });
@@ -41,11 +57,11 @@ export async function askSearchRpc(
   args: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>[] | null> {
-  const url = (typeof process !== 'undefined' && (process.env?.NEXT_PUBLIC_SUPABASE_URL ?? process.env?.EXPO_PUBLIC_SUPABASE_URL)) || '';
-  const key = (typeof process !== 'undefined' && (process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY)) || '';
+  // One client from here to the end, also if the app registers another one meanwhile.
+  const { url, key, readToken } = registered ?? guest();
   if (!url || !key || signal?.aborted) return null;
 
-  const token = await sessionToken();
+  const token = await sessionToken(readToken);
   if (signal?.aborted) return null;
   const controller = new AbortController();
   const stop = () => controller.abort();

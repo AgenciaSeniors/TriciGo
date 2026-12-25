@@ -9,10 +9,10 @@
 // client kept in localStorage is deleted, so its refresh token cannot be replayed.
 // ============================================================
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { PENDING_LOGIN_STORAGE_KEY } from '@tricigo/utils/authCallback';
-import { askSearchRpc } from '@tricigo/utils/searchRpc';
+import { askSearchRpc, setSearchClient } from '@tricigo/utils/searchRpc';
 import { AUTH_STORAGE_KEY, getSupabaseClient, setSupabaseClient } from '../client';
 
 type AuthListener = (event: string, session: { access_token: string } | null) => void;
@@ -145,14 +145,50 @@ describe('setSupabaseClient', () => {
     expect(getSupabaseClient()).toBe(client);
   });
 
-  it('lets the search box ask as the person of the session, and as nobody without one (P33)', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.test');
-    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'public-key');
-    const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('[]'));
-    for (const token of ['tok-1', null]) {
-      setSupabaseClient(fakeClient(token).client as unknown as SupabaseClient);
-      await askSearchRpc('search_pois_smart', { query: 'coppelia' });
-    }
-    expect(asked.mock.calls.map(([, init]) => (init!.headers as Record<string, string>).Authorization)).toEqual(['Bearer tok-1', 'Bearer public-key']);
+});
+
+// The search box asks the database without the client (P33). Its token goes only to the address of that client.
+describe('what the search box asks with', () => {
+  const asked = async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('[]'));
+    await askSearchRpc('search_pois_smart', { query: 'coppelia' });
+    const searches = fetchMock.mock.calls.filter(([url]) => String(url).includes('/rpc/'));
+    return searches.map(([url, init]) => {
+      const headers = init!.headers as Record<string, string>;
+      return [String(url).replace(/\/rest\/v1\/rpc\/search_pois_smart$/, ''), headers.apikey, headers.Authorization];
+    });
+  };
+  const session = (token: string) => ({ data: { session: { access_token: token } }, error: null }) as never;
+
+  // The client reads EXPO_PUBLIC_* first. The search read NEXT_PUBLIC_* first, and took the token there.
+  beforeEach(() => {
+    vi.stubEnv('EXPO_PUBLIC_SUPABASE_URL', 'https://expo.test');
+    vi.stubEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY', 'expo-key');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://next.test');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'next-key');
+  });
+  afterEach(() => setSearchClient(null));
+
+  it('the address, the key and the person of the client this package makes', async () => {
+    vi.spyOn(getSupabaseClient().auth, 'getSession').mockResolvedValue(session('tok-1'));
+    expect(await asked()).toEqual([['https://expo.test', 'expo-key', 'Bearer tok-1']]);
+  });
+
+  it('the ones of a client the app hands over, whatever the variables say', async () => {
+    const client = createClient('https://panel.test/', 'panel-key', { auth: { persistSession: false } });
+    vi.spyOn(client.auth, 'getSession').mockResolvedValue(session('tok-2'));
+    setSupabaseClient(client);
+    expect(await asked()).toEqual([['https://panel.test', 'panel-key', 'Bearer tok-2']]);
+  });
+
+  it('its key as the bearer when nobody is signed in', async () => {
+    setSupabaseClient(createClient('https://panel.test', 'panel-key', { auth: { persistSession: false } }));
+    expect(await asked()).toEqual([['https://panel.test', 'panel-key', 'Bearer panel-key']]);
+  });
+
+  it('no token when the client does not say its address, not even the one of the client before', async () => {
+    vi.spyOn(getSupabaseClient().auth, 'getSession').mockResolvedValue(session('tok-1'));
+    setSupabaseClient(fakeClient('tok-3').client as unknown as SupabaseClient);
+    expect((await asked()).map(([, , bearer]) => bearer)).toEqual(['Bearer next-key']);
   });
 });
