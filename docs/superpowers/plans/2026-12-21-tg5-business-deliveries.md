@@ -67,6 +67,7 @@ requests of one person line up) and the pickup with `FOR SHARE`, and never locks
 A transaction that already holds an account does not wait for another one: it takes
 it at once or leaves the work to the cron job. One statement can cancel shipments of
 several shops, and waiting there is what a deadlock with the nightly job needs.
+The settlement never waits: what ends a ride may have paid a referral or a bonus before.
 
 **Dispatch comes after the money, and the money after the dispatch of others.** The
 booking (S7) opens the hold **before** it inserts `delivery_details`: that insert
@@ -335,7 +336,7 @@ One day of review each. S13 has a server half and an app half.
 | S5 | 445 | Quote issued by the server | 00846 and an Edge Function | S4 |
 | S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
 | S7 | 445 | Booking in one transaction with its own key, 15% stored | 00848 | S3, S5, S6 |
-| S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
+| S8 | 447 | Settlement, failed settlements, what was missing | 00849 | S7 |
 | S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
 | S10 | 446 | `/negocios`: quote, confirm, recover | No | S7 |
 | S11 | 446 | Recipient's message, page and token | Yes | S1 |
@@ -351,9 +352,10 @@ Order in production: 00722 and 00780 have to be applied before these; then 00840
 00845, 00846 and 00847, each in its own transaction (00847 uses a value of an enum
 that 00845 adds), and after them and 00843, 00848.
 
-**No business enters the pilot before S8 is applied.** With S7 and without S8, a
-delivered shipment would be charged by the old path (00447) to the wallet of the
-creator, and its hold would stay.
+**No business enters the pilot before S8 is applied, nor before S14.** With S7 and
+without S8, a delivered shipment would be charged by the old path (00447) to the wallet
+of the creator, and its hold would stay. Without S14, what a driver's wait costs over the
+reserve is paid by TriciGo and nobody can approve it or stop it from adding up.
 
 What the reviews of S4, S5 and S6 left for later:
 
@@ -361,6 +363,16 @@ What the reviews of S4, S5 and S6 left for later:
   credit with a wrong amount, or what is left when a business leaves, has no function
   that takes it back: `admin_adjust_wallet` finds wallets by person. A reversal tied to
   the credit, for platform admins, with a receipt.
+- **What is missing after a shipment** (S14). `business_extras` has a row for each one:
+  the approval by an admin of the business, its charge with a key of its own, and the
+  limit of D3, which should stop new bookings and never the driver's payment. The limit
+  and who may raise it are Eduardo's to say.
+- **The 5% bonus of a delivery** (Eduardo). Today TriciGo adds 5% to the driver of any
+  delivery that ends with its code and its photo. S8 leaves it out of the pilot, where
+  85% and 15% were agreed. If it has to be paid, it goes inside the settlement, because
+  its accounts have to be locked with the others.
+- **Disputes and corrections** (S14). `process_dispute_refund` still pays the wallet of
+  the employee.
 - **Reports** (S16). `team_daily_metrics` counts as recharged only card payments, so a
   credit by staff does not appear in the daily figure.
 - **A hold of a shipment canceled after pickup** (S13). It stays, on purpose, and until
