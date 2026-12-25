@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
   title: string;
@@ -40,13 +40,13 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
 }
 
 /**
- * A disabled button uses opaque greys (TG-100). The label passes 4.5:1
- * on the grey fill and, for outline and ghost, on the app surfaces. Applied as
- * inline style so it wins over the variant classes and a caller's className.
+ * A disabled button uses opaque quiet colors (TG-100): greys in light, the brand's navy in dark
+ * (TG-101). The label passes 4.5:1 on the fill and, for outline and ghost, on the app surfaces.
+ * Applied as inline style so it wins over the variant classes and a caller's className.
  */
 export const buttonDisabledColors = {
   light: { fill: colors.neutral[200], border: colors.neutral[300], label: colors.neutral[600] },
-  dark: { fill: colors.neutral[800], border: colors.neutral[700], label: colors.neutral[400] },
+  dark: { fill: cubanDark.border, border: cubanDark.accent.duskDeep, label: colors.neutral[400] },
 } as const;
 
 const variantStyles = {
@@ -110,7 +110,7 @@ export function Button({
   const s = sizeStyles[size];
   const isDisabled = !!disabled || loading;
   // Loading keeps the variant's colours and shows the spinner: it is busy, not
-  // missing anything. Only a plain disabled button turns grey.
+  // missing anything. Only a plain disabled button changes its colors.
   const looksDisabled = !!disabled && !loading;
   const isDark = forceDark || (!forceLight && colorScheme === 'dark');
   const dc = buttonDisabledColors[isDark ? 'dark' : 'light'];
