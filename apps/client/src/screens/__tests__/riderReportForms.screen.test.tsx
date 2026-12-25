@@ -35,6 +35,8 @@ const lost = {
   payload: { reporter_id: rider.id, driver_id: driverId, category: 'keys', photo_urls: [] },
 };
 const label = (key: string) => tr(key, { ns: 'rider' });
+// The button of a photo says which one it removes: "Eliminar: Foto de evidencia 1".
+const REMOVE = new RegExp(`^${tr('delete')}: `);
 let backend: FakeSupabase;
 
 beforeEach(() => {
@@ -148,7 +150,7 @@ for (const language of ['es', 'en', 'pt']) {
         canceled: false, assets: [{ uri: 'file:///synthetic.jpg', width: 20, height: 20 }],
       });
       await press(getButton(text('add_photo')));
-      const photos = () => queryAllButtons(String(i18n.t('delete', { ns: 'common' })));
+      const photos = () => queryAllButtons(new RegExp(`^${String(i18n.t('delete', { ns: 'common' }))}: `));
       await waitFor(() => expect(photos()).toHaveLength(1));
       await press(getButton(text('submit')));
       const body = vi.mocked(Alert.alert).mock.calls.at(-1)?.[1];
@@ -196,7 +198,7 @@ it('TG184 retries with the new evidence once after a genuine transfer failure', 
       canceled: false, assets: [{ uri: 'file:///' + name + '.jpg', width: 20, height: 20 }],
     });
     await press(getButton(label('dispute.add_photo')));
-    await waitFor(() => expect(queryAllButtons(tr('delete'))).toHaveLength(1));
+    await waitFor(() => expect(queryAllButtons(REMOVE)).toHaveLength(1));
   };
   try {
     backend.onPath(dispute.path, () => json({ id: 'report-1' }, { status: 201 }));
@@ -209,7 +211,7 @@ it('TG184 retries with the new evidence once after a genuine transfer failure', 
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
     expect(submissions(dispute.path)).toHaveLength(0);
     expect(field.value).toBe(dispute.draft);
-    await press(getButton(tr('delete')));
+    await press(getButton(REMOVE));
     await addPhoto('after');
     upload.mockResolvedValue(['https://example.invalid/after.jpg']);
     const button = getButton(send);

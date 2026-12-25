@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
 import { colors } from '@tricigo/theme';
@@ -57,6 +58,8 @@ export default function GiftScreen() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The gift went through: the mark shows for a moment and the screen closes (TG-457). */
+  const [sent, setSent] = useState(false);
 
   // Nothing to give only when the balance was read (TG-111): unknown is not 0.
   const canGive = balance !== null && balance > 0;
@@ -136,8 +139,23 @@ export default function GiftScreen() {
     idempotencyKeyRef.current = null;
   }, [recipient?.id, amount, note]);
 
+  const navigation = useNavigation();
+  const leaveAfterGift = () => {
+    // The person went somewhere else meanwhile (a push opened another screen):
+    // going back now would close that one. The form is left clean instead.
+    if (!navigation.isFocused()) {
+      setSent(false);
+      setAmount('');
+      setNote('');
+      return;
+    }
+    // Opened from a gift QR with the app closed, there is nothing to go back to.
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/wallet');
+  };
+
   const handleSend = async () => {
-    if (!userId || !recipient || !canSend) return;
+    if (!userId || !recipient || !canSend || sent) return;
     if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newGiftIdempotencyKey();
     setSubmitting(true);
     try {
@@ -162,7 +180,7 @@ export default function GiftScreen() {
           name: recipient.full_name,
         }),
       });
-      router.back();
+      setSent(true);
     } catch (err) {
       Toast.show({ type: 'error', text1: getErrorMessage(err) });
     } finally {
@@ -200,6 +218,7 @@ export default function GiftScreen() {
   };
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
@@ -396,5 +415,7 @@ export default function GiftScreen() {
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />
       </View>
     </Screen>
+      {sent ? <SuccessOverlay title={t('gift.success_title', { defaultValue: '¡Regalo enviado!' })} onDone={leaveAfterGift} /> : null}
+    </View>
   );
 }

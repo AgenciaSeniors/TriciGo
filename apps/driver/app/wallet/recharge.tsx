@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -372,19 +373,7 @@ export default function RechargeScreen() {
               marginTop: 24,
             }}
           >
-            <View
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 32,
-                backgroundColor: 'rgba(22,163,74,0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 16,
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={40} color="#16A34A" />
-            </View>
+            <SuccessMark style={{ marginBottom: 16 }} />
             <Text variant="h3" color="inverse" style={{ marginBottom: 8 }}>
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>

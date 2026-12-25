@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useCallback, useState, createContext, useContext } from 'react';
 import { View, Animated, Pressable } from 'react-native';
+import { Motion } from './motion';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,8 +31,8 @@ export function Toast({ message, variant = 'info', duration = 4000, onDismiss, v
   useEffect(() => {
     if (visible) {
       Animated.parallel([
-        Animated.spring(translateY, { toValue: 0, damping: 20, stiffness: 200, mass: 1, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
+        Motion.spring(translateY, { toValue: 0, damping: 20, stiffness: 200, mass: 1, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
       ]).start();
 
       if (duration > 0) {
@@ -40,8 +41,8 @@ export function Toast({ message, variant = 'info', duration = 4000, onDismiss, v
       }
     } else {
       Animated.parallel([
-        Animated.timing(translateY, { toValue: -100, duration: 200, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0, duration: 150, useNativeDriver: true }),
+        Motion.timing(translateY, { toValue: -100, duration: 200, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: 0, duration: 150, useNativeDriver: true }),
       ]).start();
     }
   }, [visible, duration, onDismiss, translateY, opacity]);

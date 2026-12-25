@@ -9,6 +9,9 @@ const QUEUE_KEY = '@tricigo/offline-queue';
 export function createDriverQueueStorage(storage = AsyncStorage) {
   let writes: Promise<unknown> = Promise.resolve();
   let held: QueuedMutation[] = [];
+  // The list is there and is not a list. Nothing in it can be told apart, and trips do not close
+  // meanwhile: the next piece of work that is stored takes its place, as it always did.
+  let unreadable = false;
   setDriverQueueReady(false, false);
   const ordered = <T,>(run: () => Promise<T>): Promise<T> => {
     const result = writes.then(run);
@@ -58,28 +61,50 @@ export function createDriverQueueStorage(storage = AsyncStorage) {
     if (remaining.length !== persisted.length) await storage.setItem(QUEUE_KEY, JSON.stringify(remaining));
     held = held.filter((m) => !belongs(m));
   }));
+  const read = (raw: string | null): QueuedMutation[] => {
+    let list: unknown;
+    try { list = raw ? JSON.parse(raw) : []; } catch { /* below */ }
+    unreadable = !Array.isArray(list);
+    if (unreadable) throw new Error('Invalid offline queue');
+    return (list as unknown[]).filter((m): m is QueuedMutation => typeof m === 'object' && m !== null);
+  };
+  /** Convert what the list has and leave in it only what could not be. Returns the rest. */
+  const quarantine = async () => {
+    const raw = await storage.getItem(QUEUE_KEY);
+    const entries = read(raw);
+    const replay = split(entries);
+    await convert();
+    // Source entries remain on disk until their checks have been durably saved.
+    const sources = new Set(held.map((m) => m.id));
+    await store(raw, entries.filter((m) => m.action !== 'ride.complete' || sources.has(m.id)));
+    return replay;
+  };
+  /** The list again without what left it. Not written when nothing did: a full phone can still be read. */
+  const store = async (raw: string | null, entries: unknown[]) => {
+    const next = JSON.stringify(entries);
+    if (next !== (raw ?? '[]')) await storage.setItem(QUEUE_KEY, next);
+  };
+  // The shared queue keeps each piece of work at its own key, which goes straight through. The list
+  // is what earlier versions left: it is read once, moved out, and then removed.
   return {
+    getAllKeys: () => storage.getAllKeys(),
+    setItem: async (key: string, value: string): Promise<void> => {
+      await storage.setItem(key, value);
+      if (!key.startsWith(`${QUEUE_KEY}:`) || !(unreadable || held.length)) return;
+      // Every save tries again what the start could not do. Nobody waits for it.
+      void ordered(async () => {
+        if (unreadable) await storage.removeItem(QUEUE_KEY);
+        if (unreadable || held.length) await quarantine();
+      }).catch(() => {});
+    },
     getItem: (key: string): Promise<string | null> => key !== QUEUE_KEY ? storage.getItem(key) : ordered(async () => {
       try {
-        const raw = await storage.getItem(key);
-        const entries: unknown = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(entries)) throw new Error('Invalid offline queue');
-        const replay = split(entries);
-        await convert();
-        // Source entries remain on disk until their checks have been durably saved.
-        await storage.setItem(key, JSON.stringify([...replay, ...held]));
-        return JSON.stringify(replay);
+        return JSON.stringify(await quarantine());
       } catch (error) { setDriverQueueReady(false); throw error; }
     }),
-    setItem: (key: string, value: string): Promise<void> => key !== QUEUE_KEY ? storage.setItem(key, value) : ordered(async () => {
-      const replay = split(JSON.parse(value) as QueuedMutation[]);
-      await convert();
-      // Every save, including an unrelated handler's, carries any unconverted source forward.
-      await storage.setItem(key, JSON.stringify([...replay, ...held]));
-    }),
     removeItem: (key: string): Promise<void> => key !== QUEUE_KEY ? storage.removeItem(key) : ordered(async () => {
-      await convert();
-      if (held.length) await storage.setItem(key, JSON.stringify(held));
+      // What could not be converted stays in the list for the next start.
+      if (held.length) await store(await storage.getItem(key), held);
       else await storage.removeItem(key);
     }),
   };

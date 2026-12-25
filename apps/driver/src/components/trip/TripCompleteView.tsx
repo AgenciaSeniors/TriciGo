@@ -27,15 +27,17 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
-  driverFare, driverFareRows, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic, TRICICOIN_NAME,
+  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { useDriverFareMoney } from '@tricigo/api/hooks/useDriverFareMoney';
+import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
+import { TripOffShift } from './TripOffShift';
 import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
 import { isPaidTrip } from '@/utils/tripHistoryStatus';
@@ -162,22 +164,24 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
     }
   }
 
+  // Rated without a connection: there is nothing left to fill in (TG-334).
+  const rated = useKeptReview(activeTrip?.id, driverProfile?.user_id);
   if (!activeTrip) return null;
 
   const ratingShown = !showExcessSheet && showRating && !!rideWithRider && !!driverProfile?.user_id;
   /** The excess-distance reason or the rider's rating is still on screen, with its own button. */
-  const awaitingInput = showExcessSheet || ratingShown;
+  const awaitingInput = showExcessSheet || (ratingShown && !rated);
 
   const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
   // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
   // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
   // RideCompleteView (showTrc = payment_method === 'tricicoin').
   const isTrc = activeTrip.payment_method === 'tricicoin';
-  const fmtMoney = (cup: number) => (isTrc ? formatTRC(cup) : formatCUP(cup));
+  const fmtMoney = (cup: number) => driverRideAmount(activeTrip, cup);
   // TG-36: the lines of the trip's detail, the PDF and the e-mail. The commission and the subsidy
   // are the ones the server recorded; until they are read, neither they nor what stays is worked
   // out here: the general rate gave a wrong commission on a company ride.
-  const unit = isTrc ? TRICICOIN_NAME : undefined;
+  const unit = driverRideUnit(activeTrip);
   const income = driverFare(
     { ...activeTrip, final_fare_cup: fare },
     money ?? { commissionCup: null, commissionRate: null, subsidyCup: null },
@@ -278,6 +282,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
       topInset={sheetTopInset}
     >
       {sheetMeasure?.(sheetTopInset)}
+      <TripOffShift />
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (
@@ -359,7 +364,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               key={row.word}
               label={t(`trip.${row.word}`, row.vars)}
               // The commission in TriciCoin too: that is the balance it comes off (1 TriciCoin = 1 CUP).
-              amount={row.word.startsWith('platform_commission') && !isTrc
+              amount={row.word.startsWith('platform_commission') && unit === 'CUP'
                 ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
                 : row.amount}
             />

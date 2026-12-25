@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { View, Pressable, Animated, Platform, Image, ActivityIndicator, Alert } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,6 +53,8 @@ interface ConfirmLocationScreenProps {
   seeded?: boolean;
   /** The other end of the trip, drawn static for orientation while picking. */
   counterpart?: { location: GeoPoint; mode: 'pickup' | 'dropoff' } | null;
+  /** The space of the clock, when something above the picker already takes it. */
+  topInset?: number;
   onConfirm: (address: string, location: GeoPoint) => void;
   onClose: () => void;
 }
@@ -81,6 +84,7 @@ export function ConfirmLocationScreen({
   confirmHint,
   seeded,
   counterpart,
+  topInset,
   onConfirm,
   onClose,
 }: ConfirmLocationScreenProps) {
@@ -90,6 +94,7 @@ export function ConfirmLocationScreen({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
+  const clock = topInset ?? insets.top;
   // The picker is drawn in place of the screen that opened it, so Android back
   // would skip it: it does what its arrow does instead.
   useAndroidBack(() => {
@@ -123,17 +128,18 @@ export function ConfirmLocationScreen({
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!isGeocoding) return;
-    const anim = Animated.loop(
+    if (!isGeocoding || still) return;
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [isGeocoding]);
+  }, [isGeocoding, still, shimmerAnim]);
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -149,7 +155,7 @@ export function ConfirmLocationScreen({
   const setLifted = useCallback((lifted: boolean) => {
     if (liftedRef.current === lifted) return;
     liftedRef.current = lifted;
-    Animated.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
+    Motion.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
   }, [liftAnim]);
   const pinLift = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
   const shadowScale = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] });
@@ -272,11 +278,11 @@ export function ConfirmLocationScreen({
   );
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
-  // !address}`, forcing the user to wait out the reverse-geocode (the
-  // Overpass fallback runs 1-6s ×3 retries) before the screen advanced
-  // — "avanza pero se demora". Confirming only needs the COORDINATE
-  // (centerRef.current, always fresh from the map). We geocode the exact
-  // center here, raced against a 3s cap; reverseGeocode is cached
+  // !address}`, forcing the user to wait out the reverse-geocode (up to
+  // 3 retries) before the screen advanced — "avanza pero se demora".
+  // Confirming only needs the COORDINATE (centerRef.current, always fresh
+  // from the map). We geocode the exact center here, raced against a 3s
+  // cap; reverseGeocode is cached
   // (~55m cells) so when the address bar already resolved this spot it's
   // an instant cache hit. The tap is acknowledged immediately (spinner).
   const handleConfirm = async () => {
@@ -410,7 +416,7 @@ export function ConfirmLocationScreen({
         compassEnabled={true}
         compassFadeWhenNorth={true}
         compassViewPosition={1}
-        compassViewMargins={{ x: 16, y: insets.top + 80 }}
+        compassViewMargins={{ x: 16, y: clock + 80 }}
         scaleBarEnabled={false}
         scrollEnabled={true}
         zoomEnabled={true}
@@ -541,9 +547,10 @@ export function ConfirmLocationScreen({
 
       {/* Top address bar */}
       <View
+        testID="picker-address"
         style={{
           position: 'absolute',
-          top: insets.top + 12,
+          top: clock + 12,
           left: 16,
           right: 16,
           backgroundColor: isDark ? darkColors.card : '#fff',
