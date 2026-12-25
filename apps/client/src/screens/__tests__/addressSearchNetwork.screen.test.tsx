@@ -194,7 +194,7 @@ describe('"Usar mi ubicación" that answers late', () => {
     expect(getByText('Café Uno')).toBeTruthy();
     await press(getButton(rider('ride.clear_search_a11y')));
     await press(myLocation());
-    expect(onSelect.mock.calls).toEqual([['Calle del GPS, La Habana', { latitude: 23.1352, longitude: -82.3597 }]]);
+    expect(onSelect.mock.calls).toEqual([['Calle del GPS, La Habana', { latitude: 23.1352, longitude: -82.3597 }, { fromGps: true }]]);
   });
 
   it('says so when the phone does not give the location', async () => {
