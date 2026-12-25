@@ -1,5 +1,20 @@
 # Public blog readers
 
+Both apps draw the body with `ArticleBody` (`@tricigo/ui/ArticleBody`),
+which reads it with `parseArticleBody` (`@tricigo/utils/articleBody`).
+A body can be plain text, Markdown or HTML, also mixed: titles, bold,
+italic, lists, quotes, links, images and tables become native text.
+What it does not know loses its signs or tags and keeps its words, and
+nothing in a body can run. A link opens only `https://`. A path of the
+site opens on tricigo.com, or inside the rider app when the home
+announcements already open it (`articleLink`). Images load only by
+`https://`. A link with a `%` that cannot be decoded is plain text. A table
+with only a header shows it, and an empty cell keeps its place. Every value has
+the name of its column before it, the first one too. Text after a list inside an
+item is still of that item. The web page shares the rules for titles and lists in plain
+text (`@tricigo/utils/textBlocks`), and shows quotes, italic and images
+only from HTML.
+
 Both mobile profiles open `/profile/blog`. The driver About page also
 links there. The list comes from `blogService.getPublishedPosts` on
 `blog_posts`, filtered by `is_published` and ordered by descending
@@ -9,9 +24,10 @@ links there. The list comes from `blogService.getPublishedPosts` on
   The driver asks for the first twenty. Both support pull to refresh.
 - Selecting a card opens its body in a sheet using the fetched row.
   An app language of `en` selects the English title, excerpt and body.
-  Other locales, including Portuguese, use Spanish. In the driver app a
-  field left blank in that language shows the other one; the rider app
-  leaves it blank. Both columns must be checked when
+  Other locales, including Portuguese, use Spanish. In both apps a title,
+  excerpt or body left blank in that language shows the other one, in the
+  card and in the sheet (TG-409, TG-411); in the rider app, a summary that
+  is blank in both leaves no empty line. Both columns must be checked when
   [publishing](panel-posts.md).
 - The web index at `/blog` searches in Spanish. It keeps the query in
   `q` when paging. A card links to `/blog/[slug]`, where a published

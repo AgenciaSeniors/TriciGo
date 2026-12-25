@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
@@ -17,7 +17,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
@@ -37,15 +37,24 @@ export default function TrustedContactsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showAddSheet, setShowAddSheet] = useState(false);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const loadContacts = useCallback(async () => {
     if (!user) return;
+    const read = ++latestRead.current;
     try {
       const data = await trustedContactService.getContacts(user.id);
+      if (read !== latestRead.current) return;
       setContacts(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'driver/trusted_contacts'));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [user]);
 
@@ -53,17 +62,26 @@ export default function TrustedContactsScreen() {
     loadContacts();
   }, [loadContacts]);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(() => {
+    if (!user) return;
     setRefreshing(true);
-    await loadContacts();
+    void loadContacts();
+  }, [user, loadContacts]);
+
+  // A switch or a delete just changed the list: a read that started before it
+  // holds the old one (TG-390).
+  const retireReads = () => {
+    latestRead.current += 1;
+    setLoading(false);
     setRefreshing(false);
-  }, [loadContacts]);
+  };
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
+      retireReads();
       setContacts((prev) => prev.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
       Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
@@ -82,6 +100,7 @@ export default function TrustedContactsScreen() {
           onPress: async () => {
             try {
               await trustedContactService.deleteContact(contact.id);
+              retireReads();
               setContacts((prev) => prev.filter((c) => c.id !== contact.id));
             } catch {
               Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
@@ -95,7 +114,7 @@ export default function TrustedContactsScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('trusted_contacts.title')}
@@ -103,14 +122,14 @@ export default function TrustedContactsScreen() {
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
             className="mb-4"
           />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); loadContacts(); }} />
         </View>
       </Screen>
     );
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}

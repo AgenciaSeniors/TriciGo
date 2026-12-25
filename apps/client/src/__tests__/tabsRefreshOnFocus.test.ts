@@ -76,6 +76,7 @@ vi.mock('@tricigo/ui/AnimatedCard', async () => {
   const s = await import('./tabScreenStubs');
   return { AnimatedCard: s.stub(), StaggeredList: s.stub() };
 });
+vi.mock('@tricigo/ui/motion', async () => ({ SuccessOverlay: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/EmptyState', async () => ({ EmptyState: (await import('./tabScreenStubs')).StateStub }));
 vi.mock('@tricigo/ui/ErrorState', async () => ({ ErrorState: (await import('./tabScreenStubs')).ErrorStateStub }));
 vi.mock('@tricigo/ui/StatusBadge', async () => ({ StatusBadge: (await import('./tabScreenStubs')).stub() }));
@@ -703,20 +704,39 @@ describe('Mis viajes (native) load errors and paging', () => {
     expect(screenText()).not.toContain('Aún no has hecho viajes');
   });
 
-  it('"Reintentar" after a failed "load more" reads the first page once', async () => {
+  // TG-390: it used to replace the 20 rides with the error and start over.
+  it('"Reintentar" after a failed "load more" keeps the rides and reads that page once', async () => {
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
     await mount(RidesScreen);
     rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
     click('rides_history.load_more');
     await settle();
-    expect(screenText()).toContain('Error al cargar viajes');
+    expect(screenText()).not.toContain('Error al cargar viajes');
+    expect(countRows()).toBe(20);
 
-    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 20));
     click('Reintentar');
     await settle();
     expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(3);
-    expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, pageSize: 20 }));
-    expect(countText('Recogida 0')).toBe(1);
+    expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }));
+    expect(countRows()).toBe(25);
+    expect(hasButton('Reintentar')).toBe(false);
+  });
+
+  it('a return to the screen after a failed "load more" reads both pages and takes the notice away', async () => {
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(20));
+    await mount(RidesScreen);
+    rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
+    click('rides_history.load_more');
+    await settle();
+    expect(hasButton('Reintentar')).toBe(true);
+
+    rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(25));
+    await act(async () => { focusScreen(); });
+    await settle();
+    expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, pageSize: 40 }));
+    expect(countRows()).toBe(25);
+    expect(hasButton('Reintentar')).toBe(false);
   });
 
   it('does not repeat a ride when a new one landed on top between two pages', async () => {

@@ -1,8 +1,8 @@
 // TG-14, item 8: change a single setting on a single web contact.
 // The real service talks only to the synthetic HTTP handler below.
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -24,15 +24,16 @@ const contacts = ['First fixture', 'Second fixture'].map((name, index) => ({
 }));
 
 function switches(label: string) {
-  const inputs = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')]
-    .filter((input) => input.getAttribute('aria-label') === tr(label));
-  expect(inputs).toHaveLength(2);
-  return inputs;
+  const found = [...document.querySelectorAll<HTMLElement>('[role="switch"]')]
+    .filter((el) => el.getAttribute('aria-label') === tr(label));
+  expect(found).toHaveLength(2);
+  return found;
 }
 
 function expectSettings(autoShare: boolean, emergency: boolean) {
-  expect(switches('web.auto_share_trip').map((el) => el.checked)).toEqual([true, autoShare]);
-  expect(switches('web.mark_emergency').map((el) => el.checked)).toEqual([false, emergency]);
+  const on = (label: string) => switches(label).map((el) => el.getAttribute('aria-checked') === 'true');
+  expect(on('web.auto_share_trip')).toEqual([true, autoShare]);
+  expect(on('web.mark_emergency')).toEqual([false, emergency]);
 }
 
 describe('web trusted contact settings', () => {
@@ -67,5 +68,61 @@ describe('web trusted contact settings', () => {
     await waitFor(() => expectSettings(updated.auto_share, updated.is_emergency));
     expect(writes).toEqual([expected, expected]);
     expect(screenText()).not.toContain(failure);
+  });
+
+  it('a list read while a switch is being saved does not turn it back', async () => {
+    const backend = installFakeSupabase();
+    let release: (() => void) | undefined;
+    let reads = 0;
+    backend.onPath('/rest/v1/trusted_contacts', (req) => {
+      // The read that starts before the save reaches the server brings the old row.
+      if (req.method === 'GET') { reads++; return restRowsResponse(req, contacts); }
+      return new Promise<Response>((resolve) => { release = () => resolve(restRowsResponse(req, [{ ...contacts[1]!, is_emergency: true }])); });
+    });
+    await backend.signIn({ id: userId });
+    await renderScreen(TrustedContactsPage);
+    await waitFor(() => expectSettings(true, false));
+    await press(switches('web.mark_emergency')[1]!);
+    await waitFor(() => expect(release).toBeDefined());
+    const before = reads;
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(reads).toBe(before + 1));
+    await act(async () => { release!(); });
+    await waitFor(() => expectSettings(true, true));
+  });
+
+  it('a contact added while the list is read again shows once', async () => {
+    const backend = installFakeSupabase();
+    const added = { ...contacts[0]!, id: '00000000-0000-4000-8000-000000000009', name: 'Rosa', phone: '+5355512345' };
+    let rows = contacts;
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/trusted_contacts', (req) => {
+      if (req.method !== 'POST') return restRowsResponse(req, rows);
+      rows = [...contacts, added];
+      return new Promise<Response>((resolve) => { release = () => resolve(json(added, { status: 201 })); });
+    });
+    await backend.signIn({ id: userId });
+    await renderScreen(TrustedContactsPage);
+    await press(await waitFor(() => getButton(tr('web.add_contact'))));
+    await typeInto(document.getElementById('tc-name') as HTMLInputElement, 'Rosa');
+    await typeInto(document.getElementById('tc-phone') as HTMLInputElement, '55512345');
+    await press(getButton(tr('web.add')));
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    const cards = () => [...document.querySelectorAll('main ul[aria-label]')].map((list) => list.getAttribute('aria-label'));
+    await waitFor(() => expect(cards()).toContain('Rosa'));
+    await act(async () => { release!(); });
+    await waitFor(() => expect(screenText()).toContain(tr('web:account.contact_added')));
+    expect(cards()).toEqual(['First fixture', 'Second fixture', 'Rosa']);
+  });
+
+  it('says what they get after the list, with nobody added too', async () => {
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/trusted_contacts', (req) => restRowsResponse(req, []));
+    await backend.signIn({ id: userId });
+    await renderScreen(TrustedContactsPage);
+    await waitFor(() => expect(screenText()).toContain(tr('web:account.contacts_what_guest')));
+    const text = screenText();
+    expect(text.indexOf(tr('web.no_trusted_contacts'))).toBeLessThan(text.indexOf(tr('web:account.contacts_what')));
   });
 });

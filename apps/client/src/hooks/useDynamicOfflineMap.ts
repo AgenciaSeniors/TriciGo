@@ -28,6 +28,9 @@ const mapbox = Platform.OS === 'web' || !MAPBOX_TOKEN ? null : getMapboxGL();
 
 keepOfflineLogsPrivate(mapbox?.Logger);
 
+/** What NetInfo last found out. While it is asking (null) the app counts itself online, and a map would go for it. */
+let reachable = true;
+
 const offlineMap = createOfflineMapSync({
   sdk: mapbox?.offlineManager ?? null,
   sdkReady: () => mapbox.setAccessToken(MAPBOX_TOKEN),
@@ -38,8 +41,12 @@ const offlineMap = createOfflineMapSync({
     return at && { lat: at.latitude, lng: at.longitude };
   },
   styleURL: () => mapStyleFor(themeStore.getState().resolvedScheme),
-  isOnline: getOnlineStatus,
-  watchNetwork: (heard) => NetInfo.addEventListener(({ isConnected }) => heard(isConnected !== false)),
+  isOnline: () => reachable && getOnlineStatus(),
+  watchNetwork: (heard) => NetInfo.addEventListener(({ isConnected, isInternetReachable }) => {
+    reachable = isConnected !== false && (isInternetReachable ?? reachable);
+    heard(isConnected !== false);
+  }),
+  recheckNetwork: () => void NetInfo.refresh().catch(() => {}),
   lookUpRegion: ({ lat, lng }) => nearbyService.getOfflineRegionForPoint(lat, lng),
 });
 

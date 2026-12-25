@@ -1,10 +1,14 @@
-// The shared pieces of the panel, inside its real shell, with the longest texts they get
-// (commonComponents.browser.test.ts). ?show= picks what the page holds.
-import { useState } from 'react';
+// The shared pieces of the panel, inside its real shell, with the longest texts they get, and whole
+// pages drawn with them. ?show= picks what the page holds.
+import { useEffect, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import MotoDeportivaPage from '@/app/moto-deportiva/page';
+import SettingsPage from '@/app/settings/page';
+import SupportPage from '@/app/support/page';
+import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
@@ -19,6 +23,10 @@ import { AdminEmptyState } from '@/components/ui/AdminEmptyState';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
+import PartnerPhotoCropper from '@/components/PartnerPhotoCropper';
+import { RecordPagination } from '@/components/panel/RecordRides';
+import ServiceTypesPage from '@/app/settings/service-types/page';
+import ZonesPage from '@/app/settings/zones/page';
 
 const LONG_NAME = 'María de los Ángeles Fernández-Villaverde Rodríguez de la Caridad';
 const LONG_MAIL = 'mariadelosangelesfernandezvillaverderodriguez@correoelectronico.example';
@@ -42,6 +50,24 @@ const COLUMNS: DataColumn<Row>[] = [
   { id: 'status', header: 'Estado', cell: (r) => <StatusBadge domain="ride" status={r.status} /> },
 ];
 
+/** The sizes of tailwind.config.ts, as the pages write them. */
+const TITLES = {
+  page: 'text-page md:text-page-lg', hero: 'text-page-md md:text-page-xl', '3xl': 'text-3xl', '2xl': 'text-2xl',
+  'title-lg': 'text-title-lg', 'title-md': 'text-title-md', title: 'text-title', 'title-sm': 'text-title-sm', eyebrow: 'text-eyebrow',
+};
+
+function Titles() {
+  return (
+    <div className="flex flex-col gap-5">
+      <DashboardHero name="maria.angeles" />
+      {/* An address without dots: its whole first part is one word, wider than the card with large text. */}
+      <DashboardHero name="maximilianomartinezcuba@correo.example" />
+      {Object.entries(TITLES).map(([size, look]) => <h2 key={size} data-size={size} className={`font-display font-semibold ${look}`}>Viajes</h2>)}
+      <SettingsPage />
+    </div>
+  );
+}
+
 function List({ state }: { state: string }) {
   const [sort, setSort] = useState<SortState | null>({ columnId: 'name', direction: 'asc' });
   const [page, setPage] = useState<PaginationState>({ page: state === 'past-end' ? 8 : 1, pageSize: 20, total: 1240 });
@@ -49,6 +75,9 @@ function List({ state }: { state: string }) {
   const [cleared, setCleared] = useState(false);
   const [checked, setChecked] = useState('');
   const { showToast } = useToast();
+  if (state === 'titles') return <Titles />;
+  if (state === 'moto') return <MotoDeportivaPage />;
+  if (state === 'support') return <SupportPage />;
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />
@@ -146,7 +175,34 @@ function Windows() {
   );
 }
 
+/** A photo of 1200 x 1200: the window of 340 x 128 leaves out more than half of its height. */
+function Crop() {
+  const [file, setFile] = useState<File>();
+  useEffect(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1200, height: 1200 });
+    canvas.toBlob((blob) => setFile(new File([blob!], 'foto.png', { type: 'image/png' })));
+  }, []);
+  return file ? <PartnerPhotoCropper file={file} aspectW={340} aspectH={128} onCancel={() => {}} onConfirm={() => {}} /> : null;
+}
+
+/** The history of a record: three pages, each one read from a server that takes a moment. */
+function History() {
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(false);
+  return (
+    <SectionCard title="Viajes recientes como pasajero">
+      <RecordPagination page={page} next={page < 2} loading={loading} onPage={(next) => {
+        setPage(next);
+        setLoading(true);
+        setTimeout(() => setLoading(false), 80);
+      }} />
+    </SectionCard>
+  );
+}
+
+const PAGES: Record<string, ComponentType> = {
+  windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
+};
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
-createRoot(document.getElementById('root')!).render(
-  <AdminShell>{show === 'windows' ? <Windows /> : <List state={show} />}</AdminShell>,
-);
+const Page = PAGES[show];
+createRoot(document.getElementById('root')!).render(<AdminShell>{Page ? <Page /> : <List state={show} />}</AdminShell>);

@@ -258,17 +258,17 @@ export default function TripDetailScreen() {
         />
         <View className="h-4" />
 
-        {/* Route */}
+        {/* Route. The marks are the map's: a black disc with a hole, and orange for the destination. */}
         <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
           <View className="flex-row items-start mb-3" accessible={true} accessibilityLabel={t('a11y.pickup_address', { ns: 'common', address: ride.pickup_address })}>
-            <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
+            <View className="w-3 h-3 rounded-full border-4 border-neutral-950 mt-1 mr-3" />
             <View className="flex-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.pickup_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.pickup_address}</Text>
             </View>
           </View>
           <View className="flex-row items-start" accessible={true} accessibilityLabel={t('a11y.dropoff_address', { ns: 'common', address: ride.dropoff_address })}>
-            <View className="w-3 h-3 rounded-full bg-neutral-400 mt-1 mr-3" />
+            <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
             <View className="flex-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.dropoff_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.dropoff_address}</Text>

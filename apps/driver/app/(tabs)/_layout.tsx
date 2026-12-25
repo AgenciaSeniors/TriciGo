@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { usePhoneScheme } from '@/stores/theme.store';
+import { mapSceneStyle } from '@/lib/mapScene';
 import { tabBarHidden } from '@/lib/tabBar';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -19,6 +21,7 @@ export default function TabLayout() {
   // Perfil) aren't relevant while driving and steal ~80pt of screen.
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const inActiveTrip = tabBarHidden(activeTrip);
+  const phoneScheme = usePhoneScheme();
 
   return (
     <>
@@ -26,7 +29,10 @@ export default function TabLayout() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.brand.orange,
-          tabBarInactiveTintColor: colors.neutral[500],
+          // neutral[500] was at 3.87:1 on the bar.
+          tabBarInactiveTintColor: colors.neutral[400],
+          // A name has 72 points at 360 wide: with the phone's text at 130 % it read «Gananc…».
+          tabBarAllowFontScaling: false,
           tabBarStyle: inActiveTrip
             ? { display: 'none' }
             : {
@@ -52,6 +58,7 @@ export default function TabLayout() {
           name="index"
           options={{
             title: t('common.home_tab', { defaultValue: 'Inicio' }),
+            sceneStyle: mapSceneStyle(phoneScheme),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="navigate" size={size} color={color} />
             ),

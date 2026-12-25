@@ -105,6 +105,7 @@ import { DeliveryDetailsCard } from './trip/DeliveryDetailsCard';
 import { RiderInfoCard } from './trip/RiderInfoCard';
 import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
+import { TripOffShift } from './trip/TripOffShift';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
@@ -1318,6 +1319,8 @@ export function DriverTripView() {
         />
       )}
 
+      <TripOffShift />
+
       {/* Round 5: stepper moved to TOP of the sheet so the driver
           glances down once and sees: where they are in the flow → who/
           what is next → CTA. Was buried after the action button + a
@@ -1393,7 +1396,6 @@ export function DriverTripView() {
                   fontWeight: '700',
                   marginBottom: 4,
                 }}
-                numberOfLines={1}
               >
                 {primary}
               </Text>
@@ -1407,7 +1409,7 @@ export function DriverTripView() {
                   <Text
                     variant="bodySmall"
                     style={{ color: midnightEmber.map.text.secondary, flex: 1 }}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {secondaryAddress}
                   </Text>

@@ -33,4 +33,4 @@ Na lista do app você pode mudar o envio automático. Para corrigir o nome, o te
 
 ## No site
 
-Use **+ Adicionar contato** e confirme com **Adicionar**. O envio automático fica ativado. Na lista você pode mudar **Compartilhar viagem automaticamente** e **Contato de emergência**.
+Use **Adicionar contato** e confirme com **Adicionar**. O envio automático fica ativado. Na lista você pode mudar **Compartilhar viagem automaticamente** e **Contato de emergência**.

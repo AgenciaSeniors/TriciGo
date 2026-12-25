@@ -30,6 +30,7 @@ import {
   useColorScheme,
   useWindowDimensions,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -457,10 +458,10 @@ function WalletView({ userId }: { userId?: string }) {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,
@@ -482,7 +483,7 @@ function WalletView({ userId }: { userId?: string }) {
   if (loading) {
     return (
       <Screen
-        bg={isDark ? 'dark' : 'white'}
+        bg="cuban"
         statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       >
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
@@ -523,7 +524,7 @@ function WalletView({ userId }: { userId?: string }) {
 
   return (
     <Screen
-      bg={isDark ? 'dark' : 'white'}
+      bg="cuban"
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
     >
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
@@ -584,7 +585,7 @@ function WalletView({ userId }: { userId?: string }) {
                 <LinearGradient
                   colors={[palette.accent.orangeGlow, 'transparent']}
                   start={{ x: 1, y: 0 }}
-                  end={{ x: 0.3, y: 0.7 }}
+                  end={{ x: 0.5, y: 0.5 }}
                   style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
                   pointerEvents="none"
                 />
