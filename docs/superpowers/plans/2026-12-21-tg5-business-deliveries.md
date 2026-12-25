@@ -20,8 +20,12 @@ the same owner must have independent spending power. No catalog, goods
 payment, personal funding fallback or new messaging provider.
 [The approved terms](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=14070)
 apply only to the pilot. Preserve other corporate and personal flows.
-The pilot is separate from 2.0.0. After operational authorization,
-measure the five businesses in Havana for 30 days against the metrics
+[It goes in 2.0.0, switched off](https://edua56621636.atlassian.net/browse/TG-5?focusedCommentId=14980)
+(Eduardo, 25 December; until then it was separate). The web and the server do not
+wait for the stores. The driver's half (S13b) is meant for that build; it is
+JavaScript, so what is not ready by then can follow by OTA. Each business is switched
+on by itself, after the whole test (S16) and with Eduardo's go-ahead. Then measure
+the five businesses in Havana for 30 days against the metrics
 in the specification.
 
 The first vertical test uses two employees and two shops with one owner.
