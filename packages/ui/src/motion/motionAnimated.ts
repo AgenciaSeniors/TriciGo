@@ -17,19 +17,25 @@ interface Animation extends Animated.CompositeAnimation {
  * finished: a notice closes, the next step of a sequence starts (and jumps too).
  *
  * @param make the animation of React Native, made only if it has to run
- * @param place puts what it moves where it ends
+ * @param place puts what it moves where it ends; `cut` if it was on its way
+ * @param moves it is about to move again
  */
-function calmable(make: () => Animated.CompositeAnimation, place: () => void): Animated.CompositeAnimation {
+function calmable(
+  make: () => Animated.CompositeAnimation,
+  place: (cut: boolean) => void,
+  moves: () => void = () => {},
+): Animated.CompositeAnimation {
   let made: Animation | undefined;
   const real = () => (made ??= make() as Animation);
   let running: Moving | undefined;
   const animation: Animation = {
     start(callback, isLooping) {
       if (isBasic()) {
-        place();
+        place(false);
         callback?.({ finished: true });
         return;
       }
+      moves();
       let over = false;
       const leave = () => {
         over = true;
@@ -41,7 +47,7 @@ function calmable(make: () => Animated.CompositeAnimation, place: () => void): A
           // First out of the way: stopping it reports an animation cut short.
           leave();
           real().stop();
-          place();
+          place(true);
           callback?.({ finished: true });
         },
       };
@@ -65,17 +71,34 @@ function calmable(make: () => Animated.CompositeAnimation, place: () => void): A
   return animation;
 }
 
-/** The end of an animation without the way there. */
-function jump(value: Animated.Value | Animated.ValueXY, toValue: unknown): void {
-  value.stopAnimation();
-  (value as Animated.Value).setValue(toValue as number);
+type Value = Animated.Value | Animated.ValueXY;
+
+/** Where the last jump of each value left it, until something moves it again. */
+const ends = new WeakMap<Value, { toValue: unknown }>();
+const forget = (value: Value) => { ends.delete(value); };
+
+/**
+ * The end of an animation without the way there. A native one that is cut
+ * answers a moment later with the value it had, and React Native draws with
+ * that (0.83, Animation.js, startAnimatingNode). So the end goes in at once,
+ * and again when the native side has answered.
+ */
+function jump(value: Value, toValue: unknown, cut: boolean): void {
+  ends.set(value, { toValue });
+  const put = () => {
+    const end = ends.get(value);
+    if (end) (value as Animated.Value).setValue(end.toValue as number);
+  };
+  if (cut) value.stopAnimation(put);
+  else value.stopAnimation();
+  put();
 }
 
 const timing: typeof Animated.timing = (value, config) =>
-  calmable(() => Animated.timing(value, config), () => jump(value, config.toValue));
+  calmable(() => Animated.timing(value, config), (cut) => jump(value, config.toValue, cut), () => forget(value));
 
 const spring: typeof Animated.spring = (value, config) =>
-  calmable(() => Animated.spring(value, config), () => jump(value, config.toValue));
+  calmable(() => Animated.spring(value, config), (cut) => jump(value, config.toValue, cut), () => forget(value));
 
 const delay: typeof Animated.delay = (ms) => calmable(() => Animated.delay(ms), () => {});
 

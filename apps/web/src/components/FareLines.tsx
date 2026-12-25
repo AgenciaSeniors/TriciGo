@@ -53,10 +53,11 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
             <div
               key={line.key}
               data-testid={`fare-line-${line.key}`}
-              style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.3rem' }}
+              // With large text the amount goes below its words, not off the screen.
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '0 0.75rem', marginBottom: '0.3rem' }}
             >
-              <dt>{say(fareLinePhrase(line))}{line.key === 'discount' && discountFrom ? ` (${discountFrom})` : ''}</dt>
-              <dd style={{ margin: 0, whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>{fareLineAmount(line, unit)}</dd>
+              <dt style={{ flex: '1 1 8rem' }}>{say(fareLinePhrase(line))}{line.key === 'discount' && discountFrom ? ` (${discountFrom})` : ''}</dt>
+              <dd style={{ margin: '0 0 0 auto', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>{fareLineAmount(line, unit)}</dd>
             </div>
           ))}
         </dl>
