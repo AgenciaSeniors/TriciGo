@@ -19,11 +19,27 @@ import {
   PENDING_LOGIN_STORAGE_KEY,
   parseAuthCallbackUrl,
   serializePendingLogin,
+  type AuthCallbackTokens,
   type PendingLoginKind,
 } from '@tricigo/utils/authCallback';
 import { useAuthStore } from '@/stores/auth.store';
 
 const SCHEMES = ['tricigo-driver'] as const;
+
+/** Where Google and Apple send the person back. */
+export const AUTH_REDIRECT_URL = 'tricigo-driver://auth/callback';
+
+/** A sign-in link being finished (setting the session can take seconds on a slow
+ *  network), and how it ended. Two calls for one link count as one piece of work. */
+export type AuthLinkWork = { active: true } | { active: false; signedIn: boolean };
+const workListeners = new Set<(work: AuthLinkWork) => void>();
+let openLinks = 0;
+let anySignedIn = false;
+
+export function onAuthLinkWork(listener: (work: AuthLinkWork) => void): () => void {
+  workListeners.add(listener);
+  return () => { workListeners.delete(listener); };
+}
 
 // Each call names its key: the key test (TG-92) cannot follow a key handed to t through a helper.
 
@@ -68,6 +84,23 @@ export async function handleAuthLink(url: string): Promise<AuthCallbackOutcome |
   const tokens = parseAuthCallbackUrl(url, SCHEMES);
   if (!tokens) return null;
 
+  if (openLinks++ === 0) {
+    anySignedIn = false;
+    workListeners.forEach((listener) => listener({ active: true }));
+  }
+  try {
+    const outcome = await finishAuthLink(tokens);
+    if (outcome === 'signed_in' || outcome === 'already_signed_in') anySignedIn = true;
+    return outcome;
+  } finally {
+    if (--openLinks === 0) {
+      const signedIn = anySignedIn;
+      workListeners.forEach((listener) => listener({ active: false, signedIn }));
+    }
+  }
+}
+
+async function finishAuthLink(tokens: AuthCallbackTokens): Promise<AuthCallbackOutcome> {
   const outcome = await completeAuthCallback(tokens, {
     readPending: () => AsyncStorage.getItem(PENDING_LOGIN_STORAGE_KEY),
     clearPending: () => AsyncStorage.removeItem(PENDING_LOGIN_STORAGE_KEY),

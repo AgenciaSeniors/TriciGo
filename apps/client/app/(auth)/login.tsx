@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Linking, Modal } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +13,7 @@ import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
-import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
+import { useSocialSignIn } from '@/lib/useSocialSignIn';
 import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
@@ -44,17 +43,6 @@ const vehicleRow = require('../../assets/login-hero.png');
 // only renders on iOS where Sign in with Apple is supported. The legacy web
 // OAuth `authService.signInWithApple` stays for the web app only.
 
-// BUG-201 fallback (parity with the driver app): openAuthSessionAsync can
-// return the redirect URL without the OS ever firing the Linking event, so
-// useDeepLinkHandler never runs and the session is silently lost. Parse the
-// tokens out of the returned URL and set the session manually.
-async function setSessionFromAuthResult(result: WebBrowser.WebBrowserAuthSessionResult) {
-  if (result.type !== 'success' || !('url' in result) || !result.url) return;
-  // Same path as the OS link listener: never replaces another account's
-  // session; the login started below is taken without asking.
-  await handleAuthLink(result.url);
-}
-
 export default function LoginScreen() {
   const { t } = useTranslation('common');
   // The legal-viewer Modal below is full-screen and does not inherit any
@@ -70,7 +58,6 @@ export default function LoginScreen() {
   );
   const [dialPickerOpen, setDialPickerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState(false);
   const [error, setError] = useState('');
   const [legalType, setLegalType] = useState<'terms' | 'privacy' | null>(null);
   const { t: tWeb } = useTranslation('web');
@@ -86,6 +73,20 @@ export default function LoginScreen() {
       .then(setAppleAvailable)
       .catch(() => setAppleAvailable(false));
   }, []);
+  const social = useSocialSignIn({
+    appleNative: appleAvailable,
+    onFailed: () => {
+      // Say it instead of silently freeing the button: a dead-looking button
+      // reads as a bug to store reviewers and confuses people on a bad network.
+      triggerHaptic('warning');
+      Toast.show({
+        type: 'error',
+        text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
+        text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
+        visibilityTime: 3000,
+      });
+    },
+  });
 
   // A 429 from send-sms-otp: keep the button off until the server's wait ends.
   // Changing the number turns it back on: the per-number limits are the ones that
@@ -340,106 +341,26 @@ export default function LoginScreen() {
             <View className="gap-3">
               <Pressable
                 className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 active:bg-neutral-100 dark:active:bg-neutral-700"
-                style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: socialLoading ? 0.5 : 1 }}
-                disabled={socialLoading || loading}
-                onPress={async () => {
-                  setSocialLoading(true);
-                  try {
-                    const redirectTo = Platform.OS === 'web'
-                      ? window.location.origin
-                      : 'tricigo://auth/callback';
-                    await markLoginStarted('oauth');
-                    const data = await authService.signInWithGoogle(redirectTo);
-                    // BUG-201/202 (1+2): use openAuthSessionAsync (in-app
-                    // ASWebAuthenticationSession / Custom Tabs) so the OAuth
-                    // sheet auto-closes when the redirect fires and doesn't
-                    // expose the raw Supabase URL as the browser title.
-                    if (Platform.OS !== 'web' && data?.url) {
-                      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-                      await setSessionFromAuthResult(result);
-                    }
-                  } catch {
-                    setSocialLoading(false);
-                    // Surface the failure instead of silently resetting the
-                    // spinner — a dead-looking social button reads as a bug to
-                    // store reviewers and confuses users on a real network error.
-                    triggerHaptic('warning');
-                    Toast.show({
-                      type: 'error',
-                      text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
-                      text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
-                      visibilityTime: 3000,
-                    });
-                  }
-                  setTimeout(() => setSocialLoading(false), 30000);
-                }}
+                style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: social.working && social.working !== 'google' ? 0.5 : 1 }}
+                disabled={social.working !== null || loading}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'google' }}
+                onPress={() => { void social.start('google'); }}
               >
                 <Ionicons name="logo-google" size={20} color="#4285F4" />
-                <Text variant="body" className="font-medium">{socialLoading ? '...' : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}</Text>
+                <Text variant="body" className="font-medium">{social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}</Text>
               </Pressable>
               {(appleAvailable || Platform.OS === 'android') && (
               <Pressable
                 className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-neutral-900 dark:bg-white active:bg-neutral-800 dark:active:bg-neutral-100"
-                style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: socialLoading ? 0.5 : 1 }}
-                disabled={socialLoading || loading}
-                onPress={async () => {
-                  setSocialLoading(true);
-                  try {
-                    if (appleAvailable) {
-                      // iOS: native Sign in with Apple sheet → exchange the
-                      // identity token. The auth listener (useAuth) picks up
-                      // SIGNED_IN and routes — no manual redirect handling.
-                      const credential = await AppleAuthentication.signInAsync({
-                        requestedScopes: [
-                          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-                          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-                        ],
-                      });
-                      if (!credential.identityToken) throw new Error('No Apple identity token');
-                      // Apple hands the name back ONLY on the first
-                      // authorization and never inside the identity token, so
-                      // it has to be forwarded here or it is lost for good —
-                      // and the app would then have to ask for a name Apple
-                      // already gave us (App Store Guideline 4 rejection).
-                      const fullName = [
-                        credential.fullName?.givenName,
-                        credential.fullName?.familyName,
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                        .trim();
-                      await authService.signInWithAppleIdToken(credential.identityToken, {
-                        fullName,
-                      });
-                    } else {
-                      // Android: no native Apple module — use the web OAuth flow
-                      // in an in-app browser, mirroring Google. Returns via the
-                      // tricigo:// deep link; BUG-201 fallback sets the session.
-                      const redirectTo = 'tricigo://auth/callback';
-                      await markLoginStarted('oauth');
-                      const data = await authService.signInWithApple(redirectTo);
-                      if (data?.url) {
-                        const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-                        await setSessionFromAuthResult(result);
-                      }
-                    }
-                  } catch (err) {
-                    setSocialLoading(false);
-                    // User dismissed the native Apple sheet — not an error, stay quiet.
-                    if ((err as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return;
-                    triggerHaptic('warning');
-                    Toast.show({
-                      type: 'error',
-                      text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
-                      text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
-                      visibilityTime: 3000,
-                    });
-                  }
-                  setTimeout(() => setSocialLoading(false), 30000);
-                }}
+                style={{ elevation: 1, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, opacity: social.working && social.working !== 'apple' ? 0.5 : 1 }}
+                disabled={social.working !== null || loading}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'apple' }}
+                onPress={() => { void social.start('apple'); }}
               >
                 <Ionicons name="logo-apple" size={20} color={isDark ? '#000' : '#fff'} />
-                <Text variant="body" className="font-medium" style={{ color: isDark ? '#000' : '#fff' }}>{socialLoading ? '...' : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}</Text>
+                <Text variant="body" className="font-medium" style={{ color: isDark ? '#000' : '#fff' }}>{social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}</Text>
               </Pressable>
               )}
             </View>
