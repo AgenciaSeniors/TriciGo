@@ -34,6 +34,7 @@ import BookError from '@/app/book/error';
 import SavedLocationsMap from '@/app/profile/saved-locations/SavedLocationsMap';
 import TrackingMap from '@/app/track/TrackingMap';
 import { StopPickerMap } from '@/app/track/[id]/StopPickerMap';
+import { getRequestButton } from './requestButton';
 import { finishStyle, gl, onMap, resetMapbox, theMap } from './support/fakeMapbox';
 
 class BookRoute extends Component<Record<string, never>, { error: Error | null }> {
@@ -91,7 +92,7 @@ function expectBookingFallback() {
   expect(getField(bookText('pickup_placeholder'))).toBeTruthy();
   expect(getField(bookText('dropoff_placeholder'))).toBeTruthy();
   expect(getButton(/^Triciclo/)).toBeTruthy();
-  expect(getButton(bookText('request_now_aria'))).toBeTruthy();
+  expect(getRequestButton()).toBeTruthy();
   expect(queryAllButtons(bookText('confirm_pickup'))).toHaveLength(0);
   expect(queryAllButtons(bookText('map_reset_aria'))).toHaveLength(0);
   expect(mapSlot?.querySelector('.booking-map-canvas')).toBeNull();
@@ -126,7 +127,7 @@ describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
     await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
     await press(getButton(/^Triciclo/));
     const request = await waitFor(() => {
-      const button = getButton(bookText('request_now_aria'));
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, 8000);
@@ -211,7 +212,7 @@ describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
     await pickAddress('dropoff_placeholder', 'hotel nac', DROPOFF);
     await press(getButton(/^Triciclo/));
     const request = await waitFor(() => {
-      const button = getButton(bookText('request_now_aria'));
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, 8000);
