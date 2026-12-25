@@ -73,6 +73,25 @@ describe('a dispute that no longer waits for an answer', () => {
     expect(form()).toBeNull();
   });
 
+  // Without the dispute the screen cannot know whether it was answered: a second answer replaces the first.
+  it('could not be read: no form until a retry reads it', async () => {
+    vi.spyOn(disputeService, 'getDisputeById').mockRejectedValueOnce(new TypeError('Network request failed'));
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => getButton('Reintentar'));
+    expect(form()).toBeNull();
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Me cobró de más'));
+    expect(form()).not.toBeNull();
+    expect(screenText()).not.toContain('Reintentar');
+  });
+
+  it('of another account, or gone: says it, without the form', async () => {
+    vi.spyOn(disputeService, 'getDisputeById').mockResolvedValue(null);
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain(tr('dispute.not_available', { ns: 'driver' })));
+    expect(form()).toBeNull();
+  });
+
   it.each(['open', 'under_review'])('%s without an answer: the form is there', async (status) => {
     open({ status });
     await renderScreen(DisputeRespondScreen);

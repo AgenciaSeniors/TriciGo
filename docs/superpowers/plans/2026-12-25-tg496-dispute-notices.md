@@ -28,17 +28,21 @@
 - **The count reads `panel_ride_disputes`**, which every role that opens `/disputes` can read. Test accounts are counted, because the list shows them too.
 - **The link opens one dispute** (`/disputes?dispute=<id>`) even when its status changed and no tab of the first page lists it. A choice made by hand while it loads wins.
 - **The answer screen closes itself** when the dispute was already answered or decided: a saved notice can be opened weeks later.
+- **The answer screen needs the dispute:** when it could not be read it offers to try again, and when it is not of this account (a shared phone) it says so. Before, both showed an empty form, and an answer sent from it replaced the earlier one or went nowhere.
+- **A wait costs one second, four at most.** The function can wait for the limiter and the log, for each notice. With two seconds each they reached the 8 s of a statement, and the dispute was lost.
 - **The rider app and the web have no screen where a passenger answers a dispute.** The notice opens the ride. Today no driver screen opens a dispute, so nobody meets this yet.
 
 ## Out of scope, found on the way
 
 - `tg_ride_disputes_protect_columns` lets the respondent write his answer again after the dispute was resolved, and that write moves the dispute back to `under_review`. The new screen avoids it; the server should refuse it.
 - `apps/driver/app/trip/[id].tsx` shows the raw code of the reason (`wrong_fare`).
+- A panel link loses its query when the person has to sign in first (`apps/admin/src/middleware.ts` keeps only the path); the ticket link of 00732 has the same limit.
+- Both parties of a dispute can read `admin_notes` through the API (`dispute_select` covers the whole row).
 - The dispute card of the rider's ride says "Tu disputa" also when the driver opened it.
 
 ## Rehearsal and tests
 
-- `supabase/tests/00856/run.sh none` fails; with the migration, applied twice and from a CRLF copy, it passes. It loads the live bodies that 00732 rehearses, and 00732 itself.
+- `supabase/tests/00856/run.sh none` fails; with the migration, applied twice and from a CRLF copy, it passes. It loads the live bodies that 00732 rehearses, and 00732 itself. A second session holds the limiter, and then the limiter and the log: the dispute is created both times.
 - Screen tests: the push and the saved notice in the driver and rider apps and the web; the answer screen; the count, the dash and the link in the panel.
 
 ## Order

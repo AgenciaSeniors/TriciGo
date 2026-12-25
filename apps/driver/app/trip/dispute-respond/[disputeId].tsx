@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, TextInput, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -47,15 +47,22 @@ export default function DisputeRespondScreen() {
   // a defence against a claim they could not see: not the reason, not the
   // amount, not what the rider actually said. The submit was always real;
   // only the loader was a stub.
-  useEffect(() => {
+  const reads = useRef(0);
+  const load = useCallback(() => {
+    const read = ++reads.current;
+    setDispute(null);
+    setLoadError(null);
     if (!disputeId) { setLoading(false); return; }
-    let cancelled = false;
+    setLoading(true);
     disputeService.getDisputeById(disputeId)
-      .then((d) => { if (!cancelled) setDispute(d); })
-      .catch((err) => { if (!cancelled) setLoadError(readErrorKey(err, 'driver/dispute')); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+      .then((d) => { if (read === reads.current) setDispute(d); })
+      .catch((err) => { if (read === reads.current) setLoadError(readErrorKey(err, 'driver/dispute')); })
+      .finally(() => { if (read === reads.current) setLoading(false); });
   }, [disputeId]);
+  useEffect(() => {
+    load();
+    return () => { reads.current += 1; };
+  }, [load]);
 
   const handleSubmit = async () => {
     if (!message.trim() || !disputeId || !userId) return;
@@ -138,6 +145,12 @@ export default function DisputeRespondScreen() {
               {t(loadError)}
             </Text>
           )}
+          {/* Not this account's dispute (a shared phone), or it is gone. */}
+          {!loading && !loadError && !dispute && (
+            <Text variant="bodySmall" color="primary" className="mt-2 opacity-80">
+              {t('dispute.not_available')}
+            </Text>
+          )}
         </TintedCard>
 
         {/* Answered or closed: nothing left to send. A second answer would replace the first one. */}
@@ -152,8 +165,12 @@ export default function DisputeRespondScreen() {
           </View>
         )}
 
-        {/* Response form */}
-        {!answered && !closed && (<>
+        {loadError && (
+          <Button title={t('common:retry', { defaultValue: 'Reintentar' })} variant="primary" size="lg" fullWidth onPress={load} forceLight />
+        )}
+
+        {/* Response form: only over a dispute that was read, or an answer could replace an earlier one. */}
+        {dispute && !answered && !closed && (<>
         <Text variant="label" color="primary" className="mb-2">{t('dispute.your_response')}</Text>
         <TextInput
           className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[160px] mb-6 text-neutral-900 bg-white"

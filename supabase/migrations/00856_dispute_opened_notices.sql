@@ -22,8 +22,9 @@
 -- go through _third_party_person_name.
 --
 -- Each notice has its own block, so a failure of one does not stop the other, and neither stops the
--- dispute: it is logged in rpc_attempt_log (alert_failed). lock_timeout 2s: a wait on the rate-limit
--- row becomes an error those blocks catch, never a statement timeout that cancels the insert.
+-- dispute: it is logged in rpc_attempt_log (alert_failed). lock_timeout 1s: a wait becomes an error
+-- those blocks catch. At most four waits follow one another (the limiter and the log, for each
+-- notice), so 4s, half the statement timeout of the API, which would cancel the insert.
 --
 -- AFTER INSERT: trg_ride_disputes_protect_insert (00607) has already set the respondent on the
 -- server and the state of a client's dispute. No table is created, so no GRANT is needed. No
@@ -36,7 +37,7 @@ CREATE OR REPLACE FUNCTION public._ride_dispute_opened()
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
- SET lock_timeout TO '2s'
+ SET lock_timeout TO '1s'
 AS $function$
 DECLARE
   v_reason      text := CASE NEW.reason
@@ -119,6 +120,9 @@ BEGIN
           'system',
           jsonb_build_object('event', 'support_dispute_staff', 'dispute_id', NEW.id::text,
                              'url', 'https://admin.tricigo.com/disputes?dispute=' || NEW.id::text));
+      ELSE
+        PERFORM public.log_rpc_attempt('_ride_dispute_opened', auth.uid(), NEW.id, 'rate_limited',
+          jsonb_build_object('notice', 'staff'));
       END IF;
     END IF;
   EXCEPTION WHEN OTHERS THEN
@@ -154,7 +158,7 @@ DECLARE
   v_got text;
 BEGIN
   SELECT md5(prosrc) || ' ' || prosecdef::text || ' ' || array_to_string(proconfig, ', ') INTO v_got FROM pg_proc WHERE oid = v_fn;
-  IF v_got IS DISTINCT FROM 'c7a07141466ef76201fc07d780e07bf2 true search_path="", lock_timeout=2s' THEN
+  IF v_got IS DISTINCT FROM '54a89f0cc63bae6cc050d7e201bfdc5a true search_path="", lock_timeout=1s' THEN
     RAISE EXCEPTION '00856: _ride_dispute_opened is not as written: %', v_got;
   END IF;
   IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE')

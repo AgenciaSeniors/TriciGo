@@ -43,6 +43,27 @@ if [ "$MIG" != none ]; then
 fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
+
+# 9. Another session holds what the notices need: the dispute is created all the same, within the 8 s
+# the API gives a statement. $1 name, $2 the tables held, $3 the log expected ('-' when it is held too).
+held() {
+  local n=0
+  db -c "SET application_name = 'holder'" -c "BEGIN; LOCK TABLE $2 IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(30)" >/dev/null 2>&1 &
+  until [ "$(db -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder' AND wait_event = 'PgSleep'")" = 1 ]; do
+    n=$((n + 1)); [ "$n" -lt 100 ] || { echo "the other session never took its lock" >&2; exit 2; }
+    sleep 0.1
+  done
+  db -c "SET statement_timeout = '8s'" -c "SELECT rehearsal.open('$1', '2', '2', '3')" >/dev/null || { echo "FAIL 9 $1: the dispute was not created"; exit 1; }
+  db -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder'" >/dev/null
+  wait $!
+  db -c "SELECT rehearsal.expect('9 $1', rehearsal.all_labels('$1') = 'created' AND ('$3' = '-' OR '$3' = (SELECT string_agg(metadata ->> 'notice', ',' ORDER BY id)
+    FROM public.rpc_attempt_log WHERE outcome = 'alert_failed' AND target_id = (SELECT DISTINCT dispute FROM rehearsal.got WHERE what = '$1'))), rehearsal.all_labels('$1'))" >/dev/null || exit 2
+}
+if [ "$MIG" != none ]; then
+  held 'the limiter is held' public.rate_limits respondent,staff
+  held 'the limiter and the log are held' 'public.rate_limits, public.rpc_attempt_log' -
+fi
+
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

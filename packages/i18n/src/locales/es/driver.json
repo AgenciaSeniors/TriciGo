@@ -1068,6 +1068,7 @@
     "status_denied": "Denegada",
     "response_missing": "Escribe tu respuesta para poder enviarla.",
     "no_answer_needed": "Esta disputa ya no espera tu respuesta.",
+    "not_available": "No encontramos esta disputa en tu cuenta.",
     "reason_wrong_fare": "Tarifa incorrecta",
     "reason_wrong_route": "Ruta incorrecta",
     "reason_driver_behavior": "Comportamiento del conductor",

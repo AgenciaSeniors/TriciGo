@@ -83,6 +83,23 @@ SELECT rehearsal.expect('3b no push carries what was typed', count(*) = 0, count
 SELECT rehearsal.expect('3c somebody without a name', rehearsal.push('typed', 'ride-dispute-staff-alert') ->> 'body' = 'La abrió el pasajero (sin nombre) · contra Carlos H.',
   rehearsal.push('typed', 'ride-dispute-staff-alert')::text);
 
+-- Every reason of the app (DisputeReason in @tricigo/types) has its words.
+DO $t$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('wrong_fare', 'Tarifa incorrecta'), ('wrong_route', 'Ruta incorrecta'), ('driver_behavior', 'Comportamiento del conductor'),
+    ('vehicle_condition', 'Condición del vehículo'), ('safety_issue', 'Problema de seguridad'), ('unauthorized_charge', 'Cobro no autorizado'),
+    ('service_not_rendered', 'Servicio no prestado'), ('excessive_wait', 'Espera excesiva'), ('lost_item', 'Objeto perdido'), ('other', 'Otro')) v(code, words)
+  LOOP
+    DELETE FROM public.rate_limits;
+    PERFORM rehearsal.open('reason ' || r.code, '1', '1', '3', r.code);
+    PERFORM rehearsal.expect('3d the words of ' || r.code, rehearsal.push('reason ' || r.code, 'ride-dispute-staff-alert') ->> 'title' = 'Disputa nueva · ' || r.words
+      AND rehearsal.push('reason ' || r.code, 'ride-dispute-respondent-notice') ->> 'body' LIKE 'Motivo: ' || r.words || '. %', rehearsal.push('reason ' || r.code, 'ride-dispute-staff-alert')::text);
+  END LOOP;
+  DELETE FROM public.rate_limits;
+END
+$t$;
+
 -- 4. Test accounts.
 SELECT rehearsal.open('test', '5', '5', '6');
 SELECT rehearsal.expect('4a between two test accounts the other party hears it, and the team sees [Prueba]',
@@ -103,16 +120,32 @@ SELECT rehearsal.expect('5a the admin who drove hears it as the driver only',
   rehearsal.to_whom(rehearsal.push('admin drives', 'ride-dispute-respondent-notice')) = '8' AND rehearsal.to_whom(rehearsal.push('admin drives', 'ride-dispute-staff-alert')) = '79',
   rehearsal.push('admin drives', 'ride-dispute-staff-alert')::text);
 
+DELETE FROM public.rate_limits;
+SELECT rehearsal.open('admin rides', '8', '8', '3');
+-- The guard of 00607 skips an admin: the other party is the one he named.
+SELECT rehearsal.expect('5b nor the admin who opened it',
+  rehearsal.to_whom(rehearsal.push('admin rides', 'ride-dispute-respondent-notice')) = '2' AND rehearsal.to_whom(rehearsal.push('admin rides', 'ride-dispute-staff-alert')) = '79',
+  rehearsal.push('admin rides', 'ride-dispute-staff-alert')::text);
+DELETE FROM public.rate_limits;
+SELECT rehearsal.open('own ride', '3', '3', '3');
+SELECT rehearsal.expect('5c nobody hears about his own dispute', rehearsal.all_labels('own ride') = 'created, ride-dispute-staff-alert', rehearsal.all_labels('own ride'));
+
 -- 6. Limits: one a minute to the team and ten an hour to the other parties, per opener.
 DELETE FROM public.rate_limits;
 SELECT rehearsal.open('many ' || n, '1', '1', '4') FROM generate_series(1, 11) n;
 SELECT rehearsal.expect('6a every dispute is created', count(*) = 11, count(*)::text) FROM rehearsal.got WHERE what LIKE 'many %' AND label = 'created';
 -- The minute or the hour can turn while this runs: one push more, at most.
-SELECT rehearsal.expect('6b the team hears one a minute', count(*) IN (1, 2), count(*)::text) FROM rehearsal.got WHERE what LIKE 'many %' AND label = 'ride-dispute-staff-alert';
+SELECT rehearsal.expect('6b the team hears one a minute',
+  count(*) = (SELECT count(DISTINCT window_start) FROM public.rate_limits WHERE key LIKE 'ride-dispute-staff:%'), count(*)::text) FROM rehearsal.got WHERE what LIKE 'many %' AND label = 'ride-dispute-staff-alert';
+SELECT rehearsal.expect('6b2 and each one held back is in the log', count(*) + (SELECT count(*) FROM rehearsal.got WHERE what LIKE 'many %' AND label = 'ride-dispute-staff-alert') = 11, count(*)::text)
+FROM public.rpc_attempt_log WHERE rpc_name = '_ride_dispute_opened' AND outcome = 'rate_limited' AND metadata ->> 'notice' = 'staff';
 SELECT rehearsal.expect('6c the driver, ten an hour, and the eleventh is in the log',
-  count(*) = 10 AND (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = '_ride_dispute_opened' AND outcome = 'rate_limited') = 1
+  count(*) = 10 AND (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = '_ride_dispute_opened' AND outcome = 'rate_limited' AND metadata ->> 'notice' = 'respondent') = 1
   OR (count(*) = 11 AND (SELECT count(DISTINCT window_start) FROM public.rate_limits WHERE key LIKE 'ride-dispute-respondent:%') = 2), count(*)::text)
 FROM rehearsal.got WHERE what LIKE 'many %' AND label = 'ride-dispute-respondent-notice';
+
+SELECT rehearsal.expect('6d the limit of the other party is by the hour', bool_and(window_start = date_trunc('hour', window_start)), string_agg(window_start::text, ','))
+FROM public.rate_limits WHERE key LIKE 'ride-dispute-respondent:%';
 
 -- 7. A failure never stops the dispute, and it is in the log.
 DELETE FROM public.rate_limits;
@@ -133,6 +166,13 @@ ALTER TABLE public.rate_limits_gone RENAME TO rate_limits;
 SELECT rehearsal.expect('7d with the limiter broken the dispute exists, and both notices are in the log',
   rehearsal.all_labels('no limiter') = 'created' AND (SELECT string_agg(metadata ->> 'notice', ',' ORDER BY id) FROM public.rpc_attempt_log
     WHERE outcome = 'alert_failed' AND target_id = (SELECT DISTINCT dispute FROM rehearsal.got WHERE what = 'no limiter')) = 'respondent,staff', rehearsal.all_labels('no limiter'));
+
+ALTER FUNCTION public._third_party_person_name(text) RENAME TO _third_party_person_name_gone;
+SELECT rehearsal.open('no names', '2', '2', '3');
+ALTER FUNCTION public._third_party_person_name_gone(text) RENAME TO _third_party_person_name;
+SELECT rehearsal.expect('7e when the parties cannot be read the dispute exists, and the log says so',
+  rehearsal.all_labels('no names') = 'created' AND (SELECT string_agg(metadata ->> 'notice', ',') FROM public.rpc_attempt_log
+    WHERE outcome = 'alert_failed' AND target_id = (SELECT DISTINCT dispute FROM rehearsal.got WHERE what = 'no names')) = 'parties', rehearsal.all_labels('no names'));
 
 -- 8. Only a new open dispute tells anybody: not an answer, nor one that starts closed.
 DELETE FROM public.rate_limits;
