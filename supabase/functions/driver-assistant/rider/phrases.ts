@@ -1,17 +1,46 @@
 // What the assistant of the passenger app can say with words of its own (see ../phrases.ts: the model
-// chooses them by id and never writes). One neutral voice: the passenger app has no characters.
+// chooses them by id and never writes). Each of the four of La Parada opens an answer in a way of their
+// own; `tricigo` is the app itself, for who chose nobody. The rest of the answer is the same for all.
 //
 // A sentence here is a text of the company: it is approved before it is deployed, in the three languages.
 import { text, type Openings, type Phrase } from '../phrases.ts';
 
-const one = (es: string, en: string, pt: string) => ({ tricigo: text(es, en, pt) });
-
 export const RIDER_OPENINGS: Openings = {
-  hola: one('¡Hola! Dime en qué te ayudo.', 'Hi! How can I help?', 'Olá! Em que posso ajudar?'),
-  gracias: one('De nada. Si te queda otra duda, escríbeme.', "You're welcome. If you have another question, write to me.", 'De nada. Se tiver outra dúvida, me escreva.'),
-  entiendo: one('Entiendo que te moleste.', 'I understand that it bothers you.', 'Entendo que isso incomode.'),
-  lamento: one('Siento lo que te pasó.', "I'm sorry about what happened to you.", 'Sinto pelo que aconteceu com você.'),
-  mira: one('Te lo explico.', 'Let me explain.', 'Vou explicar.'),
+  hola: {
+    tricigo: text('¡Hola! Dime en qué te ayudo.', 'Hi! How can I help?', 'Olá! Em que posso ajudar?'),
+    nena: text('¡Qué bueno verte! Dime qué necesitas.', 'Good to see you! Tell me what you need.', 'Que bom ver você! Diga do que precisa.'),
+    yoel: text('¡Hola! Suéltalo, que te leo.', "Hi! Go ahead, I'm reading.", 'Oi! Pode falar, estou lendo.'),
+    keyla: text('¡Hola! Cuéntame, ¿qué te hace falta?', 'Hello! Tell me, what do you need?', 'Olá! Conte, do que você precisa?'),
+    chago: text('Buenas. Dime despacio qué pasó.', 'Hello there. Tell me what happened, no rush.', 'Olá. Conte com calma o que aconteceu.'),
+  },
+  gracias: {
+    tricigo: text('De nada. Si te queda otra duda, escríbeme.', "You're welcome. If you have another question, write to me.", 'De nada. Se tiver outra dúvida, me escreva.'),
+    nena: text('De nada. Aquí me tienes para lo que haga falta.', "You're welcome. I'm here for whatever you need.", 'De nada. Estou aqui para o que você precisar.'),
+    yoel: text('¡De nada! Si sale otra cosa, escríbeme.', "You're welcome! If something else comes up, write to me.", 'De nada! Se surgir outra coisa, me escreva.'),
+    keyla: text('Con gusto. Si te queda otra duda, me dices.', 'My pleasure. If you have another question, tell me.', 'Com prazer. Se tiver outra dúvida, me diga.'),
+    chago: text('Para servirte. Si hay otra duda, aquí sigo.', 'Glad to help. If there is anything else, I am still here.', 'Às ordens. Se houver outra dúvida, continuo aqui.'),
+  },
+  entiendo: {
+    tricigo: text('Entiendo que te moleste.', 'I understand that it bothers you.', 'Entendo que isso incomode.'),
+    nena: text('Te entiendo, eso le molesta a cualquiera.', 'I understand, that would bother anybody.', 'Entendo, isso incomoda qualquer pessoa.'),
+    yoel: text('Claro que molesta.', 'Of course it bothers you.', 'Claro que incomoda.'),
+    keyla: text('Entiendo que te haya molestado.', 'I understand that it upset you.', 'Entendo que isso tenha incomodado você.'),
+    chago: text('Te entiendo: a nadie le gusta eso.', 'I understand: nobody likes that.', 'Entendo: ninguém gosta disso.'),
+  },
+  lamento: {
+    tricigo: text('Siento lo que te pasó.', "I'm sorry about what happened to you.", 'Sinto pelo que aconteceu com você.'),
+    nena: text('Siento mucho lo que te pasó.', "I'm very sorry about what happened to you.", 'Sinto muito pelo que aconteceu com você.'),
+    yoel: text('Siento lo que te pasó.', "I'm sorry about what happened to you.", 'Sinto pelo que aconteceu com você.'),
+    keyla: text('Lamento lo que te pasó.', "I'm sorry about what happened.", 'Lamento o que aconteceu com você.'),
+    chago: text('Lamento que pasaras por eso.', "I'm sorry you went through that.", 'Lamento que você tenha passado por isso.'),
+  },
+  mira: {
+    tricigo: text('Te lo explico.', 'Let me explain.', 'Vou explicar.'),
+    nena: text('Te lo explico con calma.', "I'll explain it slowly.", 'Vou explicar com calma.'),
+    yoel: text('Te lo digo rápido.', 'Straight to the point.', 'Vou direto ao ponto.'),
+    keyla: text('Vamos paso a paso.', "Let's go step by step.", 'Vamos passo a passo.'),
+    chago: text('Te cuento cómo es.', 'Here is how it works.', 'Vou contar como funciona.'),
+  },
 };
 
 export const RIDER_PHRASES: Record<string, Phrase> = {

@@ -105,6 +105,17 @@ SELECT rehearsal.done(v, 'como chofera') FROM rehearsal.r WHERE name = 'c2';
 SELECT rehearsal.fail('C1 the passenger app opens with its own', p #>> '{conversation,turns,0,answer,text}' = 'como pasajera' AND p #>> '{conversation,character}' = 'tricigo'
   AND jsonb_array_length(p #> '{conversation,turns}') = 1 AND p ->> 'firstName' = 'Dora' AND NOT p ?| ARRAY['balance', 'trips', 'approval', 'reputation'], p::text)
   FROM rehearsal.as_app(125, 'public.get_my_rider_assistant(true)') p;
+-- The four of La Parada, and nobody else in either app.
+CREATE FUNCTION rehearsal.voice(p_app text, p_character text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO public.assistant_conversations (user_id, character, locale, audience) VALUES (rehearsal.id(125), p_character, 'es', p_app);
+  RAISE EXCEPTION USING ERRCODE = 'P0099';
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN 'yes';
+  WHEN check_violation THEN RETURN 'no';
+END
+$f$;
+SELECT rehearsal.fail('C0 ' || v.app || ' ' || v.who, rehearsal.voice(v.app, v.who) = v.want) FROM (VALUES ('rider', 'nena', 'yes'), ('rider', 'yoel', 'yes'),
+  ('rider', 'keyla', 'yes'), ('rider', 'chago', 'yes'), ('rider', 'tricigo', 'yes'), ('rider', 'pancho', 'no'), ('driver', 'pancho', 'yes'), ('driver', 'nena', 'no'), ('driver', 'tricigo', 'no')) v(app, who, want);
 SELECT rehearsal.fail('C2 and the driver app with the other', p #>> '{conversation,turns,0,answer,text}' = 'como chofera' AND p #>> '{conversation,character}' = 'pancho', p ->> 'conversation')
   FROM rehearsal.as_app(125, 'public.get_my_assistant(true)') p;
 SELECT rehearsal.fail('C3 the conversation of the other app is a new one here', q ->> 'conversationId' <> v ->> 'conversationId')

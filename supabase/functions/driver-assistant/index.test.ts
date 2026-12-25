@@ -399,9 +399,16 @@ describe('a passenger', () => {
     expect((await ask(rider())).body).toMatchObject({ answer: { text: 'Todavía no tienes viajes.' } });
     expect(db.calls[1]).toEqual({ as: `Bearer ${TOKEN}`, name: 'assistant_my_rides', args: {} });
   });
-  it('chooses no character: the one that comes is ignored', async () => {
-    await ask(rider({ character: 'pancho' }));
+  it.each(['nena', 'yoel', 'keyla', 'chago'])('is answered by the one they chose (%s)', async (character) => {
+    await ask(rider({ character }));
+    expect(db.calls[0]!.args.p_character).toBe(character);
+  });
+  it.each(['pancho', 'admin', 7, null])('without one of theirs, by the voice of the app (%s)', async (character) => {
+    await ask(rider({ character }));
     expect(db.calls[0]!.args.p_character).toBe('tricigo');
+  });
+  it('and a driver is not answered by one of the passengers', async () => {
+    expect((await ask(body({ character: 'nena' }))).status).toBe(400);
   });
   it('with a blocked account gets a 403', async () => {
     db.replies.assistant_begin_turn = { data: { status: 'not_rider' } };

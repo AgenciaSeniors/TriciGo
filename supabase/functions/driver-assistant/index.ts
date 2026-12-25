@@ -29,7 +29,7 @@ import { DRIVER } from './driver.ts';
 import { runTurn } from './engine.ts';
 import { MODELS, ONE_WORD_MICRO_USD, oneWord, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
 import { RIDER } from './rider/pack.ts';
-import { CHARACTERS, LOCALES, type AccountTool, type Audience, type Character, type Locale, type PastTurn, type PublishedQuestion, type Voice } from './types.ts';
+import { CHARACTERS, RIDER_CHARACTERS, LOCALES, type AccountTool, type Audience, type Character, type Locale, type PastTurn, type PublishedQuestion, type Voice } from './types.ts';
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_QUESTION = 500;
@@ -107,7 +107,9 @@ async function readQuestion(req: Request): Promise<Question | null> {
   if (audience !== 'driver' && audience !== 'rider') return null;
   if ((audience === 'driver' && !CHARACTERS.includes(body.character as Character)) || !LOCALES.includes(body.locale as Locale)) return null;
   if (!text || text.length > MAX_QUESTION || !clientMessageId || (body.conversation_id != null && !conversationId)) return null;
-  return { audience, character: audience === 'rider' ? 'tricigo' : (body.character as Character), locale: body.locale as Locale, text, conversationId, clientMessageId };
+  // A passenger who chose nobody, or an app that knows somebody else, is answered by the app itself.
+  const character = audience === 'driver' ? (body.character as Character) : RIDER_CHARACTERS.find((one) => one === body.character) ?? 'tricigo';
+  return { audience, character, locale: body.locale as Locale, text, conversationId, clientMessageId };
 }
 
 Deno.serve(async (req: Request) => {

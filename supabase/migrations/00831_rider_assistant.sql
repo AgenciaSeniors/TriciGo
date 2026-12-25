@@ -60,9 +60,9 @@ ALTER TABLE public.assistant_turns ADD COLUMN IF NOT EXISTS audience text NOT NU
 ALTER TABLE public.assistant_spend ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'driver';
 ALTER TABLE public.assistant_conversations DROP CONSTRAINT IF EXISTS assistant_conversations_character_chk;
 ALTER TABLE public.assistant_conversations DROP CONSTRAINT IF EXISTS assistant_conversations_audience_chk;
--- The passenger app has no characters: 'tricigo' is its one voice.
+-- Each app has its four. 'tricigo' is the passenger app itself, for who chose nobody.
 ALTER TABLE public.assistant_conversations ADD CONSTRAINT assistant_conversations_character_chk
-  CHECK ((audience = 'driver' AND character IN ('pancho', 'yani', 'rafa', 'mariela')) OR (audience = 'rider' AND character = 'tricigo'));
+  CHECK ((audience = 'driver' AND character IN ('pancho', 'yani', 'rafa', 'mariela')) OR (audience = 'rider' AND character IN ('nena', 'yoel', 'keyla', 'chago', 'tricigo')));
 ALTER TABLE public.assistant_turns DROP CONSTRAINT IF EXISTS assistant_turns_audience_chk;
 ALTER TABLE public.assistant_turns ADD CONSTRAINT assistant_turns_audience_chk CHECK (audience IN ('driver', 'rider'));
 ALTER TABLE public.assistant_spend DROP CONSTRAINT IF EXISTS assistant_spend_audience_chk;

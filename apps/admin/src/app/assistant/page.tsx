@@ -11,7 +11,7 @@ import { AlertTriangle, CheckCircle2, MessageCircle, MessagesSquare, ShieldQuest
 import { AppError, ASSISTANT_UNAVAILABLE, assistantService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { AssistantAudience, AssistantConversationFilter, AssistantVoice, PanelAssistantConversation, PanelAssistantStats, PanelAssistantTurn } from '@tricigo/types';
-import { ASSISTANT_CHARACTERS, getErrorMessage } from '@tricigo/utils';
+import { ASSISTANT_CHARACTERS, getErrorMessage, isAssistantCharacter, RIDER_CHARACTERS } from '@tricigo/utils';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
@@ -24,7 +24,7 @@ const PAGE_SIZE = 20;
 const DAYS = [7, 30, 90] as const;
 const FILTERS: readonly AssistantConversationFilter[] = ['all', 'not_helped', 'fallback', 'failed', 'proposal'];
 
-const nameOf = (character: AssistantVoice) => ASSISTANT_CHARACTERS.find((one) => one.id === character)?.name ?? 'TriciGo';
+const nameOf = (character: AssistantVoice) => [...ASSISTANT_CHARACTERS, ...RIDER_CHARACTERS].find((one) => one.id === character)?.name ?? 'TriciGo';
 /** The texts that name the driver have another one for the passenger. */
 const textOf = (audience: AssistantAudience, key: string) => `assistant_page.${audience === 'rider' ? 'rider_' : ''}${key}`;
 /** A question costs a fraction of a cent: two decimals would say 0.00. */
@@ -35,8 +35,8 @@ const usd = (micro: number) => {
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)} %` : '0 %');
 
 function Face({ character, size }: { character: AssistantVoice; size: number }) {
-  // The passenger app has no characters.
-  if (character === 'tricigo') {
+  // The pictures of the passenger ones are not made yet.
+  if (!isAssistantCharacter(character)) {
     return <span aria-hidden className="flex shrink-0 items-center justify-center self-start rounded-xl bg-surface-sunken text-ink-muted" style={{ width: size, height: size }}><MessageCircle size={size / 2} /></span>;
   }
   return <img src={`/assistant/${character}.webp`} alt="" width={size} height={size} className="shrink-0 self-start rounded-xl" />;

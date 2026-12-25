@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AssistantApproval, AssistantBalance, AssistantFacts, AssistantTrips } from '@tricigo/types';
-import { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter } from '../assistant';
+import { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter, isRiderCharacter, RIDER_CHARACTERS } from '../assistant';
 import { requiredDocumentTypes } from '../vehicleRequirements';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
@@ -72,6 +72,18 @@ it('knows the four of La Piquera', () => {
   expect(ASSISTANT_CHARACTERS.map((character) => character.id)).toEqual(['pancho', 'yani', 'rafa', 'mariela']);
   expect(isAssistantCharacter('rafa')).toBe(true);
   expect(isAssistantCharacter('admin')).toBe(false);
+});
+
+it('and the four of La Parada, the passenger ones', () => {
+  expect(RIDER_CHARACTERS).toEqual([
+    { id: 'nena', name: 'Nena', place: 'Matanzas' }, { id: 'yoel', name: 'Yoel', place: 'Holguín' },
+    { id: 'keyla', name: 'Keyla', place: 'Cienfuegos' }, { id: 'chago', name: 'Chago', place: 'Viñales' },
+  ]);
+  expect(isRiderCharacter('nena')).toBe(true);
+  expect(isRiderCharacter('pancho')).toBe(false);
+  // The function has its own copy: Deno does not import this package.
+  const types = readFileSync(new URL('../../../../supabase/functions/driver-assistant/types.ts', import.meta.url), 'utf8');
+  expect(types).toContain(`RIDER_CHARACTERS: readonly RiderCharacter[] = [${RIDER_CHARACTERS.map(({ id }) => `'${id}'`).join(', ')}];`);
 });
 
 // The database cannot import requiredDocumentTypes: 00801 keeps a copy for what is missing.

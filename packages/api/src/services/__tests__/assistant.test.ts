@@ -127,7 +127,12 @@ describe('riderAssistantService', () => {
     expect(await riderAssistantService.getMine()).toEqual({ available: false, reason: 'off' });
     expect(rpc.mock.calls.slice(0, 2)).toEqual([['get_my_rider_assistant', { p_with_facts: true }], ['get_my_rider_assistant', { p_with_facts: false }]]);
   });
-  it('says from which app the question comes, and no character', async () => {
+  it('says who the passenger chose to talk to', async () => {
+    invoke.mockResolvedValue({ data: { status: 'busy' }, error: null });
+    await riderAssistantService.ask({ character: 'keyla', locale: 'es', text: 'Hola', conversationId: null, clientMessageId: 'm-1' });
+    expect(invoke.mock.calls.at(-1)![1].body).toMatchObject({ audience: 'rider', character: 'keyla', text: 'Hola' });
+  });
+  it('says from which app the question comes, and nobody when nobody was chosen', async () => {
     invoke.mockResolvedValue({ data: { status: 'busy' }, error: null });
     expect(await riderAssistantService.ask({ locale: 'pt', text: 'Oi', conversationId: null, clientMessageId: 'm-1' })).toEqual({ status: 'busy' });
     expect(invoke).toHaveBeenCalledWith('driver-assistant', {

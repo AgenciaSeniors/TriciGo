@@ -109,6 +109,16 @@ describe('what drivers ask the assistant', () => {
     expect(document.querySelector('a[href="/users/u-9"]')).not.toBeNull();
     expect(document.querySelector('img')).toBeNull();
   });
+  it('says with which of the four of La Parada a passenger talked', async () => {
+    backend.onPath('/rest/v1/rpc/admin_assistant_conversations_of', () => json([row({ conversation_id: 'c-9', driver_profile_id: null, driver_name: 'Marta', user_id: 'u-9', character: 'keyla', total_count: 1 })]));
+    await renderScreen(AssistantPage);
+    await waitFor(() => getButton(/^Dayana R\./));
+    await press(getButton('Pasajeros'));
+    await waitFor(() => getButton(/^Marta/));
+    expect(screenText()).toContain('con Keyla');
+    // Her picture is not made yet: no broken image.
+    expect(document.querySelector('img')).toBeNull();
+  });
   it('a database without the passengers says so, and the drivers go on', async () => {
     backend.onPath('/rest/v1/rpc/admin_assistant_conversations_of', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
     await renderScreen(AssistantPage);

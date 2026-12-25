@@ -4,7 +4,7 @@ import { buildGuides, RIDER_OUTPUT } from '../../../../scripts/assistant/guides.
 import { runTurn, type TurnInput } from '../engine.ts';
 import { GREETINGS, LIGHT, sentences } from '../phrases.ts';
 import { MAX_INPUT_CHARS, requestSize, type Completion, type CompletionRequest } from '../provider.ts';
-import { LOCALES, type AccountTool, type Locale, type PublishedQuestion } from '../types.ts';
+import { LOCALES, RIDER_CHARACTERS, type AccountTool, type Locale, type PublishedQuestion, type Voice } from '../types.ts';
 import { REASONS } from './facts.ts';
 import { RIDER_GUIDES } from './guides.ts';
 import { RIDER } from './pack.ts';
@@ -56,7 +56,8 @@ async function told(tool: AccountTool, data: unknown, words: string, locale: Loc
 }
 
 describe('the words of the passenger app', () => {
-  const ours = [...Object.entries(RIDER_OPENINGS).map(([id, by]) => [id, by.tricigo!] as const), ...Object.entries(RIDER_PHRASES).map(([id, phrase]) => [id, phrase.text] as const)];
+  const voices: Voice[] = ['tricigo', ...RIDER_CHARACTERS];
+  const ours = [...Object.entries(RIDER_OPENINGS).flatMap(([id, by]) => voices.map((voice) => [`${id} (${voice})`, by[voice]!] as const)), ...Object.entries(RIDER_PHRASES).map(([id, phrase]) => [id, phrase.text] as const)];
   it.each(ours)('%s: in the three languages, whole and short', (_id, text) => {
     for (const locale of LOCALES) {
       expect(text[locale]).toMatch(/^[\p{Lu}¡¿][^\n]*[.!?]$/u);
@@ -72,6 +73,15 @@ describe('the words of the passenger app', () => {
     expect(LIGHT).toContain('mira');
     for (const locale of LOCALES) expect(RIDER_PHRASES.sos!.text[locale]).toContain('106');
     expect(RIDER_GUIDES.some((guide) => guide.id === 'seguridad/ayuda')).toBe(true);
+  });
+  it('each character opens in a way of their own', async () => {
+    for (const id of ['hola', 'gracias', 'mira']) for (const locale of LOCALES) {
+      expect(new Set(voices.map((voice) => RIDER_OPENINGS[id]![voice]![locale])).size, `${id} ${locale}`).toBe(voices.length);
+    }
+    const { result, requests } = await run([answer({ frases: ['hola'] })], {}, { character: 'chago', question: 'Hola' });
+    expect(result.answer!.text).toBe(RIDER_OPENINGS.hola!.chago!.es);
+    expect(requests[0]!.messages[0]!.content).toContain(`hola ${RIDER_OPENINGS.hola!.chago!.es}`);
+    expect(requests[0]!.messages[0]!.content).not.toContain(RIDER_OPENINGS.hola!.nena!.es);
   });
   it('nobody is told about the driver app, except who asks to work', () => {
     for (const [id, { text }] of Object.entries(RIDER_PHRASES)) if (id !== 'ser_conductor') expect(text.es).not.toMatch(/comisión|conectarte|en línea|solicitud/i);

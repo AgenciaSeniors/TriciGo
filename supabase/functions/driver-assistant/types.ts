@@ -7,8 +7,11 @@ export const CHARACTERS: readonly Character[] = ['pancho', 'yani', 'rafa', 'mari
 
 /** The app that asks. Each one has its pack: what it can read, say and offer. */
 export type Audience = 'driver' | 'rider';
-/** Who speaks: one of the four, or the passenger app, which has no characters. */
-export type Voice = Character | 'tricigo';
+/** The four of the passenger app, in La Parada. */
+export type RiderCharacter = 'nena' | 'yoel' | 'keyla' | 'chago';
+export const RIDER_CHARACTERS: readonly RiderCharacter[] = ['nena', 'yoel', 'keyla', 'chago'];
+/** Who speaks: one of the four of each app, or the passenger app itself when nobody was chosen. */
+export type Voice = Character | RiderCharacter | 'tricigo';
 
 /** The readings of the account of who asks. They take no arguments. */
 export type AccountTool = 'mi_aprobacion' | 'mi_saldo' | 'mis_viajes_y_ofertas' | 'mi_reputacion' | 'mis_viajes';

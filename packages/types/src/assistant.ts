@@ -6,8 +6,10 @@
 /** Which app asks. */
 export type AssistantAudience = 'driver' | 'rider';
 export type AssistantCharacter = 'pancho' | 'yani' | 'rafa' | 'mariela';
-/** Who answers in a conversation: in the passenger app there are no characters. */
-export type AssistantVoice = AssistantCharacter | 'tricigo';
+/** The four of the passenger app, in La Parada. */
+export type RiderAssistantCharacter = 'nena' | 'yoel' | 'keyla' | 'chago';
+/** Who answers in a conversation. `tricigo` is the passenger app itself, for who chose nobody. */
+export type AssistantVoice = AssistantCharacter | RiderAssistantCharacter | 'tricigo';
 export type AssistantLocale = 'es' | 'en' | 'pt';
 export type AssistantMood = 'normal' | 'glad' | 'serious';
 export type AssistantScreen = 'recharge' | 'documents' | 'vehicles' | 'connect';
