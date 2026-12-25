@@ -74,8 +74,8 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 /** The two sentences that say what to do in danger. With either, the guide and the serious face. */
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
-/** What nobody in danger is told: to look at the screen, to choose a subject, or that we cannot see it. */
-const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta'];
+/** What nobody in danger is told: to look at the screen, to choose a subject, that we cannot see it, or how to wait for a driver. */
+const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'faq/late_driver'];
 
 /** The guide with the numbers to call: the two apps have one with this name. */
 const SAFETY_GUIDE = 'seguridad/ayuda';
@@ -281,7 +281,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
     const opening = named.find(({ id }) => id in pack.openings && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && !(inDanger && NOT_IN_DANGER.includes(sentence.id)) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
+    const rest = named.filter((sentence) => !(sentence.id in pack.openings) && !(inDanger && (NOT_IN_DANGER.includes(sentence.id) || NOT_IN_DANGER.includes(sentence.from ?? ''))) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;

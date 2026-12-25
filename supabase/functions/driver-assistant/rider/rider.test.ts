@@ -336,6 +336,10 @@ describe('danger', () => {
     expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!, RIDER_PHRASES.de_mas!].map((one) => one.text.es).join(' '));
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' } });
   });
+  it('nobody in danger is told to write to the driver, or to cancel and ask for another', async () => {
+    const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });
+    expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!].map((one) => one.text.es).join(' '));
+  });
   it('with a trip, the ticket is about it: nobody in danger is sent to look at a receipt', async () => {
     const { result } = await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['a_salvo'], accion: 'abrir_viaje', viaje: 'V1' })], { mis_viajes: rides({ finished: [ride()] }) }, { question: 'me quiso tocar el conductor' });
     expect(result.answer!.action).toEqual({ type: 'ticket', rideId: '11111111-1111-4111-8111-111111111111' });

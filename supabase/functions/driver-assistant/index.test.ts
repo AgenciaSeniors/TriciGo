@@ -173,7 +173,7 @@ describe('what a question can be', () => {
   });
   it('500 characters with line breaks are fine; control characters become spaces', async () => {
     await ask(body({ text: `Hola\n¿qué tal?\u0000\u001b[31m${'a'.repeat(470)}` }));
-    expect(db.calls[0].args.p_question).toMatch(/^Hola\n¿qué tal\?  \[31ma+$/);
+    expect(db.calls[0].args.p_question).toMatch(/^Hola\n¿qué tal\? {2}\[31ma+$/);
   });
 });
 
