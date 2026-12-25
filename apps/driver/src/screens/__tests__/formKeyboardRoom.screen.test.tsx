@@ -197,3 +197,34 @@ describe('iOS makes the room by itself, and these pages stay as they were', { ti
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+// The window that asks for the SMS code of the sign-up, for a driver who came in with Google or Apple.
+// It is a Modal over the page, and nothing moved it: «Cambiar número» stayed under the keyboard.
+describe('Android, the window of the SMS code of the sign-up', { timeout: 30_000 }, () => {
+  /** The view that keeps its content over the keyboard, around the list of the window. */
+  const frameOf = (field: Element) => listOf(field).parentElement as HTMLElement;
+
+  it('leaves the keyboard its room, and everything in it can be reached', async () => {
+    keyboard = fakeKeyboard();
+    useAuthStore.getState().setUser({ ...DRIVER, phone: null } as unknown as User);
+    useOnboardingStore.getState().setPersonalInfo({
+      full_name: 'Conductor Prueba', phone: '', email: '', identity_number: '85010112345',
+      province: 'La Habana', municipality: 'Playa', address: 'Calle 23', has_criminal_record: false, criminal_record_details: '',
+    });
+    backend.onFunction('send-sms-otp', () => json({ success: true }));
+    await renderScreen(PersonalInfoScreen);
+    await typeInto(getField('5XXXXXXX o 6XXXXXXX'), '50000044');
+    await press(getButton('Siguiente'));
+    const code = await waitFor(() => getField('000000'), 3000);
+
+    const list = listOf(code);
+    for (const name of [tr('auth.verify'), tr('auth.change_number')]) expect(list.contains(getButton(name))).toBe(true);
+    expect(frameOf(code).style.paddingBottom).toBe('');
+    await keyboard.open(code);
+    expect(frameOf(code).style.paddingBottom).toBe(`${KEYBOARD_HEIGHT}px`);
+    // The bar under the screen, which the keyboard does not count.
+    expect(parseFloat(getComputedStyle(list.firstElementChild!).paddingBottom)).toBe(24 + NAVIGATION_BAR);
+    await keyboard.close();
+    expect(frameOf(code).style.paddingBottom).toBe('');
+  });
+});

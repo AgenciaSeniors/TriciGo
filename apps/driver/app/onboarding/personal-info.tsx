@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
@@ -885,14 +886,20 @@ export default function PersonalInfoScreen() {
         animationType="fade"
         onRequestClose={() => setOtpVisible(false)}
       >
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            justifyContent: 'center',
-            paddingHorizontal: 24,
-          }}
-        >
+        {/* TG-479: nothing moved this window, so on Android «Cambiar número» stayed under the keyboard.
+            It centers in what the keyboard leaves free, and scrolls when it does not fit there. */}
+        <KeyboardAwareView style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 24,
+              paddingTop: 24,
+              // The keyboard is told without the navigation bar, and this window goes down behind it.
+              paddingBottom: 24 + insets.bottom,
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
           <View
             style={{
               backgroundColor: midnightEmber.map.bg.surface,
@@ -983,7 +990,8 @@ export default function PersonalInfoScreen() {
               fullWidth
             />
           </View>
-        </View>
+          </ScrollView>
+        </KeyboardAwareView>
       </Modal>
     </Screen>
   );
