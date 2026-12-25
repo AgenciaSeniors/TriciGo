@@ -56,6 +56,7 @@ import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { lastKnownFix, newFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
+import { SearchPanelList } from '@/components/SearchPanelList';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { refreshHomeBadge } from '@/lib/notificationReads';
@@ -4931,14 +4932,7 @@ function SelectingView({ openPicker, backFromMap }: {
 
       {/* Fullscreen search panel — opens when user taps an address input */}
       {searchingField && (
-        <ScrollView
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
-          // «Buscar cerca» is behind the keyboard: sliding the list closes it. Android slides only
-          // a list longer than its box, so it gets the height of the keyboard at the end.
-          contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1, paddingBottom: searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0 }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
+        <SearchPanelList keyboard={searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0} paddingTop={topInset + 8} backgroundColor={tokens.bg.paper}>
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
             <Pressable onPress={() => setSearchingField(null)} accessibilityRole="button" accessibilityLabel={t('back', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
@@ -5007,7 +5001,7 @@ function SelectingView({ openPicker, backFromMap }: {
               if (target) openPicker({ target, confirm: false, keepAddress: false });
             }}
           />
-        </ScrollView>
+        </SearchPanelList>
       )}
 
       {/* Route distance/duration badge (floating above bottom panel)
