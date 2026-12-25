@@ -7,11 +7,10 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { disputeService } from '@tricigo/api';
-import { getErrorMessage, formatCUP, readErrorKey } from '@tricigo/utils';
+import { driverRideAmount, getErrorMessage, readErrorKey } from '@tricigo/utils';
 import { useAuth } from '@/lib/useAuth';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
-import type { RideDispute } from '@tricigo/types';
 
 // The dispute reasons the rider can pick, with their Spanish defaults.
 const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -32,7 +31,7 @@ export default function DisputeRespondScreen() {
   const { t } = useTranslation('driver');
   const { userId } = useAuth();
 
-  const [dispute, setDispute] = useState<RideDispute | null>(null);
+  const [dispute, setDispute] = useState<Awaited<ReturnType<typeof disputeService.getDisputeById>>>(null);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -116,7 +115,7 @@ export default function DisputeRespondScreen() {
               </Text>
               {dispute.ride_final_fare_trc != null && (
                 <Text variant="bodySmall" color="primary" className="mt-1">
-                  {formatCUP(dispute.ride_final_fare_trc)}
+                  {driverRideAmount(dispute.ride ?? {}, dispute.ride_final_fare_trc)}
                 </Text>
               )}
               {!!dispute.description && (

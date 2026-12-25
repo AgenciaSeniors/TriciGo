@@ -10,6 +10,7 @@ import { disputeService } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { useAuthStore } from '@/stores/auth.store';
 import DisputeRespondScreen from '../../../app/trip/dispute-respond/[disputeId]';
@@ -86,6 +87,23 @@ describe.each([0, 47, 59])('dispute response header with a %i pt top inset (TG-1
     await renderScreen(DisputeRespondScreen);
     await waitFor(() => readSharedHeader());
     expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+  });
+});
+
+// TG-102: the fare in dispute, in the currency the driver reads that ride in everywhere else.
+describe('the fare in dispute', () => {
+  it.each([['tricicoin', '2,000 TriciCoin'], ['cash', '2,000 CUP'], [null, '2,000 CUP']])('of a ride paid with %s: %s', async (payment_method, fare) => {
+    vi.mocked(disputeService.getDisputeById).mockRestore();
+    const backend = installFakeSupabase();
+    const asked: string[] = [];
+    backend.onPath('/rest/v1/ride_disputes', (req) => {
+      asked.push(decodeURIComponent(req.path));
+      return restRowsResponse(req, [{ id: 'dispute-1', reason: 'wrong_fare', description: '', ride_final_fare_trc: 2000,
+        ride: payment_method && { payment_method } }]);
+    });
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => expect(screenText()).toContain(fare));
+    expect(asked[0]).toContain('ride:rides!ride_disputes_ride_id_fkey(payment_method)');
   });
 });
 
