@@ -35,6 +35,7 @@ import {
 } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { mapBasePaint } from '@tricigo/utils';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 export type Paint = Record<string, unknown>;
 
@@ -78,8 +79,24 @@ export const mapStandIn = {
 
 let reducedMotion = false;
 AccessibilityInfo.isReduceMotionEnabled = async () => reducedMotion;
-/** The phone's setting, before the screen is drawn. */
-export const reduceMotion = (on: boolean) => { reducedMotion = on; };
+const told = new Set<(on: boolean) => void>();
+AccessibilityInfo.addEventListener = ((_name: string, tell: (on: boolean) => void) => {
+  told.add(tell);
+  return { remove: () => { told.delete(tell); } };
+}) as never;
+/** The phone's setting, before the screen is drawn: a good Android, that would move everything. */
+export function reduceMotion(on: boolean) {
+  reducedMotion = on;
+  resetMotionForTests();
+  configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+  startMotion();
+}
+
+/** The setting changes with the map on screen. */
+export async function turnReduceMotion(on: boolean) {
+  reducedMotion = on;
+  await act(async () => { for (const tell of [...told]) tell(on); });
+}
 
 let stackIds: string[] = [];
 let mounted = new Map<string, Mounted>();
@@ -122,7 +139,7 @@ export function resetMapStandIn() {
   mapStandIn.loads = 0;
   mapStandIn.finish = undefined;
   mounted = new Map();
-  reducedMotion = false;
+  reduceMotion(false);
   resetStyle();
 }
 
@@ -342,6 +359,11 @@ export function shapeOf(sourceId: string): GeoShape {
   if (!source) throw new Error(`source ${sourceId} is not on the map`);
   return JSON.parse(source.dataset.shape ?? 'null') as GeoShape;
 }
+
+/** Everything that is on the map and where, with the way its paint changes. */
+export const drawing = () => Array.from(document.querySelectorAll<HTMLElement>('[data-layer], [data-source], [data-marker], [data-annotation]'))
+  .map(({ dataset, style }) => JSON.stringify([dataset, style.cssText]))
+  .concat(Array.from(document.querySelectorAll<HTMLElement>('[data-marker] [style], [data-testid="map-veil"]')).map((el) => el.style.cssText));
 
 export const hasSource = (id: string) => document.querySelector(`[data-source="${id}"]`) !== null;
 

@@ -3,6 +3,7 @@ import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { Text } from './Text';
+import { Motion, useMotionLevel } from './motion';
 
 export interface TripProgressBarProps {
   /** Progress percentage (0-100) */
@@ -59,10 +60,11 @@ export function TripProgressBar({
   const progressAnim = useRef(new Animated.Value(clampedProgress)).current;
   // Animated value for calculating pulse opacity
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
 
   // Animate progress bar width with spring physics
   useEffect(() => {
-    Animated.spring(progressAnim, {
+    Motion.spring(progressAnim, {
       toValue: clampedProgress,
       tension: 40,
       friction: 12,
@@ -72,16 +74,16 @@ export function TripProgressBar({
 
   // Pulse animation when calculating
   useEffect(() => {
-    if (isCalculating) {
-      const animation = Animated.loop(
+    if (isCalculating && !still) {
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 0.4,
             duration: 800,
             easing: Easing.inOut(Easing.ease),
             useNativeDriver: false,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             easing: Easing.inOut(Easing.ease),
@@ -94,7 +96,7 @@ export function TripProgressBar({
     } else {
       pulseAnim.setValue(1);
     }
-  }, [isCalculating, pulseAnim]);
+  }, [isCalculating, still, pulseAnim]);
 
   // Interpolate progress 0-100 into "0%" - "100%" string
   const widthInterpolation = progressAnim.interpolate({

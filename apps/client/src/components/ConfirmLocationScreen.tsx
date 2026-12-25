@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { AccessibilityInfo, View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -179,17 +180,18 @@ export function ConfirmLocationScreen({
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!isGeocoding || reducedMotion) return;
-    const anim = Animated.loop(
+    if (!isGeocoding || still) return;
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [isGeocoding, reducedMotion, shimmerAnim]);
+  }, [isGeocoding, still, shimmerAnim]);
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -203,10 +205,10 @@ export function ConfirmLocationScreen({
   const liftAnim = useRef(new Animated.Value(0)).current;
   const liftedRef = useRef(false);
   const setLifted = useCallback((lifted: boolean) => {
-    if (liftedRef.current === lifted || (lifted && reducedMotion)) return;
+    if (liftedRef.current === lifted || (lifted && still)) return;
     liftedRef.current = lifted;
-    Animated.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
-  }, [liftAnim, reducedMotion]);
+    Motion.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
+  }, [liftAnim, still]);
   const pinLift = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
   const shadowScale = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] });
   const shadowOpacity = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] });

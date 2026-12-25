@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
-import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { getMotionLevel, Motion } from '@tricigo/ui/motion';
 import { formatRating, driverMarkerLook, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { SearchingDriverPresence } from '@tricigo/types';
@@ -43,7 +43,6 @@ function DriverMarker({
 }) {
   const MapboxGL = getMapboxGL();
   const { t } = useTranslation('rider');
-  const reducedMotion = useReducedMotion();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
   const exitRan = useRef(false);
@@ -51,19 +50,17 @@ function DriverMarker({
   useEffect(() => {
     // One after the other: fade in and grow.
     const entry = Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
-      reducedMotion
-        ? Animated.timing(scaleAnim, { toValue: 1, duration: 0, useNativeDriver: true })
-        : Animated.spring(scaleAnim, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+      Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+      Motion.spring(scaleAnim, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
     ]);
-    const timer = setTimeout(() => entry.start(), reducedMotion ? 0 : index * 80);
+    const timer = setTimeout(() => entry.start(), getMotionLevel() === 'full' ? index * 80 : 0);
     return () => {
       clearTimeout(timer);
       entry.stop();
     };
     // Where it was in the list when it came in: leaving the list does not replay it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fadeAnim, scaleAnim, reducedMotion]);
+  }, [fadeAnim, scaleAnim]);
 
   // Somebody accepted: that one stays, and the others leave.
   useEffect(() => {
@@ -72,8 +69,8 @@ function DriverMarker({
       if (exitRan.current) {
         exitRan.current = false;
         Animated.parallel([
-          Animated.timing(fadeAnim, { toValue: 1, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
-          Animated.timing(scaleAnim, { toValue: 1, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
+          Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+          Motion.timing(scaleAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
         ]).start();
       }
       return;
@@ -81,18 +78,17 @@ function DriverMarker({
     if (exitRan.current) return;
     exitRan.current = true;
     if (isAccepted) {
-      if (reducedMotion) return;
       Animated.sequence([
-        Animated.spring(scaleAnim, { toValue: 1.2, damping: 12, stiffness: 250, useNativeDriver: true }),
-        Animated.spring(scaleAnim, { toValue: 1, damping: 20, stiffness: 200, useNativeDriver: true }),
+        Motion.spring(scaleAnim, { toValue: 1.2, damping: 12, stiffness: 250, useNativeDriver: true }),
+        Motion.spring(scaleAnim, { toValue: 1, damping: 20, stiffness: 200, useNativeDriver: true }),
       ]).start();
       return;
     }
     Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 0, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
-      Animated.timing(scaleAnim, { toValue: 0.3, duration: reducedMotion ? 0 : 300, useNativeDriver: true }),
+      Motion.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
+      Motion.timing(scaleAnim, { toValue: 0.3, duration: 300, useNativeDriver: true }),
     ]).start();
-  }, [hasAcceptedDriver, isAccepted, reducedMotion, fadeAnim, scaleAnim]);
+  }, [hasAcceptedDriver, isAccepted, fadeAnim, scaleAnim]);
 
   if (!MapboxGL || !isFinitePoint(driver.location)) return null;
 

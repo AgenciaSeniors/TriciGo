@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import {
-  annotations, camera, finishStyle, hasLayer, hasSource, layOut, mapStandIn, markerView, moveCamera, paintOf, project, resetMapStandIn, shapeOf,
-  shownCamera, styleOf, touchMap,
+  annotations, camera, drawing, finishStyle, hasLayer, hasSource, layOut, mapStandIn, markerView, moveCamera, paintOf, project, reduceMotion, resetMapStandIn,
+  shapeOf, shownCamera, styleOf, touchMap, turnReduceMotion,
 } from './mapStandIn';
 
 vi.mock('@/lib/mapbox', async (original) =>
@@ -671,5 +671,79 @@ describe('between two positions', () => {
     await setProps(travelling(0.35).props);
     await screen.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// The map of the booking, the search and the ride (TG-8) on the motion base of TG-457.
+describe('with "reduce motion" on, nothing on the map moves', () => {
+  const taxi = (latitude: number) => ({ driver_profile_id: 'n1', latitude, longitude: -82.361, vehicle_type: 'moto', heading: 90 });
+  const looking = ['p1', 'p2', 'p3', 'p4'].map((driverId, i) => ({
+    driverId, name: 'Ana', avatarUrl: null, vehicleType: 'auto', rating: 4.9, location: along(APPROACH, i / 5), joinedAt: 0,
+  }));
+  const STEPS: Step[] = [
+    { name: 'booking', props: { routeCoordinates: null, nearbyVehicles: [taxi(23.136)], onDropoffDragEnd: () => undefined } },
+    { name: 'booking, the vehicles around drove on', props: { nearbyVehicles: [taxi(23.139)], onDropoffDragEnd: () => undefined } },
+    { name: 'booking, another destination', props: { nearbyVehicles: [taxi(23.139)], dropoffLocation: { latitude: 23.139, longitude: -82.3826 }, onDropoffDragEnd: () => undefined } },
+    { name: 'booking, a stop', props: { nearbyVehicles: [], waypoints: [{ sort_order: 1, latitude: 23.15, longitude: -82.37 }] } },
+    { name: 'search', props: { rideStatus: 'searching', searchingDrivers: looking } },
+    { name: 'search, she accepted', props: { rideStatus: 'searching', searchingDrivers: looking, acceptedDriverId: 'p1' } },
+    ...RIDE,
+  ];
+  /** Two frames to put things in their place; from there on every picture is the same. */
+  async function pictures(ms = 6000) {
+    await settle(150);
+    const first = drawing();
+    const other: string[] = [];
+    for (let passed = 0; passed < ms; passed += 100) {
+      await settle(100);
+      const now = drawing();
+      other.push(...now.filter((it, i) => it !== first[i]));
+    }
+    return [...new Set(other)];
+  }
+  const slides = () => Array.from(document.querySelectorAll<HTMLElement>('[data-layer]'))
+    .flatMap((el) => Object.entries(JSON.parse(el.dataset.style!) as Record<string, { duration: number }>))
+    .filter(([key]) => key.endsWith('TranslateTransition')).map(([, transition]) => transition.duration);
+  const cameraMoves = (since: number) => mapStandIn.cameras.slice(since)
+    .filter((c) => c.bounds || c.centerCoordinate).map((c) => [c.animationDuration, c.animationMode]);
+
+  it('from the booking to the arrival', async () => {
+    reduceMotion(true);
+    await renderMap({ ...base, ...STEPS[0]!.props });
+    await finishStyle();
+    await settle();
+    for (const step of STEPS) {
+      const since = mapStandIn.cameras.length;
+      await setProps(step.props);
+      expect({ step: step.name, moved: await pictures() }).toEqual({ step: step.name, moved: [] });
+      for (const move of cameraMoves(since)) expect({ step: step.name, move }).toEqual({ step: step.name, move: [0, 'none'] });
+      // A pin that steps aside is there at once: Mapbox would slide it by itself.
+      for (const slide of slides()) expect({ step: step.name, slide }).toEqual({ step: step.name, slide: 0 });
+      await settle();
+    }
+  });
+
+  it('turned on in the middle of a ride, what is moving stops there, and the camera stays', async () => {
+    await renderMap({ ...base, ...travelling(0.12).props, nearbyVehicles: [taxi(23.136)] });
+    await finishStyle();
+    await settle();
+    await setProps({ ...travelling(0.14).props, nearbyVehicles: [taxi(23.139)] });
+    await settle(300);
+    const seen = shownCamera();
+    await turnReduceMotion(true);
+    expect(await pictures()).toEqual([]);
+    expect(shownCamera().centerCoordinate).toEqual(seen.centerCoordinate);
+    expect(vehicleAt()[1]).toBeCloseTo(along(ROUTE, 0.14).latitude, 4);
+  });
+
+  it('turned on in the booking, the map the rider moved stays where it was left', async () => {
+    await renderMap({ ...base });
+    await finishStyle();
+    await settle();
+    const { bounds } = camera();
+    const since = mapStandIn.cameras.length;
+    await turnReduceMotion(true);
+    await settle();
+    for (const c of mapStandIn.cameras.slice(since)) expect(c.bounds).toBe(bounds);
   });
 });
