@@ -11,22 +11,23 @@
  *     (driver.store), so the background service keeps running while this runs.
  *  3. The app coming back to the foreground with a pending drop, or while it
  *     shows the driver online.
- *  4. The internet coming back while on shift (NetInfo), so the reconnect does
- *     not wait for the next 2-min heartbeat.
+ *  4. TriciGo answering again while on shift (lib/connectivity), so the
+ *     reconnect does not wait for the next 2-min heartbeat. Not NetInfo's own
+ *     events: it passes by `null` on every check, and read as "back" it asked
+ *     the server again every 5 seconds with no internet (TG-334).
  */
 import { useEffect, useMemo } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
-import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { driverService, getSupabaseClient, serverNowMs } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { logger, trackEvent } from '@tricigo/utils';
+import { getDriverOnlineStatus, subscribeConnectivity } from '@/lib/connectivity';
 import { useDriverStore } from '@/stores/driver.store';
 import { LOCATION_TASK } from '@/services/locationBackgroundTask';
 import {
   createSystemOfflineRecovery,
-  internetCameBack,
   serverRowNeedsRecovery,
   type ServerOnlineState,
 } from '@/services/systemOfflineRecovery';
@@ -155,13 +156,9 @@ export function useSystemOfflineRecovery(profileId: string | undefined): SystemO
   // (4) The internet came back while on shift.
   useEffect(() => {
     if (!recovery || Platform.OS === 'web') return;
-    let prev: { isConnected: boolean | null; isInternetReachable?: boolean | null } | null = null;
-    const unsubscribe = NetInfo.addEventListener((next) => {
-      const cameBack = internetCameBack(prev, next);
-      prev = { isConnected: next.isConnected, isInternetReachable: next.isInternetReachable };
-      if (cameBack && useDriverStore.getState().isOnline) void recovery.evaluate();
+    return subscribeConnectivity(() => {
+      if (getDriverOnlineStatus() && useDriverStore.getState().isOnline) void recovery.evaluate();
     });
-    return () => unsubscribe();
   }, [recovery]);
 
   return recovery;

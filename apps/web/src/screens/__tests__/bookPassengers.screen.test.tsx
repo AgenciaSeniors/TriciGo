@@ -30,6 +30,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 // The whole /book page, over several requests: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -67,7 +68,6 @@ afterEach(async () => {
   await act(async () => { await i18n.changeLanguage('es'); });
 });
 
-const requestButton = () => getButton('Solicitar viaje ahora');
 const more = () => getButton(tr('book.passengers_more_aria', { ns: 'web' }));
 const fewer = () => getButton(tr('book.passengers_fewer_aria', { ns: 'web' }));
 const count = () => document.querySelector('[aria-labelledby="passenger-stepper-label"] output')?.textContent;
@@ -78,11 +78,12 @@ const ridesPosted = () => backend.requests.filter((r) => r.method === 'POST' && 
 async function openBook(service: string) {
   window.history.replaceState({}, '', `/book?service=${service}`);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
   }));
   await renderScreen(BookPage);
-  await waitFor(() => expect(isDisabled(requestButton())).toBe(false), WAIT_MS);
+  await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
 }
 
 async function add(people: number) {
@@ -99,7 +100,7 @@ describe('/book, how many people travel', () => {
     expect(count()).toBe('1');
     await add(extra);
     expect(count()).toBe(String(extra + 1));
-    await press(requestButton());
+    await press(getRequestButton());
     await waitFor(() => expect(ridesPosted()).toHaveLength(1), WAIT_MS);
     expect(ridesPosted()[0]!.body).toMatchObject({ service_type: service, passenger_count: extra + 1, shared_ride: false });
   });
@@ -111,18 +112,16 @@ describe('/book, how many people travel', () => {
   ])('$service with $extra more: it says why and requests nothing', async ({ service, extra, reason }) => {
     await openBook(service);
     await add(extra);
-    // Both buttons (the page's and the bar's of a phone) are off, with the reason next to them.
-    for (const button of [...document.querySelectorAll('button')].filter((b) => b.textContent === text('no_room_cta'))) {
-      expect(isDisabled(button)).toBe(true);
-    }
-    expect(requestButton().textContent).toBe(text('no_room_cta'));
+    // The button is off, with the reason next to it.
+    expect(isDisabled(getRequestButton())).toBe(true);
+    expect(getRequestButton().textContent).toBe(text('no_room_cta'));
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(text(reason));
-    await press(requestButton());
+    await press(getRequestButton());
     expect(ridesPosted()).toHaveLength(0);
 
     // One person less for each who does not fit, and it can be requested again.
-    while (requestButton().textContent === text('no_room_cta')) await press(fewer());
-    expect(isDisabled(requestButton())).toBe(false);
+    while (getRequestButton().textContent === text('no_room_cta')) await press(fewer());
+    expect(isDisabled(getRequestButton())).toBe(false);
     expect(screenText()).not.toContain(text(reason));
   });
 
@@ -136,7 +135,7 @@ describe('/book, how many people travel', () => {
     expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([false, true, false, false]);
     await add(2);
     expect(['Triciclo', 'Moto', 'Auto', 'Confort'].map(says)).toEqual([true, true, false, false]);
-    expect(isDisabled(requestButton())).toBe(false);
+    expect(isDisabled(getRequestButton())).toBe(false);
   });
 
   it('goes from 1 to 6', async () => {
@@ -152,7 +151,7 @@ describe('/book, how many people travel', () => {
     await add(1);
     await press(getButton(/Compartir viaje/));
     expect(document.querySelectorAll('output')).toHaveLength(1);
-    await press(requestButton());
+    await press(getRequestButton());
     await waitFor(() => expect(ridesPosted()).toHaveLength(1), WAIT_MS);
     expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: true, shared_ride_seats_occupied: 2, passenger_count: 2 });
   });
@@ -165,12 +164,12 @@ describe('/book, how many people travel', () => {
     expect(getButton(/Compartir viaje/).textContent).not.toContain('Ahorras');
   });
 
-  it('before the trip is set, when no vehicle can be tapped, it does not ask for another one', async () => {
+  it('before the trip is set there is nothing to request, so it does not ask for another vehicle', async () => {
     window.history.replaceState({}, '', '/book');
     await renderScreen(BookPage);
     await add(3);
     expect(count()).toBe('4');
-    expect(isDisabled(requestButton())).toBe(true);
+    expect(isDisabled(getRequestButton())).toBe(true);
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -181,7 +180,7 @@ describe('/book, how many people travel', () => {
     await typeInto(getField('¿Qué envías?'), 'Una caja de zapatos');
     await typeInto(getField('Nombre completo'), 'Ana Pérez');
     await typeInto(getField('+53 5XXXXXXX o 6XXXXXXX'), '52223344');
-    await press(requestButton());
+    await press(getRequestButton());
     const calls = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     await waitFor(() => expect(calls()).toHaveLength(1), WAIT_MS);
     expect((calls()[0]!.body as { p_ride: object }).p_ride).not.toHaveProperty('passenger_count');

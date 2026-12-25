@@ -595,6 +595,19 @@ describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
     expect(server.requests.filter((r) => r === 'insert:rides')).toHaveLength(1);
   });
 
+  it('the committed ride is returned though the draft changed while it was looked for: the next request does not book it again', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(SCHEDULED)).rejects.toThrow();
+    const [committed] = scheduledRides();
+
+    server.loseAnswerOf.clear();
+    const retried = await svc.createRide(SCHEDULED, { stillConfirmed: () => false });
+
+    expect(retried.id).toBe(committed!.id);
+    expect(scheduledRides()).toHaveLength(1);
+  });
+
   it('a lost answer alone is recovered inside the same call', async () => {
     server.loseAnswerOf.add('insert:rides');
     const ride = await svc.createRide(SCHEDULED);

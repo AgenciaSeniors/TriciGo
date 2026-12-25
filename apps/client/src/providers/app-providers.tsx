@@ -12,6 +12,7 @@ import {
   setOnlineStatus,
   setNetworkFailureListener,
   registerAllOfflineMutations,
+  setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
 import { useNotificationSetup } from '@/hooks/useNotifications';
@@ -57,6 +58,7 @@ setNetworkFailureListener(() => {
 
 // Initialize offline queue with AsyncStorage adapter
 initOfflineQueue({
+  getAllKeys: () => AsyncStorage.getAllKeys(),
   getItem: (key) => AsyncStorage.getItem(key),
   setItem: (key, value) => AsyncStorage.setItem(key, value),
   removeItem: (key) => AsyncStorage.removeItem(key),
@@ -88,6 +90,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
+  // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).
+  useEffect(() => { setOfflineQueueAccount(user?.id ?? null); }, [user?.id]);
   useDeepLinkHandler();
 
   useEffect(() => {
@@ -107,8 +111,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   // Subscribe to network state changes
   useEffect(() => {
+    let online = true;
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(isOnlineFromNetInfo(state));
+      online = isOnlineFromNetInfo(state, online);
+      setOnlineStatus(online);
     });
     return () => unsubscribe();
   }, []);
@@ -119,7 +125,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryClientProvider client={queryClient}>
         <OfflineBanner />
-        {children}
+        {/* Its own measure: with a notice above, the pages do not start under the clock,
+            and counting that space again left an empty strip below the notice (TG-334). */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {children}
+        </SafeAreaProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );
