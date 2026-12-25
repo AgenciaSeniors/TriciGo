@@ -114,14 +114,20 @@ function rides(data: Data, locale: Locale): Reading {
   else out.say(text('No tienes viajes programados.', 'You have no scheduled trips.', 'Você não tem viagens agendadas.'));
   if (past.length) out.say(text('Abajo están tus últimos viajes.', 'Your last trips are below.', 'Abaixo estão suas últimas viagens.'), ...past);
 
+  // The reasons are shown apart from the trips: with two of them, each one says whose it is.
+  const reasonOf = (ride: Data): Text | undefined => {
+    const known = typeof ride.reason === 'string' ? ride.reason : '';
+    return ride.status === 'canceled' ? REASONS[known === 'searching_abandoned' && ride.scheduled === true ? 'searching_abandoned_scheduled' : known] : undefined;
+  };
+  const several = finished.filter(reasonOf).length > 1;
   // Each canceled one says it in its own sentence: "¿por qué se canceló el de ayer?" can be any of them.
   finished.forEach((ride, index) => {
     if (ride.status !== 'canceled') return;
     const id = past[index]!;
-    const known = typeof ride.reason === 'string' ? ride.reason : '';
-    const reason = REASONS[known === 'searching_abandoned' && ride.scheduled === true ? 'searching_abandoned_scheduled' : known];
-    if (reason) out.add(`motivo_${id}`, text('Motivo', 'Reason', 'Motivo'), reason);
+    const reason = reasonOf(ride);
     const date = when(ride.at, locale) ?? '';
+    const whose = several ? ` · ${date}` : '';
+    if (reason) out.add(`motivo_${id}`, text(`Motivo${whose}`, `Reason${whose}`, `Motivo${whose}`), reason);
     const who = {
       you: text('lo cancelaste tú', 'you canceled it', 'foi cancelada por você'),
       driver: text('lo canceló el conductor', 'the driver canceled it', 'foi cancelada pelo motorista'),

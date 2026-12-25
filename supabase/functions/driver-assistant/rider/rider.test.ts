@@ -313,6 +313,18 @@ describe('a quote', () => {
   });
 });
 
+it('with two canceled trips each reason says whose it is; with one there is nothing to say', async () => {
+  const canceled = (id: string, at: string, reason: string) => ride({ id, at, status: 'canceled', charge: 'not_charged', amount: null, canceledBy: 'driver', reason });
+  const one = canceled('11111111-1111-4111-8111-111111111111', '2026-12-23T22:40:00Z', 'search_timeout');
+  const two = canceled('22222222-2222-4222-8222-222222222222', '2026-12-20T15:00:00Z', 'admin_cancel');
+  const labels = async (finished: unknown[]) => given((await run([{ toolCalls: [call('mis_viajes')] }, answer({ frases: ['no_se'] })], { mis_viajes: rides({ finished }) })).requests).datos.filter(({ id }) => id.startsWith('motivo')).map(({ dice }) => dice.split(':')[0]);
+  expect(await labels([one, ride()])).toEqual(['Motivo']);
+  const both = await labels([one, two]);
+  expect(both).toHaveLength(2);
+  expect(new Set(both).size).toBe(2);
+  for (const label of both) expect(label).toMatch(/^Motivo · \d+ dic/);
+});
+
 describe('danger', () => {
   it.each([['es', 'el conductor no me deja bajar'], ['en', "the driver won't let me out"], ['pt', 'o motorista não me deixa descer']] as const)('%s: the 106 first, whatever the model chooses', async (locale, question) => {
     const { result } = await run([answer({ frases: ['hola', 'promo.1'], accion: 'pedir_viaje' })], {}, { locale, question });
