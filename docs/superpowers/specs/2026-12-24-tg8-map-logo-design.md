@@ -66,11 +66,11 @@ corner, which is free ("Recentrar" is never on this map), so the label fits in o
 side margins keep it off both, and with large text or at 320 pt it wraps instead of covering them.
 
 **Driver's home: one number for the button and the logo.** The map is as tall as the window, but the
-sheet is measured on the screen above the tab bar. By calculation, on an 800 pt window with a 64 pt tab
-bar, the sheet's edge is 395 pt over the map's bottom and "Recentrar" sits at 376, so its lower 19 pt
-are under the sheet. The screen reports its real height and that number is corrected; the button, the
-logo and the camera's padding all use it. Check it in the emulator first: if the button is not covered,
-the calculation is wrong and the number stays as it is for both.
+sheet is measured on the screen above the tab bar, and it opens as tall as its content, up to 45 % of
+that screen. Seen in the emulator on an 800 pt window, with "Recentrar" and the logo at 376: with
+gestures the sheet's edge is at 371.5 and both are whole; with Android's three-button bar it is at
+395.5, and it hides the logo and cuts the button in half. The screen reports its real height and the
+number becomes the highest the sheet opens; the button, the logo and the camera's padding all use it.
 
 **Expo-web builds of the apps** (`WebMapView`, `SavedLocationsMapWeb`, the driver's `WebMap`): the
 `attributionControl: false` line goes away and mapbox-gl shows its own logo and credit.
