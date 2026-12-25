@@ -775,6 +775,8 @@
     "pickup_point": "Ponto de embarque",
     "dropoff_point": "Ponto de destino",
     "delivery_package": "Sua entrega",
+    "sent_by": "Enviado por",
+    "sent_by_business": "um negócio",
     "recipient": "Destinatário",
     "package": "Pacote",
     "pickup_photo": "Coleta",

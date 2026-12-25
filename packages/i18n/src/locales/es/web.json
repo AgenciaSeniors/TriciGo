@@ -775,6 +775,8 @@
     "pickup_point": "Punto de recogida",
     "dropoff_point": "Punto de destino",
     "delivery_package": "Tu envío",
+    "sent_by": "Enviado por",
+    "sent_by_business": "un negocio",
     "recipient": "Destinatario",
     "package": "Paquete",
     "pickup_photo": "Recogida",

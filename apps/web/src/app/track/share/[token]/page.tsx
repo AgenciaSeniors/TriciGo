@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
-import type { PublicDeliveryView } from '@tricigo/api';
+import type { DeliveryBusiness, PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView, RideStatus } from '@tricigo/types';
 import { rideDriverMarkerType, serviceMarkerType } from '@tricigo/utils';
 import { MapLoading } from '@/components/MapStatus';
@@ -108,10 +108,13 @@ export default function SharedTrackingPage() {
   const params = useParams();
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
-  const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
+  // undefined: not read yet, or it could not be read; null: a passenger ride.
+  const [delivery, setDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
   // The delivery as read AFTER this page knew the ride was completed, the only read that
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
+  // The shop that sends it, when the delivery is a shipment of a business. undefined: not read yet.
+  const [business, setBusiness] = useState<DeliveryBusiness | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   // Which notice to show, translated while rendering (TG-351): a read that started in
   // another language and answers last does not bring that language back.
@@ -130,14 +133,14 @@ export default function SharedTrackingPage() {
       // the page needs to decide whether to render the package card.
       const [rideData, deliveryData] = await Promise.all([
         rideService.getPublicRideByShareToken(token),
-        deliveryService.getPublicDeliveryByToken(token).catch(() => null),
+        deliveryService.getPublicDeliveryByToken(token).catch(() => undefined),
       ]);
       if (rideData) {
         // A late answer (this runs again when the language changes) does not reopen a ride
         // the poll already saw end.
         if (ENDED_STATUSES.includes(rideData.status)) endedRef.current = true;
         setRide((prev) => keepEnded(prev, rideData));
-        setDelivery(deliveryData);
+        if (deliveryData !== undefined) setDelivery(deliveryData);
       } else {
         setError('invalid_link');
       }
@@ -169,6 +172,25 @@ export default function SharedTrackingPage() {
     } catch { /* best-effort */ }
   }, [token]);
 
+  // Only a delivery can be of a business, so a passenger ride never asks. A read that fails is tried
+  // again every 3s: without the answer, an open page would not close when the shop revokes the link.
+  const needsBusiness = ride !== null && delivery !== null && business === undefined;
+  useEffect(() => {
+    if (!needsBusiness) return;
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const found = await deliveryService.getDeliveryBusinessByToken(token);
+        if (!cancelled) setBusiness(found);
+      } catch {
+        /* best-effort: the next tick tries again */
+      }
+    };
+    read();
+    const interval = setInterval(read, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [needsBusiness, token]);
+
   // ── Live tracking via polling ──────────────────────────────────────
   // The shared page used to subscribe to a `ride-driver-location-*`
   // broadcast channel + rideService.subscribeToRide. Both are dead:
@@ -184,6 +206,7 @@ export default function SharedTrackingPage() {
   // which runs again on a language change. The effect depends on `rideEnded`, so the
   // end clears the interval in the cleanup in both cases.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
+  const isBusiness = !!business;
   useEffect(() => {
     if (!ride || rideEnded) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
@@ -194,6 +217,15 @@ export default function SharedTrackingPage() {
     const poll = async () => {
       try {
         const state = await rideService.getSharedTripState(token);
+        // The link of a business shipment lasts until after the delivery, so no answer means that the
+        // shop revoked it: a page with the parcel on its way stops showing where the driver was. Any
+        // other ride gets a new link when it completes, and its page keeps what it had.
+        if (!state && isBusiness && !cancelled && !(await rideService.getPublicRideByShareToken(token)) && !cancelled) {
+          setRide(null);
+          setDriverLocation(null);
+          setError('invalid_link');
+          return;
+        }
         if (cancelled || !state || endedRef.current) return;
         if (isTerminalStatus(state.status)) endedRef.current = true;
         setRide((prev) => (prev ? keepEnded(prev, {
@@ -223,7 +255,7 @@ export default function SharedTrackingPage() {
     poll(); // immediate first sample
     const interval = setInterval(poll, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ride?.id, rideEnded, token]);
+  }, [ride?.id, rideEnded, isBusiness, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be
@@ -276,6 +308,13 @@ export default function SharedTrackingPage() {
     );
   }
 
+  const sentBy = business && (
+    <p style={{ margin: '0 0 6px', fontSize: 'var(--text-sm)' }}>
+      <span style={{ color: 'var(--text-tertiary)' }}>{t('track.sent_by')}:</span>{' '}
+      <strong>{business.name ?? t('track.sent_by_business')}</strong>
+    </p>
+  );
+
   /* ── The ride is over (TG-131): no route, no driver and nothing left to share.
         Whoever receives a delivery still sees its photo while the link is valid. ── */
   if (ENDED_STATUSES.includes(ride.status)) {
@@ -288,6 +327,7 @@ export default function SharedTrackingPage() {
       <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
         {detail && <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{detail}</p>}
+        {sentBy}
         {deliveryPhoto && (
           <img
             src={deliveryPhoto}
@@ -398,6 +438,7 @@ export default function SharedTrackingPage() {
               <div className="track-route-label" style={{ marginBottom: 10 }}>
                 {t('track.delivery_package', { defaultValue: 'Tu envío' })}
               </div>
+              {sentBy}
               {delivery.recipient_first_name && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 'var(--text-sm)' }}>
                   <span style={{ color: 'var(--text-tertiary)' }}>
