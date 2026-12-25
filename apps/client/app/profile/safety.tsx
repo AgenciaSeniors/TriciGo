@@ -204,15 +204,14 @@ export default function SafetyCenterScreen() {
         {/* Safety Tips */}
         <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
           <Pressable
-            className="flex-row items-center justify-between"
+            className="flex-row items-center"
             onPress={() => setTipsExpanded(!tipsExpanded)}
           >
-            <View className="flex-row items-center">
-              <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#22C55E1A', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                <Ionicons name="bulb-outline" size={20} color="#22C55E" />
-              </View>
-              <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('safety.tips_title')}</Text>
+            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#22C55E1A', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+              <Ionicons name="bulb-outline" size={20} color="#22C55E" />
             </View>
+            {/* TG-480: takes what is left and goes down a line, or large text pushes the arrow out of the card. */}
+            <Text variant="body" className="font-semibold" style={{ flex: 1, color: tokens.ink.primary }}>{t('safety.tips_title')}</Text>
             <Ionicons
               name={tipsExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
@@ -237,7 +236,7 @@ export default function SafetyCenterScreen() {
             <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: `${tokens.ink.secondary}1A`, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
               <Ionicons name="document-text-outline" size={20} color={tokens.ink.secondary} />
             </View>
-            <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('safety.my_reports')}</Text>
+            <Text variant="body" className="font-semibold" style={{ flex: 1, color: tokens.ink.primary }}>{t('safety.my_reports')}</Text>
           </View>
           {history.status === 'loading' && <SkeletonListItem />}
           {history.status === 'failed' && (
