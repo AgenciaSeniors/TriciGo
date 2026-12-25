@@ -232,7 +232,7 @@ describe('Matching Service Integration', () => {
       expect(result.acceptance_rate).toBe(91.5);
     });
 
-    it('should return defaults when data fields are null', async () => {
+    it('should return the default score and no acceptance rate when both are null', async () => {
       mockSingle.mockResolvedValueOnce({
         data: { match_score: null, acceptance_rate: null },
         error: null,
@@ -240,7 +240,7 @@ describe('Matching Service Integration', () => {
 
       const result = await matchingService.getDriverScore('d-001');
       expect(result.match_score).toBe(50.0);
-      expect(result.acceptance_rate).toBe(100.0);
+      expect(result.acceptance_rate).toBeNull();
     });
   });
 });

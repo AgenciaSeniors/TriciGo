@@ -1345,6 +1345,18 @@ describe('driverService', () => {
       expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
     });
 
+    // 00857 (TG-494): with fewer than 5 counted offers the profile has no rate. It read as 0 %.
+    it.each([[null, null], [0, 0], [42.9, 0.429]])('an acceptance rate of %s in the profile is %s', async (stored, shown) => {
+      const { profileChain } = mockStats();
+      profileChain.single.mockResolvedValue({
+        data: { user_id: 'u-1', acceptance_rate: stored, total_rides_offered: 13, total_rides: 3, total_rides_completed: 3, rating_avg: 4.8, match_score: 60 },
+        error: null,
+      });
+      const stats = await driverService.getDriverStats('d-1');
+      if (shown === null) expect(stats.acceptanceRate).toBeNull();
+      else expect(stats.acceptanceRate).toBeCloseTo(shown, 6);
+    });
+
     it('does not show a made-up rate when the counts cannot be read', async () => {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({

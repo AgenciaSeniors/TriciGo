@@ -62,7 +62,8 @@ export const matchingService = {
    */
   async getDriverScore(driverId: string): Promise<{
     match_score: number;
-    acceptance_rate: number;
+    /** null while the driver has fewer than 5 counted offers (00857). */
+    acceptance_rate: number | null;
   }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
@@ -73,7 +74,7 @@ export const matchingService = {
     if (error) throw error;
     return {
       match_score: data?.match_score ?? 50.0,
-      acceptance_rate: data?.acceptance_rate ?? 100.0,
+      acceptance_rate: data?.acceptance_rate ?? null,
     };
   },
 

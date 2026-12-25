@@ -41,7 +41,8 @@ const TX_PAGE_SIZE = 10;
 export type TransactionWithAmount = DriverMovement;
 
 export interface DriverStats {
-  acceptanceRate: number;
+  /** null while the driver has fewer than 5 counted offers. */
+  acceptanceRate: number | null;
   cancellationRate: number;
   completionRate: number;
   ridesThisWeek: number;

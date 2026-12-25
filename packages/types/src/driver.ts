@@ -36,7 +36,8 @@ export interface DriverProfile {
   suspended_at: string | null;
   suspended_reason: string | null;
   match_score: number;
-  acceptance_rate: number;
+  /** % of the offers they accepted, refused or let expire that they accepted (00857). null with fewer than 5: show a dash. */
+  acceptance_rate: number | null;
   total_rides_offered: number;
   is_financially_eligible: boolean;
   negative_balance_since: string | null;
@@ -106,7 +107,7 @@ export interface DriverMatchResult {
   distance_m: number;
   match_score: number;
   rating_avg: number;
-  acceptance_rate: number;
+  acceptance_rate: number | null;
   composite_score: number;
 }
 

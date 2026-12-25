@@ -28,7 +28,8 @@ const surfaceStyle = {
 };
 
 export interface DriverStats {
-  acceptanceRate: number;
+  /** null while the driver has fewer than 5 counted offers. */
+  acceptanceRate: number | null;
   cancellationRate: number;
   completionRate: number;
   ridesThisWeek: number;
@@ -47,6 +48,7 @@ export function PerformanceMetricsSection({ stats }: PerformanceMetricsSectionPr
   if (!stats) return null;
 
   const cancellationOverPolicy = stats.cancellationRate > 0.15;
+  const acceptance = stats.acceptanceRate != null ? `${Math.round(stats.acceptanceRate * 100)}%` : '—';
 
   return (
     <View className="mt-8">
@@ -120,7 +122,7 @@ export function PerformanceMetricsSection({ stats }: PerformanceMetricsSectionPr
           className="flex-1"
           style={surfaceStyle}
           accessible
-          accessibilityLabel={`${t('earnings.acceptance_rate', { defaultValue: 'Aceptas' })}: ${Math.round(stats.acceptanceRate * 100)}%`}
+          accessibilityLabel={`${t('earnings.acceptance_rate', { defaultValue: 'Aceptas' })}: ${acceptance}`}
         >
           <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary }}>
             {t('earnings.acceptance_rate', { defaultValue: 'Aceptas' })}
@@ -129,7 +131,7 @@ export function PerformanceMetricsSection({ stats }: PerformanceMetricsSectionPr
             variant="metric"
             style={{ color: midnightEmber.screen.text.primary, marginTop: 4 }}
           >
-            {Math.round(stats.acceptanceRate * 100)}%
+            {acceptance}
           </Text>
         </Card>
         <Card

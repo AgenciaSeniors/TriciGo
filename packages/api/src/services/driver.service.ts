@@ -1666,7 +1666,8 @@ export const driverService = {
    * weekly/monthly ride counts, avg response time, rating, and match score.
    */
   async getDriverStats(driverId: string): Promise<{
-    acceptanceRate: number;
+    /** 0-1, or null while the driver has fewer than 5 counted offers (00857). */
+    acceptanceRate: number | null;
     cancellationRate: number;
     completionRate: number;
     totalRidesOffered: number;
@@ -1775,10 +1776,11 @@ export const driverService = {
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
-      // percentage (0-100, default 100.0). Other rate fields below are
-      // computed as decimals (0-1). Normalize everything to decimal here
-      // so the UI can uniformly multiply by 100 once for display.
-      acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
+      // percentage (0-100). Other rate fields below are computed as
+      // decimals (0-1). Normalize everything to decimal here so the UI
+      // can uniformly multiply by 100 once for display. No rate is null,
+      // never 0: a 0 % reads as a driver who accepts nothing.
+      acceptanceRate: profile.acceptance_rate == null ? null : profile.acceptance_rate / 100,
       cancellationRate,
       completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,

@@ -2332,6 +2332,17 @@ Plan: `docs/superpowers/plans/2026-11-29-reject-offer-tg41.md`.
   ```
   Muchos `offer_changed` querrían decir que la app manda la expiración en otro formato.
 
+### Tasa de aceptación del conductor (00857, TG-494, 2026-12-25)
+
+Plan: `docs/superpowers/plans/2026-12-25-tg494-acceptance-rate.md`. Hasta la 00857 la tasa dividía por todas las ofertas, también las que tomó otro: 312 de los 398 conductores con ofertas veían un 0 %.
+
+- **Cuentan solo las ofertas que el conductor aceptó, rechazó o dejó vencer.** Las que tomó otro, las de un viaje cancelado a tiempo y las que retiró el servidor no cuentan. Con menos de 5 contadas no hay tasa: `driver_profiles.acceptance_rate` queda en NULL. La regla está en `_driver_acceptance_rate(driver)`.
+- **NULL se muestra como un guion, nunca como 0 ni como 100.** `find_best_drivers` ya lo lee como 80, y `driver_churn_risk`, como 100.
+- **Quién dejó vencer una oferta lo dice `ride_offers.not_taken_at`, no `status` ni las fechas.** `_reopen_ride_offers` convierte `superseded` en `expired` con un `expires_at` escrito en el pasado, y una ronda nueva borra `responded_at`. El trigger `ride_offers_mark_not_taken` (BEFORE) lo escribe al cerrar la oferta: rechazada, o cerrada con su hora ya pasada, la cierre quien la cierre. Una función nueva que cierre ofertas no tiene que hacer nada.
+- **Un viaje cuenta una vez por conductor**, aunque se le ofrezca varias veces: como aceptado si al final lo aceptó.
+- `tg_ride_offer_refresh_acceptance` bloquea el perfil antes de contar. `ride_offers_withdraw_check` (00781) depende de que ese trigger ya lo tenga bloqueado.
+- Ensayo: `supabase/tests/00857/run.sh`. **Estado:** sin aplicar en prod.
+
 ### Patrones reutilizables (de las features Regalo + Compartir viaje)
 
 **1. Extender un trigger de validación de descuento server-side (en vez de confiar del cliente).** Cuando un campo monetario es server-authoritative vía trigger (`discount_amount_cup` lo recomputa `tg_rides_validate_promo_discount`), **no agregues una segunda fuente sumable desde el cliente** — el trigger la borraría. En su lugar **extendé el trigger** para que calcule la pieza nueva server-side y la sume. Reglas:

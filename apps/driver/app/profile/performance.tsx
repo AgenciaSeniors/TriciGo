@@ -37,7 +37,8 @@ import { useDriverPerformanceTrend } from '@/hooks/useDriverPerformanceTrend';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 interface DriverStatsSnapshot {
-  acceptanceRate: number;
+  /** null while the driver has fewer than 5 counted offers. */
+  acceptanceRate: number | null;
   cancellationRate: number;
   completionRate: number;
   totalRidesOffered: number;
@@ -382,8 +383,10 @@ export default function PerformanceScreen() {
           <View style={styles.cardRow}>
             <MetricCard
               label={t('performance.acceptance_label', { defaultValue: 'Aceptación' })}
-              value={`${Math.round(snapshot.acceptanceRate * 100)}%`}
-              hint={t('performance.acceptance_hint', { defaultValue: 'Últimos viajes ofrecidos' })}
+              value={snapshot.acceptanceRate != null ? `${Math.round(snapshot.acceptanceRate * 100)}%` : '—'}
+              hint={snapshot.acceptanceRate != null
+                ? t('performance.acceptance_hint', { defaultValue: 'Sin contar las que tomó otro conductor' })
+                : t('performance.acceptance_none_hint', { defaultValue: 'Desde la quinta oferta, sin contar las que tomó otro' })}
             />
             <MetricCard
               label={t('performance.cancellation_label', { defaultValue: 'Cancelaciones' })}
