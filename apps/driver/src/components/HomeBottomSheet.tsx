@@ -1393,6 +1393,12 @@ function HomeSummary({
     ...TABULAR,
   };
   const line = { fontSize: compact ? 11 : 12, lineHeight: m.line, marginTop: m.lineGap, ...TABULAR };
+  // TG-150, as `Text` of @tricigo/ui does: to shrink a text, an iPhone also asks for its height, and
+  // the fixed line does not shrink with it. With the box a fraction below the line it came out at
+  // 4 points. The margin gives the extra point back, so the card keeps HOME_SUMMARY_LINES' height.
+  const shrinks = (lineHeight: number, marginBottom = 0) => (Platform.OS === 'ios'
+    ? { minHeight: Math.ceil(lineHeight * fontScale) + 1, marginBottom: marginBottom - 1 }
+    : null);
   return (
     <View
       testID="home-summary"
@@ -1413,19 +1419,19 @@ function HomeSummary({
       ]}
     >
       <View style={{ flex: 1 }} onLayout={(e) => setColumnW(Math.floor(e.nativeEvent.layout.width))}>
-        <RNText style={label} numberOfLines={1} adjustsFontSizeToFit>
+        <RNText style={[label, shrinks(m.label, m.labelGap)]} numberOfLines={1} adjustsFontSizeToFit>
           {creditStale
             ? t('home.balance_last_known', { defaultValue: 'Último saldo TriciCoin' })
             : t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
         </RNText>
-        <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
+        <RNText style={[amount, shrinks(m.amount)]} numberOfLines={1} adjustsFontSizeToFit>
           {creditText}
         </RNText>
       </View>
       <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: palette.line }} />
       <View style={{ flex: 1 }}>
         <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
-        <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
+        <RNText style={[amount, shrinks(m.amount)]} numberOfLines={1} adjustsFontSizeToFit>
           {todayText}
         </RNText>
         {homeSummaryHasTrips(variant, unread) && (
@@ -1460,7 +1466,7 @@ function HomeSummary({
           </RNText>
         )}
         {lastRideEarning != null && (
-          <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary }} numberOfLines={compact ? 1 : undefined} adjustsFontSizeToFit={compact}>
+          <RNText style={[{ ...line, fontWeight: '700', color: palette.ink.primary }, compact && shrinks(m.line)]} numberOfLines={compact ? 1 : undefined} adjustsFontSizeToFit={compact}>
             {t('home.last_ride_earning', {
               amount: formatCUP(lastRideEarning),
               defaultValue: '+{{amount}} en tu último viaje',

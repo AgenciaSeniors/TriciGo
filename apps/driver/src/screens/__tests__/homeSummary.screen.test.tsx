@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import * as Notifications from 'expo-notifications';
-import { Dimensions } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import { formatCUP } from '@tricigo/utils';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -213,6 +213,34 @@ describe('home screen: the day\'s numbers on the sheet (TG-110)', { timeout: 30_
     expect(size('7,350')).toBe(size(formatCUP(12345)));
     expect(size('7,350')).toBeLessThan(20);
   });
+
+  // TG-150: to shrink a text an iPhone also asks for its height, and a fixed line height does not
+  // shrink with it: with a box a fraction below the line the text came out at 4 points.
+  it.each([[1, '17px', '27px'], [1.3, '22px', '35px']])(
+    'on an iPhone the lines that shrink have one point more of box, with the text at %s',
+    async (fontScale, label, amount) => {
+      const window = Dimensions.get('window');
+      vi.spyOn(Dimensions, 'get').mockReturnValue({ ...window, width: 390, height: 844, fontScale });
+      const os = Platform.OS;
+      (Platform as { OS: string }).OS = 'ios';
+      try {
+        await renderScreen(HomeScreen);
+        await waitFor(() => expect(lines()).toContain('7,350'));
+        await waitFor(() => expect(lines()).toContain(formatCUP(2210)));
+        const box = (text: string) => {
+          const css = getComputedStyle([...summary()!.querySelectorAll('*')]
+            .find((el) => !el.children.length && el.textContent === text)!);
+          return [css.minHeight, css.marginBottom];
+        };
+        // The margin gives the point back: the card is as tall as HOME_SUMMARY_LINES says.
+        expect(box(tr('wallet.balance_label', D))).toEqual([label, '1px']);
+        expect(box('7,350')).toEqual([amount, '-1px']);
+        expect(box(formatCUP(2210))).toEqual([amount, '-1px']);
+      } finally {
+        (Platform as { OS: string }).OS = os;
+      }
+    },
+  );
 
   it('the sheet stops under the header', async () => {
     await renderScreen(HomeScreen);
