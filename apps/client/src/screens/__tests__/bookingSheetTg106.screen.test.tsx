@@ -19,7 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, type AppStateStatus } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -1840,6 +1840,29 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       await sleep(50);
       expect(screenText()).not.toContain('No pudimos comprobar');
       expect(field.value).toBe('OTRO5');
+    });
+
+    // iOS has no live regions: the line is announced there by hand, and only once per code.
+    it('VoiceOver says it once, also after the map and back; Android has the live region', async () => {
+      const announce = vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions);
+      announce.mockClear();
+      await homeCheckFails();
+      await waitFor(() => expect(failedLineShown('HOME10')).toBe(true));
+      expect(announce).not.toHaveBeenCalled();
+
+      const os = Platform.OS;
+      (Platform as { OS: string }).OS = 'ios';
+      try {
+        await act(async () => { useRideStore.getState().carryPromoCode('VUELVE5'); });
+        await act(async () => { useRideStore.getState().failPromoAutoCheck(useRideStore.getState().promoEntry.id); });
+        await waitFor(() => expect(failedLineShown('VUELVE5')).toBe(true));
+        expect(announce.mock.calls).toEqual([[failedLine('VUELVE5'), { queue: true }]]);
+        await reopenBookingThroughMap();
+        await waitFor(() => expect(failedLineShown('VUELVE5')).toBe(true));
+        expect(announce).toHaveBeenCalledTimes(1);
+      } finally {
+        (Platform as { OS: string }).OS = os;
+      }
     });
 
     it('stays after the map and back: the code is still unchecked', async () => {

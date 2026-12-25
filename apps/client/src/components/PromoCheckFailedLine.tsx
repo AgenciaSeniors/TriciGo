@@ -1,9 +1,12 @@
-import React from 'react';
-import { Pressable } from 'react-native';
+import React, { useEffect } from 'react';
+import { AccessibilityInfo, Platform, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Text } from '@tricigo/ui/Text';
 import { useTokens } from '@/hooks/useTokens';
 import { promoCheckFailedOf, useRideStore } from '@/stores/ride.store';
+
+/** The last code VoiceOver was told about: the line mounts again after the map, and it is not news. */
+let announcedEntry = 0;
 
 /**
  * TG-467: the booking checks by itself a code already in the field (the home's, the sign-up one,
@@ -14,21 +17,31 @@ import { promoCheckFailedOf, useRideStore } from '@/stores/ride.store';
  *
  * "Aplicar" is inside the folded code field, so a tap on the line opens it (Eduardo, 2026-12-25).
  */
-export function PromoCheckFailedLine({ onPress, marginTop = 4 }: { onPress: () => void; marginTop?: number }) {
+export function PromoCheckFailedLine({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
   const failed = useRideStore(promoCheckFailedOf);
+  const entryId = useRideStore((s) => s.promoEntry.id);
   const code = useRideStore((s) => s.promoCode.trim().toUpperCase());
+  const line = t('ride.promo_check_failed_line', { code });
+
+  // iOS has no accessibilityLiveRegion. Queued, so it does not cut what VoiceOver is reading.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !failed || announcedEntry === entryId) return;
+    announcedEntry = entryId;
+    AccessibilityInfo.announceForAccessibilityWithOptions(line, { queue: true });
+  }, [failed, entryId, line]);
+
   if (!failed) return null;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={8} style={{ marginTop }}>
+    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={8} style={{ marginTop: 4 }}>
       <Text
         testID="promo-check-failed-line"
         variant="caption"
         style={{ color: tokens.ink.primary, textAlign: 'center', textDecorationLine: 'underline' }}
         accessibilityLiveRegion="polite"
       >
-        {t('ride.promo_check_failed_line', { code })}
+        {line}
       </Text>
     </Pressable>
   );
