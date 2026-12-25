@@ -26,10 +26,13 @@ export function askUntilAnswered<T>(ask: () => Promise<T | null>, got: (answer: 
   const read = () => {
     clearTimeout(timer);
     const mine = ++last;
+    let missing = false;
+    // An older request says nothing, not even with an answer: it may be from before the cut, and
+    // another one is on its way.
+    const old = () => stopped || mine !== last;
     const missed = () => {
-      // An older request says nothing: another one is on its way.
-      if (stopped || mine !== last) return;
-      last += 1;
+      if (old() || missing) return;
+      missing = true;
       clearTimeout(timer);
       timer = setTimeout(read, waitMs);
       waitMs = Math.min(waitMs * 2, MOST_MS);
@@ -39,7 +42,7 @@ export function askUntilAnswered<T>(ask: () => Promise<T | null>, got: (answer: 
     void ask().then((answer) => {
       if (answer === null) {
         missed();
-      } else if (!stopped) {
+      } else if (!old()) {
         stop();
         got(answer);
       }

@@ -58,6 +58,7 @@ class FakeMap {
   removeSource(id: string) { this.sources.delete(id); }
   fitBounds(box: number[][], options: never) { this.fits.push({ box, options }); }
   flyTo() {}
+  easeTo() {}
   addControl() {}
   getCanvas() { return document.createElement('canvas'); }
   getCenter() { return { lng: 0, lat: 0 }; }
@@ -217,6 +218,21 @@ describe('the ride on the web', () => {
     await setProps({ routeCoords: undefined });
     expect(order('routeLine')).toBe(-1);
     expect(map().getSource('route')).toBeUndefined();
+  });
+
+  it('draws the trip wider when it starts, on the same map, and thinner again for another one', async () => {
+    const widths = () => ['routeLine', 'routeCasing'].map((id) => paint(id)['line-width']);
+    await render(RideMapView, { ...ride, rideStatus: 'accepted' });
+    await load();
+    expect(widths()).toEqual([MAP_ROUTE.preview.width, MAP_ROUTE.preview.casing]);
+    const shadow = paint('routeShadow')['line-width'] as number;
+    await setProps({ rideStatus: 'in_progress' });
+    expect(widths()).toEqual([MAP_ROUTE.active.width, MAP_ROUTE.active.casing]);
+    expect(paint('routeShadow')['line-width']).toBeGreaterThan(shadow);
+    expect(paint('routeLine')).not.toHaveProperty('line-cap');
+    await setProps({ rideStatus: 'accepted' });
+    expect(widths()).toEqual([MAP_ROUTE.preview.width, MAP_ROUTE.preview.casing]);
+    expect(maps).toHaveLength(1);
   });
 
   it('leaving it takes the map and its markers away', async () => {
