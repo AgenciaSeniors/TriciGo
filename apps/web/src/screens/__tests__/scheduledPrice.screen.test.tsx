@@ -1,5 +1,5 @@
 // ============================================================
-// The price of a ride for later follows the forecast (00832), on the web.
+// The price of a ride for later follows the forecast (00835), on the web.
 //
 // The server lowers it by itself, and asks before raising it. The question is in the
 // detail of the ride, with the price of now and the one with bad weather; the list says
@@ -46,7 +46,7 @@ const t = (key: string, values?: Record<string, unknown>) => tr(`schedule.${key}
 let backend: FakeSupabase;
 let ride: Record<string, unknown>;
 let change: { id: string; ride_id: string; status: string; pays_before_cup: number; pays_after_cup: number } | null;
-/** What the server answers to an answer; null: what 00832 does. */
+/** What the server answers to an answer; null: what 00835 does. */
 let refusal: (() => Response) | null;
 
 const answers = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/answer_scheduled_price_change')).map((r) => r.body);
@@ -179,7 +179,7 @@ describe('web, the price of a ride for later', () => {
     await waitFor(() => expect(buttons()).toHaveLength(2));
   });
 
-  it('a server without 00832 shows the ride as always', async () => {
+  it('a server without 00835 shows the ride as always', async () => {
     backend.onPath('/rest/v1/rpc/get_my_scheduled_price_changes', () =>
       json({ code: 'PGRST202', message: 'Could not find the function public.get_my_scheduled_price_changes in the schema cache' }, { status: 404 }));
     await openDetail();

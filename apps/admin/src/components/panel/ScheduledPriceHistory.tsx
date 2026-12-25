@@ -14,7 +14,7 @@ const STATUS_KEY: Record<ScheduledPriceHistoryRow['status'], string> = {
   withdrawn: 'rides.price_forecast_withdrawn',
 };
 
-/** How the forecast moved the price of a ride booked for later (00832): why it is not the booked one. */
+/** How the forecast moved the price of a ride booked for later (00835): why it is not the booked one. */
 export function ScheduledPriceHistory({ rideId }: { rideId: string }) {
   const { t } = useTranslation('admin');
   const [rows, setRows] = useState<ScheduledPriceHistoryRow[]>([]);

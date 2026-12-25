@@ -127,7 +127,7 @@ Each one has its own monthly cap: when the passengers' money ends, the drivers' 
 provider is one for both, and it is paid from the drivers' cap, or from the passengers' when the drivers'
 has no room.
 
-To turn it on: 00830 (the weather of a scheduled ride, which its prices use) and its function
+To turn it on: 00834 (the weather of a scheduled ride, which its prices use) and its function
 `sync-weather-forecast`, 00831, the function `driver-assistant`, the app, the paragraph of privacy for passengers,
 the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
 before does not have the door, so it changes nothing for it.

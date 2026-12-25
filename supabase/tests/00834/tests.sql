@@ -1,4 +1,4 @@
--- Checks of the rehearsal of migration 00830. A check that does not hold inserts a row into
+-- Checks of the rehearsal of migration 00834. A check that does not hold inserts a row into
 -- rehearsal._t_fail. Without the migration all of them fail.
 
 -- What the function answers for a ride in p_in, as p_role, with this configuration and these steps
@@ -69,7 +69,7 @@ SELECT rehearsal.same('T15 and not for one of the day after tomorrow',
   rehearsal.surge('48 hours', '[{"in": "49 hours", "multiplier": 1, "condition": "clear"}]', jsonb_build_object('weather_manual_surge_until', now() + interval '6 hours')), 1, 'forecast', 'clear');
 SELECT rehearsal.same('T16 who has not signed in sees the same price', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}]', '{}', 'anon'), 2.2, 'forecast', 'storm');
 
--- Will the price of that ride follow the forecast? (00832 brings the switch.)
+-- Will the price of that ride follow the forecast? (00835 brings the switch.)
 CREATE FUNCTION rehearsal.moves(p_name text, p_got text, p_want boolean) RETURNS void LANGUAGE sql AS $f$
   INSERT INTO rehearsal._t_fail SELECT p_name, COALESCE(p_got, 'NULL') WHERE (p_got::jsonb ->> 'may_change')::boolean IS DISTINCT FROM p_want $f$;
 CREATE FUNCTION rehearsal.at_hour(p_hour integer) RETURNS void LANGUAGE plpgsql AS $f$

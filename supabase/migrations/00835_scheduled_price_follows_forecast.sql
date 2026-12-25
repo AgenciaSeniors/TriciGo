@@ -1,12 +1,12 @@
--- 00832: the price of a scheduled ride follows the forecast, down by itself and up only with a yes.
+-- 00835: the price of a scheduled ride follows the forecast, down by itself and up only with a yes.
 --
--- 00830 prices a scheduled ride with the forecast of its hour when it is booked. A forecast changes, and
+-- 00834 prices a scheduled ride with the forecast of its hour when it is booked. A forecast changes, and
 -- a ride of next week is booked without one. Decided on 2026-12-25: the price can change with it. Design:
 -- docs/superpowers/specs/2026-12-24-scheduled-ride-weather-design.md (part B).
 --
 --   review_scheduled_prices()   job, every 15 minutes. Two looks at each ride that still waits for its
 --                               search: a day before and 3 hours before (_scheduled_price_next_look of
---                               00830, which also tells the quote if the price can still move).
+--                               00834, which also tells the quote if the price can still move).
 --     better forecast           the price goes down at once and the rider is told
 --     worse forecast            the price stays and the rider is asked, once per ride. Without an answer,
 --                               or with a no, it stays. A ride paid by a company or split with others is
@@ -24,13 +24,13 @@
 --
 -- It is off (scheduled_weather_reprice_enabled) until the apps that show the question are out.
 --
--- Patched in place (md5 guard; a later migration keeps their "-- 00832" lines):
+-- Patched in place (md5 guard; a later migration keeps their "-- 00835" lines):
 --   enforce_ride_update_columns        the rider may not change surge_multiplier; the yes does
 --   tg_rides_validate_promo_discount   the promotion and the place above
 --   notify_scheduled_ride_riders       no push about the price of a ride that was canceled or has a driver
 -- The first two look at app.ride_weather_price, which only _set_ride_weather_price sets, around its writes.
 --
--- Needs 00739 (applied in production) and 00830. Rehearsal: supabase/tests/00832/run.sh
+-- Needs 00739 (applied in production) and 00834. Rehearsal: supabase/tests/00835/run.sh
 
 SET LOCAL lock_timeout = '5s';
 
@@ -38,7 +38,7 @@ DO $needs$
 BEGIN
   IF to_regprocedure('public.get_weather_surge_at(timestamptz)') IS NULL OR to_regprocedure('public._scheduled_price_next_look(timestamptz,timestamptz)') IS NULL OR to_regprocedure('public._ride_search_open(public.rides)') IS NULL
      OR to_regclass('public.scheduled_ride_notices') IS NULL THEN
-    RAISE EXCEPTION '00832 needs 00739 (scheduled rides) and 00830 (the weather of their hour)';
+    RAISE EXCEPTION '00835 needs 00739 (scheduled rides) and 00834 (the weather of their hour)';
   END IF;
 END
 $needs$;
@@ -436,7 +436,7 @@ DO $patch$
 DECLARE
   v_fns  text[] := ARRAY['public.enforce_ride_update_columns()', 'public.tg_rides_validate_promo_discount()', 'public.notify_scheduled_ride_riders()'];
   v_base text[] := ARRAY['4b08ffa8e2df4e03e991cd0f888bb2d6', 'e626d10bcd7dd003d981c59401eedf76', '5bea9cbe662d1c7094ffdd5b3469e364'];
-  v_done text[] := ARRAY['c3530a67286e518fad370d5d8d6a6148', 'fad25a0ebeffca00e492a8e99151dbc9', '3653847d66c60e388c7874506e2d57cb'];
+  v_done text[] := ARRAY['c21ab5f29fccfcd0a50db203fc7ebc7b', '5f3da901b2e90a32041c347713615898', '558c7cc76fc2f706ac87bf149a7a1a19'];
   -- What is replaced: the function it is of, the text and the new one.
   v_of   integer[] := ARRAY[1, 2, 2, 2, 3];
   v_olds text[] := ARRAY[
@@ -448,11 +448,11 @@ DECLARE
       || '    IF v_partner_id IS NOT NULL THEN' || chr(10),
     '          OR (n.kind = ''late'' AND NOT EXISTS (SELECT 1 FROM rides r' || chr(10)];
   v_news text[] := ARRAY[
-    '    -- 00832: the rider''s yes to the price of the forecast.' || chr(10)
+    '    -- 00835: the rider''s yes to the price of the forecast.' || chr(10)
       || '    IF (NEW.surge_multiplier IS DISTINCT FROM OLD.surge_multiplier' || chr(10)
       || '        AND COALESCE(current_setting(''app.ride_weather_price'', true), '''') <> ''1'')' || chr(10),
     '  SELECT * INTO v_promo FROM promotions WHERE id = NEW.promo_code_id;' || chr(10)
-      || '  -- 00832: the price of a scheduled ride followed the forecast. Its promotion was claimed when it was' || chr(10)
+      || '  -- 00835: the price of a scheduled ride followed the forecast. Its promotion was claimed when it was' || chr(10)
       || '  -- booked and is not checked again.' || chr(10)
       || '  IF TG_OP = ''UPDATE'' AND v_promo.id IS NOT NULL AND COALESCE(current_setting(''app.ride_weather_price'', true), '''') = ''1'' THEN' || chr(10)
       || '    v_promo.is_active := true;' || chr(10)
@@ -461,17 +461,17 @@ DECLARE
       || '    v_promo.first_ride_only := false;' || chr(10)
       || '    v_promo.grant_only := false;' || chr(10)
       || '  END IF;' || chr(10),
-    '    -- 00832: and it keeps the partner place it was booked with, also when it is no longer active.' || chr(10)
+    '    -- 00835: and it keeps the partner place it was booked with, also when it is no longer active.' || chr(10)
       || '    IF TG_OP = ''UPDATE'' AND COALESCE(current_setting(''app.ride_weather_price'', true), '''') = ''1'' THEN' || chr(10)
       || '      SELECT pp.id, pp.discount_percent INTO v_partner_id, v_partner_pct FROM public.partner_places pp WHERE pp.id = OLD.partner_place_id;' || chr(10)
       || '    END IF;' || chr(10)
-      || '    IF v_partner_id IS NULL THEN  -- 00832' || chr(10)
+      || '    IF v_partner_id IS NULL THEN  -- 00835' || chr(10)
       || '    SELECT pp.id, pp.discount_percent' || chr(10),
     '    LIMIT 1;' || chr(10)
-      || '    END IF;  -- 00832' || chr(10)
+      || '    END IF;  -- 00835' || chr(10)
       || '' || chr(10)
       || '    IF v_partner_id IS NOT NULL THEN' || chr(10),
-    '          OR (n.kind IN (''late'', ''price_down'', ''price_up'')  -- 00832: the two of the price' || chr(10)
+    '          OR (n.kind IN (''late'', ''price_down'', ''price_up'')  -- 00835: the two of the price' || chr(10)
       || '              AND NOT EXISTS (SELECT 1 FROM rides r' || chr(10)];
   v_md5  text;
   v_def  text;
@@ -482,19 +482,19 @@ BEGIN
     SELECT md5(p.prosrc), pg_get_functiondef(p.oid) INTO v_md5, v_def FROM pg_proc p WHERE p.oid = to_regprocedure(v_fns[i]);
     CONTINUE WHEN v_md5 = v_done[i];
     IF v_md5 IS DISTINCT FROM v_base[i] THEN
-      RAISE EXCEPTION '00832: % is not the body this migration was written for (md5 %)', v_fns[i], v_md5;
+      RAISE EXCEPTION '00835: % is not the body this migration was written for (md5 %)', v_fns[i], v_md5;
     END IF;
     FOR n IN 1 .. array_length(v_of, 1) LOOP
       CONTINUE WHEN v_of[n] <> i;
       IF (length(v_def) - length(replace(v_def, v_olds[n], ''))) / length(v_olds[n]) <> 1 THEN
-        RAISE EXCEPTION '00832: text % to replace is not exactly once in %', n, v_fns[i];
+        RAISE EXCEPTION '00835: text % to replace is not exactly once in %', n, v_fns[i];
       END IF;
       v_def := replace(v_def, v_olds[n], v_news[n]);
     END LOOP;
     EXECUTE v_def;
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_fns[i]);
     IF v_md5 IS DISTINCT FROM v_done[i] THEN
-      RAISE EXCEPTION '00832: % was patched to md5 %, expected %', v_fns[i], v_md5, v_done[i];
+      RAISE EXCEPTION '00835: % was patched to md5 %, expected %', v_fns[i], v_md5, v_done[i];
     END IF;
   END LOOP;
 END
@@ -531,17 +531,17 @@ BEGIN
                       'answer_scheduled_price_change', 'get_my_scheduled_price_changes', 'admin_scheduled_price_changes') LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE')
        OR (has_function_privilege('authenticated', v_fn, 'EXECUTE') AND v_fn !~ '(answer_scheduled_price_change|get_my_scheduled_price_changes|admin_scheduled_price_changes)') THEN
-      RAISE EXCEPTION '00832: a client can execute %', v_fn;
+      RAISE EXCEPTION '00835: a client can execute %', v_fn;
     END IF;
   END LOOP;
   FOREACH v_t IN ARRAY ARRAY['public.scheduled_price_checks', 'public.scheduled_price_changes'] LOOP
     IF has_table_privilege('anon', v_t, 'SELECT, INSERT, UPDATE, DELETE') OR has_table_privilege('authenticated', v_t, 'SELECT, INSERT, UPDATE, DELETE')
        OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = v_t::regclass) THEN
-      RAISE EXCEPTION '00832: % has to be closed to clients', v_t;
+      RAISE EXCEPTION '00835: % has to be closed to clients', v_t;
     END IF;
   END LOOP;
   IF (SELECT count(*) FROM cron.job WHERE jobname = 'review-scheduled-prices') <> 1 THEN
-    RAISE EXCEPTION '00832: the job is not there once';
+    RAISE EXCEPTION '00835: the job is not there once';
   END IF;
 END
 $check$;

@@ -146,10 +146,10 @@ describe('when the rider starts to wait (00740)', () => {
   });
 });
 
-describe('what the price of a scheduled ride says of the weather (00830)', () => {
+describe('what the price of a scheduled ride says of the weather (00834)', () => {
   it.each([
     ['no price yet', null, 'price_note'],
-    ['a server that does not say (before 00830)', { surge_multiplier: 1.7 }, 'price_note'],
+    ['a server that does not say (before 00834)', { surge_multiplier: 1.7 }, 'price_note'],
     ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note'],
     ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast'],
     ['nobody knows yet', { surge_multiplier: 1, weather_source: 'none' }, 'price_note_no_forecast'],
@@ -161,7 +161,7 @@ describe('what the price of a scheduled ride says of the weather (00830)', () =>
     expect(SCHEDULE_PRICE_NOTE_TEXT[note]).toMatch(/no cambia\.$/);
   });
 
-  // 00832: the price can still move, so nothing says that it does not.
+  // 00835: the price can still move, so nothing says that it does not.
   it.each([
     ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note_follows'],
     ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast_follows'],

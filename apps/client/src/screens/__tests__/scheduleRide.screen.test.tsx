@@ -145,7 +145,7 @@ describe('rider app, "Programar viaje"', () => {
     expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', text1: 'Viaje programado' }));
   }, 30000);
 
-  // 00830: the price of a ride for later used the weather of the moment it was booked.
+  // 00834: the price of a ride for later used the weather of the moment it was booked.
   it.each([
     [{ multiplier: 1.7, source: 'forecast', condition: 'rain' }, '3,400', 'Se espera mal tiempo a esa hora: el precio ya incluye ese recargo y no cambia.', 1.7, 31],
     [{ multiplier: 1, source: 'none', condition: null }, '2,000', 'Aún no hay pronóstico del tiempo para esa hora: el precio va sin ese recargo y no cambia.', 1, 32],

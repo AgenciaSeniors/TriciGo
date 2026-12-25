@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearsal of migration 00830 (the weather of a scheduled ride), on the template's contract.
+# Rehearsal of migration 00834 (the weather of a scheduled ride), on the template's contract.
 # scaffold.sql holds what the function leans on; tests.sql checks which weather each hour pays, who can
 # touch the table and the job. In GREEN mode it also runs negative proofs of the migration's own
 # assertions and applies a CRLF copy.
@@ -66,7 +66,7 @@ if [ "$MIG" != none ]; then
   }
   neg "N1 without get_weather_surge it is not applied" \
     "DROP FUNCTION public.get_weather_surge()" \
-    "00830 needs get_weather_surge"
+    "00834 needs get_weather_surge"
   neg "N2 a price that anon cannot ask aborts" \
     "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon; CREATE FUNCTION public.no_anon() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN EXECUTE ''REVOKE EXECUTE ON FUNCTION public.get_weather_surge_at(timestamptz) FROM anon''; END'; CREATE EVENT TRIGGER no_anon ON ddl_command_end WHEN TAG IN ('COMMENT') EXECUTE FUNCTION public.no_anon()" \
     "permission denied for function get_weather_surge_at"

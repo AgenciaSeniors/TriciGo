@@ -1,4 +1,4 @@
-// The price of a scheduled ride follows the forecast (migration 00832): down by itself, up only with the
+// The price of a scheduled ride follows the forecast (migration 00835): down by itself, up only with the
 // rider's yes. This is the reading of those changes and the answer. Without the migration there is nothing
 // to show, and nothing to answer.
 import { getSupabaseClient } from '../client';

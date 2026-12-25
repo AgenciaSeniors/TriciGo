@@ -1,4 +1,4 @@
--- 00830: a scheduled ride is priced with the weather of its own hour.
+-- 00834: a scheduled ride is priced with the weather of its own hour.
 --
 -- getLocalFareEstimate asked get_weather_surge(), the weather of the moment, also for a ride of next
 -- Tuesday: it raised a dry Tuesday because it was raining when it was booked, and left a stormy one at
@@ -17,7 +17,7 @@
 --
 -- The price is still worked out when booking, and nothing on the server charges by this function, so the
 -- apps that do not know it go on as they are. may_change says that the price of a ride booked for that hour
--- follows the forecast afterwards: 00832 does it, and brings its switch; until then it is false.
+-- follows the forecast afterwards: 00835 does it, and brings its switch; until then it is false.
 --
 -- One row per step, 8 a day, never deleted: each hour the newer reading replaces it, so what stays is the
 -- last one before its hour. What a ride paid is in the ride (rides.surge_multiplier).
@@ -30,7 +30,7 @@ DO $needs$
 BEGIN
   IF to_regprocedure('public.get_weather_surge()') IS NULL OR to_regprocedure('public.cron_http_post(text,text,jsonb,jsonb,integer)') IS NULL
      OR to_regprocedure('public.cuba_tz(timestamptz)') IS NULL THEN
-    RAISE EXCEPTION '00830 needs get_weather_surge() (00775), cron_http_post() (00506) and cuba_tz() (00670)';
+    RAISE EXCEPTION '00834 needs get_weather_surge() (00775), cron_http_post() (00506) and cuba_tz() (00670)';
   END IF;
 END
 $needs$;
@@ -52,7 +52,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.weather_forecast TO service_role;
 INSERT INTO public.platform_config (key, value) VALUES ('weather_forecast_min_rain_chance_pct', '60'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
--- When the price of a ride at p_at is looked at again, p_lead before it (00832 does it). At night, from 21:45
+-- When the price of a ride at p_at is looked at again, p_lead before it (00835 does it). At night, from 21:45
 -- to 8:00 in Cuba, it is done at 21:00 of the evening before: nobody is woken up to answer about a price.
 CREATE OR REPLACE FUNCTION public._scheduled_price_look_at(p_at timestamptz, p_lead interval)
 RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path TO 'public', 'pg_catalog'
@@ -133,7 +133,7 @@ REVOKE ALL ON FUNCTION public.get_weather_surge_at(timestamptz) FROM PUBLIC;
 -- anon too: the web shows prices before signing in, as with get_weather_surge().
 GRANT EXECUTE ON FUNCTION public.get_weather_surge_at(timestamptz) TO anon, authenticated, service_role;
 COMMENT ON FUNCTION public.get_weather_surge_at(timestamptz) IS
-  '00830: the weather surcharge of a ride at that hour, for the quote: {multiplier, source: now|forecast|none|off, condition, may_change}.';
+  '00834: the weather surcharge of a ride at that hour, for the quote: {multiplier, source: now|forecast|none|off, condition, may_change}.';
 
 SELECT cron.unschedule('sync-weather-forecast') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'sync-weather-forecast');
 SELECT cron.schedule('sync-weather-forecast', '11 * * * *', $cron$
@@ -152,10 +152,10 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.weather_forecast', 'SELECT, INSERT, UPDATE, DELETE')
      OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.weather_forecast'::regclass)
      OR NOT has_table_privilege('service_role', 'public.weather_forecast', 'INSERT') THEN
-    RAISE EXCEPTION '00830: weather_forecast has to be closed to clients and open to service_role';
+    RAISE EXCEPTION '00834: weather_forecast has to be closed to clients and open to service_role';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname = 'sync-weather-forecast') <> 1 THEN
-    RAISE EXCEPTION '00830: the job is not there once';
+    RAISE EXCEPTION '00834: the job is not there once';
   END IF;
   -- A price is asked without a session too, and the function reads two things that anon cannot.
   BEGIN
@@ -164,7 +164,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v_answer::text;
   EXCEPTION WHEN SQLSTATE 'P0099' THEN
     IF v_answer -> 0 ->> 'source' <> 'now' OR (v_answer -> 1 ->> 'multiplier')::numeric NOT BETWEEN 1 AND 3 THEN
-      RAISE EXCEPTION '00830: get_weather_surge_at answers %', v_answer;
+      RAISE EXCEPTION '00834: get_weather_surge_at answers %', v_answer;
     END IF;
   END;
 END

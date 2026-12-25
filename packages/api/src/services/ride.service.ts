@@ -374,7 +374,7 @@ function quoteExchangeRate(): Promise<number | null> {
 
 /** The weather surcharge of a quote. It is global (city-wide), so the prices of all the vehicles that are
  *  worked out together share the call. A ride for later pays the weather of its own hour, which the server
- *  chooses (get_weather_surge_at, 00830); before that migration it paid the one of now. */
+ *  chooses (get_weather_surge_at, 00834); before that migration it paid the one of now. */
 interface QuoteWeather { multiplier: number; source?: WeatherSource; mayChange?: boolean }
 const WEATHER_SOURCES: readonly WeatherSource[] = ['now', 'forecast', 'none', 'off'];
 

@@ -50,8 +50,8 @@ export const SCHEDULE_PRICE_NOTE_TEXT: Record<SchedulePriceNote, string> = {
 };
 
 /**
- * The one for this quote. A server that does not say which weather it used (before 00830) gets the plain
- * one, and one whose prices do not follow the forecast (00832 off), one that says that it does not change.
+ * The one for this quote. A server that does not say which weather it used (before 00834) gets the plain
+ * one, and one whose prices do not follow the forecast (00835 off), one that says that it does not change.
  */
 export function schedulePriceNote(
   estimate: { surge_multiplier: number; weather_source?: 'now' | 'forecast' | 'none' | 'off'; weather_may_change?: boolean } | null | undefined,
@@ -63,7 +63,7 @@ export function schedulePriceNote(
   return estimate.weather_source === 'now' ? 'price_note_now' : 'price_note';
 }
 
-/** Is this notice about the price of a scheduled ride (00832)? Its question is in the detail of the ride. */
+/** Is this notice about the price of a scheduled ride (00835)? Its question is in the detail of the ride. */
 export function isScheduledPriceNotice(data: Record<string, unknown> | null | undefined): boolean {
   return data?.event === 'scheduled_price_up' || data?.event === 'scheduled_price_down';
 }

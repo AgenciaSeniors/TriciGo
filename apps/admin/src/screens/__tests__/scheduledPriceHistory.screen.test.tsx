@@ -1,4 +1,4 @@
-// How the forecast moved the price of a scheduled ride (00832), in its detail: support has to be able to say
+// How the forecast moved the price of a scheduled ride (00835), in its detail: support has to be able to say
 // why a rider pays something else than what they booked.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -36,7 +36,7 @@ describe('panel, the price of a scheduled ride', () => {
 
   it.each([
     ['a ride without changes', () => json([])],
-    ['a server without 00832', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })],
+    ['a server without 00835', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 })],
     ['a failed read', () => json({ message: 'down' }, { status: 500 })],
   ])('%s: nothing is shown', async (_name, answer) => {
     backend.onPath('/rest/v1/rpc/admin_scheduled_price_changes', answer);

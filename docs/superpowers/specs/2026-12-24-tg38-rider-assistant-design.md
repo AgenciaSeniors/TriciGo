@@ -181,7 +181,7 @@ under the answer.
   screen, with `scheduled_at` when there is one. It is not copied anywhere. It is the price before
   promotions, and the card says so when the account has one.
 - **What the weather does to it.** The price of a scheduled trip uses the weather of its own hour since
-  the branch `claude/scheduled-ride-weather` (00830, its own design doc): the forecast up to 5 days, no
+  the branch `claude/scheduled-ride-weather` (00834, its own design doc): the forecast up to 5 days, no
   surcharge beyond that, and the weather of the moment for what starts within two hours. It is fixed on
   booking. The card shows that price and the sentence that the booking screen shows (`schedulePriceNote`):
 

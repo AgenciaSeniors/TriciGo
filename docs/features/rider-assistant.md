@@ -33,7 +33,7 @@ then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
 the passenger chooses it, and with no origin it uses the position of the phone if it already has the
 permission. The price is `getLocalFareEstimate`, the one of the booking, with the weather of the hour of the
-trip (`get_weather_surge_at`, 00830). A tap on a vehicle opens the booking with the trip in it, where a street
+trip (`get_weather_surge_at`, 00834). A tap on a vehicle opens the booking with the trip in it, where a street
 or a zone still has its pin confirmed on the map. It never requests a ride by itself. Without
 `scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
 approximate and cannot be tapped.

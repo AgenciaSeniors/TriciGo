@@ -1,6 +1,6 @@
 # The weather in the price of a scheduled ride: design
 
-Asked by Luis's side on 2026-12-24. Part A (00830) prices a ride with the weather of its hour. Part B (00832)
+Asked by Luis's side on 2026-12-24. Part A (00834) prices a ride with the weather of its hour. Part B (00835)
 moves that price afterwards, decided on 2026-12-25: "the idea is that the price can change with the forecast".
 Both are built in this branch. Part B is switched off until the apps that show the question are out.
 
@@ -105,7 +105,7 @@ What was still open, and how it is built:
 ## Order of deployment
 
 1. `sync-weather-forecast` (new). `sync-weather` behaves the same; it is redeployed when convenient.
-2. The migrations 00830 and 00832, which also schedule the jobs. 00832 needs 00739, applied in production.
+2. The migrations 00834 and 00835, which also schedule the jobs. 00835 needs 00739, applied in production.
 3. The web (merge) and the apps.
 4. When the apps are out, `scheduled_weather_reprice_enabled` to true in Settings, Platform config. An older
    app gets the push of the question and has nowhere to answer it: look at `app_opens` first, to see how many

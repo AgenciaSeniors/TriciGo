@@ -20,7 +20,7 @@ export function notificationHref(notification: AppNotification): string {
   const ticketId = supportTicketId(notification.data);
   if (ticketId) return `/support/${ticketId}`;
   const rideId = textOf(notification, 'ride_id');
-  // The price of a ride for later (00832): its detail has the question, and the live page knows nothing of it yet.
+  // The price of a ride for later (00835): its detail has the question, and the live page knows nothing of it yet.
   if (rideId && isScheduledPriceNotice(notification.data as Record<string, unknown> | null)) return `/rides/${rideId}`;
   if (rideId) return `${type === 'chat' ? '/chat' : '/track'}/${rideId}`;
   if (WALLET.includes(type)) {
