@@ -24,7 +24,7 @@ button that is off) was already in this pull request.
 | Where it is asked | `_chosen_vehicle_carries`, which support's offer, assignment, list of drivers and a ride given back to its driver already ask. `dispatch_ride` and the "Conéctate" push now ask it too |
 | The limit of a round | `dispatch_ride` applies it after the filters, so small vehicles nearby do not use it up |
 | The shared discount | Its own setting, `shared_ride_seats`, that starts at 4. Same discount as before |
-| Support's change of vehicle | `max_passengers` of the triciclo is 6 |
+| Support's change of vehicle | `max_passengers` of the triciclo is 6. The people of a shared ride move to `passenger_count`, because the change clears its seats |
 
 `find_best_drivers` keeps its signature: a new argument needs a `DROP`. Its only caller filters.
 `accept_ride_v2` is not touched: an offer that is already out was made to a vehicle that fits.
@@ -42,11 +42,31 @@ button that is off) was already in this pull request.
 ## Order
 
 1. 00855 (#2160) before 00861, or 00855 has to accept the body that 00861 leaves in `dispatch_ride`.
-2. 00861 right before the merge.
-3. The merge deploys the web and the panel; the apps go in 2.0.0.
+2. Merge this pull request and wait for the web deploy.
+3. 00861.
+4. Only then what lets a rider say 4 to 6 people: the web of #2140, an OTA from master and the apps
+   of 2.0.0.
 
-Between 2 and 3 the web still reads `max_passengers` for the preview of the shared discount.
-Between a merge and a later 00861, a group of 5 or 6 could get a triciclo that is too small.
+Not 00861 before the merge: the web that is live reads the seats of the shared discount from
+`max_passengers`. With 6 there and the server counting 4, it would show 6,500 for a triciclo that is
+charged 7,900. The new web reads `shared_ride_seats`, and while the key is missing it counts 4, which
+is what the server counts before and after.
+Until 00861 nothing sends more than 3 people: the live web stops at 3 and the apps have no update.
+
+A tab of the web opened before the deploy already read 4 and keeps it.
+
+To go back: `max_passengers` = 4 first (the old trigger reads it), then the old bodies, then delete
+the `shared_ride_seats` row.
+
+## Known and accepted
+
+- A driver who lowers the seats of the vehicle with an offer on screen can still accept it (about a
+  minute).
+- A client that lies can say 6 people and one seat taken, and get the shared discount of one seat.
+  It is the amount a lying client gets today.
+- Support's list of vehicles for a shared ride booked in an app without the count can show one that
+  is too small; the server answers `too_many_passengers`.
+- A new triciclo starts with 3 seats in the driver app until its driver writes the real number.
 
 ## Checks
 

@@ -18,10 +18,16 @@
 --   4. "Compartir viaje" took its seats from service_type_configs.max_passengers (4). With 6 there its
 --      discount would go from 21 % to 35 % at most, which nobody decided. It has its own number now,
 --      platform_config.shared_ride_seats, that starts at the value max_passengers has today.
---   5. max_passengers of triciclo_basico is 6, so support can move a ride of 5 or 6 people to it.
+--   5. max_passengers of triciclo_basico is 6, so support can move a ride of 5 or 6 people to it. When
+--      support changes the vehicle of a shared ride, its people stay in passenger_count: the change
+--      clears the seats, and the ride would go on as one person.
 --
--- Order: before the apps and the web of the same pull request. An app that reads max_passengers for
--- the preview of the shared discount is only the web in production, until its deploy.
+-- Order: right after the web deploy of the same pull request, and before anything that lets a rider say
+-- 4 to 6 people (the web of #2140 and the 2.0.0 apps). The web before that deploy reads the seats of
+-- the discount from max_passengers: with 6 there it would show a price below what is charged.
+-- 00855 (#2160) goes before this one: it stops at the dispatch_ride that this file leaves.
+-- To go back: first max_passengers = 4 (the old trigger reads it), then the old bodies, then delete the
+-- shared_ride_seats row, or applying this file again would not set the 6.
 
 -- ── 1. How many people travel ───────────────────────────────
 
@@ -80,7 +86,7 @@ AS $function$
     END
 $function$;
 
--- ── 3 and 4. Four live bodies, each changed in one place ────
+-- ── 3 and 4. Five live bodies, each changed in one place ────
 
 -- dispatch_ride has two rows: with and without 00855, which changes another line of it.
 DO $patch$
@@ -130,6 +136,12 @@ $t$]),
 $t$],
      ARRAY[$t$  IF public._ride_people(p_ride) > v_svc.max_passengers THEN  -- 00861
 $t$]),
+    ('public._apply_ride_service_change(uuid,text,integer)', '83823b82363e35d39a62718924f12f92', '1f55ede644cc7283d130186e226957bd',
+     ARRAY[$t$     SET service_type        = p_service_type,
+$t$],
+     ARRAY[$t$     SET service_type        = p_service_type,
+         passenger_count     = public._ride_people(v_ride),  -- 00861: the seats of a shared ride go away here
+$t$]),
     ('public.tg_rides_validate_promo_discount()', 'e626d10bcd7dd003d981c59401eedf76', '8c459d806f7778f67a785d77b0e717ac',
      ARRAY[$t$    v_cap := COALESCE((SELECT max_passengers FROM service_type_configs WHERE slug = NEW.service_type), 4);
 $t$],
@@ -171,6 +183,8 @@ BEGIN
   IF FOUND THEN
     UPDATE public.service_type_configs SET max_passengers = 6, updated_at = now()
      WHERE slug = 'triciclo_basico' AND max_passengers < 6;
+  ELSIF EXISTS (SELECT 1 FROM public.service_type_configs WHERE slug = 'triciclo_basico' AND max_passengers < 6) THEN
+    RAISE WARNING '00861: shared_ride_seats was already there, so max_passengers of the triciclo stays under 6';
   END IF;
 END
 $data$;
@@ -185,6 +199,7 @@ BEGIN
     ('public.dispatch_ride(uuid,integer)', ARRAY['0bbade3ddae02e180c2be1cd23c1d1cd', 'c3a58bd935fb977fedf2aab13dcc1f42']),
     ('public.notify_offline_drivers_for_searching_rides()', ARRAY['63ae1dd2e2d6c203204842c1ea909b47']),
     ('public._ride_service_change_error(public.rides,text,integer)', ARRAY['bafc6bf3b97e9611391aff9f3d64055f']),
+    ('public._apply_ride_service_change(uuid,text,integer)', ARRAY['1f55ede644cc7283d130186e226957bd']),
     ('public.tg_rides_validate_promo_discount()', ARRAY['8c459d806f7778f67a785d77b0e717ac']),
     ('public._chosen_vehicle_carries(public.rides,uuid)', ARRAY['3d2a408396d2ee894281a12a009a6464']),
     ('public._ride_people(public.rides)', ARRAY['8fa8ed54ef2bb0bdd1e8ac1c5b172fd1'])
@@ -197,7 +212,7 @@ BEGIN
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
      AND p.proname IN ('_ride_people', '_chosen_vehicle_carries', 'dispatch_ride', 'tg_rides_validate_promo_discount',
-                       '_ride_service_change_error', 'notify_offline_drivers_for_searching_rides')
+                       '_ride_service_change_error', '_apply_ride_service_change', 'notify_offline_drivers_for_searching_rides')
      AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
           OR p.proowner <> 'postgres'::regrole);
   IF v_bad IS NOT NULL THEN
