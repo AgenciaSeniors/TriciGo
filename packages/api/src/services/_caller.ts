@@ -27,7 +27,7 @@ import { AuthError, NetworkError } from '../errors';
 type SupabaseClient = ReturnType<typeof getSupabaseClient>;
 
 /** GoTrue's error for a request that never got an answer (no network, our timeout, 502-504). */
-function isRetryableFetchError(error: unknown): boolean {
+export function isRetryableFetchError(error: unknown): boolean {
   return (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
 }
 

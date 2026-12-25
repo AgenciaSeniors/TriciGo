@@ -7,7 +7,7 @@ import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@trici
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { forgetOnDevice } from '../accountDeletion';
-import { readSession, requireSession } from './_caller';
+import { currentCallerId, isRetryableFetchError, readSession, requireSession } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -111,6 +111,38 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   e.retryAfterSec = retryAfterSec > 0 ? retryAfterSec : 300;
   if (reason) e.reason = reason;
   return e;
+}
+
+/** When to ask again whether an account is gone. Its token answers for an hour. */
+const GONE_CHECKS_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000];
+
+/** Ends this device's session of a deleted account, never another one's. False when it could not. */
+async function leaveDeletedAccount(userId: string): Promise<boolean> {
+  const now = await currentCallerId();
+  if (now && now !== userId) return true;
+  return authService.signOut().then(() => true, () => false);
+}
+
+/**
+ * The deletion was asked for and it is not known how it ended, or the session could not be closed.
+ * With the app open, GoTrue is asked until it says the account is gone; then nothing of it stays here.
+ */
+async function finishDeletion(userId: string, token: string): Promise<void> {
+  for (const wait of GONE_CHECKS_MS) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    let error: unknown;
+    try {
+      ({ error } = await getSupabaseClient().auth.getUser(token));
+    } catch (err) {
+      error = err;
+    }
+    if ((error as { code?: string } | null)?.code === 'user_not_found') {
+      await forgetOnDevice(userId);
+      if (await leaveDeletedAccount(userId)) return;
+    } else if (error && !isRetryableFetchError(error)) {
+      return;
+    }
+  }
 }
 
 export const authService = {
@@ -502,11 +534,15 @@ export const authService = {
       }
       // The answer can be lost after the server deleted the account. GoTrue knows.
       const { error: noUser } = await supabase.auth.getUser(token);
-      if (noUser?.code !== 'user_not_found') throw error;
+      if (noUser?.code !== 'user_not_found') {
+        // No connection, or the server has not finished: the account can still go away.
+        void finishDeletion(userId, token);
+        throw error;
+      }
     }
     await forgetOnDevice(userId);
-    // Sign out locally after server hard-delete succeeds.
-    await this.signOut();
+    // The account is gone: a sign-out that fails does not turn it into a failed deletion.
+    if (!(await leaveDeletedAccount(userId))) void finishDeletion(userId, token);
     return { appleRevoked: data?.apple === 'revoked' };
   },
 
