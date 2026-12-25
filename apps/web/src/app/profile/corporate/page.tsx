@@ -103,9 +103,16 @@ export default function CorporatePage() {
     setRequestVersion((v) => v + 1);
   }, []);
 
+  /** How many times rules were saved here: a list asked before one of them has the old limits, and the next save would send them back. */
+  const savedRules = useRef(0);
   const loadAccounts = useCallback(async (uid: string) => {
     try {
-      const list = await readCompanies(uid);
+      let asked: number;
+      let list: CompanyWithRole[];
+      do {
+        asked = savedRules.current;
+        list = await readCompanies(uid);
+      } while (asked !== savedRules.current);
       setAccountsRead({ ownerId: uid, list });
       setAccountsFailed(false);
     } catch (err) {
@@ -332,7 +339,10 @@ export default function CorporatePage() {
               recharged={credited && recharged?.accountId === account.id}
               canPay={!recharge.pending}
               recharge={companyRecharge}
-              onPolicies={(policies) => setAccounts((list) => list.map((a) => (a.id === account.id ? { ...a, ...policies } : a)))}
+              onPolicies={(policies) => {
+                savedRules.current += 1;
+                setAccounts((list) => list.map((a) => (a.id === account.id ? { ...a, ...policies } : a)));
+              }}
             />
           </div>
         ))

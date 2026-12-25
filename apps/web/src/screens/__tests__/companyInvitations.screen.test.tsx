@@ -372,6 +372,35 @@ describe('an invited person', () => {
     expect(answers()).toEqual([{ p_invitation_id: one.id, p_accept: true }]);
   });
 
+  it('a limit changed while the list with the new business is on its way stays changed', async () => {
+    const mineToo = { ...A, monthly_budget_trc: 5_000 };
+    companies = [mineToo];
+    await open(from());
+    const slow = late();
+    let held = false;
+    backend.onPath('/rest/v1/corporate_employees', (req) => {
+      if (req.path.includes('corporate_account_id=eq.')) return restRowsResponse(req, [{ role: 'admin' }]);
+      // The first list was read by the server before the change.
+      if (!held) { held = true; return slow.promise; }
+      return restRowsResponse(req, companies.map((c) => ({ corporate_account_id: c.id, corporate_accounts: c })));
+    });
+    backend.onPath('/rest/v1/corporate_accounts', (req) => {
+      if (req.method !== 'PATCH') return restRowsResponse(req, []);
+      companies = companies.map((c) => (c.id === A.id ? { ...c, ...(req.body as object) } : c));
+      return json([{ monthly_budget_trc: 900, per_ride_cap_trc: 0 }]);
+    });
+    await press(button('accept')!);
+    await waitFor(() => expect(held).toBe(true));
+    await press(card(A).button(web('corporate_edit_policies_btn'))!);
+    await typeInto(document.getElementById(`budget-${A.id}`) as HTMLInputElement, '900');
+    await press(document.getElementById(`rules-${A.id}`)!);
+    await waitFor(() => expect(document.getElementById(`budget-${A.id}`)).toBeNull());
+    await slow.release(json([{ corporate_account_id: A.id, corporate_accounts: mineToo }, { corporate_account_id: B.id, corporate_accounts: B }]));
+    await waitFor(() => expect(document.getElementById(`company-${B.id}`)).not.toBeNull());
+    await press(card(A).button(web('corporate_edit_policies_btn'))!);
+    expect((document.getElementById(`budget-${A.id}`) as HTMLInputElement).value).toBe('900');
+  });
+
   it('is the only one who sees it: not the next person on the same browser', async () => {
     await open(from());
     mine = [];
