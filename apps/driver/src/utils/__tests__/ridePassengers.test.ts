@@ -11,6 +11,11 @@ describe('ridePassengers (TG-478)', () => {
     expect(ridePassengers(ride({ passenger_count: undefined }))).toBeNull();
   });
 
+  it('a number no app sends is not shown', () => {
+    expect(ridePassengers(ride({ passenger_count: 2147483647 }))).toBeNull();
+    expect(ridePassengers(ride({ passenger_count: 0 }))).toBeNull();
+  });
+
   it('a shared ride from an app that only sent its seats says them', () => {
     expect(ridePassengers(ride({ shared_ride: true, shared_ride_seats_occupied: 2 }))).toBe(2);
     expect(ridePassengers(ride({ shared_ride: true, shared_ride_seats_occupied: null }))).toBeNull();

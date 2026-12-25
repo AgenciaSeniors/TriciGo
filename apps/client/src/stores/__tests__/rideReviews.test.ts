@@ -68,3 +68,21 @@ describe.each([
     expect(store().pendingReviewsById[completed.id]).toBe(detail);
   });
 });
+
+describe('who travelled stays with the ride that ended (TG-478)', () => {
+  it('closing the last ride leaves the next booking for one person, not shared', () => {
+    store().setPassengerCount(3);
+    store().setShareRide(true);
+    store().dismissRide(completed.id);
+    expect(store().flowStep).toBe('idle');
+    expect(store().draft).toMatchObject({ passengerCount: 1, shareRide: false });
+  });
+
+  it('a booking kept open beside the ride keeps its own', () => {
+    store().setPassengerCount(3);
+    useRideStore.setState({ bookingStep: 'selecting' });
+    store().dismissRide(completed.id);
+    expect(store().flowStep).toBe('selecting');
+    expect(store().draft.passengerCount).toBe(3);
+  });
+});

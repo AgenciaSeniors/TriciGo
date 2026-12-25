@@ -569,6 +569,12 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
+      // TG-478: who travelled belongs to that ride. Left in the draft, a family trip
+      // turned off the Moto of the next one, or told its driver three were coming.
+      // A booking kept open beside the ride (bookingStep) keeps its own.
+      if (!get().bookingStep) {
+        set((st) => ({ draft: { ...st.draft, passengerCount: 1, shareRide: false } }));
+      }
       s.setFlowStep(get().bookingStep ?? 'idle');
     }
   },
