@@ -5,6 +5,9 @@ import { keyboardOverlap, type KeyboardEventLike } from './keyboardInset';
 /** Air between the field and the keyboard. */
 const GAP = 12;
 
+/** The ScrollView ref is its host view, and its type leaves out that and the view it moves. */
+type ListRef = ScrollView & Pick<View, 'measureInWindow'> & { getInnerViewRef?: () => View | null };
+
 /** The part of React Native's host elements used here that its types leave out. */
 interface HostNode {
   parentElement?: HostNode | null;
@@ -96,18 +99,23 @@ export function revealFocusedField(
   covered?: number,
 ): void {
   if (!scroll || !content) return;
+  const list = scroll as ListRef;
+  // What the list moves. `content` can start lower in it, under a paddingTop: read from `content`,
+  // the scroll already done was short by that much and the field stayed cut ("Recargar", TG-479).
+  const moving = list.getInnerViewRef?.() ?? content;
   withFocusedField(keyboard, content, (top, height, isCurrent) => {
     content.measureInWindow((_cx, contentTop) => {
-      // The ScrollView ref is its host view, which its type leaves out.
-      (scroll as unknown as View).measureInWindow((_sx, listTop, _sw, listHeight) => {
-        if (!isCurrent()) return;
-        const bottom = contentTop + top + height + gap;
-        const hidden = covered === undefined
-          ? keyboardOverlap(keyboard.event, bottom)
-          : bottom - (listTop + listHeight - covered);
-        // A field taller than the room left keeps its start in view.
-        const move = Math.min(hidden, contentTop + top - listTop);
-        if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
+      moving.measureInWindow((_mx, movingTop) => {
+        list.measureInWindow((_sx, listTop, _sw, listHeight) => {
+          if (!isCurrent()) return;
+          const bottom = contentTop + top + height + gap;
+          const hidden = covered === undefined
+            ? keyboardOverlap(keyboard.event, bottom)
+            : bottom - (listTop + listHeight - covered);
+          // A field taller than the room left keeps its start in view.
+          const move = Math.min(hidden, contentTop + top - listTop);
+          if (move > 0) list.scrollTo({ y: listTop - movingTop + move, animated: true });
+        });
       });
     });
   });

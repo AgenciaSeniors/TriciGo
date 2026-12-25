@@ -6,6 +6,8 @@
 // The numbers are those of a 360 × 800 phone with the three buttons under the screen: Android reports
 // the keyboard without the 48 points of the buttons, which it covers too.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { Keyboard, Platform, TextInput } from 'react-native';
 import { vi } from 'vitest';
@@ -94,7 +96,8 @@ export async function layoutChanged(el: Element): Promise<void> {
 
 /**
  * Says where things are: the list is `listHeight` tall and starts at `listTop`, not scrolled, and the
- * field starts `top` points down its content. Returns the list's `scrollTo`.
+ * field starts `top` points down what the list holds, which is under the list's own `paddingTop`.
+ * Returns the list's `scrollTo`.
  */
 export function layOutField(
   field: Element,
@@ -104,9 +107,26 @@ export function layOutField(
   const scrollTo = vi.fn();
   (list as { scrollTo: unknown }).scrollTo = scrollTo;
   list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop, 360, listHeight);
+  const moves = list.firstElementChild as Measured;
+  const start = listTop + (parseFloat(moves.style.paddingTop) || 0);
   for (let node = field.parentElement as Measured | null; node && node !== list; node = node.parentElement as Measured | null) {
-    node.measureInWindow = (cb: (...n: number[]) => void) => cb(0, listTop, 360, top + height);
+    const y = node === moves ? listTop : start;
+    node.measureInWindow = (cb: (...n: number[]) => void) => cb(0, y, 360, top + height);
   }
   (field as Measured).measureLayout = (_to: unknown, ok: (...n: number[]) => void) => ok(16, top, 328, height);
   return scrollTo;
+}
+
+/**
+ * The pages of an app that bring the field being typed in over the keyboard in a list of their own.
+ * Each one needs its test, with its own list: what goes above the content of the list moved the field
+ * less than it had to, and no other page showed it ("Recargar", TG-479).
+ */
+export function pagesWithTheirOwnList(app: string): string[] {
+  return ['app', 'src']
+    .flatMap((folder) => (readdirSync(join(app, folder), { recursive: true }) as string[]).map((file) => join(folder, file)))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('__tests__'))
+    .filter((file) => /\b(useAndroidKeyboardRoom|useAndroidFieldReveal|useRevealFocusedField|revealFocusedField)\(/.test(readFileSync(join(app, file), 'utf8')))
+    .map((file) => file.replaceAll('\\', '/'))
+    .sort();
 }

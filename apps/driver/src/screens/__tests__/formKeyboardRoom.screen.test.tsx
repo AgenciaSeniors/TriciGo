@@ -8,10 +8,11 @@
 // The sign-up is also where an influencer's code is typed.
 // ============================================================
 
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
+import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, pagesWithTheirOwnList, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -46,6 +47,7 @@ const ROOM = KEYBOARD_HEIGHT + 44;
 const LIST = { listTop: 80, listHeight: 720 };
 /** What of it is over the keyboard and the bar. */
 const FREE = LIST.listHeight - ROOM - NAVIGATION_BAR;
+const STATUS_BAR = 24;
 const AIR = 12;
 /** In the personal data, "Aplicar código" too: 13 + 16 + 8 + 40 points under the code, and air. */
 const APPLY = 90;
@@ -85,13 +87,22 @@ const gift = async () => {
   return getField('0');
 };
 
-/** Each page, a field of it, the button at its end and what the list ends with, keyboard closed. */
+/**
+ * Each page, a field of it, the button at its end, what the list starts and ends with (keyboard closed)
+ * and what shows under the field.
+ */
 const PAGES = [
-  { page: 'the personal data of the sign-up', open: personalInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR, under: APPLY },
-  { page: 'the vehicle of the sign-up', open: vehicleInfo, button: 'Siguiente', end: 40 + NAVIGATION_BAR, under: AIR },
-  { page: '"Recargar"', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), end: 16 + NAVIGATION_BAR, under: AIR },
-  { page: '"Enviar regalo"', open: gift, button: tr('gift.send'), end: NAVIGATION_BAR, under: AIR },
+  { page: 'the personal data of the sign-up', file: 'app/onboarding/personal-info.tsx', open: personalInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: APPLY },
+  { page: 'the vehicle of the sign-up', file: 'app/onboarding/vehicle-info.tsx', open: vehicleInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: AIR },
+  { page: '"Recargar"', file: 'app/wallet/recharge.tsx', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), start: STATUS_BAR + 8, end: 16 + NAVIGATION_BAR, under: AIR },
+  { page: '"Enviar regalo"', file: 'app/wallet/gift.tsx', open: gift, button: tr('gift.send'), start: 0, end: NAVIGATION_BAR, under: AIR },
 ];
+
+// A page not in the list above is not looked at with its own padding.
+it('every page of the app with a list of its own is here', () => {
+  keyboard = fakeKeyboard();
+  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual(PAGES.map(({ file }) => file).sort());
+});
 
 describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
   beforeEach(() => { keyboard = fakeKeyboard(); });
@@ -107,15 +118,15 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
     expect(roomAtTheEnd(list)).toBe(end);
   });
 
-  it.each(PAGES)('the field of $page comes up over it', async ({ open, under }) => {
+  it.each(PAGES)('the field of $page comes up over it', async ({ open, start, under }) => {
     const field = await open();
     const scrollTo = layOutField(field, { ...LIST, top: 600, height: 48 });
     await keyboard.open(field);
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 600 + 48 + under - FREE, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: start + 600 + 48 + under - FREE, animated: true }]]);
   });
 
-  it.each(PAGES)('and so does the next field of $page', async ({ open, under }) => {
+  it.each(PAGES)('and so does the next field of $page', async ({ open, start, under }) => {
     const field = await open();
     // The first one was in view.
     const before = layOutField(field, { ...LIST, top: 100, height: 48 });
@@ -126,7 +137,7 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
     const scrollTo = layOutField(field, { ...LIST, top: 640, height: 48 });
     await act(async () => { field.focus(); });
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 640 + 48 + under - FREE, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: start + 640 + 48 + under - FREE, animated: true }]]);
   });
 });
 

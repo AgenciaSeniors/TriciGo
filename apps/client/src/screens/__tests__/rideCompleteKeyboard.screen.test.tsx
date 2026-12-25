@@ -7,10 +7,11 @@
 // view ends on the tab bar, which the keyboard covers too: counting it twice left an empty band.
 // ============================================================
 
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
+import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, pagesWithTheirOwnList, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -53,6 +54,8 @@ const END = RIDE_PANEL_END_MARGIN + NAVIGATION_BAR;
 const END_WITH_KEYBOARD = 275 - 60 + RIDE_PANEL_END_MARGIN;
 /** With the keyboard open: what is left of the screen for the list, over the buttons. */
 const LIST = { listTop: 24, listHeight: 313 };
+/** What the list holds starts under its paddingTop. */
+const START = 32;
 /** Under the comment, or under the amount of a tip: its preview and "Dar propina". */
 const UNDER_THE_FIELD = 124;
 
@@ -81,6 +84,12 @@ beforeEach(async () => {
 });
 afterEach(() => { keyboard.restore(); });
 
+it('it is the only page of the app that does this in a list of its own', () => {
+  keyboard = fakeKeyboard();
+  // Another one needs its own test, with its own list.
+  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual(['src/components/RideCompleteView.tsx']);
+});
+
 describe('Android', { timeout: 30_000 }, () => {
   beforeEach(() => { keyboard = fakeKeyboard(); });
 
@@ -106,7 +115,7 @@ describe('Android', { timeout: 30_000 }, () => {
     const scrollTo = layOutField(field, { ...LIST, top: 740, height: 80 });
     await keyboard.open(field);
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
-    expect(scrollTo.mock.calls).toEqual([[{ y: 740 + 80 + UNDER_THE_FIELD - LIST.listHeight, animated: true }]]);
+    expect(scrollTo.mock.calls).toEqual([[{ y: START + 740 + 80 + UNDER_THE_FIELD - LIST.listHeight, animated: true }]]);
 
     scrollTo.mockClear();
     await act(async () => { field.focus(); });
@@ -133,9 +142,9 @@ describe('Android', { timeout: 30_000 }, () => {
     await layoutChanged(field);
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
     const endOfTheList = scrollTo.mock.calls[0]![0].y + LIST.listHeight;
-    expect(endOfTheList).toBeGreaterThanOrEqual(500 + 24 + 111);
+    expect(endOfTheList).toBeGreaterThanOrEqual(START + 500 + 24 + 111);
     // The amount itself stays in view.
-    expect(scrollTo.mock.calls[0]![0].y).toBeLessThanOrEqual(500);
+    expect(scrollTo.mock.calls[0]![0].y).toBeLessThanOrEqual(START + 500);
   });
 
   it('the keyboard of a window over the summary moves nothing', async () => {
