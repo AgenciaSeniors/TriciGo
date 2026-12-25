@@ -18,7 +18,7 @@ vi.mock('@/lib/blog-server', () => ({ getPublishedSlugsServer: async () => [] })
 import AirportHubPage, { revalidate as hubRevalidate } from '../app/transporte/aeropuerto-la-habana/page';
 import AirportRoutePage, { revalidate as routeRevalidate } from '../app/transporte/aeropuerto-la-habana/[destino]/page';
 import { AIRPORT, AIRPORT_ROUTES, getRouteBySlug } from '../lib/airport-routes';
-import { buildRouteFares, type FareRuleRow, type ZoneMinimumRow } from '../lib/public-fares';
+import { buildRouteFares, tripKey, type FareRuleRow, type ZoneMinimumRow } from '../lib/public-fares';
 
 // The rules of 2026-12-23, as anyone can read them: base, per km, per minute, minimum.
 const RATES: Record<string, [number, number, number, number][]> = {
@@ -31,7 +31,7 @@ const MINIMUMS: ZoneMinimumRow[] = [
   { service_type: 'auto_confort', min_fare_cup: 29100, zone_name: 'Aeropuerto José Martí' },
 ];
 
-function data(over: { zoneMinimums?: ZoneMinimumRow[]; zoneMinimumsRead?: boolean; rules?: (r: FareRuleRow) => FareRuleRow | null } = {}) {
+function data(over: { zoneMinimums?: ZoneMinimumRow[]; read?: boolean; rules?: (r: FareRuleRow) => FareRuleRow | null } = {}) {
   const rules = Object.entries(RATES).flatMap(([slug, bands]) => bands.map(([base, km, min, floor], i): FareRuleRow => ({
     service_type: slug, time_window_start: STARTS[i]!, time_window_end: STARTS[(i + 1) % 4]!, day_of_week: null,
     base_fare_cup: base, per_km_rate_cup: km, per_minute_rate_cup: min, min_fare_cup: floor, per_wait_minute_rate_cup: null,
@@ -40,8 +40,8 @@ function data(over: { zoneMinimums?: ZoneMinimumRow[]; zoneMinimumsRead?: boolea
     configs: Object.keys(RATES).map((slug) => ({ slug, min_fare_cup: 100, free_wait_minutes: 5, per_wait_minute_rate_cup: 79 })),
     rules: over.rules ? rules.flatMap((r) => over.rules!(r) ?? []) : rules,
     maxBillableWaitMinutes: 20,
-    zoneMinimums: over.zoneMinimums ?? MINIMUMS,
-    zoneMinimumsRead: over.zoneMinimumsRead ?? true,
+    zoneMinimums: [] as ZoneMinimumRow[],
+    tripMinimums: Object.fromEntries(AIRPORT_ROUTES.map((r) => [tripKey(r.trip.stop), { rows: over.zoneMinimums ?? MINIMUMS, read: over.read ?? true }])),
   };
 }
 
@@ -80,7 +80,20 @@ describe('the price of a measured trip', () => {
   });
 
   it('without knowing the minimum there is no price: it could be lower than the real one', () => {
-    expect(buildRouteFares(data({ zoneMinimums: [], zoneMinimumsRead: false }), trip('vedado'))).toBeNull();
+    expect(buildRouteFares(data({ zoneMinimums: [], read: false }), trip('vedado'))).toBeNull();
+  });
+
+  it('each trip has the minimum of its own two ends', () => {
+    // The day the zone of Playas del Este is on, its trips have a higher minimum than the rest.
+    const beach = { service_type: 'auto_standard', min_fare_cup: 50000, zone_name: 'Playas del Este' };
+    const both = data();
+    both.tripMinimums[tripKey(trip('playas-del-este').stop)] = { rows: [...MINIMUMS, beach], read: true };
+    expect(buildRouteFares(both, trip('playas-del-este'))!.rows.map((r) => r.amounts[0])).toEqual([55600, 50000, 50000, 50000]);
+    expect(buildRouteFares(both, trip('vedado'))).toEqual(buildRouteFares(data(), trip('vedado')));
+    // One that could not be read takes only its own prices away.
+    both.tripMinimums[tripKey(trip('playas-del-este').stop)] = { rows: [], read: false };
+    expect(buildRouteFares(both, trip('playas-del-este'))).toBeNull();
+    expect(buildRouteFares(both, trip('vedado'))).not.toBeNull();
   });
 
   it('a vehicle with a wrong schedule is left out, and the other stays', () => {
@@ -137,7 +150,7 @@ describe('the pages', () => {
 
   it.each([
     ['the read failed', { ok: false, reason: 'timeout' }],
-    ['the airport minimum is not known', { ok: true, data: data({ zoneMinimums: [], zoneMinimumsRead: false }) }],
+    ['the airport minimum is not known', { ok: true, data: data({ zoneMinimums: [], read: false }) }],
   ])('when %s, no number is made up', async (_why, result) => {
     server.result = result;
     const page = await route('vedado');

@@ -18,6 +18,7 @@ import {
 } from '@/services/locationBackgroundTask';
 import { acquirePosition } from '@/services/currentPosition';
 import { settingsDialogRefused, takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
+import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import NetInfo from '@react-native-community/netinfo';
 import { alertOverHome } from '@/stores/homeCover.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -653,7 +654,7 @@ export function useDriverLocationTracking(
 
     async function startTracking() {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        const status = await ensureForegroundLocationPermission();
         if (status !== 'granted') {
           setError('location_denied');
           if (!cancelled && !positionSentRef.current) setPositionStatus('no_fix');

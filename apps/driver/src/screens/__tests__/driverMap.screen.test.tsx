@@ -12,6 +12,7 @@ import { basename, join } from 'node:path';
 import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { playAnimations } from '@tricigo/screen-test/animated';
 import { advance, getButton, getByText, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { MAP_STYLE_DARK, MAP_STYLE_LIGHT } from '@tricigo/utils/mapStyles';
@@ -27,6 +28,7 @@ import {
   type GeoPoint,
   type MapThemeName,
 } from '@tricigo/utils';
+import { configureMotion, openingEnds, openingStarts, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { phoneSchemeStore } from '@/stores/theme.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
@@ -189,7 +191,8 @@ async function eachFrame(ms: number, look: () => void) {
 }
 
 let nextTrip = 0;
-beforeEach(() => {
+let turnReduceMotion: (on: boolean) => void;
+beforeEach(async () => {
   vi.useFakeTimers({
     now: Date.UTC(2026, 11, 23, 12),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
@@ -204,6 +207,13 @@ beforeEach(() => {
   vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1 });
   // Under react-native-web in jsdom the phone always asks for less motion.
   vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  vi.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((_name: string, handler: (on: boolean) => void) => {
+    turnReduceMotion = handler;
+    return { remove: () => {} };
+  }) as never);
+  resetMotionForTests();
+  configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+  await act(async () => { startMotion(); });
 });
 afterEach(async () => {
   await signal(true);
@@ -931,7 +941,7 @@ describe('demand', () => {
   });
 
   it('does not beat, and the halo stops too when the phone asks for less motion', async () => {
-    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+    await act(async () => { turnReduceMotion(true); });
     await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', demandHotspots: [zone('a', 0.9, 4, 500)] });
     await advance(100);
     const loop = vi.spyOn(Animated, 'loop');
@@ -939,6 +949,20 @@ describe('demand', () => {
     const still = circles();
     await eachFrame(2000, () => expect(circles()).toEqual(still));
     expect(loop).not.toHaveBeenCalled();
+  });
+
+  it('the halo stops there and then when that is turned on with the map open', async () => {
+    playAnimations();
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); // "useNativeDriver is not supported" in a browser
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto' });
+    const circles = () => fakeMap.layersOf('CircleLayer').map(({ id, style }) => ({ id, style }));
+    await advance(400);
+    const beating = circles();
+    await advance(300);
+    expect(circles()).not.toEqual(beating);
+    await act(async () => { turnReduceMotion(true); });
+    const still = circles();
+    await eachFrame(2000, () => expect(circles()).toEqual(still));
   });
 });
 
@@ -956,6 +980,21 @@ describe('without a map', () => {
     expect(screenText()).toContain(tr('common.map_unavailable', D));
     expect(screenText()).toContain(tr('trip.step_in_progress', D));
     expect(document.querySelectorAll('polyline')).toHaveLength(2);
+  });
+
+  it('is not built under the opening, which it would freeze, and only then starts to wait (TG-457)', async () => {
+    openingStarts();
+    await signal(false);
+    await renderMap(detail);
+    await advance(2100);
+    expect(document.querySelector('[data-testid="map"]')).toBeNull();
+    expect(screenText()).toContain(tr('map.preparing', D));
+    expect(screenText()).not.toContain(tr('map.no_signal', D));
+
+    await act(async () => openingEnds());
+    expect(document.querySelector('[data-testid="map"]')).not.toBeNull();
+    await advance(2100);
+    expect(screenText()).toContain(tr('map.no_signal', D));
   });
 
   it('while the map of a finished ride loads, the wheel and its words are in the middle of the card', async () => {

@@ -21,6 +21,18 @@ export const router = {
   canGoBack: vi.fn(() => true),
 };
 
+/** What useNavigation() returns. isFocused: false plays a screen left open under another one. */
+export const navigation = {
+  isFocused: vi.fn(() => true),
+  goBack: vi.fn(),
+  setOptions: vi.fn(),
+  addListener: vi.fn(() => () => {}),
+};
+
+export function useNavigation() {
+  return navigation;
+}
+
 export function useRouter() {
   return router;
 }

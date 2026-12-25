@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { walletService } from '@tricigo/api/services/wallet';
@@ -36,6 +37,7 @@ export function UpdateAvailableSheet() {
   const [visible, setVisible] = useState(false);
   // TG-110 m3 B5: a Modal over the home: the auto-navigation countdown waits under it.
   useCoverHome('update-available', visible);
+  const openingCovers = useOpeningCovers();
 
   useEffect(() => {
     if (Platform.OS === 'web') return; // no store to link to on web
@@ -90,7 +92,7 @@ export function UpdateAvailableSheet() {
     setVisible(false);
   }, []);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal
