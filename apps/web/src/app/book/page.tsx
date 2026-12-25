@@ -289,13 +289,14 @@ export default function BookPage() {
   const showsSignupPromo = !!signupPromo && isSignupPromoCode(promoCode, signupPromo.code);
   // The server discounts the fare without the stops (00633).
   const discountBase = discountBaseCup(selectedEstimate);
-  const sharePreview = serviceType === 'triciclo_basico' && shareRide && shareTerms
+  // TG-478: why the vehicle does not take everyone, or null. Not before the trip is set: the
+  // vehicles cannot be tapped until then.
+  const noRoom = pickup && dropoff ? noRoomReason(serviceType, passengerCount) : null;
+  const sharePreview = serviceType === 'triciclo_basico' && shareRide && shareTerms && !noRoom
     ? shareRideDiscount({ base: discountBase, occupied: passengerCount, terms: shareTerms })
     : null;
   const shareDiscountCup = sharePreview?.discount ?? 0;
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
-  // TG-478: why the vehicle does not take everyone, or null.
-  const noRoom = noRoomReason(serviceType, passengerCount);
   const noRoomText = noRoom === null ? null
     : noRoom === 'any'
       ? t('rider:ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' })

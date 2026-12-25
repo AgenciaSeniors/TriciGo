@@ -157,6 +157,23 @@ describe('/book, how many people travel', () => {
     expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: true, shared_ride_seats_occupied: 2, passenger_count: 2 });
   });
 
+  it('a shared triciclo without room for everyone promises no saving', async () => {
+    await openBook('triciclo_basico');
+    await press(getButton(/Compartir viaje/));
+    await waitFor(() => expect(getButton(/Compartir viaje/).textContent).toContain('Ahorras'), WAIT_MS);
+    await add(3);
+    expect(getButton(/Compartir viaje/).textContent).not.toContain('Ahorras');
+  });
+
+  it('before the trip is set, when no vehicle can be tapped, it does not ask for another one', async () => {
+    window.history.replaceState({}, '', '/book');
+    await renderScreen(BookPage);
+    await add(3);
+    expect(count()).toBe('4');
+    expect(isDisabled(requestButton())).toBe(true);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('a delivery asks nothing and sends no passengers', async () => {
     await openBook('mensajeria');
     expect(count()).toBeUndefined();
