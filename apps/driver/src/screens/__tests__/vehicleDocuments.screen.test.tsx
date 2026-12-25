@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { driverService } from '@tricigo/api';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { DriverProfile } from '@tricigo/types';
@@ -216,6 +217,43 @@ it('still offers to send a document again when the vehicles cannot be read', asy
   await act(async () => { await pdf?.onPress?.(); });
   expect(upload).not.toHaveBeenCalled();
   await waitFor(() => expect(screenText()).not.toContain('old.pdf'));
+});
+
+// TG-481: the last list of vehicles is kept when a later read fails, and it does not have a vehicle added since.
+it('shows the rejected document of a vehicle added after the last read of the vehicles', async () => {
+  const backend = installFakeSupabase();
+  useDriverStore.setState({ profile: { id: 'driver-qa' } as DriverProfile });
+  const row = (vehicle: string, reason: string | null) => ({
+    id: 'doc-' + vehicle, driver_id: 'driver-qa', document_type: 'vehicle_registration', vehicle_id: vehicle,
+    file_name: vehicle + '.pdf', mime_type: 'application/pdf', is_verified: !reason, rejection_reason: reason,
+    uploaded_at: '2026-12-17T12:00:00Z',
+  });
+  const car = (id: string) => ({ id, driver_id: 'driver-qa', type: 'auto', plate_number: 'QA1234' + id, has_plate: true });
+  let rows = [row('B', null), row('old', 'QA-old')];
+  let fleet: ReturnType<typeof car>[] | null = [car('B')];
+  backend.onPath('/rest/v1/', emptyRestResponse);
+  backend.onPath('/rest/v1/driver_documents', req => restRowsResponse(req, rows));
+  backend.onPath('/rest/v1/vehicles', req => fleet ? restRowsResponse(req, fleet)
+    : new Response(JSON.stringify({ code: 'XX000', message: 'boom' }), { status: 500 }));
+  await renderScreen(Documents);
+  await waitFor(() => expect(screenText()).toContain('B.pdf'));
+  expect(screenText()).not.toContain('QA-old');
+
+  rows = [...rows, row('C', 'QA-C')];
+  fleet = null;
+  await act(async () => { refocusScreens(); });
+  await waitFor(() => expect(screenText()).toContain('QA-C'));
+  // The vehicle deleted before is known to be gone, and the one read keeps its name.
+  expect(screenText()).not.toContain('QA-old');
+  expect(screenText()).toContain('QA1234B');
+  expect(screenText()).toContain(tr('verification.vehicle_not_loaded', { ns: 'driver' }));
+  expect(screenText()).not.toContain(tr('verification.vehicle_unavailable', { ns: 'driver' }));
+
+  // It can be sent again: the vehicles are read right before the upload.
+  fleet = [car('B'), car('C')];
+  expect((await selectPdf())[5]).toBe('C');
+  await waitFor(() => expect(screenText()).toContain('QA1234C'));
+  expect(screenText()).not.toContain('QA-old');
 });
 
 // TG-390: seen on the emulator. The dialog said "Could not query the database for the schema cache. Retrying."
