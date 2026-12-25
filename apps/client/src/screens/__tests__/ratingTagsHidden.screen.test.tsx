@@ -63,7 +63,7 @@ let negative: string[];
 // When set, catalogue reads (not the key lookups at submit) wait for it.
 let catalogueGate: Promise<void> | null;
 
-beforeEach(() => {
+beforeEach(async () => {
   flags.categories = true;
   positive = ['clean_vehicle', 'great_conversation'];
   negative = ['dirty_vehicle', 'unsafe_driving'];
@@ -85,6 +85,7 @@ beforeEach(() => {
     return restRowsResponse(req, keys.map((key, i) => ({ id: key + '-id', tag_key: key, sort_order: i })));
   });
   useAuthStore.getState().setUser({ id: ride.customer_id, role: 'customer' } as User);
+  await backend.signIn({ id: ride.customer_id });
   useRideStore.getState().resetAll();
   useRideStore.getState().setActiveRide(ride);
   useRideStore.getState().setRideWithDriver(ride);
@@ -117,6 +118,7 @@ it.each([3, 4])('with categories off, %i stars sends no hidden tag', async stars
   await renderScreen(RideCompleteView);
   await rate(stars);
   expect(screenText()).not.toContain(label('rating_tags_title'));
+  expect(screenText()).not.toContain(label('rating_tags_title_low'));
   expect(visibleTags()).toEqual([]);
   expect(await submit(stars)).toEqual([]);
 });

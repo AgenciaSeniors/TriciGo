@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { driverRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -286,7 +286,7 @@ function IncomingRideCardInner({
       toValue: 1,
       duration: Math.max(0, deadlineMs - nowMs),
       easing: Easing.linear,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [deadlineMs, progressAnim]);
 
@@ -456,15 +456,15 @@ function IncomingRideCardInner({
   // Progress bar color: una familia (accent), intensidad por urgencia.
   // Mientras mucho tiempo → accent[500]. Pocos segundos → accent[700].
   // Crítico (<3s) → state.danger (única ruptura de familia, justificada).
-  const progressColor = progressAnim.interpolate({
-    inputRange: [0, 0.66, 0.83, 1],
-    outputRange: [
-      midnightEmber.accent[500],
-      midnightEmber.accent[500],
-      midnightEmber.accent[700],
-      midnightEmber.state.danger,
-    ],
-  });
+  // The bar shrinks by scale and its colour changes by covering it with the next
+  // one, so it runs on the interface thread: animating the width and the colour
+  // needed JavaScript on every frame, while the driver decides (TG-457).
+  // Built once: the card renders every second.
+  const bar = useMemo(() => ({
+    scaleX: progressAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    soon: progressAnim.interpolate({ inputRange: [0.66, 0.83], outputRange: [0, 1], extrapolate: 'clamp' }),
+    last: progressAnim.interpolate({ inputRange: [0.83, 1], outputRange: [0, 1], extrapolate: 'clamp' }),
+  }), [progressAnim]);
 
   return (
     <View style={{ flexShrink: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
@@ -489,12 +489,19 @@ function IncomingRideCardInner({
           marginBottom: 18,
           overflow: 'hidden',
         }}>
-          <Animated.View style={{
-            height: 4,
-            borderRadius: 2,
-            width: progressAnim.interpolate({ inputRange: [0, 1], outputRange: ['100%', '0%'] }),
-            backgroundColor: progressColor,
-          }} />
+          <Animated.View
+            testID="offer-bar"
+            style={{
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: midnightEmber.accent[500],
+              transformOrigin: 'left',
+              transform: [{ scaleX: bar.scaleX }],
+            }}
+          >
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.accent[700], opacity: bar.soon }} />
+            <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: bar.last }} />
+          </Animated.View>
         </View>
 
         {/* How many people travel decides whether to accept (TG-478): above the part that scrolls,
@@ -529,13 +536,13 @@ function IncomingRideCardInner({
           marginBottom: 10,
         }}
           accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${formatCUP(fare)}`}
+          accessibilityLabel={`${t('trip.total_fare')}: ${driverRideAmount(ride, fare)}`}
         >
           <RNText style={{
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            {formatCUP(fare)}
+            {driverRideAmount(ride, fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
@@ -569,7 +576,7 @@ function IncomingRideCardInner({
                 color: midnightEmber.accent[800],
                 fontWeight: '700',
               }}>
-                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+                {t('home.offer_raised_label', { amount: driverRideAmount(ride, ride.fare_raise_cup ?? 0) })}
               </RNText>
             </View>
           )}
@@ -577,7 +584,7 @@ function IncomingRideCardInner({
 
         {coveredCup > 0 && (
           <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: formatCUP(coveredCup) })}
+            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, coveredCup) })}
           </RNText>
         )}
 
