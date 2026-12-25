@@ -161,7 +161,23 @@ export default function BookPage() {
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
-  const selectedEstimate = serviceType === 'mensajeria'
+  const [isRequesting, setIsRequesting] = useState(false);
+  const [isScheduled, setIsScheduled] = useState(false);
+  /* ─── Moto Deportiva (single-pilot exclusive service) ─── */
+  const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
+  // Why it cannot be requested now, or null. If it was chosen it stays chosen, says why and the request
+  // button is off; the page never picks Moto in its place (Eduardo, 25/12). The server rejects it for
+  // company-paid and scheduled rides too.
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : selectedCorporateId || isScheduled
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  // Not while a request is on its way: the rider's own ride is what turns the pilot to busy.
+  const motoChosenLocked = serviceType === 'moto_deportiva' && motoLockedReason !== null && !isRequesting;
+  const selectedEstimate = motoChosenLocked ? null : serviceType === 'mensajeria'
     // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
     ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
     : allEstimates[serviceType] || null;
@@ -171,7 +187,6 @@ export default function BookPage() {
 
   const [showOptions, setShowOptions] = useState(false);
   const [isEstimating, setIsEstimating] = useState(false);
-  const [isRequesting, setIsRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // TG-357: the route the pricing refused as longer than the longest ride, with the
   // refusal. It belongs to the route, not to `error`: changing the vehicle, a request
@@ -311,7 +326,6 @@ export default function BookPage() {
     : undefined;
 
   /* ─── Schedule a future ride (parity con app móvil) ─── */
-  const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
   // The field is Cuba's clock, not the browser's (TG-90). The hour picks the price band.
   const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
@@ -576,17 +590,9 @@ export default function BookPage() {
   /* ─── Destination predictions (clustered from completed-ride history) ─── */
   const { predictions: destinationPredictions } = useDestinationPredictions(user?.id);
 
-  /* ─── Moto Deportiva (single-pilot exclusive service) ─── */
-  const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   const onNotifyMotoDeportiva = async () => {
     try { await setMotoWaitlist(true); } catch { /* best effort */ }
   };
-  // The server rejects Moto Deportiva for company-paid and scheduled rides.
-  const motoModeBlocked = !!selectedCorporateId || isScheduled;
-  // Leave the selection when it stops being requestable.
-  useEffect(() => {
-    if (serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) setServiceType('moto_standard');
-  }, [serviceType, motoCard.requestable, motoModeBlocked]);
   // Price it as soon as it becomes requestable while the trip is already set.
   const prevMotoRequestableRef = useRef(motoCard.requestable);
   useEffect(() => {
@@ -1905,7 +1911,7 @@ export default function BookPage() {
                 {t('book.choose_service', { defaultValue: 'Elige tu servicio' })}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: pickup && dropoff ? 1 : 0.5, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
-                {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
+                {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible || serviceType === svc.slug).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
@@ -1913,7 +1919,7 @@ export default function BookPage() {
                   const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
                   // Moto Deportiva has one rider: the nearest moto is someone else's.
                   const pickupEta = vt && svc.slug !== 'moto_deportiva' ? etaByType[vt] : null;
-                  const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+                  const motoLocked = svc.slug === 'moto_deportiva' && motoLockedReason !== null;
 
                   return (
                     <button
@@ -1961,11 +1967,7 @@ export default function BookPage() {
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
-                              {motoModeBlocked && motoCard.requestable
-                                ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                                : motoCard.reason === 'busy'
-                                ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                                : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
+                              {motoLockedReason}
                             </div>
                             {motoCard.waitlist !== 'none' && (
                               <span
@@ -2209,7 +2211,7 @@ export default function BookPage() {
             >
               {!selectedEstimate && (
                 <div style={{ textAlign: 'center', padding: '0.5rem 0', fontSize: '0.85rem', color: 'var(--text-tertiary)' }}>
-                  {t('book.see_estimate_hint')}
+                  {pickup && dropoff && motoChosenLocked ? `${serviceLabel(serviceType)}: ${motoLockedReason}` : t('book.see_estimate_hint')}
                 </div>
               )}
               {selectedEstimate && fare && (

@@ -587,4 +587,38 @@ describe('R3: a Moto Deportiva that becomes available while the prices load', ()
     expect(chosen(card('Moto Deportiva'))).toBe(true);
     expect(requestButton().disabled).toBe(false);
   }, 30000);
+
+  // Eduardo, 25/12: before, the choice went to Moto by itself, with its own price ready to be asked for.
+  it.each([
+    ['busy', 'moto_deportiva.busy'], ['offline', 'moto_deportiva.unavailable'], ['hidden', 'moto_deportiva.unavailable'],
+  ])('it is chosen and then %s: it stays chosen, says why, and comes back with a price', async (value, key) => {
+    const status = (v: string) => React.act(async () => { useMotoDeportivaStore.getState().setStatus({ status: v, waiting: false } as never); });
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Moto Deportiva'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.map((p) => p.service)).toContain('moto_deportiva'), 5000);
+    await answerAll((service) => (service === 'moto_deportiva' ? 250 : 450));
+    await press(card('Moto Deportiva'));
+    expect(requestButton().textContent).toContain('250');
+
+    await status(value);
+    const reason = tr(key, { ns: 'rider' });
+    const group = textElement('Moto Deportiva').closest<HTMLElement>('[role="group"]')!;
+    expect(chosen(group)).toBe(true);
+    expect(group.textContent).toContain(reason);
+    expect(chosen(card('Moto')), 'Moto is not picked for the rider').toBe(false);
+    expect(requestButton().disabled).toBe(true);
+    expect(requestButton().textContent).toBe(tr('ride.request', { ns: 'rider' }));
+    // The reason is on its card and on the fare line.
+    expect(screenText().split(reason)).toHaveLength(3);
+
+    await status('available');
+    await waitFor(() => expect(pending.map((p) => p.service)).toContain('moto_deportiva'), 5000);
+    await answerAll(() => 260);
+    expect(chosen(card('Moto Deportiva'))).toBe(true);
+    expect(requestButton().textContent).toContain('260');
+    expect(requestButton().disabled).toBe(false);
+  }, 30000);
 });

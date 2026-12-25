@@ -71,6 +71,9 @@ export const colors = {
   link: {
     /** Go Orange 700 for small text on light surfaces, including the orange prediction chip. */
     onLight: '#BF3800',
+    /** The orange for small text in dark, also on the orange glow of a chosen option (Eduardo, 2026-12-25).
+     *  6.2:1 or more on the navy surfaces and 4.6:1 or more on the glow over them; Go Orange stays at 3.6–4.3:1 there. */
+    onDark: '#FF7A3D',
   },
 
   // Background variations

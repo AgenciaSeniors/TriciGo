@@ -868,7 +868,18 @@ function WebHomeScreen() {
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
   // B1: no price without both points of the route on screen.
   const hasBothLocations = !!(pickup && dropoff);
-  const selectedEstimate = !hasBothLocations ? undefined
+  // A Moto Deportiva that stops being available stays chosen, says why and cannot be requested; the app
+  // never picks Moto in its place (Eduardo, 25/12). The server rejects it for scheduled rides too. Not
+  // while a request is on its way or searching: the rider's own ride is what turns the pilot to busy.
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : isScheduled
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  const motoChosenLocked = serviceType === 'moto_deportiva' && motoLockedReason !== null && !isRequesting && !requestSuccess;
+  const selectedEstimate = !hasBothLocations || motoChosenLocked ? undefined
     : serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
   const routeKey = pickup && dropoff
     ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
@@ -1092,22 +1103,7 @@ function WebHomeScreen() {
     }
   }, [pickup, dropoff, allEstimates, estimateLoading, handleEstimateAll]);
 
-  // Moto Deportiva: leave the selection when it stops being requestable, and
-  // re-estimate when it becomes requestable so its price appears.
-  // Not while a request is in flight: the user's own searching ride turns the
-  // status to busy, and that must not rewrite the type the fallback looks at.
-  // Nor after its price was refused: what the rider confirmed stays chosen without a price, and
-  // nothing else gets a button ready in its place (Eduardo, 23/12).
-  const refusedServiceRef = useRef<string | null>(null);
-  useEffect(() => {
-    const refused = refusedServiceRef.current;
-    if (refused && (serviceType !== refused || allEstimates[refused])) refusedServiceRef.current = null;
-  }, [serviceType, allEstimates]);
-  useEffect(() => {
-    if (requestSuccess || refusedServiceRef.current === serviceType) return;
-    // The server also rejects it for scheduled rides.
-    if (serviceType === 'moto_deportiva' && (!motoCard.requestable || isScheduled)) setServiceType('moto_standard');
-  }, [serviceType, motoCard.requestable, requestSuccess, isScheduled]);
+  // Moto Deportiva: re-estimate when it becomes requestable, so its price appears.
   const prevMotoRequestableRef = useRef(motoCard.requestable);
   useEffect(() => {
     if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) setAllEstimates({});
@@ -1280,7 +1276,6 @@ function WebHomeScreen() {
         // Cycle 3 (B2): the service has no price any more. As in a round without it: it stays chosen,
         // says «No disponible» with the reason on the fare line, and nothing is sent.
         if (isServiceNotPricedError(err) || isRideTooFarError(err)) {
-          refusedServiceRef.current = serviceType;
           setAllEstimates((prev) => ({ ...prev, [activeSlug]: null }));
           return;
         }
@@ -1907,9 +1902,9 @@ function WebHomeScreen() {
               {/* R1: no `pointerEvents: 'none'` here: a card ignores a click by itself (cannotChoose), and the
                   Moto Deportiva «Avísame» must take a tap before any route. */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
+                {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible || serviceType === svc.slug).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
-                  const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
+                  const motoLocked = svc.slug === 'moto_deportiva' && motoLockedReason !== null;
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
                   // B1/B2: a price shows, and a card can be chosen, only with both points of the
@@ -1972,11 +1967,7 @@ function WebHomeScreen() {
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: 11, color: c.textFaint }}>
-                              {isScheduled && motoCard.requestable
-                                ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                                : motoCard.reason === 'busy'
-                                ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                                : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
+                              {motoLockedReason}
                             </div>
                             {motoCard.waitlist !== 'none' && (
                               // R1: a real button (focus, Enter and space), its tap target taller than the pill.
@@ -2150,7 +2141,9 @@ function WebHomeScreen() {
             }}>
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
-                  {choiceWithoutPrice
+                  {hasBothLocations && motoChosenLocked
+                    ? motoLockedReason
+                    : choiceWithoutPrice
                     ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
                     : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
@@ -3926,7 +3919,7 @@ function SelectingView({ openPicker }: {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   // TG-100: the texts of a chosen option, on its orange tint. The brand's orange stays at 3.1–4:1 there, and the
   // lighter greys of the dark theme at 3.2–3.9:1.
-  const chosenInk = mode === 'dark' ? colors.primary[300] : colors.link.onLight;
+  const chosenInk = mode === 'dark' ? colors.link.onDark : colors.link.onLight;
   const chosenHint = mode === 'dark' ? { color: tokens.ink.secondary } : undefined;
   // An option that cannot be taken now: told apart by its surface and its border, not by dimming its texts.
   const lockedSurface = mode === 'dark' ? tokens.bg.paper : colors.neutral[100];
@@ -3992,15 +3985,17 @@ function SelectingView({ openPicker }: {
   const onLeaveMotoDeportivaWaitlist = useCallback(async () => {
     try { await setMotoWaitlist(false); } catch { /* best effort */ }
   }, [setMotoWaitlist]);
-  // If the selected service is Moto Deportiva and it stops being requestable
-  // (poll), fall back to the regular moto selection.
+  // Why the Moto Deportiva cannot be requested now, or null. If it was chosen it stays chosen, says why
+  // and the request button is off; the app never picks Moto in its place (Eduardo, 25/12).
   // The server also rejects it for company-paid and scheduled rides.
-  const motoModeBlocked = !!draft.corporateAccountId || !!draft.scheduledAt;
-  useEffect(() => {
-    if (draft.serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) {
-      setServiceType('moto_standard');
-    }
-  }, [draft.serviceType, motoCard.requestable, motoModeBlocked, setServiceType]);
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : draft.corporateAccountId || draft.scheduledAt
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  const motoChosenLocked = draft.serviceType === 'moto_deportiva' && motoLockedReason !== null;
   // When it becomes requestable, re-estimate so its price appears.
   const prevMotoRequestableRef = useRef(motoCard.requestable);
   useEffect(() => {
@@ -4633,6 +4628,7 @@ function SelectingView({ openPicker }: {
     hasDropoff: !!draft.dropoff,
     tooClose,
     tooFar: tooFar !== null,
+    serviceUnavailable: motoChosenLocked,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
@@ -4678,6 +4674,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
+      : ctaState.kind === 'service_unavailable'
+      ? t('home.web_not_available', { defaultValue: 'No disponible' })
       : ctaState.kind === 'choose_vehicle'
       ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
       : ctaState.kind === 'calculating'
@@ -5092,12 +5090,12 @@ function SelectingView({ openPicker }: {
               </View>
             )}
             {/* Paso 1+2: Service cards — vertical stack with ETA + trip duration */}
-            {(motoCard.visible
+            {(motoCard.visible || draft.serviceType === 'moto_deportiva'
               ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
               : (['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
             ).map((slug) => {
               const meta = SERVICE_META[slug];
-              const motoLocked = slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+              const motoLocked = slug === 'moto_deportiva' && motoLockedReason !== null;
               // Mensajería muestra el precio del VEHÍCULO elegido (no su config
               // plano): resuelve al slug del vehículo. Alinea con la web.
               // TG-106: sin vehículo no hay precio (el plano no es de ningún vehículo).
@@ -5123,11 +5121,7 @@ function SelectingView({ openPicker }: {
                     {motoLocked ? (
                       <>
                         <Text variant="caption" color="tertiary">
-                          {motoModeBlocked && motoCard.requestable
-                            ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                            : motoCard.reason === 'busy'
-                            ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                            : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
+                          {motoLockedReason}
                         </Text>
                         {motoCard.waitlist !== 'none' ? (
                           <Pressable
@@ -5598,6 +5592,11 @@ function SelectingView({ openPicker }: {
             // the button below tries again (not outside Cuba).
             <Text testID="fare-problem" variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {fareProblem}
+            </Text>
+          ) : ctaState.kind === 'service_unavailable' ? (
+            // The chosen Moto Deportiva stopped being available: why, above a button that is off.
+            <Text testID="service-unavailable" variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {t('service_type.moto_deportiva', { defaultValue: 'Moto Deportiva' })}: {motoLockedReason}
             </Text>
           ) : ctaState.kind === 'request' && error
             && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (

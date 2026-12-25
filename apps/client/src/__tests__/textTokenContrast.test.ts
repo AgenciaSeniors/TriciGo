@@ -257,6 +257,16 @@ describe('TG-100 small link text', () => {
   });
 });
 
+// The name of the chosen way to pay, and the price and the name of a chosen vehicle, in the booking sheet.
+describe('TG-100 orange text in dark', () => {
+  it.each(Object.entries(cubanDark.bg))('on %s, and on the glow of a chosen option over it', (_surface, bg) => {
+    expect(cubanDark.accent.orangeGlow).toBe('rgba(255, 77, 0, 0.25)');
+    const chosen = blend(cubanDark.accent.orange, 0.25, bg);
+    for (const under of [bg, chosen]) expect(contrast(colors.link.onDark, under)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.brand.orange, chosen)).toBeLessThan(AA);
+  });
+});
+
 describe('TG-100 component surfaces', () => {
   it('keeps flat trends readable over light surfaces and the forced-dark stat card', () => {
     for (const bg of Object.values(textComponentLightSurfaces)) {

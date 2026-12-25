@@ -29,6 +29,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
@@ -61,6 +62,7 @@ const MIN_FARE: Record<string, number> = {
   auto_standard: 1450,
   auto_confort: 1885,
   mensajeria: 700,
+  moto_deportiva: 380,
 };
 
 const PLACES = [
@@ -225,6 +227,49 @@ it.each([['light', cubanLight], ['dark', cubanDark]] as const)('the chosen servi
     themeStore.setState({ resolvedScheme: 'light' } as never);
   }
 }, 30000);
+
+// Eduardo, 25/12: the app used to pick Moto by itself, at another price, with its button ready.
+describe('the chosen Moto Deportiva stops being available', () => {
+  const status = (value: string) => act(async () => { useMotoDeportivaStore.getState().setStatus({ status: value, waiting: false } as never); });
+  const D = { ns: 'rider' };
+  const marked = (name: string) => getComputedStyle(card(name)).borderTopWidth === '2px';
+  const motoStays = (reason: string) => {
+    expect(useRideStore.getState().draft.serviceType).toBe('moto_deportiva');
+    expect(marked('Moto Deportiva')).toBe(true);
+    expect(card('Moto Deportiva').textContent).toContain(reason);
+    expect(marked('Moto')).toBe(false);
+    expect(isDisabled(getButton(tr('home.web_not_available', D)))).toBe(true);
+    expect(screenText()).toContain(`Moto Deportiva: ${reason}`);
+    expect(screenText()).not.toContain('Solicitar viaje');
+  };
+  beforeEach(async () => {
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    await chooseHotelNacional();
+    await press(await waitFor(() => card('Moto Deportiva')));
+    await waitFor(() => getButton('Solicitar viaje Moto Deportiva · 380 CUP'));
+  });
+  afterEach(() => { useMotoDeportivaStore.setState({ status: null }); });
+
+  it.each([
+    ['busy', 'moto_deportiva.busy'], ['offline', 'moto_deportiva.unavailable'], ['hidden', 'moto_deportiva.unavailable'],
+  ])('%s: it stays chosen, says why, and nothing can be requested until it is back', async (value, key) => {
+    await status(value);
+    motoStays(tr(key, D));
+    await priceAgain();
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    motoStays(tr(key, D));
+    await status('available');
+    await waitFor(() => getButton('Solicitar viaje Moto Deportiva · 380 CUP'));
+    expect(requests('/rest/v1/rides').filter((r) => r.method === 'POST')).toEqual([]);
+  }, 30000);
+
+  it('a company pays: it says for what it is not available, and another vehicle can be asked for', async () => {
+    await act(async () => { useRideStore.setState((s) => ({ draft: { ...s.draft, corporateAccountId: '55555555-5555-4555-8555-555555555555' } })); });
+    motoStays(tr('moto_deportiva.mode_blocked', D));
+    await press(card('Moto'));
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+  }, 30000);
+});
 
 describe('the vehicle selected before a tap', () => {
   it('with no history, the cheapest one', async () => {

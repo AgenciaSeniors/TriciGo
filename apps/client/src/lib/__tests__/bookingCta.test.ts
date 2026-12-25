@@ -59,6 +59,16 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, hasDropoff: false, hasEstimate: false })).toEqual({ kind: 'select_locations', disabled: true });
   });
 
+  // TG-100: the chosen Moto Deportiva stopped being available. Its last price is not one to ask for.
+  it('a chosen service nobody can ask for now: off, with or without a price', () => {
+    const off = { kind: 'service_unavailable', disabled: true };
+    expect(bookingCtaState({ ...base, serviceUnavailable: true })).toEqual(off);
+    expect(bookingCtaState({ ...base, serviceUnavailable: true, estimating: true })).toEqual(off);
+    expect(bookingCtaState({ ...base, serviceUnavailable: true, hasEstimate: false })).toEqual(off);
+    // What another vehicle would not change either is said first.
+    expect(bookingCtaState({ ...base, serviceUnavailable: true, tooFar: true }).kind).toBe('too_far');
+  });
+
   it('says it is calculating while the price is on its way', () => {
     expect(bookingCtaState({ ...base, hasEstimate: false, estimating: true })).toEqual({ kind: 'calculating', disabled: true });
   });
