@@ -12,6 +12,15 @@ import * as Location from 'expo-location';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
+/** A phone indoors, or without signal, may never answer. */
+const FIX_TIMEOUT_MS = 15_000;
+
+function withTimeLimit<T>(ask: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), FIX_TIMEOUT_MS); });
+  return Promise.race([ask, limit]).finally(() => clearTimeout(timer));
+}
+
 export interface LatLng {
   latitude: number;
   longitude: number;
@@ -43,7 +52,8 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 /**
  * Resolve a fresh position, cheapest source first: the OS last-known fix
  * (instant when any app touched GPS recently), then an actual fix. The
- * result is written to the cache.
+ * result is written to the cache. Each source has a time limit: one that never
+ * answered left "Centrar en mi ubicación" off for good (TG-8).
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
@@ -52,8 +62,8 @@ export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    let pos = await Location.getLastKnownPositionAsync();
-    if (!pos) pos = await Location.getCurrentPositionAsync({ accuracy });
+    let pos = await withTimeLimit(Location.getLastKnownPositionAsync());
+    if (!pos) pos = await withTimeLimit(Location.getCurrentPositionAsync({ accuracy }));
     if (!pos) return null;
     const { latitude, longitude } = pos.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;

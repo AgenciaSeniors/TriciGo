@@ -67,6 +67,16 @@ describe('StepEnter', () => {
     for (let i = 1; i < seen.length; i++) expect(seen[i]!).toBeGreaterThanOrEqual(seen[i - 1]!);
   });
 
+  // Seen on an iPhone 17 (2026-12-25): after a trip the home stayed blank. On a slow phone the guard
+  // below cut a native animation that had not ended, and React Native drew the panel later with the
+  // value it had before the cut: 0. Only the JS side can put the end and have it stay.
+  it('comes in without the native driver, so the guard has the last word', async () => {
+    await boot();
+    const timing = playTimings();
+    await renderScreen(Steps);
+    expect(timing.mock.calls.map(([, config]) => config.useNativeDriver)).toEqual([false]);
+  });
+
   it('with reduce motion the panel is there at once', async () => {
     await boot(true);
     await renderScreen(Steps);

@@ -83,7 +83,7 @@ import { validate, createRideSchema, uuidSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
+import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
@@ -1965,8 +1965,14 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
       .maybeSingle());
+    // A link with an id that is not a uuid (22P02) names no ride: asking again would not find it.
+    if (rideError?.code === '22P02') return null;
     if (rideError) throw rideError;
-    if (!ride) return null;
+    if (!ride) {
+      // Without a session the server shows no ride to anybody: that says nothing of this one.
+      if (!(await currentCallerId(supabase))) throw new AuthError();
+      return null;
+    }
 
     const rideData = transformRideCoordinates(ride);
     const unresolved = new Set<RideDetailGroup>();
@@ -2857,6 +2863,8 @@ export const rideService = {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    // An id that is not a uuid names no ride, as in getRideWithDriver.
+    if (error?.code === '22P02') return null;
     if (error) throw error;
     return data as RidePricingSnapshot | null;
   },

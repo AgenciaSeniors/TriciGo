@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { getSupabaseClient } from '@tricigo/api';
+import { AppState } from 'react-native';
+import { getOnlineStatus, getSupabaseClient, onDeviceReconnect } from '@tricigo/api';
 import {
   cacheDriverPosition,
   getCachedDriverPosition,
@@ -46,6 +47,18 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  * back to one poll a second.
  */
 export const FORBIDDEN_BACKOFF_POLLS = [2, 4, 8, 16, 30] as const;
+
+/**
+ * After a question that got no answer (no network, a server that is down), polls skipped before
+ * asking again: with three quick tries every second, a ride without internet sent some three
+ * requests a second. An answer goes back to one poll a second.
+ */
+export const FAILED_BACKOFF_POLLS = [1, 1, 2, 4, 8, 15] as const;
+/** After so many failures in a row it is not one lost request: no more quick tries. */
+const LOST_REQUESTS = 2;
+
+/** How long to wait after so many in a row: the last step repeats. */
+const pollsToSkip = (steps: readonly number[], inARow: number) => steps[Math.min(inARow, steps.length) - 1]!;
 
 /** A refusal: retrying it right away gives the same answer. */
 function isForbidden(error: { message?: string; code?: string } | null | undefined): boolean {
@@ -113,8 +126,9 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
 
     hasRealtimeRef.current = false;
 
+    let current = true;
     getCachedDriverPosition(rideId).then((cached) => {
-      if (cached && !hasRealtimeRef.current) {
+      if (current && cached && !hasRealtimeRef.current) {
         setState({
           position: {
             latitude: cached.latitude,
@@ -127,6 +141,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         });
       }
     }).catch(() => { /* best effort */ });
+    return () => { current = false; };
   }, [rideId]);
 
   // BUG-277 — Realtime DISABLED. Polling-only architecture.
@@ -176,10 +191,16 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     //     real fetch), and the next try starts only after that request has settled. TG-356 B1:
     //     a 3 s Promise.race used to stop waiting without cancelling, so a slow server had two or
     //     more requests open, and a refusal that arrived after 3 s never fed the backoff.
-    //   - Retry on failure with 200/400ms backoff
+    //   - A failure is tried again after 200 and 400 ms: often it is one lost request. After
+    //     two rounds of that, one request each time, further and further apart
+    //   - Nothing while the app knows it is offline
+    //   - Back online, or back to the front: asks at once, and does not wait for a request that
+    //     was left hanging. "Back online" is told (onDeviceReconnect), not looked at: a cut shorter
+    //     than a second also leaves a request hanging
     //   - Keep last known position on failure (caller's dedup handles it)
     //   - Leaving the screen aborts the open request.
-    const unmount = new AbortController();
+    // The question that is out, with its retries. Cancelled to ask again now (askNow).
+    let question = new AbortController();
     let driverIdCache: string | null = null;
     let consecutiveFailures = 0;
     let lastRequest = 0;
@@ -188,18 +209,23 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     let hasAge = true;
     // Set by fetchPositionWithRetry when the server refused: the poll loop backs off.
     let refused = false;
+    // Set by fetchPositionWithRetry when nobody answered: same.
+    let failed = false;
     async function fetchPositionWithRetry(): Promise<PositionAnswer | null> {
+      const { signal } = question;
       if (!driverIdCache) {
         try {
-          const { data: ride } = await supabase
+          const { data: ride, error } = await supabase
             .from('rides')
             .select('driver_id')
             .eq('id', rideId)
-            .abortSignal(unmount.signal)
+            .abortSignal(signal)
             .maybeSingle();
+          failed = !!error;
           if (!ride?.driver_id) return null;
           driverIdCache = ride.driver_id;
         } catch {
+          failed = true;
           return null;
         }
       }
@@ -208,7 +234,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         const sent = { request: ++lastRequest, sentAt: thisMoment(), hasAge };
         const controller = new AbortController();
         const abort = () => controller.abort();
-        unmount.signal.addEventListener('abort', abort, { once: true });
+        signal.addEventListener('abort', abort, { once: true });
         const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
         try {
           // Resolves only once the HTTP request has settled: answered, failed or aborted.
@@ -221,24 +247,28 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           return { data, error, sent };
         } finally {
           clearTimeout(timer);
-          unmount.signal.removeEventListener('abort', abort);
+          signal.removeEventListener('abort', abort);
         }
       };
 
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (unmount.signal.aborted) return null;
+      const tries = failures < LOST_REQUESTS ? 3 : 1;
+      for (let attempt = 0; attempt < tries; attempt++) {
+        if (signal.aborted) return null;
+        if (!getOnlineStatus()) break;
         try {
           let result = await callOnce();
-          if (unmount.signal.aborted) return null;
+          if (signal.aborted) return null;
           if (result.sent.hasAge && result.error?.code === 'PGRST202') {
             hasAge = false;
             result = await callOnce();
-            if (unmount.signal.aborted) return null;
+            if (signal.aborted) return null;
           }
           const { error, data: rows, sent } = result;
           if (isForbidden(error)) {
-            // The same question gets the same answer: no retry, the poll loop backs off.
+            // The same question gets the same answer: no retry, the poll loop backs off. The ride may
+            // have another driver by now, so the next one asks who it is.
             refused = true;
+            driverIdCache = null;
             return null;
           }
           if (!error && rows) {
@@ -260,7 +290,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             }
             return null;
           }
-          if (attempt < 2) {
+          if (attempt < tries - 1) {
             await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
           } else {
             consecutiveFailures += 1;
@@ -272,7 +302,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             }
           }
         } catch (err) {
-          if (attempt < 2) {
+          if (attempt < tries - 1) {
             await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
           } else {
             consecutiveFailures += 1;
@@ -285,6 +315,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           }
         }
       }
+      failed = true;
       return null;
     }
 
@@ -313,29 +344,48 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     // One question at a time: on a slow network a tick that finds one in flight does not ask.
     let inFlight = false;
     let refusals = 0;
+    let failures = 0;
     let skipPolls = 0;
-    const pollInterval = setInterval(async () => {
-      pollSeq += 1;
-      // The age grows with no new sample, and with no answer at all.
-      refreshStale();
-      if (inFlight) return;
-      if (skipPolls > 0) {
-        skipPolls -= 1;
+    let askAgain = false;
+
+    /** Something changed: whatever the last questions got, ask now. */
+    const askNow = () => {
+      if (!getOnlineStatus()) return;
+      // Not from zero: a signal is not an answer. One that says "back" every 5 seconds with no
+      // internet would keep the quick tries going for the whole ride.
+      failures = Math.min(failures, LOST_REQUESTS + 1);
+      skipPolls = 0;
+      if (!inFlight) {
+        void ask();
         return;
       }
+      // One at a time: it goes out once this one is over.
+      askAgain = true;
+      question.abort();
+    };
+
+    const ask = async () => {
       inFlight = true;
       refused = false;
+      failed = false;
+      question = new AbortController();
       try {
         const row = await fetchPositionWithRetry();
-        if (cancelled) return;
+        if (cancelled || question.signal.aborted) return;
         if (refused) {
-          skipPolls = FORBIDDEN_BACKOFF_POLLS[Math.min(refusals, FORBIDDEN_BACKOFF_POLLS.length - 1)]!;
           refusals += 1;
+          skipPolls = pollsToSkip(FORBIDDEN_BACKOFF_POLLS, refusals);
           if (refusals === 1 || refusals % 5 === 0) {
             console.warn('[useDriverPosition] position refused by the server, backing off', { refusals, skipPolls });
           }
           return;
         }
+        if (failed) {
+          failures += 1;
+          skipPolls = pollsToSkip(FAILED_BACKOFF_POLLS, failures);
+          return;
+        }
+        failures = 0;
         if (row) refusals = 0;
         if (!row) {
           // DEBUG-271: log every 5 polls so we know polling is alive even
@@ -394,13 +444,35 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
         console.warn('[useDriverPosition] poll failed', String(err));
       } finally {
         inFlight = false;
+        const again = askAgain;
+        askAgain = false;
+        // Offline again meanwhile: it goes out when the connection is back.
+        if (again && !cancelled && getOnlineStatus()) void ask();
       }
+    };
+
+    const pollInterval = setInterval(() => {
+      pollSeq += 1;
+      // The age grows with no new sample, and with no answer at all.
+      refreshStale();
+      if (!getOnlineStatus() || inFlight) return;
+      if (skipPolls > 0) {
+        skipPolls -= 1;
+        return;
+      }
+      void ask();
     }, 1_000);
+    const appState = AppState.addEventListener('change', (next) => {
+      if (next === 'active') askNow();
+    });
+    const stopListening = onDeviceReconnect(askNow);
 
     return () => {
       cancelled = true;
       clearInterval(pollInterval);
-      unmount.abort();
+      appState.remove();
+      stopListening();
+      question.abort();
     };
   }, [rideId]);
 

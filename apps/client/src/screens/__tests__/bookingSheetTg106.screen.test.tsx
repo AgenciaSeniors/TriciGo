@@ -548,8 +548,11 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     useRideStore.getState().setFlowStep('searching');
 
     await renderScreen(HomeScreen);
-    await press(await waitFor(() => getButton('Cambiar a Moto')));
-    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(1));
+    const change = await waitFor(() => getButton('Cambiar a Moto'));
+    // The map of the search reads them too (TG-8).
+    const read = requests('/rest/v1/rpc/get_ride_waypoints_with_coords').length;
+    await press(change);
+    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(read + 1));
     await sleep(100);
     expect(requests('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
     expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', activeRide: { id: moto.id } });
