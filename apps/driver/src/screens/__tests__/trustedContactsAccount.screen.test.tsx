@@ -1,0 +1,214 @@
+// ============================================================
+// TG-481: the trusted contacts on screen are always the ones of the account signed in.
+//
+// The driver's screen kept the list of the account before until the new one arrived, and a
+// contact that account was saving read its own list again when it ended, over the new one.
+// Also: a contact deleted right after another was added dropped the read that brought the new
+// one, and nobody asked again: it was saved, and not on screen.
+// ============================================================
+
+import { act } from 'react';
+import { Alert, type AlertButton } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const PATH = '/rest/v1/trusted_contacts';
+const PHONE = '+53 5XXXXXXX o 6XXXXXXX';
+
+const contact = (owner: string, name: string, emergency = false) => ({
+  id: name, user_id: owner, name, phone: '+5350000002', relationship: '', auto_share: true, is_emergency: emergency, created_at: '2026-12-10T15:00:00Z',
+});
+type Row = ReturnType<typeof contact>;
+
+let backend: FakeSupabase;
+let stored: Row[];
+/** The requests of this method wait here until the test lets them go. */
+let held: { method: string; go: () => Promise<void> }[];
+let holding: string | null;
+let failing: string | null;
+
+/** Whoever the token says, as the server reads it: RLS gives each account only its own rows. */
+const caller = (req: FakeRequest) =>
+  (JSON.parse(atob(req.headers.authorization!.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { sub: string }).sub;
+
+function answer(req: FakeRequest, who: string): Response {
+  const url = new URL(req.path, 'https://example.invalid').searchParams;
+  if (req.method === failing) return json({ code: 'XX000', message: 'boom', details: null, hint: null }, { status: 500 });
+  if (req.method === 'HEAD') return emptyRestResponse(req);
+  if (req.method === 'GET') return json(stored.filter((c) => c.user_id === who && url.get('user_id') === `eq.${c.user_id}`));
+  if (req.method === 'POST') {
+    const row = { ...contact(who, 'x'), ...(req.body as object), id: 'new' };
+    stored = [...stored, row].sort((a, b) => Number(b.is_emergency) - Number(a.is_emergency));
+    return json(row, { status: 201 });
+  }
+  const id = url.get('id')!.slice('eq.'.length);
+  const mine = (c: Row) => c.user_id === who && c.id === id;
+  if (req.method === 'DELETE') { stored = stored.filter((c) => !mine(c)); return new Response(null, { status: 204 }); }
+  if (req.method === 'PATCH') { stored = stored.map((c) => (mine(c) ? { ...c, ...(req.body as object) } : c)); return json(stored.find(mine)); }
+  return emptyRestResponse(req);
+}
+
+beforeEach(async () => {
+  vi.mocked(Alert.alert).mockClear();
+  stored = [contact(A, 'Ana'), contact(A, 'Beto'), contact(B, 'Luz')];
+  held = []; holding = null; failing = null;
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath(PATH, (req) => {
+    const who = caller(req);
+    if (req.method !== holding) return answer(req, who);
+    return new Promise<Response>((resolve) => {
+      held.push({ method: req.method, go: async () => { await act(async () => { resolve(answer(req, who)); }); await flush(); } });
+    });
+  });
+  await signIn(A);
+});
+
+async function signIn(id: string) {
+  await backend.signIn({ id });
+  await act(async () => { useAuthStore.getState().setUser({ id, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true } as never); });
+}
+async function open() {
+  await renderScreen(TrustedContactsScreen);
+  await waitFor(() => expect(screenText()).toContain('Beto'));
+}
+const sent = (method: string) => backend.requests.filter((r) => r.path.startsWith(PATH) && r.method === method);
+const waitHeld = () => waitFor(() => expect(held.length).toBeGreaterThan(0));
+/** Lets every held request go, oldest first, with the ones its answers start. */
+async function answerAll() { for (let i = 0; i < held.length; i += 1) await held[i]!.go(); }
+
+async function save(name: string, emergency = false) {
+  await press(getButton(tr('trusted_contacts.add_contact')));
+  await typeInto(getField('Juan Pérez'), name);
+  await typeInto(getField(PHONE), '+53 5 000 0003');
+  if (emergency) await press(document.querySelector<HTMLInputElement>(`input[role="switch"][aria-label="${tr('trusted_contacts.is_emergency')}"]`)!);
+  await press(getButton(tr('save')));
+}
+/** Taps the bin of a contact and gives back the red button of the question. */
+async function askToDelete(name: string) {
+  const row = stored.filter((c) => c.user_id === A).findIndex((c) => c.name === name);
+  await press(document.querySelectorAll<HTMLElement>('[data-icon="Ionicons:trash-outline"]')[row]!);
+  const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as AlertButton[];
+  const confirm = buttons.find((b) => b.style === 'destructive')!;
+  // The answer can be held: the tap ends before the write does.
+  return () => act(async () => { void confirm.onPress!(); });
+}
+const share = (name: string) =>
+  document.querySelector<HTMLInputElement>(`input[role="switch"][aria-label="${tr('trusted_contacts.auto_share')}, ${name}"]`)!;
+
+describe('another account signs in on this phone', () => {
+  it('takes the contacts of the one before off the screen, before the new list arrives', async () => {
+    await open();
+    holding = 'GET';
+    await signIn(B);
+    await waitHeld();
+    expect(screenText()).not.toContain('Ana');
+    expect(screenText()).not.toContain('Beto');
+    await answerAll();
+    expect(screenText()).toContain('Luz');
+  });
+
+  it('keeps them off when the new list cannot be read', async () => {
+    await open();
+    failing = 'GET';
+    await signIn(B);
+    await waitFor(() => expect(queryAllButtons(tr('retry'))).toHaveLength(1));
+    failing = null; holding = 'GET';
+    await press(queryAllButtons(tr('retry'))[0]!);
+    await waitHeld();
+    expect(screenText()).not.toContain('Ana');
+    expect(screenText()).not.toContain('Beto');
+  });
+
+  it.each([['saved', false], ['refused', true]])('a contact of the one before %s late changes nothing and says nothing', async (_, refused) => {
+    await open();
+    holding = 'POST';
+    await save('Nuevo');
+    await waitHeld();
+    await signIn(B);
+    await waitFor(() => expect(screenText()).toContain('Luz'));
+    const reads = sent('GET').length;
+    if (refused) failing = 'POST';
+    await held[0]!.go();
+    expect(screenText()).toContain('Luz');
+    expect(screenText()).not.toContain('Nuevo');
+    expect(sent('GET')).toHaveLength(reads);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('does not keep what the one before was writing', async () => {
+    await open();
+    await press(getButton(tr('trusted_contacts.add_contact')));
+    await typeInto(getField('Juan Pérez'), 'Nuevo');
+    await signIn(B);
+    await waitFor(() => expect(screenText()).toContain('Luz'));
+    await press(getButton(tr('trusted_contacts.add_contact')));
+    expect((getField('Juan Pérez') as HTMLInputElement).value).toBe('');
+  });
+
+  it.each(['PATCH', 'DELETE'])('a %s of the one before that fails late says nothing', async (method) => {
+    await open();
+    holding = method;
+    if (method === 'PATCH') await press(share('Ana'));
+    else await (await askToDelete('Beto'))();
+    await waitHeld();
+    await signIn(B);
+    await waitFor(() => expect(screenText()).toContain('Luz'));
+    failing = method;
+    await held[0]!.go();
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(screenText()).toContain('Luz');
+  });
+
+  it('a question the one before left open deletes nothing', async () => {
+    await open();
+    const confirm = await askToDelete('Beto');
+    await signIn(B);
+    await confirm();
+    await flush();
+    expect(sent('DELETE')).toHaveLength(0);
+  });
+});
+
+describe('two changes in a row', () => {
+  it.each(['delete', 'switch'])('a %s right after a contact is added keeps the new contact', async (change) => {
+    await open();
+    holding = 'GET';
+    await save('Nuevo');
+    await waitFor(() => expect(stored.some((c) => c.name === 'Nuevo')).toBe(true));
+    await flush();
+    if (change === 'delete') await (await askToDelete('Beto'))();
+    else await press(share('Ana'));
+    await flush();
+    await answerAll();
+    expect(screenText()).toContain('Nuevo');
+    if (change === 'delete') expect(screenText()).not.toContain('Beto');
+    else expect(share('Ana').checked).toBe(false);
+  });
+
+  it('a contact added while the list is read for the first time does not hide the rest', async () => {
+    holding = 'GET';
+    await renderScreen(TrustedContactsScreen);
+    await waitHeld();
+    await save('Nuevo');
+    await waitFor(() => expect(stored.some((c) => c.name === 'Nuevo')).toBe(true));
+    await flush();
+    await answerAll();
+    for (const name of ['Ana', 'Beto', 'Nuevo']) expect(screenText().split(name)).toHaveLength(2);
+  });
+
+  it('a new emergency contact goes first, where the server lists it', async () => {
+    await open();
+    await save('Nuevo', true);
+    await waitFor(() => expect(screenText()).toContain('Nuevo'));
+    expect(screenText().indexOf('Nuevo')).toBeLessThan(screenText().indexOf('Ana'));
+  });
+});

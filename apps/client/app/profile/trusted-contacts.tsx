@@ -36,6 +36,7 @@ function ContactList({ userId }: { userId?: string }) {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const latest = useRef(0);
+  const lastRead = useRef<'pending' | 'ok' | 'failed'>('pending');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,13 +46,17 @@ function ContactList({ userId }: { userId?: string }) {
   const loadContacts = useCallback(async () => {
     if (!userId) { setLoading(false); return; }
     const read = ++latest.current;
+    lastRead.current = 'pending';
     try {
       const data = await trustedContactService.getContacts(userId);
       if (read !== latest.current) return;
+      lastRead.current = 'ok';
       setContacts(data);
       setError(null);
     } catch (err) {
-      if (read === latest.current) setError(readErrorKey(err, 'rider.trusted_contacts'));
+      if (read !== latest.current) return;
+      lastRead.current = 'failed';
+      setError(readErrorKey(err, 'rider.trusted_contacts'));
     } finally {
       if (read === latest.current) {
         setLoading(false);
@@ -73,23 +78,30 @@ function ContactList({ userId }: { userId?: string }) {
     void loadContacts();
   }, [loadContacts]);
 
-  // A read started before a confirmed edit cannot undo it or restore a deleted row.
-  const invalidateRead = () => {
-    latest.current++;
-    setRefreshing(false);
+  // TG-481: a write waits for the server, and its question for a tap. By then another account can be
+  // signed in: nothing of this one is sent, shown or said.
+  const signedIn = () => useAuthStore.getState().user?.id === userId;
+
+  // A change the server confirmed. A read that started before it holds the old list: it is dropped,
+  // and asked again, because it can also bring what this change does not (TG-171, TG-481).
+  const applyWrite = (change: (now: TrustedContact[]) => TrustedContact[]) => {
+    if (!signedIn()) return;
+    setContacts(change);
+    if (lastRead.current !== 'ok') void loadContacts();
   };
+
+  // The order of getContacts: the emergency ones first, then the oldest.
+  const handleAdded = (added: TrustedContact) => applyWrite((now) =>
+    [...now.filter((c) => c.id !== added.id), added].sort((a, b) => Number(b.is_emergency) - Number(a.is_emergency)));
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
-      invalidateRead();
-      setContacts((prev) =>
-        prev.map((c) => (c.id === contact.id ? updated : c)),
-      );
+      applyWrite((now) => now.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+      if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
     }
   };
 
@@ -103,12 +115,12 @@ function ContactList({ userId }: { userId?: string }) {
           text: t('delete'),
           style: 'destructive',
           onPress: async () => {
+            if (!signedIn()) return;
             try {
               await trustedContactService.deleteContact(contact.id);
-              invalidateRead();
-              setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+              applyWrite((now) => now.filter((c) => c.id !== contact.id));
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+              if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
             }
           },
         },
@@ -249,7 +261,7 @@ function ContactList({ userId }: { userId?: string }) {
           visible={addSheetVisible}
           onClose={() => setAddSheetVisible(false)}
           userId={userId}
-          onAdded={loadContacts}
+          onAdded={handleAdded}
         />
       )}
     </Screen>

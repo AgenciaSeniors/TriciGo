@@ -83,20 +83,22 @@ describe('rider trusted contacts (TG-13)', () => {
     const old = [contact(1, false), contact(2, false)];
     backend.onPath(path, () => json(old));
     await open();
-    let finish!: (value: Response) => void;
+    const reads: ((value: Response) => void)[] = [];
     backend.onPath(path, req => {
       if (req.method === 'PATCH') return json(contact(2, true));
       if (req.method === 'DELETE') return new Response(null, { status: 204 });
-      return new Promise<Response>(resolve => { finish = resolve; });
+      return new Promise<Response>(resolve => { reads.push(resolve); });
     });
     await act(async () => { refocusScreens(); });
-    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    await waitFor(() => expect(reads).toHaveLength(1));
     if (action === 'toggle') await press(sharingSwitch(2));
     else {
       const confirm = (await askToDelete()).find(option => option.style === 'destructive');
       await act(async () => { await confirm!.onPress!(); });
     }
-    await act(async () => { finish(json(old)); });
+    // TG-481: the read the change cut short is asked again.
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[0]!(json(old)); });
     expect(writes()).toHaveLength(1);
     if (action === 'toggle') expect(sharingSwitch(2).checked).toBe(true);
     else expect(screenText()).not.toContain('Contacto 2');

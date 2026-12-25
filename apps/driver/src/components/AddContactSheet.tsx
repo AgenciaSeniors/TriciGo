@@ -21,12 +21,15 @@ import { useTranslation } from '@tricigo/i18n';
 import { trustedContactService } from '@tricigo/api';
 import { isValidContactPhone, normalizeContactPhone, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
+import type { TrustedContact } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
 
 interface AddContactSheetProps {
   visible: boolean;
   onClose: () => void;
   userId: string;
-  onAdded: () => void;
+  /** The contact as the server saved it. */
+  onAdded: (contact: TrustedContact) => void;
 }
 
 export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContactSheetProps) {
@@ -60,9 +63,11 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
       Alert.alert(t('error'), t('errors.invalid_email', { defaultValue: 'Correo inválido' }));
       return;
     }
+    // TG-481: with another account signed in by now, what comes back is not theirs.
+    const signedIn = () => useAuthStore.getState().user?.id === userId;
     setSaving(true);
     try {
-      await trustedContactService.addContact({
+      const added = await trustedContactService.addContact({
         user_id: userId,
         name: name.trim(),
         // E.164: D7 can't deliver raw local 8-digit numbers.
@@ -72,15 +77,17 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         auto_share: autoShare,
         is_emergency: isEmergency,
       });
+      if (!signedIn()) return;
       resetForm();
       Toast.show({
         type: 'success',
         text1: t('trusted_contacts.contact_added', { defaultValue: 'Contacto agregado' }),
       });
       triggerHaptic('success');
-      onAdded();
+      onAdded(added);
       onClose();
     } catch (err: unknown) {
+      if (!signedIn()) return;
       const errObj = err as Record<string, unknown> | null;
       if (errObj?.code === 'MAX_CONTACTS') {
         Alert.alert(
