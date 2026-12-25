@@ -58,6 +58,8 @@ export default function TabLayout() {
         name="rides"
         options={{
           title: t('rides_history.title'),
+          // The page's title does not fit in the bar in Portuguese ("Minhas viagens").
+          tabBarLabel: t('tabs.rides'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car" size={size} color={color} />
           ),
