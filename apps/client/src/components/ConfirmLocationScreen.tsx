@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { View, Pressable, Animated, Platform, Image, ActivityIndicator, Alert } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -123,17 +124,18 @@ export function ConfirmLocationScreen({
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!isGeocoding) return;
-    const anim = Animated.loop(
+    if (!isGeocoding || still) return;
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [isGeocoding]);
+  }, [isGeocoding, still, shimmerAnim]);
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -149,7 +151,7 @@ export function ConfirmLocationScreen({
   const setLifted = useCallback((lifted: boolean) => {
     if (liftedRef.current === lifted) return;
     liftedRef.current = lifted;
-    Animated.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
+    Motion.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
   }, [liftAnim]);
   const pinLift = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
   const shadowScale = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] });

@@ -506,6 +506,7 @@
     "referral_apply": "Aplicar código",
     "referral_already_applied": "Você já aplicou um código de indicação",
     "referral_success_title": "Indicação",
+    "referral_applied": "Código aplicado!",
     "referral_success_message": "Código aplicado com sucesso. Você receberá seu bônus em breve.",
     "referral_error": "Não foi possível aplicar o código.",
     "referral_history": "Minhas indicações",
