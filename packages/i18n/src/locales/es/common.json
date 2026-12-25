@@ -507,6 +507,7 @@
     "referral_apply": "Aplicar código",
     "referral_already_applied": "Ya aplicaste un código de referido",
     "referral_success_title": "Referido",
+    "referral_applied": "¡Código aplicado!",
     "referral_success_message": "Código aplicado exitosamente. Recibirás tu bono pronto.",
     "referral_error": "No se pudo aplicar el código.",
     "referral_history": "Mis referidos",

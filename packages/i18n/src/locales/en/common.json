@@ -507,6 +507,7 @@
     "referral_apply": "Apply code",
     "referral_already_applied": "You already applied a referral code",
     "referral_success_title": "Referral",
+    "referral_applied": "Code applied!",
     "referral_success_message": "Code applied successfully. You'll receive your bonus soon.",
     "referral_error": "Could not apply the code.",
     "referral_history": "My referrals",

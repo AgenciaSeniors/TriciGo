@@ -30,7 +30,9 @@ import {
   StyleSheet,
   Text as RNText,
   useColorScheme,
+  type GestureResponderEvent,
 } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
@@ -157,8 +159,8 @@ export interface HomeBottomSheetProps {
 
   // ── Animations ──
   ctaScaleAnim: Animated.Value;
-  onCtaPressIn: () => void;
-  onCtaPressOut: () => void;
+  onCtaPressIn: (event: GestureResponderEvent) => void;
+  onCtaPressOut: (event: GestureResponderEvent) => void;
 }
 
 // ─── Snap configuration ───────────────────────────────────────────────────────
@@ -352,19 +354,20 @@ function SheetContent({
 
   // ── Status dot pulse ──
   const statusDotPulse = useRef(new Animated.Value(0.6)).current;
+  const still = useMotionLevel() === 'basic';
   React.useEffect(() => {
-    if (isOnline && !isOnBreak && reachable) {
-      Animated.loop(
+    if (isOnline && !isOnBreak && reachable && !still) {
+      Motion.loop(
         Animated.sequence([
-          Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
-          Animated.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
         ]),
       ).start();
     } else {
       statusDotPulse.stopAnimation();
       statusDotPulse.setValue(1);
     }
-  }, [isOnline, isOnBreak, statusDotPulse, reachable]);
+  }, [isOnline, isOnBreak, statusDotPulse, reachable, still]);
 
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
