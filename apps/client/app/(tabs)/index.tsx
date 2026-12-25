@@ -4794,8 +4794,9 @@ function SelectingView({ openPicker }: {
         <ScrollView
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
           contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1 }}
+          // «Buscar cerca» is behind the keyboard: sliding the list closes it.
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="none"
+          keyboardDismissMode="on-drag"
         >
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>

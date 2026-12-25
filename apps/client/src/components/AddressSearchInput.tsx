@@ -1174,7 +1174,8 @@ function AddressSearchInputInner({
       {/* Merged ranked results (query >= 2 chars) — max 5 */}
       {isExpanded && hasActiveQuery && (mergedResults.length > 0 || isSearching || !searchFailed || !!knownPlace || !!onPickOnMap) && (
         <View className="bg-white dark:bg-cuban-dark-elev1 rounded-xl mt-1 border border-neutral-200 dark:border-cuban-dark-border overflow-hidden">
-          <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {/* On an iPhone a slide that starts on a result moves this list, not the one of the screen. */}
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled>
             {mergedResults.map((item, index) => (
               <Pressable
                 key={rowKeys[index]}
@@ -1557,7 +1558,8 @@ function AddressSearchInputInner({
             <Text variant="caption" color="secondary" className="mb-2 px-1">
               {t('ride.popular_places', { defaultValue: 'Lugares populares' })}
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {/* Without "handled" the first tap on a place only closed the keyboard. */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View className="flex-row gap-2">
                 {nearbyPresets.map((p) => (
                   // The chip is 28 dp high; the touch around it, 44.
