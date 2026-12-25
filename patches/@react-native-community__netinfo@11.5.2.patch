@@ -1,0 +1,28 @@
+diff --git a/src/internal/state.ts b/src/internal/state.ts
+--- a/src/internal/state.ts
++++ b/src/internal/state.ts
+@@ -18,8 +18,10 @@
+   private _subscriptions = new Set<Types.NetInfoChangeHandler>();
+   private _latestState: Types.NetInfoState | null = null;
+   private _internetReachability: InternetReachability;
++  private _useNativeReachability: boolean;
+ 
+   constructor(configuration: Types.NetInfoConfiguration) {
++    this._useNativeReachability = configuration.useNativeReachability;
+     // Add the listener to the internet connectivity events
+     this._internetReachability = new InternetReachability(
+       configuration,
+@@ -85,7 +87,12 @@
+   private _convertState = (
+     input: PrivateTypes.NetInfoNativeModuleState,
+   ): Types.NetInfoState => {
+-    if (typeof input.isInternetReachable === 'boolean') {
++    // TriciGo (TG-334): without useNativeReachability, what Android says is not
++    // the answer of the check. It was handed to the listeners as if it was.
++    if (
++      this._useNativeReachability &&
++      typeof input.isInternetReachable === 'boolean'
++    ) {
+       return input as Types.NetInfoState;
+     } else {
+       return {
