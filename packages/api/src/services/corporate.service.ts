@@ -28,6 +28,7 @@ import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
+import { callOpsRpc } from './_ops-rpc';
 import { postgrestQuote } from './_search';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
@@ -40,7 +41,7 @@ import { isCorporateRequestId } from './corporate-request-key';
 export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
 
 type DirectoryAccount = Pick<CorporateAccount,
-  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'status' |
+  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'contact_email' | 'status' |
   'current_month_spent' | 'monthly_budget_trc' | 'created_at'>;
 
 const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
@@ -85,6 +86,56 @@ interface CorporateRequestDetails {
   preferred_payment: CorporatePreferredPayment | null;
   requires_invoice: boolean | null;
   comments: string | null;
+}
+
+/**
+ * A pending request. `erased_on_decision` comes from 00812: without it the server still keeps the
+ * data, and the panel must not say otherwise. A request sent before 00796 has no form.
+ */
+export type CorporateRequestPending =
+  | (CorporateRequestDetails & { erased_on_decision?: true })
+  | { erased_on_decision: true };
+
+/** What is left of a request once it is approved or rejected: 00812 erases the rest. */
+export interface CorporateRequestDecision {
+  resolution: 'approved' | 'rejected';
+  resolved_at: string;
+  /** null when it was decided outside the panel, or the account of who did is gone. */
+  resolved_by_name: string | null;
+  /** The phone and the email of the account went too (a rejected company). */
+  contact_erased: boolean;
+}
+
+/**
+ * Deciding erases what the company sent (00812) and cannot be undone, so it only counts on a request
+ * that is still pending. The button of a tab left open also rejected a company already approved, or
+ * approved one that was rejected and has no contact any more.
+ */
+function requestAlreadyDecided(): AppError {
+  return new AppError('La cuenta cambió mientras la revisabas. Recarga la página y vuelve a intentarlo.', 'account_changed', 409);
+}
+
+/** The update answered without the row: RLS does not let this account write it any more, or it is gone. */
+function assertWritten(rows: unknown[] | null): void {
+  if (!rows?.length) throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
+}
+
+const DECIDE_UNAVAILABLE = 'CORPORATE_DECISION_UNAVAILABLE';
+
+/**
+ * Decides a request and logs who did, in one transaction: an answer that is lost leaves both or
+ * neither, and the same person who repeats the decision gets the same answer. False, with nothing
+ * written, while the database does not have the function (00812).
+ */
+async function decideRequest(accountId: string, decision: 'approved' | 'rejected', reason: string | null): Promise<boolean> {
+  try {
+    await callOpsRpc('admin_decide_corporate_request',
+      { p_account_id: accountId, p_decision: decision, p_reason: reason }, DECIDE_UNAVAILABLE);
+    return true;
+  } catch (err) {
+    if (err instanceof AppError && err.code === DECIDE_UNAVAILABLE) return false;
+    throw corporateServerRejection(err as Error) ?? err;
+  }
 }
 
 /** What get_corporate_client_request_receipt (00793) answers for an id. */
@@ -404,20 +455,27 @@ export const corporateService = {
    * for the fleet. With the flag, dispatch offers the rides billed to the
    * account only to its active fleet drivers, once it has one (00336/00337).
    * An account with no fleet keeps whatever flag it had. Throws, approving
-   * nothing, when the fleet lookup fails.
+   * nothing, when the fleet lookup fails or the request is not pending any more
+   * ('account_changed'). 00812 also refuses a second decision in the database,
+   * whoever writes it: 'CORPORATE_REQUEST_DECIDED'. From 00812 on the server
+   * does all of this in one call; the steps below are for before it.
    */
   async approveAccount(accountId: string, adminId: string): Promise<void> {
+    if (await decideRequest(accountId, 'approved', null)) return;
     const supabase = getSupabaseClient();
     const hasFleet = (await fleetService.getAccountIdsWithFleet([accountId])).has(accountId);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         approved_at: new Date().toISOString(),
         ...(hasFleet ? { is_fleet_owner: true } : {}),
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -427,13 +485,18 @@ export const corporateService = {
     });
   },
 
+  /** Throws 'account_changed', rejecting nothing, when the request is not pending any more. */
   async rejectAccount(accountId: string, adminId: string, reason: string): Promise<void> {
+    if (await decideRequest(accountId, 'rejected', reason)) return;
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({ status: 'rejected', suspended_reason: reason })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -446,15 +509,17 @@ export const corporateService = {
 
   async suspendAccount(accountId: string, adminId: string, reason: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'suspended',
         suspended_at: new Date().toISOString(),
         suspended_reason: reason,
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -467,15 +532,17 @@ export const corporateService = {
 
   async reactivateAccount(accountId: string, adminId: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         suspended_at: null,
         suspended_reason: null,
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -809,7 +876,7 @@ export const corporateService = {
 
   async listDirectoryPage(status: CorporateAccount['status'] | undefined, page: number): Promise<PanelPageResult<DirectoryAccount>> {
     let query = getSupabaseClient().from('corporate_accounts')
-      .select('id,name,is_fleet_owner,contact_phone,status,current_month_spent,monthly_budget_trc,created_at');
+      .select('id,name,is_fleet_owner,contact_phone,contact_email,status,current_month_spent,monthly_budget_trc,created_at');
     if (status) query = query.eq('status', status);
     return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
@@ -845,13 +912,13 @@ export const corporateService = {
 
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
 
-  /** Private details for pending corporate clients only (00796). */
-  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | null> {
+  /** Corporate clients only: what a pending request says (00796), or how it was decided (00812). */
+  async getRequestDetails(accountId: string): Promise<CorporateRequestPending | CorporateRequestDecision | null> {
     const { data, error } = await getSupabaseClient().rpc('get_corporate_request_details', {
       p_account_id: accountId,
     });
     if (error) throw error;
-    return data as CorporateRequestDetails | null;
+    return data as CorporateRequestPending | CorporateRequestDecision | null;
   },
 
   /**

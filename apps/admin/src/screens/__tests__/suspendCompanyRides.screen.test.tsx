@@ -20,7 +20,7 @@ vi.mock('@tricigo/api', () => ({
   corporateService: {
     ...api,
     getAccount: async () => ({ id: 'qa', name: 'QA Company', status: 'approved', is_fleet_owner: false, created_at: '2026-01-01T12:00:00Z', allowed_service_types: [] }),
-    getEmployees: async () => [], getCorporateRides: async () => [],
+    getEmployees: async () => [], getCorporateRides: async () => [], getRequestDetails: async () => null,
   },
   fleetService: { getAccountIdsWithFleet: async () => new Set() },
   walletService: { getCorporateBalance: async () => ({ available: 0, held: 0 }) },

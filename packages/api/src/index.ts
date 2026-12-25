@@ -34,8 +34,9 @@ export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFa
 export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
+export { onAccountDeleted } from './accountDeletion';
 export { createChatQueue } from './chatQueue';
-export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, QueuedChatMessage } from './chatQueue';
+export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, ChatQueueWatcher, QueuedChatMessage } from './chatQueue';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
