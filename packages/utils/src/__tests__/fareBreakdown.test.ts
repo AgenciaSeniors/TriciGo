@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { FARE_RIDES, PAID_FARE_RIDES, readCup, sumRead } from '../../../screen-test/src/fareRides';
 import {
   driverExpectedFare,
+  driverRideAmount,
   driverFare,
   driverFareRows,
-  driverRideAmount,
   fareLineAmount,
   fareLinePhrase,
   fareReasonPhrases,
@@ -227,8 +227,19 @@ describe('driverExpectedFare: what a ride should leave, before it is charged', (
 
   it('covers a promotion, a shared ride and both', () => {
     expect(settled.map((c) => c.name)).toEqual(expect.arrayContaining(['with a promotion, in TriciCoin', 'shared ride']));
-    expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 720, shared_ride_discount_cup: 420 }, 0.15))
+    expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 720, shared_ride_discount_cup: 420, promo_code_id: 'promo-1' }, 0.15))
       .toEqual({ fareCup: 1280, keepsCup: 1343, coveredCup: 300 });
+  });
+
+  // complete_ride_and_pay (00560) pays the driver back only for a code or a partner place. The card used to
+  // promise any discount: a super admin deleting the promotion while the ride searches leaves one with neither.
+  it.each([
+    ['a promotion code', { promo_code_id: 'promo-1' }, { keepsCup: 1700, coveredCup: 500 }],
+    ['a partner place', { partner_discount_cup: 500 }, { keepsCup: 1700, coveredCup: 500 }],
+    ['neither', {}, { keepsCup: 1275, coveredCup: 0 }],
+    ['neither, as the server writes it', { promo_code_id: null, partner_discount_cup: 0 }, { keepsCup: 1275, coveredCup: 0 }],
+  ])('a discount from %s', (_, from, left) => {
+    expect(driverExpectedFare({ estimated_fare_cup: 2000, discount_amount_cup: 500, ...from }, 0.15)).toEqual({ fareCup: 1500, ...left });
   });
 
   it('a ride with no amounts is 0, never NaN', () => {

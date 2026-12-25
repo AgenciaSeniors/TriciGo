@@ -34,12 +34,12 @@ import {
   isUsableUsdCupRate,
   formatTRC,
   formatUSDWithCode,
+  driverRideAmount,
   generateHistoryCSV,
   getRelativeDay,
   formatTime,
   riderChargedTotal,
   rideCharge,
-  driverRideAmount,
   useWalletExchangeRate,
   readErrorKey,
 } from '@tricigo/utils';
@@ -471,12 +471,11 @@ function NativeTripsScreen() {
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail (driverRideUnit).
-    const fmtAmount = (cup: number) => driverRideAmount(item, cup);
     const unpaidText = charge.kind === 'not_charged'
       ? t('common:ride_charge.not_charged')
       : charge.kind === 'cancellation_fee'
-        ? `${t('common:ride_charge.cancellation_fee')}: ${fmtAmount(charge.cup)}`
-        : fmtAmount(charge.cup);
+        ? `${t('common:ride_charge.cancellation_fee')}: ${driverRideAmount(item, charge.cup)}`
+        : driverRideAmount(item, charge.cup);
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
@@ -489,7 +488,7 @@ function NativeTripsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
-            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : fmtAmount(netEarningsCup))
+            ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : driverRideAmount(item, netEarningsCup))
             : unpaidText
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
@@ -599,7 +598,7 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {netEarningsCup === null ? '—' : fmtAmount(netEarningsCup)}
+                  {netEarningsCup === null ? '—' : driverRideAmount(item, netEarningsCup)}
                 </Text>
                 <Text
                   style={{
@@ -609,16 +608,16 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {fmtAmount(chargedCup)}
+                  {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {driverRideAmount(item, chargedCup)}
                 </Text>
                 {(item.tip_amount ?? 0) > 0 && (
                   <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{fmtAmount(item.tip_amount ?? 0)}
+                    {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{driverRideAmount(item, item.tip_amount ?? 0)}
                   </Text>
                 )}
                 {(item.promo_subsidy_cup === null || (item.promo_subsidy_cup ?? 0) > 0) && (
                   <Text style={{ color: palette.ink.secondary, fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${fmtAmount(item.promo_subsidy_cup)}`}
+                    {t('trip.promo_subsidy')}: {item.promo_subsidy_cup == null ? t('earnings.amount_unread') : `+${driverRideAmount(item, item.promo_subsidy_cup)}`}
                   </Text>
                 )}
               </>

@@ -46,8 +46,8 @@ import { useDriverRideStore } from '@/stores/ride.store';
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
-/** An amount as Mis viajes writes it: a trip that goes to the driver's TriciCoin balance is in TriciCoin (TG-102). Ganancias adds up every trip, in CUP. */
-const inTripUnit = (c: FareRideCase, cup: string) => (driverRideUnit(c.ride) === 'TriciCoin' ? cup.replace(' CUP', ' TriciCoin') : cup);
+/** An amount of the ride as the driver's trip screens say it (TG-102): in TriciCoin on a TriciCoin or company ride. */
+const ofRide = (c: FareRideCase, cup: string) => (['tricicoin', 'corporate'].includes(c.ride.payment_method) ? cup.replace(/CUP$/, 'TriciCoin') : cup);
 
 /** The amount next to a line's words, without its TriciCoin equivalent. Undefined when the line is not shown. */
 function amountOf(label: string): number | undefined {
@@ -135,8 +135,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     show(c);
     const keeps = c.driver!.keeps;
     const list = await renderScreen(TripsScreen);
-    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${inTripUnit(c, keeps)}`));
-    const subsidy = inTripUnit(c, `Subsidio de la promoción: +${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`);
+    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${ofRide(c, keeps)}`));
+    const subsidy = `Subsidio de la promoción: +${ofRide(c, `${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`)}`;
     if (c.driver!.subsidyCup) expect(screenText()).toContain(subsidy);
     else expect(screenText()).not.toContain('Subsidio');
     await list.unmount();
@@ -146,6 +146,7 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
 
   // Codex R1-02: a fare of 800 with 120 of commission said 680, and the 170 TriciGo paid made it 850.
   it.each([
+    // The list says the ride's currency; Ganancias adds up rides of every kind, in CUP.
     ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' }), 'TriciCoin'],
     ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' }), 'CUP'],
   ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label, unit) => {
@@ -293,8 +294,7 @@ describe('the offer says what the driver will charge', () => {
 
   it.each([
     ['early morning, in cash', '2,460 CUP', null],
-    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part. A ride
-    // paid with TriciCoin is read in TriciCoin on every screen (TG-102).
+    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part.
     ['with a promotion, in TriciCoin', '1,500 TriciCoin', '500 TriciCoin'],
     // Nobody makes up the shared-ride discount: the driver finds other passengers.
     ['shared ride', '1,738 CUP', null],

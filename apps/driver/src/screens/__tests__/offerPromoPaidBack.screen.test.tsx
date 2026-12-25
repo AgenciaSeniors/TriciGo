@@ -53,8 +53,7 @@ describe('the offer card of a ride with a promo', () => {
   });
 
   it('counts a partner place discount, which TriciGo also pays back', async () => {
-    // The ride read has no column of its own for it: it is in discount_amount_cup, without a promo.
-    await show({ promo_code_id: null, discount_amount_cup: 250 });
+    await show({ promo_code_id: null, discount_amount_cup: 250, partner_discount_cup: 250 });
     expect(screenText()).toContain(paidByTriciGo('250 CUP'));
   });
 

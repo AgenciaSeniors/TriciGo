@@ -12,7 +12,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge, TRICICOIN_NAME } from '@tricigo/utils';
+import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -172,9 +172,6 @@ export default function TripDetailScreen() {
   const charge = rideCharge(ride);
   const paid = charge.kind === 'charged' && isPaidTrip(ride);
   const fare = paid ? (ride.final_fare_cup ?? 0) : charge.cup;
-  // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the trips list
-  // (driverRideUnit): TriciCoin when it goes to the driver's TriciCoin balance, CUP in cash or mixed.
-  const fmtAmount = (cup: number) => driverRideAmount(ride, cup);
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
   const rowStatus = tripHistoryStatus(ride.status);
@@ -194,15 +191,12 @@ export default function TripDetailScreen() {
   });
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
+  // TG-102: a ride has one currency, the one the passenger paid with.
   const unit = driverRideUnit(ride);
-  const inTriciCoin = unit === TRICICOIN_NAME;
   const lines = (paid ? driverFareRows(income, unit) : []).map((row) => ({
     key: row.word,
     label: t(`trip.${row.word}`, row.vars),
-    // The commission comes off the driver's TriciCoin balance. On a trip whose amounts are in
-    // TriciCoin it is written in TriciCoin alone; on the others, in CUP with its TriciCoin
-    // equivalent (Eduardo, 23/12).
-    value: row.word.startsWith('platform_commission') && !inTriciCoin
+    value: row.word.startsWith('platform_commission') && unit === 'CUP'
       ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
       : row.amount,
   }));
@@ -218,16 +212,16 @@ export default function TripDetailScreen() {
   ];
   const moneyRows = lines.slice(totalAt);
   const heading = paid
-    ? fmtAmount(fare)
+    ? driverRideAmount(ride, fare)
     : charge.kind === 'not_charged'
       ? t('common:ride_charge.not_charged')
-      : fmtAmount(charge.cup);
+      : driverRideAmount(ride, charge.cup);
   const headingNote = paid || charge.kind === 'not_charged'
     ? null
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: fmtAmount(income.keepsCup) } : null;
+  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: driverRideAmount(ride, income.keepsCup) } : null;
   const mixed = paid ? paidMixed(ride) : null;
   const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
   const fareCardLabel = [

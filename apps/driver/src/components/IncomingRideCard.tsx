@@ -532,7 +532,6 @@ function IncomingRideCardInner({
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            {/* TG-102 R1-02: the ride's unit, as on the trip and its summary. */}
             {driverRideAmount(ride, fare)}
           </RNText>
           {surgePercent > 0 && (

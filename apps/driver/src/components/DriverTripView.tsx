@@ -36,6 +36,8 @@ import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
   driverRideAmount,
+  driverRideUnit,
+  formatTRC,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -1447,7 +1449,7 @@ export function DriverTripView() {
                   waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} paymentMethod={activeTrip.payment_method} />
                 </View>
               ) : null}
             </>
@@ -1700,9 +1702,17 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {/* TG-102 R1-02: once, in the trip's unit (driverRideUnit), as the offer, the summary and the detail. */}
               {driverRideAmount(activeTrip, expected.keepsCup)}
             </Text>
+            {/* The same number again on a ride that is already in TriciCoin. */}
+            {activeTrip.estimated_fare_trc != null && driverRideUnit(activeTrip) === 'CUP' && (
+              <Text
+                variant="caption"
+                style={{ color: midnightEmber.map.text.secondary }}
+              >
+                ~{formatTRC(expected.keepsCup)}
+              </Text>
+            )}
           </View>
         </View>
       )}
@@ -1800,8 +1810,8 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareText={driverRideAmount(activeTrip, expected.fareCup)}
         fareCup={expected.fareCup}
+        paymentMethod={activeTrip.payment_method}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}
