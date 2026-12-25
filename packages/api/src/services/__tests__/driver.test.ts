@@ -1822,6 +1822,19 @@ describe('driverService: several vehicles (00745)', () => {
       expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
     });
 
+    // 00855: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
+    it('adds the sport reason to a moto whose sport mark was rejected', async () => {
+      const rows = [{ id: 'v-3', is_active: true, review_status: 'approved', sport_status: 'rejected' }];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-3', review_reason: null, sport_review_reason: 'Es una moto de 125' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([{ ...rows[0], sport_reason: 'Es una moto de 125' }]);
+      expect(notes.select).toHaveBeenCalledWith('vehicle_id, review_reason, sport_review_reason');
+    });
+
     it('does not read notes when no vehicle is rejected', async () => {
       const rows = [{ id: 'v-1', is_active: true, review_status: 'approved' }];
       mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null }));

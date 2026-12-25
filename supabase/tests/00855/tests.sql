@@ -59,6 +59,16 @@ BEGIN
   UPDATE public.vehicles SET sport_status = 'pending' WHERE id = '00000000-0000-0000-0000-0000000000e3';
   SELECT sport_status INTO v FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3';
   f := f || pg_temp.chk('C1 asking again keeps approved', v = 'approved', v);
+  RESET ROLE;
+  -- An admin with a session asks like anyone: the decision goes through ops_review_vehicle_sport.
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  SET LOCAL ROLE authenticated;
+  UPDATE public.vehicles SET sport_status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000e2';
+  SELECT sport_status INTO v FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e2';
+  f := f || pg_temp.chk('C1 admin session cannot approve directly', v = 'pending', v);
+  RESET ROLE;
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
+  SET LOCAL ROLE authenticated;
   UPDATE public.vehicles SET plate_number = 'M301' WHERE id = '00000000-0000-0000-0000-0000000000e3';
   SELECT sport_status INTO v FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3';
   f := f || pg_temp.chk('C1 new plate reviews again', v = 'pending', v);

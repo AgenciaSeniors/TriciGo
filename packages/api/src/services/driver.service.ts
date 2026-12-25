@@ -195,8 +195,8 @@ async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
     if (!n) return v;
     return {
       ...v,
-      review_reason: v.review_status === 'rejected' ? n.review_reason ?? null : v.review_reason,
-      sport_reason: v.sport_status === 'rejected' ? n.sport_review_reason ?? null : null,
+      ...(v.review_status === 'rejected' ? { review_reason: n.review_reason ?? null } : {}),
+      ...(v.sport_status === 'rejected' ? { sport_reason: n.sport_review_reason ?? null } : {}),
     };
   });
 }

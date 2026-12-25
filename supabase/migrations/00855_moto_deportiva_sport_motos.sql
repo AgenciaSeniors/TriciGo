@@ -59,7 +59,9 @@ BEGIN
   IF coalesce(current_setting('app.vehicles_internal', true), '') = '1' THEN
     RETURN NEW;
   END IF;
-  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
+  -- Anyone with a session, admins included, only asks or takes the mark off: the decision goes
+  -- through ops_review_vehicle_sport, with its audit row and its self-review refusal.
+  IF auth.uid() IS NOT NULL THEN
     IF TG_OP = 'INSERT' THEN
       NEW.sport_status := CASE WHEN NEW.sport_status IS NOT NULL THEN 'pending' END;
     ELSIF NEW.sport_status IS DISTINCT FROM OLD.sport_status AND NEW.sport_status IS NOT NULL THEN
@@ -449,7 +451,7 @@ BEGIN
     ('public._moto_deportiva_raw_status()', '4cff6f137c4b3090ccc4e9c82504b88a'),
     ('public.admin_moto_deportiva_overview()', '7783b12a0109380c9ac31af183ca1336'),
     ('public.ops_review_vehicle_sport(uuid,text,text,text)', '997352a1f73ee4dbafdad3ac93ed2c05'),
-    ('public.tg_vehicles_sport()', 'ad50d2fea6e8119f53ec23a5243d2352')) AS t(fn, m)
+    ('public.tg_vehicles_sport()', '2fed2ccea21b36e55bb9c500f6ad5c38')) AS t(fn, m)
   LOOP
     SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00855: % has md5 %, expected %', r.fn, v, r.m; END IF;
@@ -473,6 +475,14 @@ BEGIN
                                AND m.day_of_week IS NOT DISTINCT FROM d.day_of_week
                                AND m.min_fare_usd = d.min_fare_usd AND m.per_km_rate_usd = d.per_km_rate_usd)) THEN
     RAISE EXCEPTION '00855: a Moto Deportiva band does not match the moto';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pricing_rules m WHERE m.service_type = 'moto_standard' AND m.is_active
+              AND NOT EXISTS (SELECT 1 FROM public.pricing_rules d WHERE d.service_type = 'moto_deportiva' AND d.is_active
+                               AND d.time_window_start IS NOT DISTINCT FROM m.time_window_start
+                               AND d.time_window_end IS NOT DISTINCT FROM m.time_window_end
+                               AND d.day_of_week IS NOT DISTINCT FROM m.day_of_week
+                               AND d.min_fare_usd = m.min_fare_usd AND d.per_km_rate_usd = m.per_km_rate_usd)) THEN
+    RAISE EXCEPTION '00855: a moto band has no matching Moto Deportiva band';
   END IF;
 END
 $check$;
