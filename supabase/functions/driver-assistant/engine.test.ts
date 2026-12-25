@@ -7,6 +7,7 @@ import { GUIDES } from './guides.ts';
 import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, scaleway, type Completion, type CompletionRequest } from './provider.ts';
 import { TOOLS } from './prompt.ts';
+import { RIDER_PHRASES } from './rider/phrases.ts';
 import { RIDER_TOOLS } from './rider/prompt.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
 
@@ -472,6 +473,25 @@ describe('a model that does not choose', () => {
       expect(sent.map(({ name }) => name)).toEqual(other.map(({ name }) => name));
       expect(requests[1].messages.filter((message) => message.role === 'tool')).toHaveLength(other.length);
     }
+  });
+  it('opens the screen it was asked for, also when it named no sentence that exists', async () => {
+    const { result } = await run([answer({ frases: ['recargar'], accion: 'recargar' })], {}, { question: 'Llévame a la pantalla de recarga.' });
+    expect(result).toMatchObject({ outcome: 'ok', calls: 1, answer: { text: phrase('boton'), action: { type: 'navigate', screen: 'recharge' } } });
+  });
+  it('wants to report something of a trip that it read, and forgot the button', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    const asked = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'] })], trips, { question })).result.answer!.action;
+    expect(await asked('Quiero reportar un fallo de la app en mi último viaje.')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('I want to report a problem with my last trip')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('¿Cuál fue mi último viaje?')).toBeNull();
+  });
+  it('says once that it does not know', async () => {
+    expect((await run([answer({ frases: ['no_se', 'otro_tema'] })])).result.answer!.text).toBe(phrase('otro_tema'));
+  });
+  it('a top-up that is missing goes to a person, and nobody is told to pay again', async () => {
+    const { result } = await run([answer({ frases: ['recarga_falta'] })], {}, { question: 'Mi recarga no aparece.' });
+    expect(result.answer).toMatchObject({ text: phrase('recarga_falta'), action: { type: 'ticket' } });
+    for (const locale of LOCALES) expect(phrase('recarga_falta', locale)).toBe(RIDER_PHRASES.recarga_falta!.text[locale]);
   });
   it('named a reading among the sentences: it is asking for it', async () => {
     const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;

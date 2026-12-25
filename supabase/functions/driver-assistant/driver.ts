@@ -7,6 +7,9 @@ import { OPENINGS, PHRASES } from './phrases.ts';
 import { systemPrompt, TOOLS } from './prompt.ts';
 import { ACCOUNT_TOOLS } from './types.ts';
 
+/** They want to tell the team about something that happened. */
+const REPORTS = /\b(?:reportar|reporto|report|relatar|denunciar|quejarme)\b/;
+
 export const DRIVER: Pack = {
   openings: OPENINGS,
   phrases: PHRASES,
@@ -16,8 +19,11 @@ export const DRIVER: Pack = {
   tools: TOOLS,
   prompt: systemPrompt,
   read: readAccount,
-  action({ accion, viaje }, readings, approved) {
-    switch (accion) {
+  action({ accion, viaje }, readings, approved, questions) {
+    const last = (questions.at(-1) ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    // With their trips read, and no other button: the one to report it is what they asked for.
+    const reports = accion === 'ninguna' && REPORTS.test(last) && readings.get('mis_viajes_y_ofertas')?.rides?.V1;
+    switch (reports ? 'problema_viaje' : accion) {
       case 'recargar': return approved ? { type: 'navigate', screen: 'recharge' } : null;
       case 'documentos': return { type: 'navigate', screen: 'documents' };
       case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };

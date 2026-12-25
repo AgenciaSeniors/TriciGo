@@ -318,9 +318,11 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const points = kept.filter((sentence) => sentence.points);
     const pointer = points.filter((sentence) => sentence.facts?.length).at(-1) ?? points[0];
     const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo' && sentence.id in pack.phrases);
-    const rest = kept.filter((sentence) => (!sentence.points || sentence === pointer) && !(helped && sentence.id === 'equipo') && !(sentence.id === 'elige' && kept.length > 1));
+    const rest = kept.filter((sentence) => (!sentence.points || sentence === pointer) && !(helped && sentence.id === 'equipo') && !(sentence.id === 'elige' && kept.length > 1) && !(sentence.id === 'no_se' && kept.some(({ id }) => id === 'otro_tema')));
     // "I understand", and no more: who is upset is asked what happened.
     if (!rest.length && named.some(({ id }) => id === 'entiendo' || id === 'lamento')) rest.push(sentences.get('explica')!);
+    // It only named the screen, as if it were a sentence.
+    if (!rest.length && offered?.type === 'navigate') rest.push(sentences.get('boton')!);
     // "Tell me what you need" is for who has not said it.
     const opening = named.find(({ id }) => id in pack.openings && !(rest.length && GREETINGS.includes(id)) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
     // Two that follow each other under the same condition say it once.
