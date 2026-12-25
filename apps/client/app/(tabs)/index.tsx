@@ -4224,6 +4224,17 @@ function SelectingView({ openPicker, homePromoCode }: {
     setPromoExpanded(true);
     revealSection(sheetListRef.current, promoFieldRef.current, SHEET_LIST_FADE);
   }, [sheetListRef, promoFieldRef]);
+  // The answer to a tap on «Aplicar» lands under the field, half behind the edge of the list. Only
+  // after a tap: a check the sheet makes by itself never moves the list.
+  const promoMessageRef = useRef<View>(null);
+  const [promoTapsAnswered, setPromoTapsAnswered] = useState(0);
+  const applyPromo = useCallback(async () => {
+    await validatePromo();
+    setPromoTapsAnswered((n) => n + 1);
+  }, [validatePromo]);
+  useEffect(() => {
+    if (promoTapsAnswered > 0) revealSection(sheetListRef.current, promoMessageRef.current, SHEET_LIST_FADE);
+  }, [promoTapsAnswered, sheetListRef]);
   const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -5332,7 +5343,7 @@ function SelectingView({ openPicker, homePromoCode }: {
                     />
                   </View>
                   {/* Not while pricing: validatePromo drops a result whose estimate is in flight. */}
-                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => validatePromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
+                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => void applyPromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
                 </View>
                 {signupPromoBlocked && (
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 8 }}>
@@ -5346,9 +5357,11 @@ function SelectingView({ openPicker, homePromoCode }: {
             )}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && !signupPromoBlocked && (
-              <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
-                {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
-              </Text>
+              <View ref={promoMessageRef} collapsable={false} style={{ marginBottom: 8 }}>
+                <Text variant="caption" style={{ color: mode === 'dark' ? '#fca5a5' : '#b91c1c' }} accessibilityLiveRegion="polite">
+                  {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
+                </Text>
+              </View>
             )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}

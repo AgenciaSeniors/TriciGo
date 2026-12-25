@@ -1809,6 +1809,21 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       expect(failedLineShown('HOME10')).toBe(false);
     });
 
+    it.each([['light', cubanLight], ['dark', cubanDark]] as const)('and that message reads at 4.5:1 or more in %s', async (scheme, palette) => {
+      const before = themeStore.getState().mode;
+      setThemeMode(scheme);
+      try {
+        await homeCheckFails();
+        await openPromoField();
+        backend.onPath('/rest/v1/rpc/validate_promo_code', outage);
+        await press(getButton('Aplicar'));
+        const message = await waitFor(() => getByText('Error al validar código'));
+        expect(contrast(toHex(getComputedStyle(message).color), palette.bg.elev1)).toBeGreaterThanOrEqual(4.5);
+      } finally {
+        setThemeMode(before);
+      }
+    });
+
     it('goes when the rider changes or removes the code', async () => {
       await homeCheckFails();
       const field = await openPromoField();

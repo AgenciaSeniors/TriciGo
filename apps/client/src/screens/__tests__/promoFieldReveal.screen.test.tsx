@@ -12,7 +12,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getByText, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -48,6 +48,8 @@ interface Box { top: number; height: number }
 let listBottom: number;
 /** The opened section: the field and the space under it. */
 let section: Box;
+/** The answer to «Aplicar», under the field. */
+const MESSAGE: Box = { top: 787, height: 16 };
 let scrollTo: ReturnType<typeof vi.fn>;
 
 const field = () => document.querySelector<HTMLInputElement>(`input[placeholder="${text('ride.enter_code')}"]`);
@@ -66,6 +68,7 @@ function boxOf(el: HTMLElement): Box {
   if (el === content.parentElement) return { top: LIST_TOP, height: listBottom - LIST_TOP };
   if (el === content) return { top: LIST_TOP - SCROLLED, height: 700 };
   if (el.parentElement === content && el.contains(field())) return section;
+  if (el.parentElement === content && el.textContent === text('ride.promo_needs_estimate')) return MESSAGE;
   return { top: 0, height: 0 };
 }
 
@@ -147,5 +150,47 @@ describe('opening "Código promocional" in the booking sheet', { timeout: 30_000
     // And again the next time.
     await toggle();
     await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
+  });
+});
+
+// Seen on Android on 2026-12-25: with the field already in view, a second failure of «Aplicar» left its
+// message half cut by the end of the list, and hard to read in dark.
+describe('a tap on «Aplicar» that says why there is no discount (TG-467)', { timeout: 30_000 }, () => {
+  /** What the list is scrolled to for the whole message to clear the fade and the footer. */
+  const shown = (bottom: number) => ({ y: SCROLLED + MESSAGE.top + MESSAGE.height + FADE - bottom, animated: true });
+
+  // Without a price the tap is answered on the phone: the message is the same line, with other words.
+  async function openWithCode() {
+    section = { top: 640, height: 52 }; // already in view
+    await openSheet();
+    await toggle();
+    await typeInto(getField(text('ride.enter_code')), 'HOME10');
+    await measured();
+    expect(scrollTo).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['the footer of today', LIST_BOTTOM.plain],
+    ['a taller footer', LIST_BOTTOM.withCodeNote],
+  ])('scrolls until the whole message is above %s, each time', async (_footer, bottom) => {
+    listBottom = bottom;
+    await openWithCode();
+    for (const times of [1, 2]) {
+      await press(getButton(text('ride.apply')));
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(times));
+      expect(scrollTo).toHaveBeenLastCalledWith(shown(bottom));
+    }
+  });
+
+  it('nothing else moves the list: the message of a tap stays as the rider left it', async () => {
+    await openWithCode();
+    await press(getButton(text('ride.apply')));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+    // The same answer again, now without a tap.
+    await act(async () => {
+      useRideStore.setState({ promoResult: { ...useRideStore.getState().promoResult! } });
+    });
+    await measured();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });
