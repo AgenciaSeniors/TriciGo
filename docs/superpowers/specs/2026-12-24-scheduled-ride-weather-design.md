@@ -67,7 +67,7 @@ Three ways were on the table:
 2. The price follows the forecast by itself, both ways. Somebody finds a dearer ride than the one they
    booked, and what was reserved of a balance or of a company no longer covers it.
 3. **It goes down by itself and goes up only with a yes** (built). The answer said that the price can change;
-   that a rise needs a yes is ours, and it is the part to confirm.
+   that a rise always needs a yes was ours, and it was confirmed on 2026-12-25.
 
 What was still open, and how it is built:
 
