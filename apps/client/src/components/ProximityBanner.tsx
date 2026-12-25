@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, Animated, StyleSheet, Image, View } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
@@ -51,13 +52,13 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   useEffect(() => {
     // Slide up + fade in
     Animated.parallel([
-      Animated.spring(slideAnim, {
+      Motion.spring(slideAnim, {
         toValue: 0,
         tension: 65,
         friction: 8,
         useNativeDriver: true,
       }),
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 250,
         useNativeDriver: true,
@@ -66,7 +67,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   }, [slideAnim, opacityAnim]);
 
   const handleDismiss = () => {
-    Animated.timing(opacityAnim, {
+    Motion.timing(opacityAnim, {
       toValue: 0,
       duration: 200,
       useNativeDriver: true,

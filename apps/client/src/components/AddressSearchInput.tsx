@@ -23,6 +23,7 @@ import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
 
@@ -31,16 +32,21 @@ function SkeletonRows() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const anim = useRef(new Animated.Value(0.4)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    const loop = Animated.loop(
+    if (still) {
+      anim.setValue(0.7);
+      return;
+    }
+    const loop = Motion.loop(
       Animated.sequence([
-        Animated.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(anim, { toValue: 0.4, duration: 700, useNativeDriver: true }),
+        Motion.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Motion.timing(anim, { toValue: 0.4, duration: 700, useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [anim]);
+  }, [anim, still]);
 
   return (
     <>
@@ -844,8 +850,7 @@ function AddressSearchInputInner({
     const zoneLike = !!item.zoneLike;
     const confirmPin = !!item.streetLike || zoneLike;
     // Generation guard for the background label upgrade below: a slow
-    // reverseGeocode (up to ~6 s, it races Overpass) can't land after the user
-    // already moved on.
+    // reverseGeocode can't land after the user already moved on.
     const selectGen = selectGenRef.current;
     onSelect(initial, { latitude: item.latitude, longitude: item.longitude }, { confirmPin, zoneLike, notes: item.notes ?? undefined });
     // Background: the street line of the point adds its corner to what the

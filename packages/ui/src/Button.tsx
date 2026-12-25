@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Pressable,
   Text,
   View,
   ActivityIndicator,
@@ -11,6 +10,7 @@ import {
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { PressSink } from './motion';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
   title: string;
@@ -84,6 +84,8 @@ const forceDarkVariantStyles: Partial<Record<string, { container: string; text: 
   },
 };
 
+const NOT_PRESSED: PressableStateCallbackType = { pressed: false };
+
 const sizeStyles = {
   sm: { container: 'px-4 py-2.5 rounded-lg min-h-[40px]', text: 'text-sm font-semibold' },
   md: { container: 'px-6 py-3.5 rounded-xl min-h-[48px]', text: 'text-base font-bold' },
@@ -124,15 +126,14 @@ export function Button({
       : variant === 'outline'
         ? { backgroundColor: 'transparent', borderColor: dc.border }
         : { backgroundColor: dc.fill };
-  const pressableStyle = disabledContainer
-    ? typeof style === 'function'
-      ? (state: PressableStateCallbackType) => [style(state), disabledContainer]
-      : [style as StyleProp<ViewStyle>, disabledContainer]
-    : style;
+  // The button sinks when pressed, so its style is animated and has to be a
+  // plain one: a style function is read once, not pressed.
+  const callerStyle = typeof style === 'function' ? style(NOT_PRESSED) : style;
+  const pressableStyle = [callerStyle as StyleProp<ViewStyle>, disabledContainer];
   const reason = looksDisabled && disabledReason?.trim() ? disabledReason.trim() : undefined;
 
   const button = (
-    <Pressable
+    <PressSink
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
@@ -160,7 +161,7 @@ export function Button({
       >
         {title}
       </Text>
-    </Pressable>
+    </PressSink>
   );
 
   if (disabledReason === undefined) return button;
