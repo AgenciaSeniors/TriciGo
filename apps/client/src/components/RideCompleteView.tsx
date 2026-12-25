@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
-import { checkTip, giveTip, rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService, type TipOutcome } from '@tricigo/api';
+import { checkTip, giveTip, rideService, serverRefused, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService, type TipOutcome } from '@tricigo/api';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -42,6 +42,8 @@ import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import type { RideSplit } from '@tricigo/types';
 
 const LIST_TOP_PADDING = 32;
+/** How often the ride is read again while nobody knows how its tip ended. */
+const TIP_RECHECK_MS = 15_000;
 
 // Fallback tags in case DB fetch fails
 const FALLBACK_POSITIVE_TAGS = [
@@ -154,6 +156,12 @@ export function RideCompleteView() {
   // Sent, and nobody knows how it ended: it is not offered again (giveTip.ts). `checked`: nor after asking.
   const [tipUnknown, setTipUnknown] = useState<false | 'lost' | 'checked'>(false);
   const [tipNote, setTipNote] = useState<'again' | 'storage' | null>(null);
+  // The answer can arrive once the rider rated or left, and then only a toast can say it.
+  const tipCardShown = useRef(true);
+  useEffect(() => {
+    tipCardShown.current = !submitted;
+    return () => { tipCardShown.current = false; };
+  }, [submitted]);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   // BUG-291: gate the download button while the PDF is generating so
@@ -300,11 +308,19 @@ export function RideCompleteView() {
     // Somebody else can sign in on this phone while the answer is on its way.
     const sameAccount = () => useAuthStore.getState().user?.id === userId;
     if (!sameAccount()) return;
-    setTipUnknown(outcome.kind === 'unknown' ? unknown : false);
+    setTipUnknown(outcome.kind === 'unknown' ? (outcome.read ? unknown : 'lost') : false);
     setTipNote(outcome.kind === 'again' || outcome.kind === 'storage' ? outcome.kind : null);
-    if (outcome.kind === 'balance') Toast.show({ type: 'error', text1: t('ride.tip_no_balance') });
-    else if (outcome.kind === 'failed') Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(outcome.error, t) });
-    if (outcome.kind !== 'given') return;
+    if (outcome.kind !== 'given') {
+      const { kind } = outcome;
+      if (kind === 'balance') Toast.show({ type: 'error', text1: t('ride.tip_no_balance') });
+      // What the server says is in English.
+      else if (kind === 'failed' && serverRefused(outcome.error)) Toast.show({ type: 'error', text1: t('ride.tip_failed') });
+      else if (kind === 'failed') Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(outcome.error, t) });
+      else if (!tipCardShown.current && kind === 'storage') Toast.show({ type: 'error', text1: t('ride.tip_failed') });
+      else if (!tipCardShown.current && kind !== 'open') Toast.show({ type: 'info', text1: t('ride.tip_unknown_title'), text2: t('ride.tip_check_wallet') });
+      else if (kind === 'unknown' && unknown === 'checked' && !outcome.read) Toast.show({ type: 'error', text1: t('common.error'), text2: t('common:errors.network') });
+      return;
+    }
     setTipSent(true);
     if (outcome.amount !== null) addConfirmedTip(rideId, outcome.amount);
     if (!outcome.charged && outcome.amount !== null) {
@@ -343,6 +359,22 @@ export function RideCompleteView() {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the ride it opens with
   }, [activeRide?.id]);
+
+  // It can land later, or the connection can come back.
+  const tipWaits = takesTip && !tipSent && (!!tipUnknown || tipNote === 'again');
+  useEffect(() => {
+    if (!activeRide?.id || !tipWaits) return;
+    const rideId = activeRide.id;
+    let alive = true;
+    const timer = setInterval(() => {
+      void checkTip(rideId, tipKeeper()).then((outcome) => {
+        const news = outcome.kind === 'given' || (!!tipUnknown && outcome.kind !== 'unknown');
+        if (alive && !tipping.current && news) settleTip(rideId, outcome);
+      });
+    }, TIP_RECHECK_MS);
+    return () => { alive = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settleTip is new on every render
+  }, [activeRide?.id, tipWaits, tipUnknown]);
 
   // Submit-success bounce animation. Hook must run before any early-return
   // to satisfy rules-of-hooks; activeRide guard is checked just below.
@@ -409,6 +441,8 @@ export function RideCompleteView() {
       setSendingTip(false);
     }
   };
+
+  const seeWallet = <Button title={t('ride.tip_see_wallet')} variant="ghost" size="md" fullWidth onPress={() => router.push('/(tabs)/wallet')} className="mt-1" />;
 
   const handleTip = (amount: number) => {
     if (!userId || !activeRide) return;
@@ -981,7 +1015,7 @@ export function RideCompleteView() {
                 onPress={() => { void runTip(() => checkTip(activeRide.id, tipKeeper()), 'checked'); }}
                 className="mt-3"
               />
-              <Button title={t('ride.tip_see_wallet')} variant="ghost" size="md" fullWidth onPress={() => router.push('/(tabs)/wallet')} className="mt-1" />
+              {seeWallet}
             </View>
           )}
           {takesTip && !tipSent && !tipUnknown && (
@@ -1094,6 +1128,7 @@ export function RideCompleteView() {
                   {t(tipNote === 'again' ? 'ride.tip_again' : 'ride.tip_no_storage')}
                 </Text>
               )}
+              {tipNote === 'again' && seeWallet}
             </View>
           )}
           {/* U3.3: Tip thank-you animated badge */}

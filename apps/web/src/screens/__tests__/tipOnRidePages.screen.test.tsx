@@ -61,7 +61,7 @@ beforeEach(async () => {
     return how ? how(charge) : charge();
   });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe.each([
   ['/track/[id]', TrackRidePage, 'before 00818', false],
@@ -131,15 +131,62 @@ describe.each([
   });
 });
 
+let online: boolean;
+beforeEach(() => { online = true; });
+/** The ride can be read only while the connection is there. */
+const readsWhile = (up: () => boolean) => server.backend.onPath('/rest/v1/rides', (req) => {
+  if (!up()) return lost();
+  return (req.headers['accept'] ?? '').includes('object') ? json(server.ride) : json([server.ride]);
+});
+
+describe.each([
+  ['/track/[id]', TrackRidePage],
+  ['/rides/[id]', RideDetailPage],
+] as const)('%s, without connection after the tip', (_path, Page) => {
+  const start = async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await renderScreen(Page as unknown as () => ReactNode);
+    await waitFor(() => expect(chips()).toHaveLength(3));
+    readsWhile(() => online);
+  };
+  const back = async () => { online = true; await act(async () => { vi.advanceTimersByTime(15_000); }); };
+  const total = () => waitFor(() => expect(screenText()).toContain(formatCUP(1100)), 4000);
+
+  it.each([['before 00818', false], ['with 00818', true]])('charged and its answer lost, %s: it says no more than it knows, and brings the total when it is back', async (_when, applied) => {
+    oneEach = applied;
+    await start();
+    next = (charge) => { charge(); online = false; return lost(); };
+    await press(chips()[0]!);
+    await waitFor(() => expect(screenText()).toContain(applied ? rider('ride.tip_again') : web('ride.tip_unknown')));
+    if (!applied) {
+      await press(getButton(web('ride.tip_check')));
+      await waitFor(() => expect(screenText()).toContain(tr('errors.network')));
+      expect(screenText()).not.toContain(web('ride.tip_not_yet'));
+    }
+    expect(document.querySelector('a[href="/wallet"]')).toBeTruthy();
+    await back();
+    await waitFor(() => expect(screenText()).toContain(web('ride.thanks_tip')));
+    await total();
+    expect(sent()).toBe(1);
+  });
+
+  it('charged, and the page cannot read its total: it reads it when it is back', async () => {
+    await start();
+    next = (charge) => { const answer = charge(); online = false; return answer; };
+    await press(chips()[0]!);
+    await waitFor(() => expect(screenText()).toContain(web('ride.thanks_tip')));
+    // The first read, a moment after the thank you, fails.
+    await act(async () => { await new Promise((done) => { setTimeout(done, 1400); }); });
+    expect(screenText()).not.toContain(formatCUP(1100));
+    await back();
+    await total();
+  });
+});
+
 it('the server says that the ride has one and the page cannot read it: the answer is enough', async () => {
   await renderScreen(TrackRidePage as unknown as () => ReactNode);
   await waitFor(() => expect(chips()).toHaveLength(3));
-  let online = true;
-  const read = () => json([server.ride]);
-  server.backend.onPath('/rest/v1/rides', (req) => {
-    if (!online) return lost();
-    return (req.headers['accept'] ?? '').includes('object') ? json(server.ride) : read();
-  });
+  readsWhile(() => online);
   next = (charge) => { add(250); online = false; return charge(); };
   await press(chips()[0]!);
   await waitFor(() => expect(screenText()).toContain(rider('ride.tip_already_sent_detail', { amount: '250 TriciCoin' })));

@@ -150,7 +150,7 @@ beforeEach(async () => {
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
-afterEach(() => { vi.restoreAllMocks(); Object.assign(Platform, { OS: 'android' }); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); Object.assign(Platform, { OS: 'android' }); });
 
 describe.each([
   ['the app', 'android', 'before 00818', false],
@@ -249,6 +249,50 @@ describe.each([
       expect(calls).toBe(1);
     }
     await once();
+  });
+
+  // Review of #2090 by the money reviewer: it said that the tip was not on the ride, and nobody had read the ride.
+  it('charged and lost with the connection down: it does not say more than it knows, and says it when it is back', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await open();
+    next = (charge) => { charge(); online = false; return lost(); };
+    await press(tipButton()[0]!);
+    await (applied ? again() : unknown());
+    if (!applied) {
+      await check();
+      expect(screenText()).toContain(t('ride.tip_unknown'));
+      expect(lastToast()).toMatchObject({ type: 'error', text2: tr('errors.network') });
+    }
+    expect(queryAllButtons(t('ride.tip_see_wallet'))).toHaveLength(1);
+    online = true;
+    await act(async () => { vi.advanceTimersByTime(15_000); });
+    await thanks();
+    expect(calls).toBe(1);
+    await once();
+  });
+
+  it.each([
+    ['rated the ride', async () => { await press(document.querySelectorAll<HTMLElement>('[role="radio"]')[4]!); await press(getButton(t('ride.submit_review'))); }],
+    ['left the screen', async (screen: { unmount: () => Promise<void> }) => { await screen.unmount(); }],
+  ])('its answer is lost once the rider %s: a toast says it', async (_what, leave) => {
+    backend.onPath('/rest/v1/reviews', (req) => (req.method === 'POST' ? json([{ ...(req.body as object), id: 'review-1' }], { status: 201 }) : emptyRestResponse(req)));
+    let lose: () => void = () => undefined;
+    next = () => new Promise((_resolve, reject) => { lose = () => reject(new TypeError('Network request failed')); });
+    const screen = await open();
+    await press(tipButton()[0]!);
+    await waitFor(() => expect(calls).toBe(1));
+    await leave(screen);
+    await waitFor(() => expect(screenText()).not.toContain(t('ride.tip_title')));
+    await act(async () => { lose(); });
+    await waitFor(() => expect(lastToast()).toMatchObject({ text1: t('ride.tip_unknown_title'), text2: t('ride.tip_check_wallet') }));
+  });
+
+  it('refused by the server for something else: it never shows its English, and can be sent again', async () => {
+    await open();
+    next = () => json({ code: 'P0001', message: 'Ride not found or not completed', details: null, hint: null }, { status: 400 });
+    await press(tipButton()[0]!);
+    await waitFor(() => expect(lastToast()).toEqual({ type: 'error', text1: t('ride.tip_failed') }));
+    expect(offered()).toBe(true);
   });
 
   it('the screen is closed and opened with the tip on its way: a tap there does not charge another', async () => {

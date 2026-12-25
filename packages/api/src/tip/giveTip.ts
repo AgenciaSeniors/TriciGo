@@ -36,8 +36,8 @@ export type TipOutcome =
   | { kind: 'given'; amount: number | null; charged: boolean }
   /** Nobody knows how it ended, or nothing went out, and the server takes one per ride: it can be sent. */
   | { kind: 'again' }
-  /** Nobody knows how it ended, and another one could be charged too. */
-  | { kind: 'unknown' }
+  /** Nobody knows how it ended, and another one could be charged too. `read`: the ride was, and has none yet. */
+  | { kind: 'unknown'; read: boolean }
   /** The server refused the one that went out from another tab: there is none. */
   | { kind: 'open' }
   /** None of these charged anything. */
@@ -46,12 +46,12 @@ export type TipOutcome =
   | { kind: 'failed'; error?: unknown };
 
 /** The tip on the ride proves that one went out. None proves nothing: it may still be on its way. */
-async function wentOut(rideId: string, keeper: TipKeeper): Promise<{ amount: number | null } | null> {
+async function wentOut(rideId: string, keeper: TipKeeper): Promise<{ there: { amount: number | null } | null; read: boolean }> {
   const amount = await rideService.getRideTip(rideId).catch((err: unknown) => {
     console.error('[giveTip] the tip could not be read back:', err);
-    return 0;
+    return null;
   });
-  return amount > 0 || (await keeper.read(rideId)) === 'done' ? { amount: amount || null } : null;
+  return { there: amount || (await keeper.read(rideId)) === 'done' ? { amount: amount || null } : null, read: amount !== null };
 }
 
 export async function giveTip(tip: { rideId: string; userId: string; amount: number }, keeper: TipKeeper): Promise<TipOutcome> {
@@ -77,7 +77,7 @@ async function send({ rideId, userId, amount }: { rideId: string; userId: string
   if (oneEach) {
     await keeper.rememberSent(rideId);
   } else {
-    if (mark === 'sent') return { kind: 'unknown' };
+    if (mark === 'sent') return { kind: 'unknown', read: true };
     const whose = turn();
     if (whose === 'other') return { kind: 'failed' };
     if (mark === 'unreadable' || whose === 'unknown' || !(await keeper.rememberSent(rideId))) return { kind: 'storage' };
@@ -94,7 +94,7 @@ async function send({ rideId, userId, amount }: { rideId: string; userId: string
     if (code === 'TIP_ALREADY_SENT') {
       await keeper.rememberDone(rideId);
       const charged = Number(details?.amount);
-      return { kind: 'given', amount: charged > 0 ? charged : (await wentOut(rideId, keeper))?.amount ?? null, charged: false };
+      return { kind: 'given', amount: charged > 0 ? charged : (await wentOut(rideId, keeper)).there?.amount ?? null, charged: false };
     }
     const refused = serverRefused(error);
     if (refused) {
@@ -102,28 +102,28 @@ async function send({ rideId, userId, amount }: { rideId: string; userId: string
       if (code === 'TIP_NO_BALANCE' || /insufficient balance/i.test(message)) return { kind: 'balance' };
     }
     // Lost and there all the same, or refused because the ride got one while this was on its way.
-    const there = await wentOut(rideId, keeper);
+    const { there, read } = await wentOut(rideId, keeper);
     if (there) {
       await keeper.rememberDone(rideId);
       return { kind: 'given', amount: there.amount, charged: !refused && (!oneEach || there.amount === null || there.amount === amount) };
     }
     if (refused) return { kind: 'failed', error };
-    return stillUnknown(rideId, keeper, oneEach);
+    return stillUnknown(rideId, keeper, oneEach, read);
   }
 }
 
-async function stillUnknown(rideId: string, keeper: TipKeeper, oneEach: boolean): Promise<TipOutcome> {
-  if (!oneEach) return { kind: 'unknown' };
+async function stillUnknown(rideId: string, keeper: TipKeeper, oneEach: boolean, read: boolean): Promise<TipOutcome> {
+  if (!oneEach) return { kind: 'unknown', read };
   await keeper.forget(rideId);
   return { kind: 'again' };
 }
 
 /** How a tip that went out from here ended. It sends nothing. */
 export async function checkTip(rideId: string, keeper: TipKeeper): Promise<TipOutcome> {
-  const [there, oneEach] = await Promise.all([wentOut(rideId, keeper), rideService.takesOneTipPerRide()]);
+  const [{ there, read }, oneEach] = await Promise.all([wentOut(rideId, keeper), rideService.takesOneTipPerRide()]);
   if (there) {
     await keeper.rememberDone(rideId);
     return { kind: 'given', amount: there.amount, charged: true };
   }
-  return (await keeper.read(rideId)) === 'sent' ? stillUnknown(rideId, keeper, oneEach) : { kind: 'open' };
+  return (await keeper.read(rideId)) === 'sent' ? stillUnknown(rideId, keeper, oneEach, read) : { kind: 'open' };
 }

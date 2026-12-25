@@ -117,7 +117,7 @@ if [ "$MIG" != none ]; then
 
   refuses "N9 refuses to end with the question open to a caller without a session" "one_tip_per_ride does not say" "" "/^REVOKE ALL ON FUNCTION public.one_tip_per_ride/d"
   refuses "N10 refuses to end with the apps unable to ask" "one_tip_per_ride does not say" "" "/^GRANT EXECUTE ON FUNCTION public.one_tip_per_ride/d"
-  refuses "N11 refuses an answer that is not yes" "one_tip_per_ride does not say" "" "s/prosrc LIKE '%tip_already_sent%'/prosrc LIKE '%another_rule%'/"
+  refuses "N11 refuses an answer that is not yes" "one_tip_per_ride does not say" "" "/pg_catalog.md5(/s/5db05ffe/00000000/"
 
   # N8: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"

@@ -30,6 +30,8 @@ import './tip-flow.css';
 
 // Mirror of `MAX_TIP_AMOUNT` in packages/utils/src/ride-config.ts (whole TRC).
 const MAX_TIP_AMOUNT = 100_000;
+/** How often it looks again while nobody knows how the tip ended, or the page has not read it yet. */
+const RECHECK_MS = 15_000;
 
 export interface TipFlowProps {
   rideId: string;
@@ -45,7 +47,7 @@ export interface TipFlowProps {
 export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProps) {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<'amount' | 'balance' | 'failed' | 'storage' | 'again' | null>(null);
+  const [error, setError] = useState<'amount' | 'balance' | 'failed' | 'storage' | 'again' | 'offline' | null>(null);
   // Sent, and nobody knows how it ended: it is not offered again from here (giveTip.ts).
   const [unanswered, setUnanswered] = useState(() => browserTipKeeper.read(rideId) === 'sent');
   const [notYet, setNotYet] = useState(false);
@@ -80,7 +82,11 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       setSending(false);
     }
   });
-  const check = () => run(() => checkTip(rideId, browserTipKeeper), (outcome) => setNotYet(outcome.kind === 'unknown'));
+  const check = () => run(() => checkTip(rideId, browserTipKeeper), (outcome) => {
+    if (outcome.kind !== 'unknown') return;
+    setNotYet(outcome.read);
+    if (!outcome.read) setError('offline');
+  });
   // Back on the page after closing it: maybe the ride has it already.
   useEffect(() => {
     if (!unanswered) return;
@@ -89,6 +95,21 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the ride it opens with
   }, []);
+  // It can land later, or the connection can come back. With the tip given, the parent takes this away once
+  // it reads it: while this is here, its read failed.
+  const waits = unanswered || error === 'again';
+  useEffect(() => {
+    if (!given && !waits) return;
+    let alive = true;
+    const timer = setInterval(() => {
+      if (given) onTipSubmitted?.();
+      else void checkTip(rideId, browserTipKeeper).then((outcome) => {
+        if (alive && (outcome.kind === 'given' || (unanswered && outcome.kind !== 'unknown'))) settle(outcome);
+      });
+    }, RECHECK_MS);
+    return () => { alive = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settle and the parent's function are new on every render
+  }, [given, waits, unanswered]);
   const submit = (amount: number) => {
     if (amount <= 0 || amount > MAX_TIP_AMOUNT) {
       setError('amount');
@@ -115,6 +136,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
           <Button wide disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</Button>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
+        {error === 'offline' && <FormMessage tone="error">{t('common:errors.network')}</FormMessage>}
       </section>
     );
   }
@@ -172,11 +194,10 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
         </>
       )}
 
-      {error === 'again' && <FormMessage tone="error">{t('rider:ride.tip_again')}</FormMessage>}
       {error === 'storage' && <FormMessage tone="error">{t('ride.tip_no_storage')}</FormMessage>}
-      {error === 'balance' && (
+      {(error === 'balance' || error === 'again') && (
         <div className="tip-flow-check">
-          <FormMessage tone="error">{t('ride.tip_balance')}</FormMessage>
+          <FormMessage tone="error">{error === 'again' ? t('rider:ride.tip_again') : t('ride.tip_balance')}</FormMessage>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
       )}

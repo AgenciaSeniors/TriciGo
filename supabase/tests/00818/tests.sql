@@ -171,9 +171,9 @@ BEGIN
     PERFORM rehearsal.t('11 nobody without a session asks', false);
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  -- The rollback of this migration puts the old body back. Undone right after.
+  -- An add_tip that keeps every text of the rule and not the rule. Undone right after.
   BEGIN
-    SELECT replace(pg_get_functiondef('public.add_tip(uuid,uuid,integer)'::regprocedure), 'tip_already_sent', 'x') INTO v_old;
+    SELECT replace(pg_get_functiondef('public.add_tip(uuid,uuid,integer)'::regprocedure), 'IF FOUND THEN', 'IF false THEN') INTO v_old;
     EXECUTE v_old;
     v_says := public.one_tip_per_ride();
     RAISE EXCEPTION 'undo';

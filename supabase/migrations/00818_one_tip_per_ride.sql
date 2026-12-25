@@ -25,7 +25,8 @@
 --
 -- one_tip_per_ride() tells the app and the web that the rule is here. Without it they do not send again a
 -- tip whose answer was lost: it could be charged twice. With it they can, so a lost answer does not leave
--- the rider without a tip. It reads the live add_tip: putting the old body back is enough to turn it off.
+-- the rider without a tip. It says yes only to the add_tip of this file: the old body back, or a new one that
+-- nobody checked, turn it off. A migration that changes add_tip and keeps the rule writes the new md5 here too.
 --
 -- Order: before or after the apps and the web that come with it. Before is better: until then a rider whose
 -- answer was lost can only check.
@@ -150,14 +151,15 @@ CREATE OR REPLACE FUNCTION public.one_tip_per_ride()
 AS $function$
   SELECT EXISTS (
     SELECT 1 FROM pg_catalog.pg_proc
-     WHERE oid = pg_catalog.to_regprocedure('public.add_tip(uuid,uuid,integer)') AND prosrc LIKE '%tip_already_sent%');
+     WHERE oid = pg_catalog.to_regprocedure('public.add_tip(uuid,uuid,integer)')
+       AND pg_catalog.md5(pg_catalog.replace(prosrc, pg_catalog.chr(13), '')) = '5db05ffeb1da08c7c0e5237b3d0e241a');
 $function$;
 
 REVOKE ALL ON FUNCTION public.one_tip_per_ride() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.one_tip_per_ride() TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.one_tip_per_ride() IS
-  '00818: whether add_tip takes one tip per ride, so that sending one again charges nothing. The apps and the web ask it after a lost answer.';
+  '00818: whether add_tip takes one tip per ride, so that sending one again charges nothing. The apps and the web ask it after a lost answer. It knows add_tip by its md5: whoever changes one changes both.';
 
 DO $check$
 DECLARE
