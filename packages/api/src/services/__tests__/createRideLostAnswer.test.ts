@@ -812,3 +812,35 @@ describe('a scheduled delivery when the answer is lost (TG-90 v6 B3)', () => {
     expect(ride.id).toBe(deliveries()[0]!.id);
   });
 });
+
+describe('how many people travel (TG-478)', () => {
+  const { delivery_details: _details, ...trip } = DELIVERY;
+  const TRIP = { ...trip, ride_mode: 'passenger' as const };
+  const stored = async (params: Parameters<typeof rideService.createRide>[0]) => {
+    const ride = await rideService.createRide(params);
+    return server.rides.get(ride.id)!;
+  };
+
+  it('a passenger ride stores the number the rider picked, and 1 when nobody asked', async () => {
+    expect(await stored({ ...TRIP, passenger_count: 3 })).toMatchObject({ passenger_count: 3 });
+    expect(await stored(TRIP)).toMatchObject({ passenger_count: 1 });
+  });
+
+  it('a ride with stops stores it too', async () => {
+    const row = await stored({
+      ...TRIP, passenger_count: 2,
+      waypoints: [{ sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Parada' }],
+    });
+    expect(row).toMatchObject({ passenger_count: 2 });
+  });
+
+  it('a shared ride stores the seats the rider takes', async () => {
+    const shared = { ...TRIP, service_type: 'triciclo_basico' as const, share_ride: true };
+    expect(await stored({ ...shared, declared_passengers: 2 })).toMatchObject({ passenger_count: 2, shared_ride_seats_occupied: 2 });
+    expect(await stored({ ...shared, declared_passengers: 2, passenger_count: 4 })).toMatchObject({ passenger_count: 2 });
+  });
+
+  it('a delivery has no passengers: the column keeps its default', async () => {
+    expect(await stored({ ...DELIVERY, passenger_count: 3 })).not.toHaveProperty('passenger_count');
+  });
+});

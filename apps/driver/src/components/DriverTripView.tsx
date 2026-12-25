@@ -103,6 +103,7 @@ import { RouteInfoCard } from './trip/RouteInfoCard';
 import { RiderPreferencesChips } from './trip/RiderPreferencesChips';
 import { DeliveryDetailsCard } from './trip/DeliveryDetailsCard';
 import { RiderInfoCard } from './trip/RiderInfoCard';
+import { ridePassengers } from '@/utils/ridePassengers';
 import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
 import { TripOffShift } from './trip/TripOffShift';
@@ -430,6 +431,7 @@ export function DriverTripView() {
 
   // ── Cargo / delivery state ──
   const isDeliveryRide = activeTrip?.ride_mode === 'cargo';
+  const passengers = activeTrip ? ridePassengers(activeTrip) : null;
   // TG-172: the read of the saved proof is pending, failed or ready, and belongs
   // to one ride. Until it is ready for the ride on screen, a missing photo or
   // code is unknown, not absent: asking for it again re-uploaded a photo or spent
@@ -1493,6 +1495,16 @@ export function DriverTripView() {
           onCall={handleCallPassenger}
         />
       ) : null}
+
+      {/* TG-478: how many people to pick up, when it is more than one. */}
+      {passengers !== null && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12, paddingHorizontal: 4 }}>
+          <Ionicons name="people" size={16} color={midnightEmber.map.text.primary} />
+          <Text variant="bodySmall" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+            {t('home.passenger_count', { count: passengers })}
+          </Text>
+        </View>
+      )}
 
       {/* «Ya terminé el viaje»: at the destination on an earlier step, or during the ride with
           a stop pending, or once the finish came back with an answer to see; while the passenger

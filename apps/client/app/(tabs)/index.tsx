@@ -107,7 +107,7 @@ import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, noRoomReason, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
 import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
@@ -4502,6 +4502,7 @@ function SelectingView({ openPicker }: {
     tooClose,
     tooFar: tooFar !== null,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
+    noRoom: defaultSelection === 'no_room',
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
     isDelivery,
@@ -4546,6 +4547,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
+      : ctaState.kind === 'no_room'
+      ? t('ride.no_room_cta', { defaultValue: 'No caben todos' })
       : ctaState.kind === 'choose_vehicle'
       ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
       : ctaState.kind === 'calculating'
@@ -4558,7 +4561,15 @@ function SelectingView({ openPicker }: {
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
-  const fareProblem = ctaState.kind === 'too_far'
+  // TG-478: or why this vehicle cannot be requested for so many people.
+  const noRoom = ctaState.kind === 'no_room' ? noRoomReason(draft.serviceType, draft.passengerCount || 1) : null;
+  const fareProblem = noRoom
+    ? noRoom === 'any'
+      ? t('ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' })
+      : noRoom === 'triciclo'
+      ? t('ride.no_room_triciclo', { defaultValue: 'En triciclo caben 3 personas. Elige otro vehículo.' })
+      : t('ride.no_room_moto', { defaultValue: 'En moto cabe 1 persona. Elige otro vehículo.' })
+    : ctaState.kind === 'too_far'
     ? t(tooFar === 'stops' ? 'common:errors.ride_too_far_stops' : 'common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
     : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))

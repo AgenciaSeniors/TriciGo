@@ -50,6 +50,12 @@ describe('bookingCtaState', () => {
     deliveryComplete: false,
   };
 
+  it('without room for everyone the button is off, priced or not (TG-478)', () => {
+    expect(bookingCtaState({ ...base, noRoom: true })).toEqual({ kind: 'no_room', disabled: true });
+    expect(bookingCtaState({ ...base, noRoom: true, hasEstimate: false, estimating: true })).toEqual({ kind: 'no_room', disabled: true });
+    expect(bookingCtaState({ ...base, noRoom: true, tooFar: true })).toEqual({ kind: 'too_far', disabled: true });
+  });
+
   it('lets a priced ride be requested', () => {
     expect(bookingCtaState(base)).toEqual({ kind: 'request', disabled: false });
   });

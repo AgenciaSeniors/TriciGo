@@ -64,6 +64,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
+import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
@@ -441,6 +442,7 @@ function IncomingRideCardInner({
 
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
+  const passengers = ridePassengers(ride);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -712,6 +714,13 @@ function IncomingRideCardInner({
             <Chip
               icon="cube-outline"
               label={t('home.cargo_chip', { defaultValue: 'Cargo' })}
+              variant="accent"
+            />
+          )}
+          {passengers !== null && (
+            <Chip
+              icon="person-outline"
+              label={t('home.passenger_count', { count: passengers })}
               variant="accent"
             />
           )}

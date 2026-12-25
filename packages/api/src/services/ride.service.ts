@@ -287,6 +287,8 @@ export interface CreateRideParams {
   share_ride?: boolean;
   /** Seats the rider occupies (incl. themselves); drives the free-seat discount. */
   declared_passengers?: number;
+  /** How many people travel, the rider included. Stored on passenger rides only (TG-478). */
+  passenger_count?: number;
   delivery_details?: {
     package_description: string;
     recipient_name: string;
@@ -1473,6 +1475,11 @@ export const rideService = {
         // trigger (00347) — never trusted from the client.
         shared_ride: validParams.share_ride ?? false,
         shared_ride_seats_occupied: validParams.share_ride ? (validParams.declared_passengers ?? 1) : null,
+        // TG-478: how many people the driver picks up. It was never sent, so every ride
+        // said 1. A shared ride asks for the same number as the seats the rider takes.
+        ...(validParams.ride_mode !== 'cargo' && {
+          passenger_count: (validParams.share_ride ? validParams.declared_passengers : validParams.passenger_count) ?? 1,
+        }),
         pickup_notes: trimNotes(validParams.pickup_notes),
         dropoff_notes: trimNotes(validParams.dropoff_notes),
         status: 'searching' as RideStatus,

@@ -469,6 +469,14 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
     expect(stepActionBackground('secondary')).toBe('');
   });
 
+  it('says how many people to pick up when it is more than one (TG-478)', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted', { passenger_count: 3 }) });
+    await renderScreen(DriverTripView);
+    expect(screenText()).toContain('3 pasajeros');
+    await setRide('accepted', { passenger_count: 1 });
+    expect(screenText()).not.toContain('pasajeros');
+  });
+
   it('without a driver position, arrival is available but never highlighted as nearby', async () => {
     useDriverRideStore.setState({ activeTrip: ride('in_progress') });
     await renderScreen(DriverTripView);

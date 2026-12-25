@@ -303,6 +303,74 @@ describe('the vehicle selected before a tap', () => {
   }, 30000);
 });
 
+describe('how many people travel (TG-478)', () => {
+  const people = (n: number) => act(async () => { useRideStore.getState().setPassengerCount(n); });
+  const rideBody = () => requests('/rest/v1/rides').find((r) => r.method === 'POST')!.body as Record<string, unknown>;
+
+  it('the number the rider picks goes to the server', async () => {
+    useRideStore.getState().setPassengerCount(3);
+    await chooseHotelNacional();
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP')));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    expect(rideBody()).toMatchObject({ passenger_count: 3, shared_ride: false, shared_ride_seats_occupied: null });
+  }, 30000);
+
+  it('sharing the trip, it is the number of seats the rider takes', async () => {
+    useRideStore.getState().setPassengerCount(2);
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await press(shareSwitch());
+    await press(await waitFor(() => getButton(/^Solicitar viaje Triciclo/)));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    expect(rideBody()).toMatchObject({ passenger_count: 2, shared_ride: true, shared_ride_seats_occupied: 2 });
+  }, 30000);
+
+  it('a Moto the rider tapped does not take three: the button is off and says why, until another vehicle or fewer people', async () => {
+    await chooseHotelNacional();
+    await press(card('Moto'));
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    await people(3);
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(document.querySelector('[data-testid="fare-problem"]')?.textContent).toBe('En moto cabe 1 persona. Elige otro vehículo.');
+    const off = getButton('No caben todos');
+    expect(isDisabled(off)).toBe(true);
+    await press(off);
+    await sleep(50);
+    expect(requests('/rest/v1/rides').filter((r) => r.method === 'POST')).toHaveLength(0);
+
+    await people(1);
+    getButton('Solicitar viaje Moto · 580 CUP');
+    expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull();
+    await people(3);
+    await press(card('Auto'));
+    await waitFor(() => getButton('Solicitar viaje Auto · 1,450 CUP'));
+    expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull();
+  }, 30000);
+
+  it.each([
+    { lng: 'es', triciclo: 'En triciclo caben 3 personas. Elige otro vehículo.', any: 'Ningún vehículo lleva a más de 4 personas. Baja el número de pasajeros.' },
+    { lng: 'en', triciclo: 'A tricycle takes 3 people. Choose another vehicle.', any: 'No vehicle takes more than 4 people. Lower the number of passengers.' },
+    { lng: 'pt', triciclo: 'No triciclo cabem 3 pessoas. Escolha outro veículo.', any: 'Nenhum veículo leva mais de 4 pessoas. Diminua o número de passageiros.' },
+  ])('a Triciclo for four, and five people with any vehicle ($lng)', async ({ lng, triciclo, any }) => {
+    await chooseHotelNacional();
+    await press(card('Triciclo'));
+    await act(async () => { await i18n.changeLanguage(lng); });
+    await people(4);
+    const problem = () => document.querySelector('[data-testid="fare-problem"]')?.textContent;
+    expect(problem()).toBe(triciclo);
+    await people(5);
+    expect(problem()).toBe(any);
+  }, 30000);
+
+  it('five people and nothing tapped: no vehicle helps, so it does not offer "Reintentar"', async () => {
+    useRideStore.getState().setPassengerCount(5);
+    await chooseHotelNacional();
+    await waitFor(() => expect(isDisabled(getButton('No caben todos'))).toBe(true));
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect(screenText()).toContain('Ningún vehículo lleva a más de 4 personas.');
+  }, 30000);
+});
+
 describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () => {
   const label = (key: string) => tr('guest_ride.' + key, { ns: 'rider' });
   const motoRequest = 'Solicitar viaje Moto · 580 CUP';

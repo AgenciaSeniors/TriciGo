@@ -13,11 +13,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, MAX_SEATS, noRoomReason, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
 import { maxSharedOccupied, shareRideDiscount } from '@tricigo/utils';
 import { bookingMapPadding, deliverySheetMaxHeight, keyboardSheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
+import riderEs from '../../../../../packages/i18n/src/locales/es/rider.json';
+import riderEn from '../../../../../packages/i18n/src/locales/en/rider.json';
+import riderPt from '../../../../../packages/i18n/src/locales/pt/rider.json';
 
 describe('pickDefaultService', () => {
   const prices = { moto_standard: 1787, triciclo_basico: 3242, auto_standard: 2900, auto_confort: 3770, moto_deportiva: 1587, mensajeria: 1000 };
@@ -99,7 +102,37 @@ describe('defaultSelectionState: what the default lets the booking request', () 
   const base = { chosen: false, decided: true, selected: 'moto_standard', passengers: 1 } as const;
 
   it("the rider's own choice is requestable, whatever the default would say", () => {
-    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait', passengers: 2 })).toBe('ready');
+    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait' })).toBe('ready');
+    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait', selected: 'auto_standard', passengers: 4 })).toBe('ready');
+  });
+
+  it('a vehicle the rider chose without room for everyone is not requestable (TG-478)', () => {
+    const chosen = { ...base, chosen: true, decision: 'moto_standard' } as const;
+    expect(defaultSelectionState({ ...chosen, passengers: 2 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'moto_deportiva', passengers: 2 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'moto_deportiva' })).toBe('ready');
+    expect(defaultSelectionState({ ...chosen, selected: 'triciclo_basico', passengers: 4 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'mensajeria', passengers: 6 })).toBe('ready');
+  });
+
+  it('more people than any vehicle takes: no price to wait for, chosen or not (TG-478)', () => {
+    expect(defaultSelectionState({ ...base, decided: false, decision: 'wait', passengers: 5 })).toBe('no_room');
+    expect(defaultSelectionState({ ...base, chosen: true, decision: null, selected: 'auto_confort', passengers: 5 })).toBe('no_room');
+  });
+
+  it('says whose seats fall short, and the texts carry the seats of SERVICE_SEATS (TG-478)', () => {
+    expect(noRoomReason('moto_standard', 1)).toBeNull();
+    expect(noRoomReason('moto_standard', 3)).toBe('moto');
+    expect(noRoomReason('moto_deportiva', 2)).toBe('moto');
+    expect(noRoomReason('triciclo_basico', 4)).toBe('triciclo');
+    expect(noRoomReason('auto_standard', 5)).toBe('any');
+    // A car holds the maximum: it never falls short on its own.
+    expect([SERVICE_SEATS.auto_standard, SERVICE_SEATS.auto_confort]).toEqual([MAX_SEATS, MAX_SEATS]);
+    for (const rider of [riderEs, riderEn, riderPt]) {
+      expect(rider.ride.no_room_moto).toContain(` ${SERVICE_SEATS.moto_standard} `);
+      expect(rider.ride.no_room_triciclo).toContain(` ${SERVICE_SEATS.triciclo_basico} `);
+      expect(rider.ride.no_room_any).toContain(` ${MAX_SEATS} `);
+    }
   });
 
   it('decided for this trip and these people, and it fits: requestable, even while prices refresh', () => {
