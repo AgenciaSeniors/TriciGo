@@ -13,9 +13,11 @@
 // ============================================================
 
 import { act, createElement, useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessibilityInfo, Animated } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { advance, getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { POI_LAYER_ID } from '@tricigo/utils';
 import {
   annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, shownCamera, styleOf, touchMap,
@@ -27,6 +29,7 @@ vi.mock('@/lib/mapbox', async (original) =>
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { PlacesLayer } from '@/components/PlacesLayer';
 import { RideMapView } from '@/components/RideMapView';
+import { SearchingDriverMarkers } from '@/components/SearchingDriverMarkers';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
@@ -394,5 +397,53 @@ describe('the pins the finger moves', () => {
     await finishStyle();
     expect(markerView('dropoff')).toBeNull();
     expect(annotations('dropoff-draggable')).toHaveLength(1);
+  });
+});
+
+describe('the map with reduce motion (TG-457)', () => {
+  const drivers = [
+    { driverId: 'a', location: CAPITOLIO, name: 'Ana', rating: 5, avatarUrl: null },
+    { driverId: 'b', location: COPPELIA, name: 'Luis', rating: 4.8, avatarUrl: null },
+  ];
+  async function phone(reduceMotion: boolean) {
+    resetMotionForTests();
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduceMotion);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    return (['timing', 'spring', 'loop'] as const).map((name) => vi.spyOn(Animated, name));
+  }
+  async function newDestinationAndAccepted() {
+    vi.useFakeTimers();
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, onDropoffDragEnd: vi.fn() });
+    await act(async () => { mapStandIn.finish?.(); });
+    await setProps({ dropoffLocation: COPPELIA });
+    const React = await import('react');
+    let accept: (id: string) => void = () => undefined;
+    await renderScreen(() => {
+      const [accepted, set] = React.useState<string | null>(null);
+      accept = set;
+      return createElement(SearchingDriverMarkers, { drivers, acceptedDriverId: accepted } as never);
+    });
+    await advance(500);
+    await act(async () => { accept('a'); });
+    await advance(500);
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetMotionForTests();
+  });
+
+  it('puts the destination and the accepted driver without moving them', async () => {
+    const moves = await phone(true);
+    await newDestinationAndAccepted();
+    for (const move of moves) expect(move).not.toHaveBeenCalled();
+  });
+
+  it('on any other phone both move', async () => {
+    const [, spring] = await phone(false);
+    await newDestinationAndAccepted();
+    expect(spring).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, tension: 80, friction: 6 }));
+    expect(spring).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1.2 }));
   });
 });

@@ -1,6 +1,7 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -288,7 +289,7 @@ export function RideActiveView() {
   // I2: Trigger green banner animation on arrived_at_pickup
   useEffect(() => {
     if (activeRide?.status === 'arrived_at_pickup') {
-      Animated.spring(bannerScaleAnim, {
+      Motion.spring(bannerScaleAnim, {
         toValue: 1,
         tension: 80,
         friction: 8,
@@ -682,7 +683,7 @@ export function RideActiveView() {
   useEffect(() => {
     if (rideWithDriver?.driver_name) {
       slideUpAnim.setValue(100);
-      Animated.spring(slideUpAnim, {
+      Motion.spring(slideUpAnim, {
         toValue: 0,
         useNativeDriver: true,
         tension: 50,

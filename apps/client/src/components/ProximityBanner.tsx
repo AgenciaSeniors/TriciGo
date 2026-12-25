@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, Animated, StyleSheet, Image, View } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { colors } from '@tricigo/theme';
 import { MAP_THEME } from '@tricigo/utils';
 import { getDestinationApproachingMessage, getDriverApproachingBannerMessage } from '@/hooks/useProximityAlert';
@@ -50,7 +50,6 @@ export const PROXIMITY_BANNER_HEIGHT = 98;
  */
 export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDelivery = false, serviceType = null, onHeight }: ProximityBannerProps) {
   const { t } = useTranslation('rider');
-  const reducedMotion = useReducedMotion();
   const { disc: paper, dot: ink, rim } = MAP_THEME[useThemeStore((s) => s.resolvedScheme) === 'dark' ? 'dark' : 'light'].pickup;
   const slideAnim = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -58,27 +57,26 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
-    // Slide up + fade in; with "reduce motion", only the fade.
-    if (reducedMotion) slideAnim.setValue(0);
+    // Slide up + fade in
     Animated.parallel([
-      ...(reducedMotion ? [] : [Animated.spring(slideAnim, {
+      Motion.spring(slideAnim, {
         toValue: 0,
         tension: 65,
         friction: 8,
         useNativeDriver: true,
-      })]),
-      Animated.timing(opacityAnim, {
+      }),
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 250,
         useNativeDriver: true,
       }),
     ]).start();
-  }, [slideAnim, opacityAnim, reducedMotion]);
+  }, [slideAnim, opacityAnim]);
 
   const handleDismiss = () => {
-    Animated.timing(opacityAnim, {
+    Motion.timing(opacityAnim, {
       toValue: 0,
-      duration: reducedMotion ? 0 : 200,
+      duration: 200,
       useNativeDriver: true,
     }).start(() => onDismissRef.current());
   };

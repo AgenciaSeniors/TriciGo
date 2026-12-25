@@ -1,4 +1,4 @@
-import React, { forwardRef, useId } from 'react';
+import React, { forwardRef, useEffect, useId, useImperativeHandle, useRef } from 'react';
 import {
   View,
   TextInput,
@@ -8,6 +8,7 @@ import {
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { hasOwnCountryCode } from '@tricigo/utils';
+import { useOpeningCovers } from './motion/openingCover';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -28,7 +29,7 @@ export interface InputProps extends TextInputProps {
 }
 
 export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
-  ({ label, accessibleName, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, ...props }, ref) => {
+  ({ label, accessibleName, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, autoFocus, ...props }, ref) => {
     const { colorScheme } = useColorScheme();
     // `variant` is an explicit override; without it, follow the active theme.
     const isDark = variant ? variant === 'dark' : colorScheme === 'dark';
@@ -63,6 +64,22 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     const labelId = useId();
     const spokenName = label ?? accessibleName;
 
+    // A field that takes the focus as it mounts opens the keyboard, and the
+    // keyboard is drawn over the opening of the app (TG-457). Under it the field
+    // waits, and takes the focus when the opening leaves. `autoFocus` alone
+    // cannot do that: Android only reads it when the field is attached.
+    const inputRef = useRef<TextInput>(null);
+    useImperativeHandle(ref, () => inputRef.current as TextInput, []);
+    const openingCovers = useOpeningCovers();
+    const waitsForOpening = useRef(!!autoFocus && openingCovers);
+    useEffect(() => {
+      if (openingCovers || !waitsForOpening.current) return;
+      waitsForOpening.current = false;
+      // The app takes touches while the opening fades: the person's own field wins.
+      // (react-native-web does not have this function.)
+      if (!TextInput.State.currentlyFocusedInput?.()) inputRef.current?.focus();
+    }, [openingCovers]);
+
     return (
       <View className={`mb-4 ${className ?? ''}`}>
         {label ? (
@@ -95,7 +112,8 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             </Text>
           ) : null}
           <TextInput
-            ref={ref}
+            ref={inputRef}
+            autoFocus={autoFocus && !waitsForOpening.current}
             className={`flex-1 text-base ${textColor}`}
             placeholderTextColor={placeholderColor}
             accessibilityLabel={spokenName ?? props.placeholder}

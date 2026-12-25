@@ -15,6 +15,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, ScrollView, StyleSheet } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
@@ -65,24 +66,18 @@ function PulsingRadarDot({ color }: { color: string }) {
     useRef(new Animated.Value(0)).current,
     useRef(new Animated.Value(0)).current,
   ];
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    rings.forEach((ring, i) => {
-      const delay = i * 600;
-      const animate = () => {
-        ring.setValue(0);
-        Animated.timing(ring, {
-          toValue: 1,
-          duration: 2000,
-          delay,
-          useNativeDriver: true,
-        }).start(({ finished }) => { if (finished) animate(); });
-      };
-      animate();
-    });
-    return () => rings.forEach((r) => r.stopAnimation());
+    if (still) return;
+    // A sequence, so each round waits its delay again.
+    const loops = rings.map((ring, i) => Motion.loop(Animated.sequence([
+      Motion.timing(ring, { toValue: 1, duration: 2000, delay: i * 600, useNativeDriver: true }),
+    ])));
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop, i) => { loop.stop(); rings[i]!.setValue(0); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [still]);
 
   return (
     <View style={{ width: 28, height: 28, alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
@@ -115,8 +110,8 @@ function DriverChip({ driver, index, isDark }: { driver: SearchingDriverPresence
   const fadeAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(slideAnim, { toValue: 0, duration: 220, delay: index * 70, useNativeDriver: true }),
-      Animated.timing(fadeAnim, { toValue: 1, duration: 220, delay: index * 70, useNativeDriver: true }),
+      Motion.timing(slideAnim, { toValue: 0, duration: 220, delay: index * 70, useNativeDriver: true }),
+      Motion.timing(fadeAnim, { toValue: 1, duration: 220, delay: index * 70, useNativeDriver: true }),
     ]).start();
   }, [slideAnim, fadeAnim, index]);
 
@@ -151,7 +146,7 @@ function DriverHeroRow({ driver, isDark, serviceTypeLabel }: { driver: Searching
   const { t } = useTranslation('rider');
   const fadeAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(fadeAnim, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+    Motion.timing(fadeAnim, { toValue: 1, duration: 260, useNativeDriver: true }).start();
   }, [fadeAnim]);
 
   const text = isDark ? darkColors.text.primary : colors.neutral[900];
@@ -301,7 +296,7 @@ export function DriverInfoMiniCard({
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
 
   useEffect(() => {
-    Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+    Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
   }, [fadeAnim]);
 
   if (!isSearching) return null;

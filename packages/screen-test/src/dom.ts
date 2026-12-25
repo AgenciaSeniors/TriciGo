@@ -197,6 +197,25 @@ export async function press(el: HTMLElement): Promise<void> {
   await flush();
 }
 
+/**
+ * A finger that goes down, stays and lifts: onPressIn, onPressOut and onPress.
+ * press() only clicks, which react-native-web turns into onPress alone. Needs
+ * real timers: a Pressable waits 50 ms before it says it is pressed.
+ */
+export async function holdAndRelease(el: HTMLElement, ms = 80): Promise<void> {
+  const mouse = (type: string, buttons: number) =>
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons }));
+  await inAct(async () => {
+    mouse('mousedown', 1);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+  await inAct(() => {
+    mouse('mouseup', 0);
+    el.click();
+  });
+  await flush();
+}
+
 /** Text fields: <input> and <textarea>, by placeholder or accessible name. */
 export function getField(name: string | RegExp): HTMLInputElement | HTMLTextAreaElement {
   const fields = Array.from(document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));

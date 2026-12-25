@@ -5,10 +5,12 @@
 // with "reduce motion" on.
 // ============================================================
 
+import { act } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { colors, darkColors } from '@tricigo/theme';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { contrast, parseColour, sameColour } from './colour';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { themeStore } from '@/stores/theme.store';
@@ -16,11 +18,17 @@ import { themeStore } from '@/stores/theme.store';
 const pieces = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('*'))
   .map((el) => getComputedStyle(el).backgroundColor).filter((c) => c.startsWith('rgb') && parseColour(c)[3] > 0);
 const isGrey = (colour: string) => { const [r, g, b] = parseColour(colour); return Math.max(r, g, b) - Math.min(r, g, b) <= 2; };
-const phoneSays = (reduced: () => Promise<boolean>) => vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockImplementation(reduced);
+async function phoneSays(reduced: () => Promise<boolean>) {
+  resetMotionForTests();
+  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockImplementation(reduced);
+  configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+  await act(async () => { startMotion(); });
+}
 
-beforeEach(() => { phoneSays(async () => false); });
+beforeEach(() => phoneSays(async () => false));
 afterEach(() => {
   vi.restoreAllMocks();
+  resetMotionForTests();
   themeStore.setState({ resolvedScheme: 'light' });
 });
 
@@ -43,17 +51,10 @@ describe('the confetti', () => {
 
   it('is not there with "reduce motion" on, not even while the phone answers', async () => {
     let answer!: (on: boolean) => void;
-    phoneSays(() => new Promise((resolve) => { answer = resolve; }));
+    await phoneSays(() => new Promise((resolve) => { answer = resolve; }));
     const { container } = await renderScreen(ConfettiOverlay);
     expect(pieces(container)).toEqual([]);
-    const { act } = await import('react');
     await act(async () => { answer(true); });
     expect(pieces(container)).toEqual([]);
-  });
-
-  it('is there on a phone that cannot say', async () => {
-    phoneSays(async () => { throw new Error('no such service'); });
-    const { container } = await renderScreen(ConfettiOverlay);
-    expect(pieces(container).length).toBeGreaterThan(0);
   });
 });

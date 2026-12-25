@@ -18,13 +18,13 @@ import { useTranslation } from '@tricigo/i18n';
 import { mapLabelLocale, mapLogger, mapStyleFor, usablePosition, type MapThemeName } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { useDrawableMapTheme } from '@/hooks/useDynamicOfflineMap';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { usePhoneScheme } from '@/stores/theme.store';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
 import { FLOATING_HEADER_H, tripMapPadding, tripSheetHeight, tripSheetTopInset } from '@/utils/tripSheet';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
-import { useReduceMotion } from '@/lib/useReduceMotion';
 import { MapRoundButton } from './MapRoundButton';
 import { MAP_MARKER_IMAGES } from './mapMarkerImages';
 import { DriverCamera, useCameraStop, type DriverCameraProps, type DriverCameraRef, type SeenView } from './map/DriverCamera';
@@ -219,7 +219,7 @@ function RideMapViewInner(
   const insets = useSafeAreaInsets();
   const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(usePhoneScheme());
   useEffect(() => onTheme?.(theme), [onTheme, theme]);
-  const still = useReduceMotion();
+  const still = useMotionLevel() === 'basic';
 
   // ── What is covered ──
   const activeTripId = useDriverRideStore((s) => s.activeTrip?.id);

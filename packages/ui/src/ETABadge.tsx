@@ -3,6 +3,7 @@ import { View, Animated, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { Text } from './Text';
+import { Motion, useMotionLevel } from './motion';
 
 export interface ETABadgeProps {
   /** ETA label text (e.g. "Llega en ~5 min") */
@@ -34,17 +35,18 @@ export function ETABadge({
   // A gentle opacity pulse on the badge says "we're still working on it"
   // without shouting. Same clarity gain as the skeleton loaders elsewhere.
   const calcOpacity = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    if (urgent) {
-      const animation = Animated.loop(
+    if (urgent && !still) {
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1.05,
             duration: 800,
             useNativeDriver: true,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             useNativeDriver: true,
@@ -56,14 +58,14 @@ export function ETABadge({
     } else {
       pulseAnim.setValue(1);
     }
-  }, [urgent, pulseAnim]);
+  }, [urgent, still, pulseAnim]);
 
   useEffect(() => {
-    if (isCalculating) {
-      const anim = Animated.loop(
+    if (isCalculating && !still) {
+      const anim = Motion.loop(
         Animated.sequence([
-          Animated.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
-          Animated.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
         ]),
       );
       anim.start();
@@ -71,7 +73,7 @@ export function ETABadge({
     } else {
       calcOpacity.setValue(1);
     }
-  }, [isCalculating, calcOpacity]);
+  }, [isCalculating, still, calcOpacity]);
 
   // `'auto'` follows the OS theme so a badge dropped on a dark-mode
   // surface (e.g. RideActiveView's status panel) never lands as a

@@ -12,7 +12,7 @@ import { ActivityIndicator, Animated, View } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Button } from '@tricigo/ui/Button';
 import { Text } from '@tricigo/ui/Text';
-import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { Motion } from '@tricigo/ui/motion';
 import {
   camelPaint, mapBasePaint, mapStyleFor, MAP_STYLE_FIRST_LABEL_LAYER_ID, MAP_THEME, type MapThemeName, type MapThemeTokens,
 } from '@tricigo/utils';
@@ -137,7 +137,6 @@ const SPINNER_AFTER_MS = 1_200;
  */
 export function MapVeil({ map }: { map: MapStyle }) {
   const { t } = useTranslation('rider');
-  const reducedMotion = useReducedMotion();
   const opacity = useRef(new Animated.Value(1)).current;
   const [gone, setGone] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -149,11 +148,12 @@ export function MapVeil({ map }: { map: MapStyle }) {
       return () => clearTimeout(timer);
     }
     // One beat for Mapbox to paint the base, then the map appears as one thing.
-    const fade = Animated.timing(opacity, { toValue: 0, delay: 120, duration: reducedMotion ? 0 : 240, useNativeDriver: true });
-    fade.start(({ finished }) => { if (finished) setGone(true); });
-    return () => fade.stop();
-    // The setting arrives a moment after mounting; the fade that already started is short.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const fade = Motion.timing(opacity, { toValue: 0, duration: 240, useNativeDriver: true });
+    const beat = setTimeout(() => fade.start(({ finished }) => { if (finished) setGone(true); }), 120);
+    return () => {
+      clearTimeout(beat);
+      fade.stop();
+    };
   }, [ready, opacity]);
 
   if (gone) return null;
