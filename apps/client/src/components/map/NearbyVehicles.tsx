@@ -8,6 +8,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
+import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import {
   estimateVehicleEtaMinutes, formatVehicleDistance, formatVehicleEtaMinutes, haversineDistance, triggerSelection,
   type GeoPoint, type MapThemeTokens,
@@ -59,7 +60,7 @@ export function NearbyVehicles({ vehicles, from, tokens }: {
     heading: v.heading ?? 0,
     vehicleType: v.vehicle_type || 'auto',
   })), [vehicles]);
-  const drawn = useAnimatedVehicles(targets);
+  const drawn = useAnimatedVehicles(targets, useReducedMotion(true));
 
   const shape = useMemo(() => ({
     type: 'FeatureCollection' as const,

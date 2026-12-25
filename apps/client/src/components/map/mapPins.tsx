@@ -12,7 +12,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AppState, Image, View } from 'react-native';
 import { MAP_PICKUP_SIZE, type GeoPoint, type MapThemeName, type MapThemeTokens } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
-import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { DROP_SIZE } from '@/lib/dropShape';
 import { getMapboxGL } from '@/lib/mapbox';
 import type { ScreenPoint } from '@/lib/mapGeometry';
@@ -78,10 +78,10 @@ interface Aside {
   translate: [number, number];
 }
 
-function useAside(offset: ScreenPoint | undefined, reducedMotion: boolean): Aside {
+function useAside(offset: ScreenPoint | undefined, still: boolean): Aside {
   const x = offset?.x ?? 0;
   const y = offset?.y ?? 0;
-  return useMemo(() => ({ transition: { duration: reducedMotion ? 0 : 700, delay: 0 }, translate: [x, y] }), [x, y, reducedMotion]);
+  return useMemo(() => ({ transition: { duration: still ? 0 : 700, delay: 0 }, translate: [x, y] }), [x, y, still]);
 }
 
 interface PinLayersProps {
@@ -96,8 +96,7 @@ interface PinLayersProps {
 }
 
 export const PinLayers = React.memo(function PinLayers({ tokens, pickup, stops, dropoff, offsets, searching = false }: PinLayersProps) {
-  const reducedMotion = useReducedMotion();
-  const shared = { tokens, reducedMotion };
+  const shared = { tokens, still: useMotionLevel() === 'basic' };
   return (
     <>
       {pickup && <PickupLayers {...shared} at={pickup} offset={offsets.pickup} searching={searching} />}
@@ -109,19 +108,19 @@ export const PinLayers = React.memo(function PinLayers({ tokens, pickup, stops, 
 
 interface PinProps {
   tokens: MapThemeTokens;
-  reducedMotion: boolean;
+  still: boolean;
   offset?: ScreenPoint;
 }
 
-function PickupLayers({ tokens, reducedMotion, at, offset, searching }: PinProps & { at: GeoPoint; searching: boolean }) {
+function PickupLayers({ tokens, still, at, offset, searching }: PinProps & { at: GeoPoint; searching: boolean }) {
   const MapboxGL = getMapboxGL();
   const { disc, dot, rim } = tokens.pickup;
   const shape = useMemo(() => pointShape(at), [at]);
-  const { transition, translate } = useAside(offset, reducedMotion);
+  const { transition, translate } = useAside(offset, still);
   const aside = { circleTranslateTransition: transition, circleTranslate: translate };
   return (
     <MapboxGL.ShapeSource id="pickup" shape={shape}>
-      {searching && !reducedMotion && <PickupRipple color={disc} />}
+      {searching && !still && <PickupRipple color={disc} />}
       <Room id="pickup" size={MAP_PICKUP_SIZE.disc} />
       <MapboxGL.CircleLayer
         id="pickup-disc"
@@ -194,11 +193,11 @@ function PickupRipple({ color }: { color: string }) {
   );
 }
 
-function StopLayers({ tokens, reducedMotion, stop, offset }: PinProps & { stop: MapStop }) {
+function StopLayers({ tokens, still, stop, offset }: PinProps & { stop: MapStop }) {
   const MapboxGL = getMapboxGL();
   const id = `stop-${stop.number}`;
   const shape = useMemo(() => pointShape(stop.point), [stop.point]);
-  const { transition, translate } = useAside(offset, reducedMotion);
+  const { transition, translate } = useAside(offset, still);
   return (
     <MapboxGL.ShapeSource id={id} shape={shape}>
       <Room id={id} size={2 * (STOP.radius + STOP.rim)} />
@@ -234,10 +233,10 @@ function StopLayers({ tokens, reducedMotion, stop, offset }: PinProps & { stop: 
   );
 }
 
-function DropoffLayer({ reducedMotion, at, offset }: PinProps & { at: GeoPoint }) {
+function DropoffLayer({ still, at, offset }: PinProps & { at: GeoPoint }) {
   const MapboxGL = getMapboxGL();
   const shape = useMemo(() => pointShape(at), [at]);
-  const { transition, translate } = useAside(offset, reducedMotion);
+  const { transition, translate } = useAside(offset, still);
   return (
     <MapboxGL.ShapeSource id="dropoff" shape={shape}>
       <MapboxGL.SymbolLayer

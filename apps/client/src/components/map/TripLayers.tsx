@@ -12,6 +12,7 @@ import { AppState, PixelRatio, View } from 'react-native';
 import { MAP_ROUTE, type MapThemeTokens } from '@tricigo/utils';
 import { Text } from '@tricigo/ui/Text';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { useVehicleGlide } from '@/hooks/useVehicleGlide';
 import type { LabelSide } from '@/lib/markerSpacing';
 import type { RoutePath, VehicleShown, VehicleTrack } from '@/lib/vehicleTrack';
@@ -58,8 +59,9 @@ function behindShare(path: RoutePath | null, shown: VehicleShown | null, track: 
 export function TripLayers({
   tokens, track, marker, opacity, trip, approach, travelling, metresPerPoint, label, onPressVehicle,
 }: TripLayersProps) {
-  const reducedMotion = useReducedMotion();
-  const shown = useVehicleGlide(track, reducedMotion);
+  // Where the driver is informs, so it glides on every phone that did not ask for less; the halo decorates.
+  const shown = useVehicleGlide(track, useReducedMotion());
+  const still = useMotionLevel() === 'basic';
   // Halved or doubled with the zoom, never by a hair: every new value sends the three strokes to the phone again.
   const stepM = Math.max(1, 2 ** Math.floor(Math.log2(TRIM_STEP_PT * metresPerPoint)));
 
@@ -78,7 +80,7 @@ export function TripLayers({
       )}
       {shown && (
         <VehicleLayers
-          tokens={tokens} shown={shown} marker={marker} opacity={opacity} label={label} pulse={!reducedMotion} onPress={onPressVehicle}
+          tokens={tokens} shown={shown} marker={marker} opacity={opacity} label={label} pulse={!still} onPress={onPressVehicle}
         />
       )}
     </>

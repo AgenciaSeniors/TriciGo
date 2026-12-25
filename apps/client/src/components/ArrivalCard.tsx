@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
@@ -46,13 +47,13 @@ export function ArrivalCard({
   useEffect(() => {
     // Slide up + fade in
     Animated.parallel([
-      Animated.spring(slideAnim, {
+      Motion.spring(slideAnim, {
         toValue: 0,
         tension: 60,
         friction: 7,
         useNativeDriver: true,
       }),
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 300,
         useNativeDriver: true,
@@ -61,7 +62,7 @@ export function ArrivalCard({
 
     // Checkmark bounce (delayed)
     const checkTimer = setTimeout(() => {
-      Animated.spring(checkScaleAnim, {
+      Motion.spring(checkScaleAnim, {
         toValue: 1,
         tension: 80,
         friction: 4,
@@ -71,7 +72,7 @@ export function ArrivalCard({
 
     // Auto-dismiss
     const dismissTimer = setTimeout(() => {
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 0,
         duration: 400,
         useNativeDriver: true,
@@ -87,7 +88,7 @@ export function ArrivalCard({
   }, [slideAnim, opacityAnim, checkScaleAnim]);
 
   const handleTap = () => {
-    Animated.timing(opacityAnim, {
+    Motion.timing(opacityAnim, {
       toValue: 0,
       duration: 200,
       useNativeDriver: true,

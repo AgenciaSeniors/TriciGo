@@ -19,13 +19,16 @@ const EMPTY: AnimatedVehicle[] = [];
  * can't be called once per vehicle in a list that changes size.
  *
  * Pauses with the app: nobody is watching vehicles glide while backgrounded.
+ * `still` (reduce motion) puts each one in its place at once.
  */
-export function useAnimatedVehicles(targets: VehicleTarget[] | null | undefined): AnimatedVehicle[] {
+export function useAnimatedVehicles(targets: VehicleTarget[] | null | undefined, still: boolean): AnimatedVehicle[] {
   const [rendered, setRendered] = useState<AnimatedVehicle[]>(EMPTY);
   const stateRef = useRef<Map<string, VehicleAnimState>>(new Map());
   const targetsRef = useRef<VehicleTarget[]>([]);
   const wasEmptyRef = useRef(true);
   targetsRef.current = targets ?? [];
+  const stillRef = useRef(still);
+  stillRef.current = still;
 
   // Only run the loop where there is something to animate. RideMapView
   // mounts on five screens and just two ever pass vehicles, and Expo Router
@@ -47,7 +50,7 @@ export function useAnimatedVehicles(targets: VehicleTarget[] | null | undefined)
           stateRef.current,
           targetsRef.current,
           now,
-          { moveMs: MOVE_MS, fadeMs: FADE_MS, maxSlideM: MAX_SLIDE_M },
+          { moveMs: stillRef.current ? 0 : MOVE_MS, fadeMs: stillRef.current ? 0 : FADE_MS, maxSlideM: MAX_SLIDE_M },
         );
         stateRef.current = next;
         // With nothing left to animate, hand back the SAME empty array and

@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import {
   coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
   triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint, type MapThemeName,
@@ -235,7 +236,8 @@ function RideMapViewInner({
   const { t, i18n } = useTranslation('rider');
   const map = useMapStyle();
   const { theme, tokens } = map;
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion(true);
+  const still = useMotionLevel() === 'basic';
 
   const cameraRef = useRef<MapCamera | null>(null);
   // Native MapView ref — needed to query rendered features (places layer taps) at a screen point.
@@ -389,9 +391,10 @@ function RideMapViewInner({
     if (!bounds || fitKey === droppedFitKey.current) return null;
     return {
       bounds: { ne: bounds.ne, sw: bounds.sw, paddingTop: padTop, paddingRight: padSide, paddingBottom: padBottom, paddingLeft: padSide },
-      animationDuration: 500,
+      animationDuration: reducedMotion ? 0 : 500,
+      animationMode: reducedMotion ? 'none' : 'easeTo',
     };
-    // `bounds` also changes with every live route (BUG-286); only the ride and its stops count,
+    // `reducedMotion` says how to move, not when. `bounds` also changes with every live route (BUG-286); only the ride and its stops count,
     // and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey, hasBounds, padTop, padBottom, padSide]);
@@ -657,7 +660,7 @@ function RideMapViewInner({
                 at={dropoff}
                 label={t('map.dropoff_marker')}
                 fromFinger={coordsEqual(lastDragCoordRef.current, dropoff)}
-                still={reducedMotion}
+                still={still}
                 onDragStart={() => { draggingRef.current = true; }}
                 onDragEnd={(p) => handleMarkerDragEnd('dropoff', p)}
               />
@@ -750,7 +753,7 @@ function DraggableDropoff({ at, label, fromFinger, still, onDragStart, onDragEnd
     }
     setLanded(false);
     scale.setValue(0.3);
-    const spring = Animated.spring(scale, { toValue: 1, tension: 80, friction: 6, useNativeDriver: true });
+    const spring = Motion.spring(scale, { toValue: 1, tension: 80, friction: 6, useNativeDriver: true });
     spring.start();
     const timer = setTimeout(() => setLanded(true), BOUNCE_MS);
     return () => {
