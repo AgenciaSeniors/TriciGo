@@ -3,7 +3,7 @@
 ko() { db -c "INSERT INTO rehearsal._t_fail VALUES (\$k\$$1\$k\$, \$k\$${2:-}\$k\$)" >/dev/null || { echo "could not record $1" >&2; exit 2; }; }
 PATCHED="'notify_ride_status_change', '_missed_rider_summary', 'grant_missed_ride_apologies', 'notify_ride_status_sms',
   'dispatch_ride', 'accept_ride_v2'"
-NEW="'_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver', '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides', 'cancel_unpaid_company_rides',
+NEW="'_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver', '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', 'cancel_unpaid_company_rides',
   'tg_corporate_employees_cancel_rides', 'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
   'corporate_open_rides', 'remove_corporate_employee', $PATCHED"
 BODIES="SELECT string_agg(proname || ' ' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ($NEW)"

@@ -45,8 +45,12 @@ canceled the ride; who caused it is in `rpc_attempt_log` (`company_ride_canceled
 `corporate_accounts`, and `handle_corporate_ride_completion` hides its errors: a deadlock there would be a ride
 that is never charged. `accept_ride_v2`, the guard and the task of every minute cover that instant instead.
 
-A suspension locks every ride first and only then closes their offers. Closing an offer writes its driver's row
-(00412), and that driver may be accepting another ride of the same company: in the other order it was a deadlock.
+Every ride is locked first, and only then are their offers closed. Closing an offer writes its driver's row
+(00412), and that driver may be accepting another of those rides: in the other order it was a deadlock.
+
+A suspension waits for no ride, because it holds the company's row and whoever ends a ride needs that row for the
+ride to be charged. It leaves out a ride somebody has in hand: one being accepted goes on, and one being offered is
+canceled by `dispatch_ride`, `accept_ride_v2` or the task of every minute.
 
 ## What the person sees
 

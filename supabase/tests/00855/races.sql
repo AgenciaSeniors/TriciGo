@@ -7,7 +7,7 @@ SELECT dblink_connect(c, format('host=127.0.0.1 port=%s dbname=%s user=%s', inet
 FROM (VALUES ('one'), ('two')) AS t(c);
 
 -- Answers what the second session was told, after 'waited: ' if it had to wait. Each statement returns
--- one text. p_then: what the first one does while the second waits, before it commits.
+-- one text. p_then: what the first one does before it commits, with the second waiting or finished.
 CREATE FUNCTION rehearsal.race(p_who1 text, p_first text, p_who2 text, p_second text, p_then text DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   v_pid integer; v_first text; v_answer text; v_blocked boolean := false;
@@ -29,15 +29,18 @@ BEGIN
     EXIT WHEN v_blocked OR dblink_is_busy('two') = 0;
     PERFORM pg_sleep(0.05);
   END LOOP;
-  IF v_blocked AND p_then IS NOT NULL THEN
-    PERFORM * FROM dblink('one', p_then, false) AS t(r text);
+  IF v_blocked THEN
+    IF p_then IS NOT NULL THEN PERFORM * FROM dblink('one', p_then, false) AS t(r text); END IF;
+    PERFORM dblink_exec('one', 'COMMIT', false);
   END IF;
-  IF v_blocked THEN PERFORM dblink_exec('one', 'COMMIT', false); END IF;
   SELECT r INTO v_answer FROM dblink_get_result('two', false) AS t(r text);
   IF v_answer IS NULL THEN v_answer := dblink_error_message('two'); END IF;
   PERFORM * FROM dblink_get_result('two', false) AS t(r text);
   PERFORM dblink_exec('two', 'COMMIT', false);
-  IF NOT v_blocked THEN PERFORM dblink_exec('one', 'COMMIT'); END IF;
+  IF NOT v_blocked THEN
+    IF p_then IS NOT NULL THEN PERFORM * FROM dblink('one', p_then, false) AS t(r text); END IF;
+    PERFORM dblink_exec('one', 'COMMIT');
+  END IF;
   RETURN CASE WHEN v_blocked THEN 'waited: ' ELSE '' END || v_answer;
 END $$;
 
@@ -46,7 +49,7 @@ CREATE FUNCTION rehearsal.hold() RETURNS text LANGUAGE plpgsql SECURITY DEFINER 
 BEGIN PERFORM 1 FROM rides WHERE id = (SELECT ride_id FROM rehearsal.race) FOR UPDATE; RETURN 'held'; END $$;
 CREATE FUNCTION rehearsal.she_cancels() RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN UPDATE rides SET status = 'canceled', cancellation_reason = 'changed_plans', canceled_by = seed.id('ana'); RETURN 'done'; END $$;
-CREATE FUNCTION rehearsal.sweep() RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT public.cancel_unpaid_company_rides()::text $$;
+CREATE FUNCTION rehearsal.sweep() RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN public.cancel_unpaid_company_rides()::text; END $$;
 
 -- How the ride and the person ended.
 CREATE FUNCTION rehearsal.ended() RETURNS text LANGUAGE sql VOLATILE AS $$
@@ -99,8 +102,8 @@ BEGIN
 
   CALL rehearsal.prepare();
   v_said := rehearsal.race('driver', c_accept, 'panel', c_suspend);
-  PERFORM rehearsal.ok('R5 the driver accepted before the company was suspended', rehearsal.ended() = 'accepted, in'
-    AND v_said = 'waited: updated', rehearsal.ended() || ' / ' || v_said);
+  PERFORM rehearsal.ok('R5 the driver accepted before the company was suspended, which waits for nobody', rehearsal.ended() = 'accepted, in'
+    AND v_said = 'updated', rehearsal.ended() || ' / ' || v_said);
 
   CALL rehearsal.prepare();
   v_said := rehearsal.race('panel', c_suspend, 'driver', c_accept);
@@ -113,18 +116,30 @@ BEGIN
   PERFORM rehearsal.ok('R7 removed twice at once', rehearsal.ended() = 'canceled company_no_longer_pays, out'
     AND v_said = 'waited: {"error": "not_removed"}', rehearsal.ended() || ' / ' || v_said);
 
+  -- She has two rides, offered to the same driver, who accepts one while she is removed. Closing the
+  -- offer of the other one writes that driver's row, which accepting needs.
+  CALL rehearsal.prepare();
+  v_ride := seed.ride('ana', 'company', p_at => now() + interval '1 hour');
+  UPDATE rides SET id = '00000000-0000-4000-8000-000000000001' WHERE id = v_ride;
+  INSERT INTO ride_offers (ride_id, driver_profile_id, expires_at) VALUES
+    ('00000000-0000-4000-8000-000000000001', seed.id('profile'), now() + interval '5 minutes');
+  COMMIT;
+  v_said := rehearsal.race('driver', 'SELECT rehearsal.hold()', 'owner', c_old_app, c_accept);
+  PERFORM rehearsal.ok('R10 removed while a driver of two of her rides accepts one', (SELECT string_agg(status::text, ',' ORDER BY id) FROM rides)
+    = 'canceled,accepted' AND v_said = 'waited: updated', rehearsal.ended() || ' / ' || v_said);
+
   -- A driver with offers for two rides of the company accepts one while the company is suspended.
-  -- Suspending closes the offer of the first ride, which writes the driver's row, and then wants the second.
+  -- Suspending does not wait for that ride (whoever ends a ride needs the company's row to be paid):
+  -- it cancels the other one, and the driver reads that theirs is gone.
   CALL rehearsal.prepare();
   v_ride := seed.ride('beto', 'company');
   UPDATE rides SET id = '00000000-0000-4000-8000-000000000001' WHERE id = v_ride;
   INSERT INTO ride_offers (ride_id, driver_profile_id, expires_at) VALUES
     ('00000000-0000-4000-8000-000000000001', seed.id('profile'), now() + interval '5 minutes');
   COMMIT;
-  v_said := rehearsal.race('driver', 'SELECT rehearsal.hold()',
-                           'panel', c_suspend, c_accept);
+  v_said := rehearsal.race('driver', 'SELECT rehearsal.hold()', 'panel', c_suspend, c_accept);
   PERFORM rehearsal.ok('R11 suspended while a driver of two of its rides accepts one', (SELECT string_agg(status::text, ',' ORDER BY id) FROM rides)
-    = 'canceled,accepted' AND v_said = 'waited: updated', rehearsal.ended() || ' / ' || v_said);
+    = 'canceled,canceled' AND v_said = 'updated', rehearsal.ended() || ' / ' || v_said);
 
   -- She cancels it herself while the job of every minute is about to: hers stands, with her reason.
   CALL rehearsal.prepare();

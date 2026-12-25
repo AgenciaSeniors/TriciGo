@@ -542,7 +542,7 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._company_pays_for(uuid,uuid)', false), ('public._cancel_unpaid_company_ride(uuid,text)', false),
-      ('public._cancel_unpaid_company_rides(uuid,uuid,text)', false), ('public._refuse_unpaid_company_ride(rides)', false),
+      ('public._refuse_unpaid_company_ride(rides)', false),
       ('public._ride_silent_driver(uuid)', false), ('public._company_stopped_paying_text(rides)', false), ('public.cancel_unpaid_company_rides()', false),
       ('public.corporate_open_rides(uuid,uuid)', true), ('public.remove_corporate_employee(uuid,uuid,integer,integer)', true)
     ) AS t(fn, apps)

@@ -153,46 +153,10 @@ BEGIN
 END;
 $function$;
 
--- All or nothing on purpose: it runs in the transaction that removes the person or
--- suspends the company.
-CREATE OR REPLACE FUNCTION public._cancel_unpaid_company_rides(p_account_id uuid, p_user_id uuid, p_cause text)
- RETURNS integer
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_catalog'
-AS $function$
-DECLARE
-  v_id    uuid;
-  v_count integer := 0;
-BEGIN
-  -- Every ride first, and only then their offers: closing an offer writes its driver's row
-  -- (00412), and that driver may be accepting another of these rides.
-  PERFORM 1 FROM rides r
-   WHERE r.corporate_account_id = p_account_id
-     AND (p_user_id IS NULL OR r.customer_id = p_user_id)
-     AND r.payment_method = 'corporate'
-     AND r.status = 'searching'
-   ORDER BY r.id
-   FOR NO KEY UPDATE;
-
-  FOR v_id IN
-    SELECT r.id
-    FROM rides r
-    WHERE r.corporate_account_id = p_account_id
-      AND (p_user_id IS NULL OR r.customer_id = p_user_id)
-      AND r.payment_method = 'corporate'
-      AND r.status = 'searching'
-    ORDER BY r.id
-  LOOP
-    IF public._cancel_unpaid_company_ride(v_id, p_cause) THEN
-      v_count := v_count + 1;
-    END IF;
-  END LOOP;
-  RETURN v_count;
-END;
-$function$;
-
 -- ── 3. Where the row changes ────────────────────────────────
+
+-- Both are all or nothing on purpose: they run in the transaction that removes the person
+-- or suspends the company.
 
 CREATE OR REPLACE FUNCTION public.tg_corporate_employees_cancel_rides()
  RETURNS trigger
@@ -200,10 +164,23 @@ CREATE OR REPLACE FUNCTION public.tg_corporate_employees_cancel_rides()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
+DECLARE
+  v_ids uuid[];
+  v_id  uuid;
 BEGIN
+  -- Every ride first, and only then their offers: closing an offer writes its driver's row
+  -- (00412), and that driver may be accepting another of these rides.
+  v_ids := ARRAY(
+    SELECT r.id FROM rides r
+    WHERE r.corporate_account_id = OLD.corporate_account_id AND r.customer_id = OLD.user_id
+      AND r.payment_method = 'corporate' AND r.status = 'searching'
+    ORDER BY r.id
+    FOR NO KEY UPDATE);
   -- A change that leaves the person in the company (their role) cancels nothing:
   -- _cancel_unpaid_company_ride asks again.
-  PERFORM public._cancel_unpaid_company_rides(OLD.corporate_account_id, OLD.user_id, 'employee_removed');
+  FOREACH v_id IN ARRAY v_ids LOOP
+    PERFORM public._cancel_unpaid_company_ride(v_id, 'employee_removed');
+  END LOOP;
   RETURN NULL;
 END;
 $function$;
@@ -214,8 +191,22 @@ CREATE OR REPLACE FUNCTION public.tg_corporate_accounts_cancel_rides()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
+DECLARE
+  v_ids uuid[];
+  v_id  uuid;
 BEGIN
-  PERFORM public._cancel_unpaid_company_rides(NEW.id, NULL, 'company_not_approved');
+  -- This transaction holds the company's row, and a ride that is ending needs it to be
+  -- charged (handle_corporate_ride_completion hides its errors: in a deadlock that ride would
+  -- never be paid). So it waits for no ride. One that somebody has in hand is being accepted,
+  -- and goes on, or being offered: dispatch_ride, accept_ride_v2 or the next minute cancel it.
+  v_ids := ARRAY(
+    SELECT r.id FROM rides r
+    WHERE r.corporate_account_id = NEW.id AND r.payment_method = 'corporate' AND r.status = 'searching'
+    ORDER BY r.id
+    FOR NO KEY UPDATE SKIP LOCKED);
+  FOREACH v_id IN ARRAY v_ids LOOP
+    PERFORM public._cancel_unpaid_company_ride(v_id, 'company_not_approved');
+  END LOOP;
   RETURN NULL;
 END;
 $function$;
@@ -385,7 +376,6 @@ REVOKE ALL ON FUNCTION
   public._ride_silent_driver(uuid),
   public._refuse_unpaid_company_ride(public.rides),
   public._cancel_unpaid_company_ride(uuid, text),
-  public._cancel_unpaid_company_rides(uuid, uuid, text),
   public.cancel_unpaid_company_rides(),
   public.tg_corporate_employees_cancel_rides(),
   public.tg_corporate_accounts_cancel_rides(),
@@ -399,7 +389,6 @@ GRANT EXECUTE ON FUNCTION
   public._ride_silent_driver(uuid),
   public._refuse_unpaid_company_ride(public.rides),
   public._cancel_unpaid_company_ride(uuid, text),
-  public._cancel_unpaid_company_rides(uuid, uuid, text),
   public.cancel_unpaid_company_rides(),
   public.corporate_open_rides(uuid, uuid),
   public.remove_corporate_employee(uuid, uuid, integer, integer)
@@ -504,7 +493,7 @@ $new$)
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0
       AND p.proname IN ('_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver',
-                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
+                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride',
                         'cancel_unpaid_company_rides', 'tg_corporate_employees_cancel_rides',
                         'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
                         'corporate_open_rides', 'remove_corporate_employee')
@@ -541,7 +530,7 @@ BEGIN
     FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('_company_pays_for', '_company_stopped_paying_text', '_ride_silent_driver',
-                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides',
+                        '_refuse_unpaid_company_ride', '_cancel_unpaid_company_ride',
                         'cancel_unpaid_company_rides', 'tg_corporate_employees_cancel_rides',
                         'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
                         'corporate_open_rides', 'remove_corporate_employee')
