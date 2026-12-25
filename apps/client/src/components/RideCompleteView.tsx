@@ -1059,7 +1059,8 @@ export function RideCompleteView() {
           {categorizedRatingsEnabled && selectedRating && !reviewKept && (
             <View className="w-full mb-4">
               <Text variant="bodySmall" color="secondary" className="mb-2">
-                {t('ride.rating_tags_title')}
+                {/* The question goes with the tags below: with a low rating they are what went wrong. */}
+                {t(selectedRating >= 4 ? 'ride.rating_tags_title' : 'ride.rating_tags_title_low')}
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {visibleTagOptions.map((tag) => {
