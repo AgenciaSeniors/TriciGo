@@ -32,9 +32,10 @@
 --     stop's surcharge, as before.
 --
 -- OLDER APPS
---   Up to 1.8.1 the app shows its general "could not add the stop". When it books a ride with stops
---   it sends them in a second request and ignores its error, so if the company's balance or budget
---   covers the ride and not the stops, the ride is requested without them and the rider is not told.
+--   Up to 1.8.1 the app shows its general "could not add the stop" on a ride in progress. It sends a
+--   booking's stops in a second request and ignores its error, but it has no way to choose a company
+--   (nothing calls setCorporateAccount): company rides are booked on the web, which sends the ride
+--   and its stops together.
 --
 -- A later migration that redefines tg_recalc_fare_on_waypoint_change starts from this body and keeps
 -- the lines marked 00834. In any order with 00829, which changes _waypoint_pricing, and with 00840 and
