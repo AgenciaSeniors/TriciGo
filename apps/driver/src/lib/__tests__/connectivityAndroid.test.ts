@@ -15,7 +15,7 @@ const phone = vi.hoisted(() => ({ isConnected: true, isInternetReachable: true, 
 
 vi.mock('react-native', () => {
   const RNCNetInfo = {
-    getCurrentState: async () => (await new Promise((done) => { setTimeout(done, 20); }), { type: 'wifi', isConnected: phone.isConnected, isInternetReachable: phone.isInternetReachable, details: {} }),
+    getCurrentState: async () => (await new Promise((done) => { setTimeout(done, 20); }), { type: 'wifi', isConnected: phone.isConnected, isInternetReachable: phone.isInternetReachable, details: { ssid: 'CASA', ipAddress: '192.168.1.20' } }),
     addListener: () => {},
     removeListeners: () => {},
     configure: () => {},
@@ -201,6 +201,93 @@ describe('the connection on Android', { timeout: 30_000 }, () => {
     expect(getDriverOnlineStatus()).toBe(true);
     expect(heard).toEqual([false, true]);
     expect(checks.most).toBe(1);
+  });
+
+  // Codex, offline-one-queue-v8 (B1): Android also tells, on the same Wi-Fi, that its own idea of the
+  // internet changed. Each notice canceled the check on its way: 12 in a minute.
+  const wifi = (more: object = {}, details: object = {}) => ({
+    type: 'wifi', isConnected: true, isInternetReachable: true, ...more,
+    details: { ssid: 'CASA', ipAddress: '192.168.1.20', strength: 80, ...details },
+  });
+  /** Every 5 seconds, a notice of the same Wi-Fi. What the phone may leave out or move is not a change. */
+  function noticesOfTheSameWifi() {
+    let n = 0;
+    return setInterval(() => {
+      n += 1;
+      phone.tell(wifi({ isInternetReachable: n % 2 === 0 }, n % 3 === 0 ? { ssid: null, strength: 20 } : {}));
+    }, 5_000);
+  }
+
+  it('notices of the same Wi-Fi do not cancel the check: back on a slow connection', async () => {
+    const { heard, recheckConnectivity } = await start();
+    phone.tell(wifi());
+    await flush();
+    serverAnswers = false;
+    recheckConnectivity(true);
+    await flush();
+    expect(heard).toEqual([false]);
+    serverAnswers = true;
+    serverTakes = 7_000;
+    Object.assign(checks, { sent: 0, most: 0 });
+    const notices = noticesOfTheSameWifi();
+    await vi.advanceTimersByTimeAsync(12_300);
+    expect(heard).toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    clearInterval(notices);
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
+  });
+
+  it('notices of the same Wi-Fi do not cancel the check: a server that hangs is offline in 15 seconds', async () => {
+    const { heard } = await start();
+    phone.tell(wifi());
+    await flush();
+    serverHangs = true;
+    const notices = noticesOfTheSameWifi();
+    await vi.advanceTimersByTimeAsync(5_100); // the first one starts a check
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    clearInterval(notices);
+    expect(heard).toEqual([false]);
+    expect(checks.most).toBe(1);
+  });
+
+  it.each([
+    ['another Wi-Fi', wifi({}, { ssid: 'PARQUE', ipAddress: '10.0.0.7' })],
+    ['the same name with another address', wifi({}, { ipAddress: '192.168.1.99' })],
+    ['mobile data', { type: 'cellular', isConnected: true, isInternetReachable: true, details: { carrier: 'CUBACEL' } }],
+  ])('%s is another network: it is checked at once', async (_, network) => {
+    const { heard, recheckConnectivity } = await start();
+    phone.tell(wifi());
+    await flush();
+    serverAnswers = false;
+    recheckConnectivity(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    serverHangs = true; // the check that goes out now stays there
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(heard).toEqual([false]);
+    serverAnswers = true;
+    serverHangs = false;
+    const sent = checks.sent;
+    phone.tell(network);
+    await flush();
+    expect(checks.sent).toBe(sent + 1);
+    expect(heard).toEqual([false, true]);
+    expect(checks.most).toBe(1);
+  });
+
+  it('asking about one interface does not touch the check on its way', async () => {
+    const { heard, recheckConnectivity } = await start();
+    serverAnswers = false;
+    recheckConnectivity(true);
+    await flush();
+    serverAnswers = true;
+    serverTakes = 7_000;
+    const NetInfo = (await import('@react-native-community/netinfo')).default;
+    const others = setInterval(() => { void NetInfo.fetch('cellular'); }, 5_000);
+    await vi.advanceTimersByTimeAsync(12_300);
+    clearInterval(others);
+    expect(heard).toEqual([false, true]);
   });
 
   it('with nothing asking again it is back within 15 seconds, also after a check that hangs', async () => {
