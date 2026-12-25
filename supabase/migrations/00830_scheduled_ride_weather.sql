@@ -28,8 +28,9 @@ SET LOCAL lock_timeout = '5s';
 
 DO $needs$
 BEGIN
-  IF to_regprocedure('public.get_weather_surge()') IS NULL OR to_regprocedure('public.cron_http_post(text,text,jsonb,jsonb,integer)') IS NULL THEN
-    RAISE EXCEPTION '00830 needs get_weather_surge() (00775) and cron_http_post() (00506)';
+  IF to_regprocedure('public.get_weather_surge()') IS NULL OR to_regprocedure('public.cron_http_post(text,text,jsonb,jsonb,integer)') IS NULL
+     OR to_regprocedure('public.cuba_tz(timestamptz)') IS NULL THEN
+    RAISE EXCEPTION '00830 needs get_weather_surge() (00775), cron_http_post() (00506) and cuba_tz() (00670)';
   END IF;
 END
 $needs$;
@@ -51,13 +52,64 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.weather_forecast TO service_role;
 INSERT INTO public.platform_config (key, value) VALUES ('weather_forecast_min_rain_chance_pct', '60'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
+-- When the price of a ride at p_at is looked at again, p_lead before it (00832 does it). At night, from 21:45
+-- to 8:00 in Cuba, it is done at 21:00 of the evening before: nobody is woken up to answer about a price.
+CREATE OR REPLACE FUNCTION public._scheduled_price_look_at(p_at timestamptz, p_lead interval)
+RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_zone  text := public.cuba_tz(p_at - p_lead);
+  v_local timestamp := (p_at - p_lead) AT TIME ZONE v_zone;
+BEGIN
+  IF v_local::time < '08:00' THEN
+    RETURN (date_trunc('day', v_local) - interval '3 hours') AT TIME ZONE v_zone;
+  ELSIF v_local::time >= '21:45' THEN
+    RETURN (date_trunc('day', v_local) + interval '21 hours') AT TIME ZONE v_zone;
+  END IF;
+  RETURN p_at - p_lead;
+END
+$function$;
+
+-- The next look at a ride that was last compared, or booked, at p_last. NULL: there is none left. A day and
+-- three hours before, at least an hour after p_last (the forecast is read every hour), between 8:00 and 21:45
+-- in Cuba, and with time for a run of the job, every 15 minutes, before the last two hours.
+CREATE OR REPLACE FUNCTION public._scheduled_price_next_look(p_at timestamptz, p_last timestamptz)
+RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_lead  interval;
+  v_next  timestamptz;
+  v_zone  text;
+  v_local timestamp;
+BEGIN
+  FOREACH v_lead IN ARRAY ARRAY[interval '24 hours', interval '3 hours'] LOOP
+    v_next := public._scheduled_price_look_at(p_at, v_lead);
+    CONTINUE WHEN v_next <= p_last;
+    v_next  := GREATEST(v_next, p_last + interval '1 hour');
+    v_zone  := public.cuba_tz(v_next);
+    v_local := v_next AT TIME ZONE v_zone;
+    IF v_local::time < '08:00' THEN
+      v_next := (date_trunc('day', v_local) + interval '8 hours') AT TIME ZONE v_zone;
+    ELSIF v_local::time >= '21:45' THEN
+      v_next := (date_trunc('day', v_local) + interval '32 hours') AT TIME ZONE v_zone;
+    END IF;
+    IF v_next < p_at - interval '2 hours 15 minutes' THEN
+      RETURN v_next;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END
+$function$;
+REVOKE ALL ON FUNCTION public._scheduled_price_look_at(timestamptz, interval), public._scheduled_price_next_look(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._scheduled_price_look_at(timestamptz, interval), public._scheduled_price_next_look(timestamptz, timestamptz) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.get_weather_surge_at(p_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
   v_row   public.weather_forecast%ROWTYPE;
-  -- A ride booked less than 5 hours before is not looked at again.
-  v_moves boolean := COALESCE(p_at > now() + interval '5 hours', false) AND COALESCE(
+  -- Only when somebody will look at it again: one of tomorrow at 7:00, booked at 22:00, stays as it is.
+  v_moves boolean := public._scheduled_price_next_look(p_at, now()) IS NOT NULL AND COALESCE(
     (SELECT lower(c.value #>> '{}') = 'true' FROM public.platform_config c WHERE c.key = 'scheduled_weather_reprice_enabled'), false);
 BEGIN
   IF p_at IS NULL OR p_at < now() + interval '2 hours' THEN

@@ -5,9 +5,8 @@
 -- docs/superpowers/specs/2026-12-24-scheduled-ride-weather-design.md (part B).
 --
 --   review_scheduled_prices()   job, every 15 minutes. Two looks at each ride that still waits for its
---                               search: a day before and 3 hours before (_scheduled_price_look_at). One
---                               that falls at night is done at 21:00 of the evening before: nobody is
---                               woken up to answer about a price.
+--                               search: a day before and 3 hours before (_scheduled_price_next_look of
+--                               00830, which also tells the quote if the price can still move).
 --     better forecast           the price goes down at once and the rider is told
 --     worse forecast            the price stays and the rider is asked, once per ride. Without an answer,
 --                               or with a no, it stays. A ride paid by a company or split with others is
@@ -18,17 +17,18 @@
 --   admin_scheduled_price_changes(ride)         what support sees
 --
 -- The price changes only with the weather: the fare without surcharge (and the stops') is what was booked,
--- multiplied again. A better forecast never takes it under the minimum fare, which is what the server
--- demands when booking; so a booking that declared a surcharge it did not have gains nothing.
--- The discounts are worked out again on the new price, with the promotion the ride was booked with, also
--- when it is no longer active: it was claimed then.
+-- multiplied again. A better forecast never takes it under the minimum fare, of the vehicle or of the
+-- zone, which is what the server demands when booking; so a booking that declared a surcharge it did not have gains nothing.
+-- The discounts are worked out again on the new price, with the promotion and the partner place the ride was
+-- booked with, also when they are no longer active.
 --
 -- It is off (scheduled_weather_reprice_enabled) until the apps that show the question are out.
 --
 -- Patched in place (md5 guard; a later migration keeps their "-- 00832" lines):
 --   enforce_ride_update_columns        the rider may not change surge_multiplier; the yes does
---   tg_rides_validate_promo_discount   the booked promotion above
--- Both look at app.ride_weather_price, which only _set_ride_weather_price sets, around its writes.
+--   tg_rides_validate_promo_discount   the promotion and the place above
+--   notify_scheduled_ride_riders       no push about the price of a ride that was canceled or has a driver
+-- The first two look at app.ride_weather_price, which only _set_ride_weather_price sets, around its writes.
 --
 -- Needs 00739 (applied in production) and 00830. Rehearsal: supabase/tests/00832/run.sh
 
@@ -36,7 +36,7 @@ SET LOCAL lock_timeout = '5s';
 
 DO $needs$
 BEGIN
-  IF to_regprocedure('public.get_weather_surge_at(timestamptz)') IS NULL OR to_regprocedure('public._ride_search_open(public.rides)') IS NULL
+  IF to_regprocedure('public.get_weather_surge_at(timestamptz)') IS NULL OR to_regprocedure('public._scheduled_price_next_look(timestamptz,timestamptz)') IS NULL OR to_regprocedure('public._ride_search_open(public.rides)') IS NULL
      OR to_regclass('public.scheduled_ride_notices') IS NULL THEN
     RAISE EXCEPTION '00832 needs 00739 (scheduled rides) and 00830 (the weather of their hour)';
   END IF;
@@ -84,34 +84,6 @@ CREATE OR REPLACE FUNCTION public._scheduled_reprice_on()
 RETURNS boolean LANGUAGE sql STABLE SET search_path TO 'public', 'pg_catalog'
 AS $function$ SELECT COALESCE((SELECT lower(value #>> '{}') FROM public.platform_config WHERE key = 'scheduled_weather_reprice_enabled'), 'false') = 'true' $function$;
 
--- When the price of a ride at p_at is looked at, p_lead before it. Between 22:00 and 8:00 in Cuba, at 21:00
--- of the evening before.
-CREATE OR REPLACE FUNCTION public._scheduled_price_look_at(p_at timestamptz, p_lead interval)
-RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path TO 'public', 'pg_catalog'
-AS $function$
-DECLARE
-  v_zone  text := public.cuba_tz(p_at - p_lead);
-  v_local timestamp := (p_at - p_lead) AT TIME ZONE v_zone;
-BEGIN
-  IF extract(hour FROM v_local) < 8 THEN
-    RETURN (date_trunc('day', v_local) - interval '3 hours') AT TIME ZONE v_zone;
-  ELSIF extract(hour FROM v_local) >= 22 THEN
-    RETURN (date_trunc('day', v_local) + interval '21 hours') AT TIME ZONE v_zone;
-  END IF;
-  RETURN p_at - p_lead;
-END
-$function$;
-
--- Is one of the two looks due? p_last: when it was last compared, or booked. A price of the last 3 hours is
--- left alone: it is almost the same forecast.
-CREATE OR REPLACE FUNCTION public._scheduled_price_due(p_at timestamptz, p_last timestamptz)
-RETURNS boolean LANGUAGE sql STABLE SET search_path TO 'public', 'pg_catalog'
-AS $function$
-  SELECT p_last <= now() - interval '3 hours' AND EXISTS (
-    SELECT 1 FROM (VALUES (interval '24 hours'), (interval '3 hours')) v(lead)
-     WHERE now() >= public._scheduled_price_look_at(p_at, v.lead) AND p_last < public._scheduled_price_look_at(p_at, v.lead))
-$function$;
-
 -- Can the price of this ride still change? Not once a driver has it, or may be reading an offer of it
 -- (support offers a ride before its search opens).
 CREATE OR REPLACE FUNCTION public._scheduled_price_open(p_ride public.rides)
@@ -120,6 +92,14 @@ AS $function$
   SELECT COALESCE(p_ride.is_scheduled, false) AND p_ride.status = 'searching' AND p_ride.driver_id IS NULL
      AND NOT public._ride_search_open(p_ride) AND COALESCE(p_ride.fare_raise_cup, 0) = 0
      AND NOT EXISTS (SELECT 1 FROM public.ride_offers o WHERE o.ride_id = p_ride.id AND o.status = 'pending' AND o.expires_at > now())
+$function$;
+
+-- One person pays it. A dearer price needs the yes of who pays: a company's or a shared one only goes down.
+CREATE OR REPLACE FUNCTION public._scheduled_price_one_payer(p_ride public.rides)
+RETURNS boolean LANGUAGE sql STABLE SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT p_ride.corporate_account_id IS NULL AND p_ride.payment_method::text IN ('cash', 'tricicoin', 'mixed')
+     AND NOT EXISTS (SELECT 1 FROM public.ride_splits s WHERE s.ride_id = p_ride.id)
 $function$;
 
 -- What the rider pays for the ride today.
@@ -150,7 +130,9 @@ BEGIN
   -- The fare without surcharge is a whole number and a surcharge is at least 1, so dividing gives it back.
   v_way    := round(round(v_booked / v_old) * p_multiplier)::integer;
   IF p_multiplier < v_old THEN
-    v_way := GREATEST(v_way, LEAST(v_booked, COALESCE((SELECT s.min_fare_cup FROM service_type_configs s WHERE s.slug = v_ride.service_type), 0)));
+    -- The least the server takes for a booking: the vehicle's minimum, or the one of its zone (00725).
+    v_way := GREATEST(v_way, LEAST(v_booked, GREATEST(COALESCE(v_snap.zone_min_fare, 0),
+               COALESCE((SELECT s.min_fare_cup FROM service_type_configs s WHERE s.slug = v_ride.service_type), 0))));
   END IF;
   v_total := v_way + round(round((v_snap.total - v_booked) / v_old) * p_multiplier)::integer;
 
@@ -198,12 +180,12 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_
 AS $function$
 DECLARE
   v_at    timestamp := p_ride.scheduled_at AT TIME ZONE public.cuba_tz(p_ride.scheduled_at);
-  v_days  integer := v_at::date - (now() AT TIME ZONE public.cuba_tz())::date;
   v_coin  text := CASE WHEN p_ride.payment_method::text = 'tricicoin' THEN ' TriciCoin' ELSE ' CUP' END;
   v_title text;
   v_body  text;
 BEGIN
-  v_body := 'Tu viaje de ' || CASE v_days WHEN 0 THEN 'hoy' WHEN 1 THEN 'mañana' WHEN 2 THEN 'pasado mañana' ELSE 'el ' || to_char(v_at, 'DD/MM') END
+  -- The date and not "mañana": it stays in the inbox and may be read the next day.
+  v_body := 'Tu viaje del ' || (ARRAY['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'])[extract(dow FROM v_at)::integer + 1] || to_char(v_at, ' DD/MM')
             || CASE WHEN extract(hour FROM v_at) IN (1, 13) THEN ' a la ' ELSE ' a las ' END || to_char(v_at, 'FMHH12:MI')
             || CASE WHEN extract(hour FROM v_at) < 12 THEN ' a. m.' ELSE ' p. m.' END;
   IF p_kind = 'price_down' THEN
@@ -223,6 +205,15 @@ BEGIN
   VALUES (p_ride.customer_id, 'ride', v_title, v_body,
           jsonb_build_object('type', 'ride', 'ride_id', p_ride.id::text, 'event', 'scheduled_' || p_kind));
 END
+$function$;
+
+-- The question is over, and a push of it that has not gone out yet with it.
+CREATE OR REPLACE FUNCTION public._close_scheduled_price_question(p_change_id uuid, p_status text)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  UPDATE scheduled_ride_notices n SET settled_at = now()
+    FROM scheduled_price_changes c WHERE c.id = p_change_id AND n.ride_id = c.ride_id AND n.kind = 'price_up' AND n.settled_at IS NULL;
+  UPDATE scheduled_price_changes SET status = p_status, answered_at = now() WHERE id = p_change_id;
 $function$;
 
 -- One ride. Answers what it did.
@@ -254,8 +245,7 @@ BEGIN
   SELECT * INTO v_asked FROM scheduled_price_changes WHERE ride_id = p_ride_id AND status = 'asked';
 
   IF v_new > v_now THEN
-    IF v_ride.corporate_account_id IS NOT NULL OR v_ride.payment_method::text NOT IN ('cash', 'tricicoin', 'mixed')
-       OR EXISTS (SELECT 1 FROM ride_splits s WHERE s.ride_id = p_ride_id) THEN
+    IF NOT _scheduled_price_one_payer(v_ride) THEN
       v_result := 'not_one_payer';
     ELSIF EXISTS (SELECT 1 FROM scheduled_price_changes c WHERE c.ride_id = p_ride_id AND c.status = 'declined') THEN
       v_result := 'declined_before';
@@ -281,7 +271,7 @@ BEGIN
   END IF;
 
   IF v_result <> 'still_asked' THEN
-    UPDATE scheduled_price_changes SET status = 'withdrawn', answered_at = now() WHERE id = v_asked.id;
+    PERFORM _close_scheduled_price_question(v_asked.id, 'withdrawn');
   END IF;
   IF v_result IN ('asked', 'lowered') THEN
     INSERT INTO scheduled_price_changes (ride_id, status, condition, multiplier_before, multiplier_after, pays_before_cup, pays_after_cup)
@@ -312,7 +302,7 @@ BEGIN
     SELECT r.id FROM rides r LEFT JOIN scheduled_price_checks c ON c.ride_id = r.id
      WHERE r.is_scheduled AND r.status = 'searching' AND NOT COALESCE(r.scheduled_notified, false) AND r.customer_id IS NOT NULL
        AND r.scheduled_at > now() + interval '2 hours' AND r.scheduled_at <= now() + interval '36 hours'
-       AND _scheduled_price_due(r.scheduled_at, COALESCE(c.checked_at, r.created_at))
+       AND _scheduled_price_next_look(r.scheduled_at, COALESCE(c.checked_at, r.created_at)) <= now()
      ORDER BY r.scheduled_at, r.id LIMIT 200
   LOOP
     -- One ride that fails does not stop the rest.
@@ -353,6 +343,7 @@ DECLARE
   v_uid    uuid := auth.uid();
   v_ride   public.rides%ROWTYPE;
   v_change public.scheduled_price_changes%ROWTYPE;
+  v_sky    jsonb;
   v_code   text;
   v_after  integer;
 BEGIN
@@ -372,6 +363,15 @@ BEGIN
   ELSIF NOT _scheduled_price_open(v_ride) THEN
     v_code := 'too_late';
   ELSIF p_accept THEN
+    -- Nobody pays for a rain that is no longer expected, nor for others who share the fare since.
+    v_sky := get_weather_surge_at(v_ride.scheduled_at);
+    IF NOT _scheduled_price_one_payer(v_ride) OR v_sky ->> 'source' = 'off'
+       OR (v_sky ->> 'source' = 'forecast' AND (v_sky ->> 'multiplier')::numeric < v_change.multiplier_after) THEN
+      v_code := 'question_gone';
+      PERFORM _close_scheduled_price_question(p_change_id, 'withdrawn');
+    END IF;
+  END IF;
+  IF v_code IS NULL AND p_accept THEN
     BEGIN
       v_after := _set_ride_weather_price(v_ride.id, v_change.multiplier_after);
       IF v_after <> v_change.pays_after_cup OR v_change.pays_before_cup <> _scheduled_price_pays(v_ride) THEN
@@ -388,15 +388,15 @@ BEGIN
     END;
     IF v_code = 'price_changed' THEN
       -- The question with the amounts of now; the app shows it.
-      UPDATE scheduled_price_changes SET status = 'withdrawn', answered_at = now() WHERE id = p_change_id;
+      PERFORM _close_scheduled_price_question(p_change_id, 'withdrawn');
       INSERT INTO scheduled_price_changes (ride_id, status, condition, multiplier_before, multiplier_after, pays_before_cup, pays_after_cup)
       VALUES (v_ride.id, 'asked', v_change.condition, v_change.multiplier_before, v_change.multiplier_after, _scheduled_price_pays(v_ride), v_after);
     END IF;
   END IF;
 
   IF v_code IS NULL THEN
-    UPDATE scheduled_price_changes SET status = CASE WHEN p_accept THEN 'accepted' ELSE 'declined' END, answered_at = now()
-     WHERE id = p_change_id RETURNING * INTO v_change;
+    v_change.status := CASE WHEN p_accept THEN 'accepted' ELSE 'declined' END;
+    PERFORM _close_scheduled_price_question(p_change_id, v_change.status);
   END IF;
   PERFORM log_rpc_attempt('answer_scheduled_price_change', v_uid, v_ride.id, COALESCE(v_code, v_change.status),
                           jsonb_build_object('change_id', p_change_id, 'accept', p_accept));
@@ -431,15 +431,22 @@ BEGIN
 END
 $function$;
 
--- 7. The two patches. ------------------------------------------------------------
+-- 7. The three patches. ----------------------------------------------------------
 DO $patch$
 DECLARE
-  v_fns  text[] := ARRAY['public.enforce_ride_update_columns()', 'public.tg_rides_validate_promo_discount()'];
-  v_base text[] := ARRAY['4b08ffa8e2df4e03e991cd0f888bb2d6', 'e626d10bcd7dd003d981c59401eedf76'];
-  v_done text[] := ARRAY['c3530a67286e518fad370d5d8d6a6148', 'badaae009535c2d1c858d4cb8f735684'];
+  v_fns  text[] := ARRAY['public.enforce_ride_update_columns()', 'public.tg_rides_validate_promo_discount()', 'public.notify_scheduled_ride_riders()'];
+  v_base text[] := ARRAY['4b08ffa8e2df4e03e991cd0f888bb2d6', 'e626d10bcd7dd003d981c59401eedf76', '5bea9cbe662d1c7094ffdd5b3469e364'];
+  v_done text[] := ARRAY['c3530a67286e518fad370d5d8d6a6148', 'fad25a0ebeffca00e492a8e99151dbc9', '3653847d66c60e388c7874506e2d57cb'];
+  -- What is replaced: the function it is of, the text and the new one.
+  v_of   integer[] := ARRAY[1, 2, 2, 2, 3];
   v_olds text[] := ARRAY[
     '    IF NEW.surge_multiplier IS DISTINCT FROM OLD.surge_multiplier' || chr(10),
-    '  SELECT * INTO v_promo FROM promotions WHERE id = NEW.promo_code_id;' || chr(10)];
+    '  SELECT * INTO v_promo FROM promotions WHERE id = NEW.promo_code_id;' || chr(10),
+    '    SELECT pp.id, pp.discount_percent' || chr(10),
+    '    LIMIT 1;' || chr(10)
+      || '' || chr(10)
+      || '    IF v_partner_id IS NOT NULL THEN' || chr(10),
+    '          OR (n.kind = ''late'' AND NOT EXISTS (SELECT 1 FROM rides r' || chr(10)];
   v_news text[] := ARRAY[
     '    -- 00832: the rider''s yes to the price of the forecast.' || chr(10)
       || '    IF (NEW.surge_multiplier IS DISTINCT FROM OLD.surge_multiplier' || chr(10)
@@ -453,21 +460,38 @@ DECLARE
       || '    v_promo.valid_until := NULL;' || chr(10)
       || '    v_promo.first_ride_only := false;' || chr(10)
       || '    v_promo.grant_only := false;' || chr(10)
-      || '  END IF;' || chr(10)];
+      || '  END IF;' || chr(10),
+    '    -- 00832: and it keeps the partner place it was booked with, also when it is no longer active.' || chr(10)
+      || '    IF TG_OP = ''UPDATE'' AND COALESCE(current_setting(''app.ride_weather_price'', true), '''') = ''1'' THEN' || chr(10)
+      || '      SELECT pp.id, pp.discount_percent INTO v_partner_id, v_partner_pct FROM public.partner_places pp WHERE pp.id = OLD.partner_place_id;' || chr(10)
+      || '    END IF;' || chr(10)
+      || '    IF v_partner_id IS NULL THEN  -- 00832' || chr(10)
+      || '    SELECT pp.id, pp.discount_percent' || chr(10),
+    '    LIMIT 1;' || chr(10)
+      || '    END IF;  -- 00832' || chr(10)
+      || '' || chr(10)
+      || '    IF v_partner_id IS NOT NULL THEN' || chr(10),
+    '          OR (n.kind IN (''late'', ''price_down'', ''price_up'')  -- 00832: the two of the price' || chr(10)
+      || '              AND NOT EXISTS (SELECT 1 FROM rides r' || chr(10)];
   v_md5  text;
   v_def  text;
   i      integer;
+  n      integer;
 BEGIN
-  FOR i IN 1 .. 2 LOOP
+  FOR i IN 1 .. array_length(v_fns, 1) LOOP
     SELECT md5(p.prosrc), pg_get_functiondef(p.oid) INTO v_md5, v_def FROM pg_proc p WHERE p.oid = to_regprocedure(v_fns[i]);
     CONTINUE WHEN v_md5 = v_done[i];
     IF v_md5 IS DISTINCT FROM v_base[i] THEN
       RAISE EXCEPTION '00832: % is not the body this migration was written for (md5 %)', v_fns[i], v_md5;
     END IF;
-    IF (length(v_def) - length(replace(v_def, v_olds[i], ''))) / length(v_olds[i]) <> 1 THEN
-      RAISE EXCEPTION '00832: the text to replace is not exactly once in %', v_fns[i];
-    END IF;
-    EXECUTE replace(v_def, v_olds[i], v_news[i]);
+    FOR n IN 1 .. array_length(v_of, 1) LOOP
+      CONTINUE WHEN v_of[n] <> i;
+      IF (length(v_def) - length(replace(v_def, v_olds[n], ''))) / length(v_olds[n]) <> 1 THEN
+        RAISE EXCEPTION '00832: text % to replace is not exactly once in %', n, v_fns[i];
+      END IF;
+      v_def := replace(v_def, v_olds[n], v_news[n]);
+    END LOOP;
+    EXECUTE v_def;
     SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_fns[i]);
     IF v_md5 IS DISTINCT FROM v_done[i] THEN
       RAISE EXCEPTION '00832: % was patched to md5 %, expected %', v_fns[i], v_md5, v_done[i];
@@ -481,7 +505,7 @@ DO $grants$
 DECLARE
   v_fn text;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY['_scheduled_reprice_on()', '_scheduled_price_look_at(timestamptz,interval)', '_scheduled_price_due(timestamptz,timestamptz)',
+  FOREACH v_fn IN ARRAY ARRAY['_scheduled_reprice_on()', '_scheduled_price_one_payer(public.rides)', '_close_scheduled_price_question(uuid,text)',
     '_scheduled_price_open(public.rides)', '_scheduled_price_pays(public.rides)', '_set_ride_weather_price(uuid,numeric)', '_ride_weather_price(uuid,numeric)',
     '_scheduled_price_notice(public.rides,text,integer,integer)', '_review_scheduled_price(uuid)', 'review_scheduled_prices()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', v_fn);
@@ -502,7 +526,7 @@ DECLARE
   v_t  text;
 BEGIN
   FOR v_fn IN SELECT p.oid::regprocedure::text FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-    AND p.proname IN ('_scheduled_reprice_on', '_scheduled_price_look_at', '_scheduled_price_due', '_scheduled_price_open', '_scheduled_price_pays',
+    AND p.proname IN ('_scheduled_reprice_on', '_scheduled_price_look_at', '_scheduled_price_next_look', '_scheduled_price_one_payer', '_close_scheduled_price_question', '_scheduled_price_open', '_scheduled_price_pays',
                       '_set_ride_weather_price', '_ride_weather_price', '_scheduled_price_notice', '_review_scheduled_price', 'review_scheduled_prices',
                       'answer_scheduled_price_change', 'get_my_scheduled_price_changes', 'admin_scheduled_price_changes') LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE')

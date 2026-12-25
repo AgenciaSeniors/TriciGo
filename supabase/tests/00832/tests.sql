@@ -111,6 +111,23 @@ SELECT rehearsal.eq('P07 a partner place never costs more than the commission', 
 SELECT rehearsal.ride('shared', 1.7, '{"service_type": "triciclo_basico", "shared_ride": true, "shared_ride_seats_occupied": 1}');
 SELECT rehearsal.eq('P08 a shared ride keeps its 21 %', rehearsal.look('shared', 1) || ' ' || rehearsal.state('shared'), 'lowered 2463 1946 x1 | 2463 369 - | lowered 3308>1946');
 
+INSERT INTO public.partner_places (id, location, discount_percent) VALUES (rehearsal.id('cafe'), 'the cafe', 15);
+SELECT rehearsal.ride('cafe' || n, 1.7, '{"dropoff_location": "the cafe"}') FROM generate_series(1, 2) n;
+SELECT rehearsal.ride('cafe3', 1, '{"dropoff_location": "the cafe"}');
+UPDATE public.partner_places SET is_active = false, valid_until = now() - interval '1 day' WHERE id = rehearsal.id('cafe');
+SELECT rehearsal.eq('P09 a partner place that ended after booking is kept', rehearsal.look('cafe1', 1) || ' ' || rehearsal.state('cafe1'), 'lowered 2463 2094 x1 | 2463 369 - | lowered 3559>2094');
+SELECT rehearsal.eq('P09 and the question has only the surcharge', rehearsal.look('cafe3', 1.3) || ' ' || rehearsal.state('cafe3'), 'asked 2463 2094 x1 | 2463 369 - | asked 2094>2722');
+UPDATE public.rides SET discount_amount_cup = discount_amount_cup WHERE id = rehearsal.id('cafe2');
+SELECT rehearsal.eq('P10 anywhere else a place that ended is dropped as always', (SELECT discount_amount_cup || ' ' || (partner_place_id IS NULL) FROM public.rides WHERE id = rehearsal.id('cafe2')), '0 true');
+UPDATE public.partner_places SET is_active = true, valid_until = NULL WHERE id = rehearsal.id('cafe');
+SELECT rehearsal.eq('P11 a ride booked before the place joined gets it as always', rehearsal.look('cafe2', 1) || ' ' || rehearsal.state('cafe2'), 'lowered 2463 2094 x1 | 2463 369 - | lowered 4187>2094');
+-- A ride of the airport (00725): 24500 is the least without surcharge.
+SELECT rehearsal.ride('zonelie', 3, p_way => 8167);
+SELECT rehearsal.ride('zone', 1.7, p_way => 24500);
+UPDATE public.ride_pricing_snapshots SET zone_min_fare = 24500 WHERE ride_id IN (rehearsal.id('zonelie'), rehearsal.id('zone'));
+SELECT rehearsal.eq('Z01 a surcharge that was never there does not take a ride under the minimum of its zone', rehearsal.look('zonelie', 1) || ' ' || rehearsal.state('zonelie'), 'lowered 24500 24500 x1 | 24500 3675 - | lowered 24501>24500');
+SELECT rehearsal.eq('Z02 one that had it goes back to that minimum', rehearsal.look('zone', 1) || ' ' || rehearsal.state('zone'), 'lowered 24500 24500 x1 | 24500 3675 - | lowered 41650>24500');
+
 -- 3. A worse forecast: the question. -----------------------------------------------------------------
 SELECT rehearsal.ride('up', 1);
 SELECT rehearsal.eq('U01 rain is expected', rehearsal.look('up', 1.7), 'asked');
@@ -196,6 +213,23 @@ SELECT set_config('test.role', 'super_admin', false);
 SELECT rehearsal.eq('A06 a super admin who rides gets the discounts of anybody', rehearsal.answer('x5', true) || ' ' || (SELECT count(*) FROM public.admin_promo_audit_log), 'accepted 4187 0');
 SELECT set_config('test.role', '', false);
 
+-- The reason of the question is gone before the next look: nobody pays for a rain that is not expected.
+SELECT rehearsal.ride('y' || n, 1) FROM generate_series(1, 6) n;
+SELECT rehearsal.look('y' || n, 1.7) FROM generate_series(1, 6) n;
+SELECT rehearsal.sky('y1', 1);
+SELECT rehearsal.eq('A07 the rain is gone when the yes arrives', rehearsal.answer('y1', true) || ' ' || rehearsal.state('y1'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
+SELECT rehearsal.sky('y2', 1.3);
+SELECT rehearsal.eq('A08 it is less than what was asked', rehearsal.answer('y2', true) || ' ' || rehearsal.state('y2'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
+SELECT rehearsal.sky('y3', 2.2);
+SELECT rehearsal.eq('A09 it is worse: what was read is what is charged', rehearsal.answer('y3', true) || ' ' || rehearsal.state('y3'), 'accepted 4187 4187 4187 x1.7 | 4187 628 - | accepted 2463>4187');
+UPDATE public.platform_config SET value = 'false' WHERE key = 'weather_surge_enabled';
+SELECT rehearsal.eq('A10 the team switched the weather surcharge off', rehearsal.answer('y4', true) || ' ' || rehearsal.state('y4'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
+UPDATE public.platform_config SET value = 'true' WHERE key = 'weather_surge_enabled';
+INSERT INTO public.ride_splits (ride_id) VALUES (rehearsal.id('y5'));
+SELECT rehearsal.eq('A11 the fare is shared since then', rehearsal.answer('y5', true) || ' ' || rehearsal.state('y5'), 'question_gone 2463 2463 x1 | 2463 369 - | withdrawn 2463>4187');
+SELECT rehearsal.sky('y6', NULL);
+SELECT rehearsal.eq('A12 without a forecast to say otherwise the yes counts', rehearsal.answer('y6', true), 'accepted 4187');
+
 -- 5. What a client can touch. ------------------------------------------------------------------------
 DO $t$
 DECLARE
@@ -279,10 +313,10 @@ BEGIN
   RETURN v_out;
 END
 $f$;
-SELECT rehearsal.eq('N01 the hour and the day are Cuba''s', rehearsal.text_of((date_trunc('day', now() AT TIME ZONE public.cuba_tz()) + interval '1 day 13 hours 5 minutes') AT TIME ZONE public.cuba_tz(), 'price_down'),
-  'Bajó el precio de tu viaje / Tu viaje de mañana a la 1:05 p. m. ahora cuesta 890 CUP porque mejoró el pronóstico del tiempo. Antes costaba 1,234,567.');
-SELECT rehearsal.eq('N02 the question says what happens without an answer', rehearsal.text_of((date_trunc('day', now() AT TIME ZONE public.cuba_tz()) + interval '2 days 30 minutes') AT TIME ZONE public.cuba_tz(), 'price_up', 'tricicoin'),
-  'Se espera mal tiempo en tu viaje / Tu viaje de pasado mañana a las 12:30 a. m. pasaría de 1,234,567 a 890 TriciCoin. Dinos en Viajes si lo aceptas; si no respondes, sigue en 1,234,567.');
+SELECT rehearsal.eq('N01 the hour and the day are Cuba''s', rehearsal.text_of('2027-01-05 13:05-04', 'price_down'),
+  'Bajó el precio de tu viaje / Tu viaje del martes 05/01 a la 1:05 p. m. ahora cuesta 890 CUP porque mejoró el pronóstico del tiempo. Antes costaba 1,234,567.');
+SELECT rehearsal.eq('N02 the question says what happens without an answer', rehearsal.text_of('2027-01-10 00:30-04', 'price_up', 'tricicoin'),
+  'Se espera mal tiempo en tu viaje / Tu viaje del domingo 10/01 a las 12:30 a. m. pasaría de 1,234,567 a 890 TriciCoin. Dinos en Viajes si lo aceptas; si no respondes, sigue en 1,234,567.');
 DELETE FROM public.scheduled_ride_notices WHERE ride_id <> rehearsal.id('x4');
 TRUNCATE public.test_pushes;
 SELECT public.notify_scheduled_ride_riders();
@@ -295,12 +329,53 @@ SELECT public._scheduled_price_notice(r, 'price_up', 2463, 5419) FROM public.rid
 SELECT public.notify_scheduled_ride_riders();
 SELECT rehearsal.eq('N05 and a second one of the same kind goes out again', (SELECT count(*) || ' ' || ((array_agg(body ->> 'body' ORDER BY id DESC))[1] ~ '5,419')::text FROM public.test_pushes), '2 true');
 
+-- A question that is over before its push goes out says nothing.
+TRUNCATE public.test_pushes;
+SELECT rehearsal.ride('w' || n, 1) FROM generate_series(1, 4) n;
+SELECT rehearsal.look('w' || n, 1.7) FROM generate_series(1, 4) n;
+UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('w1');
+SELECT rehearsal.answer('w2', false);
+SELECT rehearsal.answer('w3', true);
+SELECT rehearsal.look('w4', 1);
+SELECT public.notify_scheduled_ride_riders();
+SELECT rehearsal.eq('N06 canceled, answered or withdrawn: no push', (SELECT count(*)::text FROM public.test_pushes), '0');
+SELECT rehearsal.ride('w5', 1.7);
+SELECT rehearsal.look('w5', 1);
+UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('w5');
+SELECT public.notify_scheduled_ride_riders();
+SELECT rehearsal.eq('N07 nor a lower price of a canceled ride', (SELECT count(*)::text FROM public.test_pushes), '0');
+SELECT rehearsal.look('w4', 1.7);
+SELECT public.notify_scheduled_ride_riders();
+SELECT rehearsal.eq('N08 asked again, it does', (SELECT count(*)::text FROM public.test_pushes), '1');
+
 -- 8. When a ride is looked at. ----------------------------------------------------------------------------
 SELECT rehearsal.eq('L' || v.n || ' ' || v.at || ' less ' || v.lead, to_char(public._scheduled_price_look_at(v.at::timestamptz, v.lead::interval) AT TIME ZONE 'America/Santo_Domingo', 'DD HH24:MI'), v.want)
   FROM (VALUES ('01', '2026-12-30 15:00-04', '24 hours', '29 15:00'), ('02', '2026-12-30 15:00-04', '3 hours', '30 12:00'),
                ('03', '2026-12-30 06:00-04', '3 hours', '29 21:00'), ('04', '2026-12-30 06:00-04', '24 hours', '28 21:00'),
                ('05', '2026-12-30 11:00-04', '3 hours', '30 08:00'), ('06', '2026-12-30 10:59-04', '3 hours', '29 21:00'),
-               ('07', '2026-12-31 00:59-04', '3 hours', '30 21:59'), ('08', '2026-12-31 01:00-04', '3 hours', '30 21:00'), ('09', '2026-12-31 03:00-04', '3 hours', '30 21:00')) v(n, at, lead, want);
+               ('07', '2026-12-31 00:59-04', '3 hours', '30 21:00'), ('10', '2026-12-31 00:44-04', '3 hours', '30 21:44'), ('11', '2026-12-31 00:45-04', '3 hours', '30 21:00'), ('08', '2026-12-31 01:00-04', '3 hours', '30 21:00'), ('09', '2026-12-31 03:00-04', '3 hours', '30 21:00')) v(n, at, lead, want);
+
+-- The next look of a ride, from when it was last compared or booked.
+SELECT rehearsal.eq('K' || v.n || ' booked or looked at ' || v.last || ', ride ' || v.at,
+         COALESCE(to_char(public._scheduled_price_next_look((v.at || '-04')::timestamptz, (v.last || '-04')::timestamptz) AT TIME ZONE 'America/Santo_Domingo', 'DD HH24:MI'), 'never'), v.want)
+  FROM (VALUES ('01', '2026-12-28 12:00', '2026-12-30 15:00', '29 15:00'), ('02', '2026-12-29 15:04', '2026-12-30 15:00', '30 12:00'),
+               ('03', '2026-12-30 12:04', '2026-12-30 15:00', 'never'),
+               -- tomorrow morning, booked in the evening
+               ('04', '2026-12-29 18:50', '2026-12-30 06:00', '29 21:00'), ('05', '2026-12-29 20:30', '2026-12-30 07:00', '29 21:30'),
+               ('06', '2026-12-29 20:50', '2026-12-30 08:00', 'never'), ('07', '2026-12-29 20:50', '2026-12-30 10:55', '30 08:00'),
+               ('08', '2026-12-29 22:00', '2026-12-30 08:00', 'never'), ('09', '2026-12-29 22:00', '2026-12-30 10:55', 'never'),
+               ('10', '2026-12-30 10:00', '2026-12-31 00:55', '30 21:00'),
+               -- the same day: an hour after booking, while there is time for a run
+               ('11', '2026-12-30 12:00', '2026-12-30 15:30', '30 13:00'), ('12', '2026-12-30 12:00', '2026-12-30 15:10', 'never')) v(n, last, at, want);
+-- Every look that is promised has a run of the job while the price can still change.
+CREATE TABLE rehearsal.runs AS SELECT t FROM generate_series(timestamptz '2026-12-28 00:04-04', timestamptz '2027-01-01 23:49-04', interval '15 minutes') t
+  WHERE extract(hour FROM t AT TIME ZONE 'America/Santo_Domingo') BETWEEN 8 AND 21;
+CREATE INDEX ON rehearsal.runs (t);
+SELECT rehearsal.eq('K20 no look without a run', (
+  SELECT (count(*) FILTER (WHERE x.look IS NOT NULL) > 5000) || ' ' || count(*) FILTER (WHERE x.look IS NOT NULL
+           AND COALESCE((SELECT min(r.t) FROM rehearsal.runs r WHERE r.t >= x.look) >= x.at - interval '2 hours' OR x.look <= x.b, true))
+    FROM (SELECT b, b + n * interval '15 minutes' AS at, public._scheduled_price_next_look(b + n * interval '15 minutes', b) AS look
+            FROM generate_series(timestamptz '2026-12-28 12:03-04', timestamptz '2026-12-29 12:03-04', interval '10 minutes') b, generate_series(8, 144) n) x), 'true 0');
 
 -- Now it is noon in Cuba, or midnight: a zone of this very moment.
 CREATE FUNCTION rehearsal.at_hour(p_hour integer) RETURNS void LANGUAGE plpgsql AS $f$
@@ -313,11 +388,11 @@ END
 $f$;
 SELECT rehearsal.at_hour(12);
 SELECT rehearsal.eq('J00 it is noon', extract(hour FROM now() AT TIME ZONE public.cuba_tz())::text, '12');
-SELECT rehearsal.eq('J' || v.n, public._scheduled_price_due(now() + v.at::interval, now() - v.ago::interval)::text, v.want)
+SELECT rehearsal.eq('J' || v.n, COALESCE(public._scheduled_price_next_look(now() + v.at::interval, now() - v.ago::interval) <= now(), false)::text, v.want)
   FROM (VALUES ('01 the day before', '23 hours 59 minutes', '3 days', 'true'), ('02 not yet', '24 hours 1 minute', '3 days', 'false'),
                ('03 already looked at', '20 hours', '4 hours', 'false'), ('04 booked just before that hour', '20 hours', '4 hours 1 minute', 'true'),
                ('05 three hours before', '2 hours 59 minutes', '20 hours', 'true'), ('06 four hours before, looked at the day before', '4 hours', '20 hours', 'false'),
-               ('07 booked an hour ago', '2 hours 59 minutes', '1 hour', 'false'), ('08 booked today for this afternoon', '2 hours 30 minutes', '4 hours', 'true')) v(n, at, ago, want);
+               ('07 booked less than an hour ago', '2 hours 59 minutes', '59 minutes', 'false'), ('08 booked today for this afternoon', '2 hours 30 minutes', '4 hours', 'true')) v(n, at, ago, want);
 
 DELETE FROM public.rides;
 UPDATE public.platform_config SET value = 'true' WHERE key = 'scheduled_weather_reprice_enabled';

@@ -19,7 +19,7 @@
     "price_ask_no": "Stay at {{before}}",
     "price_ask_list": "Bad weather is expected: tell us which price you prefer",
     "price_lowered": "The weather forecast improved: the ride went down from {{before}} to {{after}}.",
-    "price_accepted": "You accepted {{after}} because bad weather is expected. If the forecast improves, the price goes down.",
+    "price_accepted": "You accepted {{after}} because bad weather is expected.",
     "price_answer_gone": "That question no longer applies. The price of the ride is the one you see here.",
     "price_answer_changed": "The ride changed before your answer. Check the current prices.",
     "price_answer_balance": "Your balance does not cover that price. Top up your wallet or stay at the current price.",

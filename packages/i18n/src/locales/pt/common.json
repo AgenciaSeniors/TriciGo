@@ -19,7 +19,7 @@
     "price_ask_no": "Ficar em {{before}}",
     "price_ask_list": "Há previsão de mau tempo: diga qual preço você prefere",
     "price_lowered": "A previsão do tempo melhorou: a viagem baixou de {{before}} para {{after}}.",
-    "price_accepted": "Você aceitou {{after}} pelo mau tempo previsto. Se a previsão melhorar, o preço baixa.",
+    "price_accepted": "Você aceitou {{after}} pelo mau tempo previsto.",
     "price_answer_gone": "Essa pergunta não vale mais. O preço da viagem é o que você vê aqui.",
     "price_answer_changed": "A viagem mudou antes da sua resposta. Veja os preços de agora.",
     "price_answer_balance": "Seu saldo não cobre esse preço. Recarregue sua carteira ou fique com o preço de agora.",
