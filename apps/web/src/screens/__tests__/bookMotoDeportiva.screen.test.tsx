@@ -34,9 +34,11 @@ vi.mock('@/app/providers', () => ({
 
 import BookPage from '@/app/book/page';
 import { refreshMotoDeportivaStatus } from '@/hooks/useMotoDeportivaStatus';
+import { getRequestButton } from './requestButton';
 
 const MIN_FARE: Record<string, number> = { triciclo_basico: 1250, moto_standard: 580, moto_deportiva: 380 };
 const DRAFT = {
+  owner: RIDER.id,
   pickup: { label: 'Capitolio', address: 'Prado e/ Dragones y San José', latitude: 23.1352, longitude: -82.3597 },
   dropoff: { label: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1436, longitude: -82.3815 },
 };
@@ -62,12 +64,8 @@ beforeEach(async () => {
 });
 
 const card = (name: string) => getByText(name).closest('button') as HTMLButtonElement;
-const chosen = (el: HTMLElement) => el.style.border.startsWith('2px');
+const chosen = (el: HTMLElement) => el.getAttribute('aria-pressed') === 'true';
 const status = (value: string) => act(async () => { refreshMotoDeportivaStatus({ status: value, waiting: false } as never); });
-/** The button of the page and the one of the bar fixed at the bottom on a phone. */
-const requestButtons = () => Array.from(document.querySelectorAll('button'))
-  .filter((b) => /^Solicitar /.test(b.textContent ?? '')) as HTMLButtonElement[];
-
 describe('web /book: the chosen Moto Deportiva stops being available', () => {
   it.each([
     ['busy', 'moto_deportiva.busy'], ['offline', 'moto_deportiva.unavailable'], ['hidden', 'moto_deportiva.unavailable'],
@@ -75,7 +73,7 @@ describe('web /book: the chosen Moto Deportiva stops being available', () => {
     await renderScreen(BookPage);
     await waitFor(() => expect(card('Moto Deportiva').textContent).toContain('380'), 15000);
     await press(card('Moto Deportiva'));
-    await waitFor(() => expect(requestButtons().every((b) => !b.disabled && b.textContent!.includes('Moto Deportiva'))).toBe(true));
+    await waitFor(() => expect(!getRequestButton().disabled && getRequestButton().textContent!.includes('Moto Deportiva')).toBe(true));
 
     await status(value);
     const reason = tr(key, { ns: 'rider' });
@@ -83,11 +81,11 @@ describe('web /book: the chosen Moto Deportiva stops being available', () => {
     expect(card('Moto Deportiva').textContent).toContain(reason);
     expect(chosen(card('Moto')), 'Moto is not picked for the rider').toBe(false);
     expect(screenText()).toContain(`Moto Deportiva: ${reason}`);
-    expect(requestButtons().length).toBeGreaterThan(0);
-    for (const b of requestButtons()) { expect(b.disabled).toBe(true); expect(b.textContent).not.toMatch(/\d/); }
+    expect(getRequestButton().disabled).toBe(true);
+    expect(getRequestButton().textContent).not.toMatch(/\d/);
 
     await status('available');
-    await waitFor(() => expect(requestButtons().every((b) => !b.disabled && b.textContent!.includes('380'))).toBe(true), 5000);
+    await waitFor(() => expect(!getRequestButton().disabled && getRequestButton().textContent!.includes('380')).toBe(true), 5000);
     expect(chosen(card('Moto Deportiva'))).toBe(true);
     expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toEqual([]);
   }, 45000);

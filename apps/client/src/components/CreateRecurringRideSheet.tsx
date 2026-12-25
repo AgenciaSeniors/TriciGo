@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import { triggerHaptic } from '@tricigo/utils';
 import type { ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { RecurringChoice } from '@/components/RecurringChoice';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useSavedLocations } from '@/hooks/useSavedLocations';
@@ -158,20 +159,26 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
 
       {/* Days of week */}
       <Text variant="label" className="mb-2 mt-3">{t('recurring.days_label')}</Text>
-      <View className="flex-row gap-1.5 mb-4">
+      <View className="flex-row mb-4">
         {[1, 2, 3, 4, 5, 6, 7].map((day) => {
           const isActive = selectedDays.includes(day);
           return (
             <Pressable
               key={day}
               onPress={() => toggleDay(day)}
-              className={`w-9 h-9 rounded-full items-center justify-center ${
-                isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
-              }`}
+              accessibilityRole="checkbox"
+              aria-checked={isActive}
+              style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
             >
-              <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}>
-                {t(`recurring.${DAY_KEYS[day - 1]}`)}
-              </Text>
+              <View
+                className={`w-9 h-9 rounded-full items-center justify-center ${
+                  isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                }`}
+              >
+                <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}>
+                  {t(`recurring.${DAY_KEYS[day - 1]}`)}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -206,25 +213,13 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
       <Text variant="label" className="mb-2">{t('recurring.service_label')}</Text>
       <View className="flex-row gap-2 mb-4">
         {SERVICE_TYPES.map(({ slug, icon }) => (
-          <Pressable
+          <RecurringChoice
             key={slug}
+            icon={icon}
+            label={t(`service_type.${slug}` as string, { defaultValue: slug })}
+            chosen={serviceType === slug}
             onPress={() => setServiceType(slug)}
-            className={`flex-1 flex-row items-center justify-center py-2.5 rounded-xl border ${
-              serviceType === slug ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
-            }`}
-          >
-            <Ionicons
-              name={icon as keyof typeof Ionicons.glyphMap}
-              size={18}
-              color={serviceType === slug ? colors.primary[500] : colors.neutral[500]}
-            />
-            <Text
-              variant="caption"
-              className={`ml-1.5 font-medium ${serviceType === slug ? 'text-primary-600' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {t(`service_type.${slug}` as string, { defaultValue: slug })}
-            </Text>
-          </Pressable>
+          />
         ))}
       </View>
 
@@ -232,51 +227,40 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
       <Text variant="label" className="mb-2">{t('recurring.payment_label')}</Text>
       <View className="flex-row gap-2 mb-6">
         {PAYMENT_METHODS.map(({ key, icon }) => (
-          <Pressable
+          <RecurringChoice
             key={key}
+            icon={icon}
+            label={key === 'tricicoin' ? 'TriciCoin' : t('common:profile.payment_cash')}
+            chosen={paymentMethod === key}
             onPress={() => setPaymentMethod(key)}
-            className={`flex-1 flex-row items-center justify-center py-2.5 rounded-xl border ${
-              paymentMethod === key ? 'bg-primary-50 border-primary-500' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
-            }`}
-          >
-            <Ionicons
-              name={icon as keyof typeof Ionicons.glyphMap}
-              size={18}
-              color={paymentMethod === key ? colors.primary[500] : colors.neutral[500]}
-            />
-            <Text
-              variant="caption"
-              className={`ml-1.5 font-medium ${paymentMethod === key ? 'text-primary-600' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {key === 'tricicoin' ? 'TriciCoin' : t('common:profile.payment_cash')}
-            </Text>
-          </Pressable>
+          />
         ))}
       </View>
 
-      {/* Save button */}
-      <Button
-        title={t('recurring.save')}
-        size="lg"
-        fullWidth
-        onPress={handleSave}
-        loading={saving}
-        disabled={!canSave || saving}
-        disabledReason={[
-          !pickupLocation && t('recurring.pickup_missing'),
-          !dropoffLocation && t('recurring.dropoff_missing'),
-          selectedDays.length === 0 && t('recurring.days_missing'),
-        ].filter(Boolean).join(' ')}
-        className="mb-2"
-      />
-      <Button
-        title={t('common:cancel')}
-        variant="outline"
-        size="lg"
-        fullWidth
-        onPress={onClose}
-        disabled={saving}
-      />
+      {/* The room between them is the box's: what is missing to save is under the first one. */}
+      <View style={{ gap: 12 }}>
+        <Button
+          title={t('recurring.save')}
+          size="lg"
+          fullWidth
+          onPress={handleSave}
+          loading={saving}
+          disabled={!canSave || saving}
+          disabledReason={[
+            !pickupLocation && t('recurring.pickup_missing'),
+            !dropoffLocation && t('recurring.dropoff_missing'),
+            selectedDays.length === 0 && t('recurring.days_missing'),
+          ].filter(Boolean).join(' ')}
+        />
+        <Button
+          title={t('common:cancel')}
+          variant="outline"
+          size="lg"
+          fullWidth
+          onPress={onClose}
+          disabled={saving}
+        />
+      </View>
     </BottomSheet>
   );
 }
