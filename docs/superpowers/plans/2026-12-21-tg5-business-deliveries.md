@@ -60,8 +60,9 @@ multiplier from a client.
 Step 3 is the order of `revalue_anchored_wallets()`, which locks the anchored
 wallets by id in one transaction every night. Locking the shop first and the driver
 second, as 00447 does today, is what let that job kill a settlement in the review.
-Booking reads the membership and the pickup with `FOR SHARE` before step 3 and never
-locks `corporate_accounts` with anything stronger than the foreign key does.
+Booking locks, before the ride, the quote and the requester's membership (so two
+requests of one person line up) and the pickup with `FOR SHARE`, and never locks
+`corporate_accounts` with anything stronger than the foreign key does.
 
 A transaction that already holds an account does not wait for another one: it takes
 it at once or leaves the work to the cron job. One statement can cancel shipments of
@@ -333,7 +334,7 @@ One day of review each. S13 has a server half and an app half.
 | S4 | 445 | Business account, credit by staff with receipt, statement, creator's deletion | 00845 | S1 |
 | S5 | 445 | Quote issued by the server | 00846 and an Edge Function | S4 |
 | S6 | 445 | Holds in fixed CUP, release, retry and lock order | 00847 | S4 |
-| S7 | 445 | Booking in one transaction with its own key, 15% stored | Yes | S3, S5, S6 |
+| S7 | 445 | Booking in one transaction with its own key, 15% stored | 00848 | S3, S5, S6 |
 | S8 | 447 | Settlement, failed settlements, pending extras | Yes | S6 |
 | S9 | 446 | Shop's reader, handoff, revoke, cancel before pickup | Yes | S7 |
 | S10 | 446 | `/negocios`: quote, confirm, recover | No | S7 |
@@ -348,7 +349,7 @@ After S1 these go in parallel: S2 with S3, S4, and S11. After S4, S5 with S6.
 
 Order in production: 00722 and 00780 have to be applied before these; then 00840,
 00845, 00846 and 00847, each in its own transaction (00847 uses a value of an enum
-that 00845 adds).
+that 00845 adds), and after them and 00843, 00848.
 
 **No business enters the pilot before S8 is applied.** With S7 and without S8, a
 delivered shipment would be charged by the old path (00447) to the wallet of the
@@ -364,17 +365,19 @@ What the reviews of S4, S5 and S6 left for later:
   credit by staff does not appear in the daily figure.
 - **A hold of a shipment canceled after pickup** (S13). It stays, on purpose, and until
   S13 nothing lists it.
-- **Routes around the bay** (S7). If the apps start to price a motorcycle or a tricycle
+- **Routes around the bay**. If the apps start to price a motorcycle or a tricycle
   around the bay (#2076), `_shared/server-route.ts` has to do the same, or the two
   prices differ. The same if somebody turns `routing_google_enabled` on: the apps
   ask Google first and the server does not.
-- **What a booked quote keeps** (S7). `anonymize_old_rides` unlinks a ride from its
-  person after two years. The quote it was booked with still has `requested_by` and the
-  two points: that job has to clear them too.
-- **A stop, or any other rise of the estimate** (S7). On a ride with a hold,
-  `tg_rides_validate_corporate` would check the rise against the creator's own wallet and
-  leave the hold as it was. The pilot has no stops: the server has to refuse one on a
-  ride that has a hold, not only the page.
+- **The page that books** (S10). It makes the key once per shipment and keeps it with
+  the draft, also if the page is closed, until there is an answer. After an error that is
+  not a refusal (`businessDeliveryService.book` says which) it sends the same key again.
+  `business_requester_busy` says whether a personal ride or a shipment is in the way.
+- **Only Cuban mobiles receive** (S7, S11). The recipient gets a code by SMS and two calls
+  of the driver, and a phone abroad or a landline can answer neither.
+- **What support cannot do to a shipment** (S14). Change its vehicle or its price: the
+  server refuses, because the reserve is worth one price. It is canceled and asked for
+  again.
 - **Several vehicles for one address** (S10). Each vehicle is its own call today, with
   its own route and one of the 60 an hour. The page needs one call with a list of
   vehicles over one measured route, and the vehicles checked before the router.
