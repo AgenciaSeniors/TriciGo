@@ -1,0 +1,480 @@
+-- 00855_moto_deportiva_sport_motos.sql
+-- Moto Deportiva without a pilot list (decided by Eduardo on 2026-12-25).
+-- Plan: docs/superpowers/plans/2026-12-25-moto-deportiva-self-serve.md
+--
+-- Until now a super admin added each pilot by phone (moto_deportiva_pilots, 00679), a pilot got only
+-- Moto Deportiva offers, the app priced it as the moto fare minus 200 CUP and the card showed "busy"
+-- while another request searched. From here:
+--
+-- A. vehicles.sport_status: NULL (not sport), pending, approved, rejected. Only a moto has one. The
+--    driver marks his moto (pending); an operator approves or rejects it (ops_review_vehicle_sport),
+--    bound to the card he saw. The moto keeps working as a regular moto in every state. Asking again
+--    keeps an approved mark; a vehicle sent back to review (a new type or plate) has its mark
+--    reviewed again. The reason of a rejection goes in vehicle_review_notes.sport_review_reason.
+-- B. Dispatch: Moto Deportiva goes to drivers whose chosen vehicle is an approved sport moto, and a
+--    sport moto gets every other moto request too (_md_driver_allowed). The four dispatch bodies that
+--    call it (00679) are unchanged.
+-- C. The card: hidden while no approved sport moto is chosen by an approved driver; no "busy" any more
+--    (requestable while one is online, fresh and free); the waitlist notice when a sport moto goes
+--    online or is approved while online.
+-- D. The review queue and the panel's count include pending sport marks; the card shows the mark.
+-- E. The rider is told: the "Conductor asignado" push of a passenger ride taken by a sport moto says so.
+-- F. Price: Moto Deportiva gets exactly the moto's rates (minimum included), from its own rules, editable
+--    like any service. The offset that installed apps add to the moto fare goes to 0.
+-- G. The current pilots' motos become approved sport motos and the pilot list is emptied: nothing reads
+--    it any more (the 00745 pilot checks become no-ops). The add/remove RPCs answer pilots_are_automatic.
+
+SET lock_timeout = '500ms';
+
+-- ── A. Column, notes, guard trigger ───────────────────────────
+ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS sport_status text;
+COMMENT ON COLUMN public.vehicles.sport_status IS
+  '00855: Moto Deportiva mark of a moto. NULL = not sport; pending = the driver asked; approved = gets Moto Deportiva requests (and every moto request); rejected = see vehicle_review_notes.sport_review_reason.';
+DO $c$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.vehicles'::regclass
+                  AND conname = 'vehicles_sport_status_valid') THEN
+    ALTER TABLE public.vehicles ADD CONSTRAINT vehicles_sport_status_valid CHECK (
+      sport_status IS NULL OR (sport_status IN ('pending', 'approved', 'rejected') AND type::text = 'moto'));
+  END IF;
+END
+$c$;
+
+ALTER TABLE public.vehicle_review_notes ADD COLUMN IF NOT EXISTS sport_review_reason text;
+ALTER TABLE public.vehicle_review_notes ALTER COLUMN review_reason DROP NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.tg_vehicles_sport()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00855. Runs after trg_vehicles_client_guard (by name), which may send the vehicle back to review.
+  IF NEW.type::text <> 'moto' THEN
+    NEW.sport_status := NULL;
+    RETURN NEW;
+  END IF;
+  -- The operator's decision (ops_review_vehicle_sport) and the backfill.
+  IF coalesce(current_setting('app.vehicles_internal', true), '') = '1' THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.sport_status := CASE WHEN NEW.sport_status IS NOT NULL THEN 'pending' END;
+    ELSIF NEW.sport_status IS DISTINCT FROM OLD.sport_status AND NEW.sport_status IS NOT NULL THEN
+      -- A client asks (pending) or takes the mark off (NULL), never decides it.
+      NEW.sport_status := CASE WHEN OLD.sport_status = 'approved' THEN 'approved' ELSE 'pending' END;
+    END IF;
+  END IF;
+  -- A vehicle sent back to review is a different moto until reviewed: its mark is reviewed again.
+  IF TG_OP = 'UPDATE' AND NEW.sport_status = 'approved'
+     AND NEW.review_status = 'pending' AND OLD.review_status IS DISTINCT FROM 'pending' THEN
+    NEW.sport_status := 'pending';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.tg_vehicles_sport() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER trg_vehicles_sport
+  BEFORE INSERT OR UPDATE ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.tg_vehicles_sport();
+
+-- ── B. Dispatch and helpers ────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._md_driver_allowed(p_driver_profile_id uuid, p_service_type text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  -- 00855: Moto Deportiva goes to a driver whose chosen vehicle is an approved sport moto. A sport
+  -- moto is a moto: every other request is allowed (each caller still checks the vehicle type).
+  SELECT CASE
+    WHEN p_service_type = 'moto_deportiva' THEN
+      EXISTS (SELECT 1 FROM public.vehicles v
+               WHERE v.driver_id = p_driver_profile_id AND v.is_active AND v.removed_at IS NULL
+                 AND v.type::text = 'moto' AND v.sport_status = 'approved')
+    ELSE true
+  END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_has_sport_motos()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  -- 00855: at least one approved sport moto chosen by an approved driver. Without one the card hides.
+  SELECT EXISTS (SELECT 1 FROM public.vehicles v
+                   JOIN public.driver_profiles dp ON dp.id = v.driver_id
+                  WHERE v.is_active AND v.removed_at IS NULL AND v.type::text = 'moto'
+                    AND v.sport_status = 'approved' AND v.review_status = 'approved'
+                    AND dp.status = 'approved'
+                    AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = dp.user_id AND u.is_test))
+$function$;
+REVOKE ALL ON FUNCTION public._moto_deportiva_has_sport_motos() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._moto_deportiva_has_sport_motos() TO service_role;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_raw_status()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00855: available while a sport moto is online, fresh and free, like any vehicle. No "busy".
+  IF NOT public._moto_deportiva_is_on() THEN
+    RETURN 'off';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.driver_profiles dp
+    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.is_on_break
+      AND COALESCE(dp.last_heartbeat_at, now()) > now() - interval '3 minutes'
+      AND dp.is_financially_eligible AND dp.match_score > 10
+      AND NOT public._driver_offers_paused(dp.id)  -- 00726
+      AND NOT dp.cargo_only  -- 00781
+      AND public._md_driver_allowed(dp.id, 'moto_deportiva')
+      AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = dp.id
+                       AND r.status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination'))
+  ) THEN
+    RETURN 'available';
+  END IF;
+  RETURN 'offline';
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_moto_deportiva_overview()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  -- 00855: the pilots are the sport motos (approved and pending), not a list.
+  RETURN jsonb_build_object(
+    'active', public._moto_deportiva_is_on(),
+    'visible', public._moto_deportiva_card_visible(),
+    'status', public._moto_deportiva_raw_status(),
+    'has_sport_motos', public._moto_deportiva_has_sport_motos(),
+    'waitlist_count', (SELECT count(*) FROM public.moto_deportiva_waitlist),
+    'last_notice_at', (SELECT max(sent_at) FROM public.moto_deportiva_notices),
+    'pending_count', (SELECT count(*) FROM public.vehicles v
+                       WHERE v.sport_status = 'pending' AND v.removed_at IS NULL),
+    'pilots', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+               'driver_profile_id', dp.id, 'full_name', u.full_name,
+               'is_online', dp.is_online, 'status', dp.status,
+               'vehicle_id', v.id, 'make', v.make, 'model', v.model,
+               'plate_number', CASE WHEN v.has_plate THEN v.plate_number END,
+               'is_chosen', v.is_active, 'vehicle_review_status', v.review_status,
+               'sport_status', v.sport_status)
+             ORDER BY (v.sport_status = 'pending') DESC, u.full_name)
+        FROM public.vehicles v
+        JOIN public.driver_profiles dp ON dp.id = v.driver_id
+        JOIN public.users u ON u.id = dp.user_id
+       WHERE v.sport_status IN ('approved', 'pending') AND v.removed_at IS NULL), '[]'::jsonb));
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_add_moto_deportiva_pilot(p_phone text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00855: a driver marks his moto as sport; it is reviewed with the vehicles.
+  RETURN jsonb_build_object('error', 'pilots_are_automatic');
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_remove_moto_deportiva_pilot(p_driver_profile_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00855: reject the moto's sport mark instead (ops_review_vehicle_sport).
+  RETURN jsonb_build_object('error', 'pilots_are_automatic');
+END
+$function$;
+
+-- ── A2. The operator's decision ────────────────────────────────
+CREATE OR REPLACE FUNCTION public.ops_review_vehicle_sport(p_vehicle_id uuid, p_decision text,
+                                                           p_expected_token text, p_reason text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_me uuid := auth.uid();
+  v_reason text := NULLIF(btrim(coalesce(p_reason, '')), '');
+  v_vehicle vehicles%ROWTYPE;
+  v_dp driver_profiles%ROWTYPE;
+  v_refusal text;
+  v_name text;
+  v_title text;
+  v_body text;
+BEGIN
+  -- 00855: the Moto Deportiva mark of a moto, bound to the card the reviewer saw.
+  IF NOT public.is_ops_staff() THEN
+    RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+  IF p_decision IS NULL OR p_decision NOT IN ('approve', 'reject') THEN
+    RETURN jsonb_build_object('error', 'invalid_decision');
+  END IF;
+  IF p_decision = 'reject' AND (v_reason IS NULL OR length(v_reason) < 3) THEN
+    RETURN jsonb_build_object('error', 'reason_required');
+  END IF;
+  -- The vehicle, then the profile: the order of every vehicle write (ops_review_vehicle).
+  SELECT * INTO v_vehicle FROM vehicles WHERE id = p_vehicle_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('error', 'vehicle_not_found');
+  END IF;
+  SELECT * INTO v_dp FROM driver_profiles WHERE id = v_vehicle.driver_id FOR UPDATE;
+  v_refusal := public._ops_target_refusal(v_dp.user_id);
+  IF v_refusal IS NOT NULL THEN
+    RETURN jsonb_build_object('error', v_refusal);
+  END IF;
+  IF public._vehicle_review_token(v_vehicle.id) IS DISTINCT FROM p_expected_token THEN
+    RETURN jsonb_build_object('error', 'vehicle_changed', 'sport_status', v_vehicle.sport_status);
+  END IF;
+  IF v_vehicle.removed_at IS NOT NULL OR v_vehicle.sport_status IS DISTINCT FROM 'pending'
+     OR v_vehicle.review_status IS DISTINCT FROM 'approved' THEN
+    -- A moto still in review is approved first (ops_review_vehicle, or with its driver).
+    RETURN jsonb_build_object('error', 'invalid_transition', 'sport_status', v_vehicle.sport_status,
+                              'review_status', v_vehicle.review_status);
+  END IF;
+
+  v_name := trim(concat_ws(' ', v_vehicle.make, v_vehicle.model));
+  PERFORM set_config('app.vehicles_internal', '1', true);
+  UPDATE vehicles SET sport_status = CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END
+   WHERE id = v_vehicle.id;
+  PERFORM set_config('app.vehicles_internal', '', true);
+  IF p_decision = 'reject' THEN
+    INSERT INTO vehicle_review_notes (vehicle_id, driver_id, review_reason, sport_review_reason, reviewed_by)
+    VALUES (v_vehicle.id, v_dp.id, NULL, v_reason, v_me)
+    ON CONFLICT (vehicle_id) DO UPDATE
+      SET sport_review_reason = EXCLUDED.sport_review_reason, reviewed_by = EXCLUDED.reviewed_by;
+    v_title := 'Moto deportiva no aprobada';
+    v_body := format('No aprobamos tu moto %s como deportiva: %s. Sigues recibiendo pedidos de moto.',
+                     nullif(v_name, ''), v_reason);
+  ELSE
+    v_title := 'Moto deportiva aprobada';
+    v_body := format('Tu moto %s ya recibe pedidos de Moto Deportiva, además de los de moto.', nullif(v_name, ''));
+  END IF;
+
+  INSERT INTO admin_actions (admin_id, action, target_type, target_id, old_values, new_values, reason)
+  VALUES (v_me, CASE WHEN p_decision = 'approve' THEN 'approve_vehicle_sport' ELSE 'reject_vehicle_sport' END,
+          'vehicle', v_vehicle.id::text,
+          jsonb_build_object('sport_status', v_vehicle.sport_status, 'driver_profile_id', v_dp.id),
+          jsonb_build_object('sport_status', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END),
+          v_reason);
+
+  PERFORM public._ops_user_push('ops_review_vehicle_sport', v_vehicle.id, v_dp.user_id, v_title, v_body,
+    jsonb_build_object('type', 'vehicle_review', 'vehicle_id', v_vehicle.id,
+                       'sport_status', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END));
+
+  -- Approved while he works with it online: the subscribers hear it now (the cooldown still applies).
+  IF p_decision = 'approve' AND v_vehicle.is_active AND v_dp.is_online THEN
+    BEGIN
+      PERFORM public._moto_deportiva_send_notice('pilot_online');
+    EXCEPTION WHEN OTHERS THEN
+      PERFORM public.log_rpc_attempt('moto_deportiva_waitlist_push', v_me, v_dp.id, 'push_failed',
+        jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+    END;
+  END IF;
+  RETURN jsonb_build_object('success', true,
+                            'sport_status', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.ops_review_vehicle_sport(uuid, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ops_review_vehicle_sport(uuid, text, text, text) TO authenticated, service_role;
+
+-- ── C, D, E. In-place patches of live bodies (md5-guarded, idempotent) ─────
+DO $patch$
+DECLARE
+  r record;
+  v_md5 text;
+  v_def text;
+  v_src text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.get_moto_deportiva_status()', '637758198156c3968273a11ed25252e0', '959bc38d664c9dc68535ceb65217abe0',
+     $f$  v_status := public._moto_deportiva_raw_status();$f$,
+     $r$  -- 00855: no approved sport moto anywhere: nothing to offer, the card hides.
+  IF NOT public._moto_deportiva_has_sport_motos() THEN
+    RETURN jsonb_build_object('status', 'hidden', 'waiting', v_waiting);
+  END IF;
+  v_status := public._moto_deportiva_raw_status();$r$),
+    ('public.tg_moto_deportiva_pilot_online()', '7202a74f24208a83967e6e5b3abd7be3', 'fa9dd6f009a589a47d65259f9bffaa69',
+     $f$     OR NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = NEW.id) THEN$f$,
+     $r$     OR NOT public._md_driver_allowed(NEW.id, 'moto_deportiva') THEN  -- 00855: a sport moto$r$),
+    ('public.admin_set_moto_deportiva(boolean)', '83268b75e4518ed4345a1551babbb8e2', '38f5707d1e327fb4e6a573e10a7a04f9',
+     $f$    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved') THEN$f$,
+     $r$    SELECT 1 FROM public.driver_profiles dp
+    WHERE dp.is_online AND dp.status = 'approved'
+      AND public._md_driver_allowed(dp.id, 'moto_deportiva')) THEN  -- 00855: a sport moto$r$),
+    ('public.admin_moto_deportiva_metrics(integer)', '6c8cebff24c33abfabf63dd8b155d0da', '6b6105858c124701f9efef8aec24b430',
+     $f$        JOIN public.moto_deportiva_pilots mp ON mp.driver_profile_id = h.driver_profile_id$f$,
+     $r$        JOIN (SELECT DISTINCT driver_id FROM public.vehicles WHERE sport_status = 'approved') sv
+          ON sv.driver_id = h.driver_profile_id  -- 00855: drivers with an approved sport moto$r$),
+    ('public.ops_vehicles(uuid)', 'e4f50bd99ed2b2994b8ce96756b04576', '99fb3e4762be4a40106629d4b340a211',
+     $f$                AND (v.review_status = 'pending'
+                     OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$f$,
+     $r$                AND (v.review_status = 'pending'
+                     OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00855
+                     OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$),
+    ('public.ops_vehicles_to_review()', '0bba4fa894a79972a2a386ebcffc1d34', '4a19560ed94879df2457cec3ea2d24dd',
+     $f$             AND (v.review_status = 'pending'
+                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$f$,
+     $r$             AND (v.review_status = 'pending'
+                  OR (v.review_status = 'approved' AND v.sport_status = 'pending')  -- 00855
+                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL$r$),
+    ('public._vehicle_review_card(uuid)', '7a29ca43f088a921cf55d62084df5da2', 'b154176ad6150072ee31a0aed565978f',
+     $f$           'is_active', v.is_active, 'review_status', v.review_status,$f$,
+     $r$           'is_active', v.is_active, 'review_status', v.review_status,
+           'sport_status', v.sport_status,  -- 00855
+           'sport_reason', CASE WHEN v.sport_status = 'rejected'
+                                THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$),
+    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', 'c0821087a46d2828508159fd2da206ac',
+     $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
+     $r$      v_body := 'Un conductor aceptó tu viaje';
+      -- 00855: a sport moto took a regular passenger ride: the rider is told.
+      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false)
+         AND EXISTS (SELECT 1 FROM public.vehicles sv WHERE sv.id = NEW.vehicle_id AND sv.sport_status = 'approved') THEN
+        v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
+      END IF;$r$)
+  ) AS t(fn, old_md5, new_md5, find, repl)
+  LOOP
+    -- A copy pasted with CRLF line ends: the texts are compared as LF, like the live bodies.
+    r.find := replace(r.find, chr(13), '');
+    r.repl := replace(r.repl, chr(13), '');
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF v_md5 = r.new_md5 THEN
+      CONTINUE;
+    END IF;
+    IF v_md5 IS DISTINCT FROM r.old_md5 THEN
+      RAISE EXCEPTION '00855: % is not the expected body (md5 %)', r.fn, v_md5;
+    END IF;
+    v_def := pg_get_functiondef(r.fn::regprocedure);
+    SELECT prosrc INTO v_src FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF (length(v_src) - length(replace(v_src, r.find, ''))) / length(r.find) <> 1 THEN
+      RAISE EXCEPTION '00855: the patch text of % is not there exactly once', r.fn;
+    END IF;
+    EXECUTE replace(v_def, r.find, r.repl);
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF v_md5 IS DISTINCT FROM r.new_md5 THEN
+      RAISE EXCEPTION '00855: % patched to an unexpected body (md5 %)', r.fn, v_md5;
+    END IF;
+  END LOOP;
+END
+$patch$;
+
+-- ── F. Price: the moto's rates, the offset at 0 ────────────────
+UPDATE public.pricing_rules d
+   SET base_fare_usd = m.base_fare_usd, per_km_rate_usd = m.per_km_rate_usd,
+       per_minute_rate_usd = m.per_minute_rate_usd, min_fare_usd = m.min_fare_usd,
+       per_wait_minute_rate_usd = m.per_wait_minute_rate_usd,
+       base_fare_cup = m.base_fare_cup, per_km_rate_cup = m.per_km_rate_cup,
+       per_minute_rate_cup = m.per_minute_rate_cup, min_fare_cup = m.min_fare_cup,
+       per_wait_minute_rate_cup = m.per_wait_minute_rate_cup
+  FROM public.pricing_rules m
+ WHERE d.service_type = 'moto_deportiva' AND m.service_type = 'moto_standard' AND m.is_active
+   AND m.time_window_start IS NOT DISTINCT FROM d.time_window_start
+   AND m.time_window_end IS NOT DISTINCT FROM d.time_window_end
+   AND m.day_of_week IS NOT DISTINCT FROM d.day_of_week
+   AND m.zone_id IS NOT DISTINCT FROM d.zone_id
+   AND m.city_id IS NOT DISTINCT FROM d.city_id;
+
+UPDATE public.service_type_configs d
+   SET base_fare_usd = m.base_fare_usd, per_km_rate_usd = m.per_km_rate_usd,
+       per_minute_rate_usd = m.per_minute_rate_usd, min_fare_usd = m.min_fare_usd,
+       per_wait_minute_rate_usd = m.per_wait_minute_rate_usd,
+       base_fare_cup = m.base_fare_cup, per_km_rate_cup = m.per_km_rate_cup,
+       per_minute_rate_cup = m.per_minute_rate_cup, min_fare_cup = m.min_fare_cup,
+       per_wait_minute_rate_cup = m.per_wait_minute_rate_cup, free_wait_minutes = m.free_wait_minutes
+  FROM public.service_type_configs m
+ WHERE d.slug = 'moto_deportiva' AND m.slug = 'moto_standard';
+
+SELECT public.recompute_cup_from_usd_prices();
+
+INSERT INTO public.platform_config (key, value) VALUES ('moto_deportiva_price_offset_cup', '0'::jsonb)
+ON CONFLICT (key) DO UPDATE SET value = '0'::jsonb;
+
+-- ── G. The current pilots' motos, then the list is emptied ─────
+SELECT set_config('app.vehicles_internal', '1', true);
+UPDATE public.vehicles v SET sport_status = 'approved'
+ WHERE v.id IN (
+   SELECT DISTINCT ON (mp.driver_profile_id) x.id
+     FROM public.moto_deportiva_pilots mp
+     JOIN public.vehicles x ON x.driver_id = mp.driver_profile_id
+    WHERE x.type::text = 'moto' AND x.removed_at IS NULL AND x.review_status = 'approved'
+    ORDER BY mp.driver_profile_id, x.is_active DESC, x.created_at DESC);
+SELECT set_config('app.vehicles_internal', '', true);
+DELETE FROM public.moto_deportiva_pilots;
+
+-- A copy pasted with CRLF line ends (the SQL Editor on Windows) left \r in the bodies written above.
+DO $lf$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT p.oid FROM pg_proc p
+            WHERE p.oid IN ('public._md_driver_allowed(uuid,text)'::regprocedure,
+                            'public._moto_deportiva_has_sport_motos()'::regprocedure,
+                            'public._moto_deportiva_raw_status()'::regprocedure,
+                            'public.admin_moto_deportiva_overview()'::regprocedure,
+                            'public.admin_add_moto_deportiva_pilot(text)'::regprocedure,
+                            'public.admin_remove_moto_deportiva_pilot(uuid)'::regprocedure,
+                            'public.ops_review_vehicle_sport(uuid,text,text,text)'::regprocedure,
+                            'public.tg_vehicles_sport()'::regprocedure)
+              AND position(chr(13) IN p.prosrc) > 0
+  LOOP
+    EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
+  END LOOP;
+END
+$lf$;
+
+-- ── Checks ─────────────────────────────────────────────────────
+DO $check$
+DECLARE r record; v text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public._md_driver_allowed(uuid,text)', '83cbcb42e9dfc692124a74685a042aa3'),
+    ('public._moto_deportiva_has_sport_motos()', '1fe86779f4647cd8304ec6351bc142f4'),
+    ('public._moto_deportiva_raw_status()', '4cff6f137c4b3090ccc4e9c82504b88a'),
+    ('public.admin_moto_deportiva_overview()', '7783b12a0109380c9ac31af183ca1336'),
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', '997352a1f73ee4dbafdad3ac93ed2c05'),
+    ('public.tg_vehicles_sport()', 'ad50d2fea6e8119f53ec23a5243d2352')) AS t(fn, m)
+  LOOP
+    SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00855: % has md5 %, expected %', r.fn, v, r.m; END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM public.moto_deportiva_pilots) THEN
+    RAISE EXCEPTION '00855: the pilot list is not empty';
+  END IF;
+  IF has_function_privilege('anon', 'public.ops_review_vehicle_sport(uuid,text,text,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._moto_deportiva_has_sport_motos()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._md_driver_allowed(uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00855: a client can execute an internal function';
+  END IF;
+  -- trg_vehicles_sport must run after the client guard, which may send the vehicle back to review.
+  IF 'trg_vehicles_sport' COLLATE "C" <= 'trg_vehicles_client_guard' COLLATE "C" THEN
+    RAISE EXCEPTION '00855: trigger order';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pricing_rules d WHERE d.service_type = 'moto_deportiva' AND d.is_active
+              AND NOT EXISTS (SELECT 1 FROM public.pricing_rules m WHERE m.service_type = 'moto_standard' AND m.is_active
+                               AND m.time_window_start IS NOT DISTINCT FROM d.time_window_start
+                               AND m.time_window_end IS NOT DISTINCT FROM d.time_window_end
+                               AND m.day_of_week IS NOT DISTINCT FROM d.day_of_week
+                               AND m.min_fare_usd = d.min_fare_usd AND m.per_km_rate_usd = d.per_km_rate_usd)) THEN
+    RAISE EXCEPTION '00855: a Moto Deportiva band does not match the moto';
+  END IF;
+END
+$check$;
+
+RESET lock_timeout;

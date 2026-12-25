@@ -1,0 +1,774 @@
+-- Scaffold of the rehearsal of 00855: the objects it touches. The functions it patches or replaces
+-- are the live production bodies of 2026-12-25 (pg_get_functiondef); the rest are minimal stand-ins.
+SET client_min_messages = warning;
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN CREATE ROLE postgres NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END
+$roles$;
+GRANT CREATE, USAGE ON SCHEMA public TO postgres;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION postgres;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+$$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+CREATE SCHEMA IF NOT EXISTS net AUTHORIZATION postgres;
+GRANT USAGE ON SCHEMA net TO PUBLIC;
+
+SET ROLE postgres;
+CREATE TABLE net.http_calls (id bigserial PRIMARY KEY, url text, body jsonb);
+GRANT ALL ON net.http_calls TO PUBLIC; GRANT ALL ON SEQUENCE net.http_calls_id_seq TO PUBLIC;
+CREATE FUNCTION net.http_post(url text, headers jsonb DEFAULT NULL, body jsonb DEFAULT NULL,
+                              timeout_milliseconds int DEFAULT NULL) RETURNS bigint LANGUAGE sql AS
+$$ INSERT INTO net.http_calls (url, body) VALUES (url, body) RETURNING id $$;
+
+CREATE TYPE public.vehicle_type AS ENUM ('triciclo', 'moto', 'auto', 'confort', 'bicicleta');
+CREATE TABLE public.users (id uuid PRIMARY KEY, full_name text, phone text, role text NOT NULL DEFAULT 'customer',
+                           is_test boolean NOT NULL DEFAULT false);
+CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid REFERENCES public.users(id),
+  status text NOT NULL DEFAULT 'approved', is_online boolean NOT NULL DEFAULT false,
+  is_on_break boolean NOT NULL DEFAULT false, last_heartbeat_at timestamptz,
+  is_financially_eligible boolean NOT NULL DEFAULT true, match_score numeric NOT NULL DEFAULT 50,
+  cargo_only boolean NOT NULL DEFAULT false);
+CREATE TABLE public.vehicles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  driver_id uuid NOT NULL REFERENCES public.driver_profiles(id), type public.vehicle_type NOT NULL,
+  make text, model text, year int, color text, plate_number text, has_plate boolean NOT NULL DEFAULT true,
+  capacity int, photo_url text, accepts_cargo boolean, is_active boolean NOT NULL DEFAULT false,
+  review_status text NOT NULL DEFAULT 'pending', reviewed_at timestamptz, removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), plate_key text);
+CREATE TABLE public.vehicle_review_notes (
+  vehicle_id uuid PRIMARY KEY REFERENCES public.vehicles(id) ON DELETE CASCADE,
+  driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
+  review_reason text NOT NULL, reviewed_by uuid, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.driver_documents (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid,
+  vehicle_id uuid, document_type text, storage_path text, mime_type text, uploaded_at timestamptz DEFAULT now(),
+  is_verified boolean DEFAULT false, rejection_reason text);
+CREATE TABLE public.rides (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid, driver_id uuid,
+  status text NOT NULL DEFAULT 'searching', service_type text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), vehicle_id uuid, ride_mode text DEFAULT 'passenger');
+CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
+CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true,
+  updated_at timestamptz, base_fare_cup int, per_km_rate_cup int, per_minute_rate_cup int, min_fare_cup int,
+  per_wait_minute_rate_cup int, free_wait_minutes int, base_fare_usd numeric, per_km_rate_usd numeric,
+  per_minute_rate_usd numeric, min_fare_usd numeric, per_wait_minute_rate_usd numeric);
+CREATE TABLE public.pricing_rules (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), service_type text, zone_id uuid,
+  city_id uuid, time_window_start time, time_window_end time, day_of_week int[], is_active boolean,
+  base_fare_cup int, per_km_rate_cup int, per_minute_rate_cup int, min_fare_cup int, per_wait_minute_rate_cup int,
+  base_fare_usd numeric, per_km_rate_usd numeric, per_minute_rate_usd numeric, min_fare_usd numeric,
+  per_wait_minute_rate_usd numeric);
+CREATE TABLE public.admin_actions (id bigserial PRIMARY KEY, admin_id uuid, action text, target_type text,
+  target_id text, old_values jsonb, new_values jsonb, reason text);
+CREATE TABLE public.moto_deportiva_pilots (driver_profile_id uuid PRIMARY KEY REFERENCES public.driver_profiles(id),
+  added_by uuid, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.moto_deportiva_waitlist (user_id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
+  notified_at timestamptz);
+CREATE TABLE public.moto_deportiva_notices (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  sent_at timestamptz NOT NULL DEFAULT now(), recipients integer NOT NULL,
+  source text NOT NULL CHECK (source IN ('pilot_online', 'admin_on')));
+CREATE TABLE public.driver_heartbeat_log (driver_profile_id uuid, beat_at timestamptz, is_online boolean);
+CREATE TABLE public.pushes (source text, target uuid, user_id uuid, title text, body text, data jsonb);
+CREATE TABLE public.rpc_log (rpc text, outcome text, metadata jsonb);
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+CREATE FUNCTION public.current_role_of() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER AS
+$$ SELECT role FROM public.users WHERE id = auth.uid() $$;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS
+$$ SELECT coalesce(public.current_role_of() IN ('admin', 'super_admin'), false) $$;
+CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS
+$$ SELECT coalesce(public.current_role_of() = 'super_admin', false) $$;
+CREATE FUNCTION public.is_ops_staff() RETURNS boolean LANGUAGE sql STABLE AS
+$$ SELECT coalesce(public.current_role_of() IN ('admin', 'super_admin', 'operator'), false) $$;
+CREATE FUNCTION public._ops_target_refusal(p uuid) RETURNS text LANGUAGE sql STABLE AS
+$$ SELECT CASE WHEN p = auth.uid() THEN 'self_action' END $$;
+CREATE FUNCTION public._plate_key(p text) RETURNS text LANGUAGE sql IMMUTABLE AS
+$$ SELECT nullif(upper(regexp_replace(coalesce(p, ''), '[^A-Za-z0-9]', '', 'g')), '') $$;
+CREATE FUNCTION public._plate_is_placeholder(p text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$;
+CREATE FUNCTION public._driver_offers_paused(p uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.get_platform_config_numeric(k text, d numeric) RETURNS numeric LANGUAGE sql STABLE AS
+$$ SELECT coalesce((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = k), d) $$;
+CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service-key' $$;
+CREATE FUNCTION public.log_rpc_attempt(r text, c uuid, t uuid, o text, m jsonb) RETURNS void LANGUAGE sql AS
+$$ INSERT INTO public.rpc_log VALUES (r, o, m) $$;
+CREATE FUNCTION public.cron_http_post(label text, url text, headers jsonb DEFAULT NULL, body jsonb DEFAULT NULL,
+                                      timeout_milliseconds int DEFAULT NULL) RETURNS bigint LANGUAGE sql AS
+$$ INSERT INTO net.http_calls (url, body) VALUES (label, body) RETURNING id $$;
+CREATE FUNCTION public.recompute_cup_from_usd_prices() RETURNS void LANGUAGE sql AS $$ SELECT $$;
+CREATE FUNCTION public._ops_user_push(src text, target uuid, u uuid, t text, b text, d jsonb) RETURNS void LANGUAGE sql AS
+$$ INSERT INTO public.pushes VALUES (src, target, u, t, b, d) $$;
+CREATE FUNCTION public._user_id_by_verified_phone(p text) RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+CREATE FUNCTION public.get_driver_user_id(p uuid) RETURNS uuid LANGUAGE sql STABLE AS
+$$ SELECT user_id FROM public.driver_profiles WHERE id = p $$;
+
+-- Live bodies (production, 2026-12-25).
+CREATE OR REPLACE FUNCTION public._moto_deportiva_is_on()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT COALESCE((SELECT is_active FROM public.service_type_configs WHERE slug = 'moto_deportiva'), false)
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_card_visible()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE v boolean;
+BEGIN
+  SELECT (value #>> '{}') NOT IN ('false', 'f') INTO v
+    FROM public.platform_config WHERE key = 'moto_deportiva_card_visible';
+  RETURN COALESCE(v, true);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._md_driver_allowed(p_driver_profile_id uuid, p_service_type text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE
+    WHEN p_service_type = 'moto_deportiva' THEN
+      EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
+    -- 00781: a pilot in "Solo mensajería" gets deliveries. Every caller also refuses him passenger rides.
+    ELSE NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
+      OR EXISTS (SELECT 1 FROM public.driver_profiles WHERE id = p_driver_profile_id AND cargo_only)
+  END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_raw_status()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT public._moto_deportiva_is_on() THEN
+    RETURN 'off';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.is_on_break
+      AND COALESCE(dp.last_heartbeat_at, now()) > now() - interval '3 minutes'
+      AND dp.is_financially_eligible AND dp.match_score > 10
+      AND NOT public._driver_offers_paused(dp.id)  -- 00726
+      AND NOT dp.cargo_only  -- 00781
+      AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = dp.id
+                       AND r.status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination'))
+  ) AND NOT EXISTS (
+    -- Someone already asked for it in the last 150 s: the pilot is about to be busy.
+    SELECT 1 FROM public.rides r WHERE r.service_type = 'moto_deportiva' AND r.status = 'searching'
+      AND r.created_at > now() - interval '150 seconds'
+  ) THEN
+    RETURN 'available';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved' AND NOT dp.cargo_only  -- 00781
+      AND COALESCE(dp.last_heartbeat_at, now()) > now() - interval '3 minutes'
+  ) THEN
+    RETURN 'busy';
+  END IF;
+  RETURN 'offline';
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.get_moto_deportiva_status()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_show boolean;
+  v_status text;
+  v_waiting boolean := false;
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    v_waiting := EXISTS (SELECT 1 FROM public.moto_deportiva_waitlist WHERE user_id = auth.uid());
+  END IF;
+  -- 00680: the panel hid the card: hidden in every state (the insert guard rejects on it).
+  IF NOT public._moto_deportiva_card_visible() THEN
+    RETURN jsonb_build_object('status', 'hidden', 'waiting', v_waiting);
+  END IF;
+  v_status := public._moto_deportiva_raw_status();
+  IF v_status <> 'available' THEN
+    SELECT (value #>> '{}') NOT IN ('false', 'f') INTO v_show
+      FROM public.platform_config WHERE key = 'moto_deportiva_show_when_unavailable';
+    IF NOT COALESCE(v_show, true) THEN v_status := 'hidden'; END IF;
+  END IF;
+  RETURN jsonb_build_object('status', v_status, 'waiting', v_waiting);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._moto_deportiva_send_notice(p_source text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+ SET lock_timeout TO '2s'
+AS $function$
+DECLARE
+  v_key text;
+  v_ids uuid[];
+  v_batch uuid[];
+  v_cooldown_h int;
+  i int;
+BEGIN
+  IF NOT public._moto_deportiva_is_on() THEN RETURN 0; END IF;
+  IF NOT public._moto_deportiva_card_visible() THEN RETURN 0; END IF;  -- 00680
+  -- Two pilots connecting at once, or a pilot and a super admin, must not both send.
+  PERFORM pg_advisory_xact_lock(hashtext('moto_deportiva_waitlist_notice'));
+  v_cooldown_h := GREATEST(0, public.get_platform_config_numeric('moto_deportiva_waitlist_cooldown_h', 3))::int;
+  IF EXISTS (SELECT 1 FROM public.moto_deportiva_notices
+              WHERE sent_at > now() - make_interval(hours => v_cooldown_h)) THEN
+    RETURN 0;
+  END IF;
+  SELECT array_agg(user_id) INTO v_ids FROM public.moto_deportiva_waitlist;
+  IF v_ids IS NULL THEN RETURN 0; END IF;
+  v_key := public.get_service_role_key();
+  IF COALESCE(v_key, '') = '' THEN RAISE EXCEPTION 'moto_deportiva_no_service_key'; END IF;
+  FOR i IN 1 .. array_length(v_ids, 1) BY 300 LOOP
+    v_batch := v_ids[i : i + 299];
+    PERFORM public.cron_http_post('moto-deportiva-waitlist',
+      url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
+      headers := jsonb_build_object('Content-Type', 'application/json',
+                   'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
+      body    := jsonb_build_object(
+        'user_ids', to_jsonb(v_batch),
+        'title',    '¡La Moto Deportiva está disponible!',
+        'body',     'Pídela ahora en TriciGo.',
+        'category', 'system',  -- opt-in (Avísame): not filtered by the promo preference
+        'data',     jsonb_build_object('content_type', 'moto_deportiva')),
+      timeout_milliseconds := 30000);
+  END LOOP;
+  UPDATE public.moto_deportiva_waitlist SET notified_at = now() WHERE user_id = ANY (v_ids);
+  INSERT INTO public.moto_deportiva_notices (recipients, source) VALUES (array_length(v_ids, 1), p_source);
+  RETURN array_length(v_ids, 1);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_moto_deportiva_pilot_online()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT NEW.is_online OR COALESCE(OLD.is_online, false)
+     OR NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = NEW.id) THEN
+    RETURN NEW;
+  END IF;
+  BEGIN
+    PERFORM public._moto_deportiva_send_notice('pilot_online');
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM public.log_rpc_attempt('moto_deportiva_waitlist_push', auth.uid(), NEW.id, 'push_failed',
+      jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+  END;
+  RETURN NEW;
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_set_moto_deportiva(p_active boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE v_old boolean; v_sent integer := 0;
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  SELECT is_active INTO v_old FROM public.service_type_configs WHERE slug = 'moto_deportiva' FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'not_installed'); END IF;
+  IF v_old = p_active THEN RETURN jsonb_build_object('success', true, 'active', p_active); END IF;
+  UPDATE public.service_type_configs SET is_active = p_active, updated_at = now() WHERE slug = 'moto_deportiva';
+  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, old_values, new_values)
+  VALUES (auth.uid(), 'moto_deportiva_switch', 'service_type', 'moto_deportiva',
+          jsonb_build_object('is_active', v_old), jsonb_build_object('is_active', p_active));
+  -- Activated while a pilot is already online: subscribers hear it now, not at his next connection.
+  IF p_active AND EXISTS (
+    SELECT 1 FROM public.moto_deportiva_pilots mp
+    JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+    WHERE dp.is_online AND dp.status = 'approved') THEN
+    BEGIN
+      v_sent := public._moto_deportiva_send_notice('admin_on');
+    EXCEPTION WHEN OTHERS THEN
+      PERFORM public.log_rpc_attempt('moto_deportiva_waitlist_push', auth.uid(), NULL::uuid, 'push_failed',
+        jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+    END;
+  END IF;
+  RETURN jsonb_build_object('success', true, 'active', p_active, 'notified', v_sent);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_moto_deportiva_metrics(p_days integer DEFAULT 30)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_days int := LEAST(GREATEST(COALESCE(p_days, 30), 1), 90);
+  v_from timestamptz;
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  v_from := now() - make_interval(days => v_days);
+  RETURN jsonb_build_object(
+    'days', v_days,
+    'subscribers_now', (SELECT count(*) FROM public.moto_deportiva_waitlist),
+    'subscribers_new', (SELECT count(*) FROM public.moto_deportiva_waitlist WHERE created_at >= v_from),
+    'notices_sent', (SELECT count(*) FROM public.moto_deportiva_notices WHERE sent_at >= v_from),
+    'people_notified', (SELECT COALESCE(sum(recipients), 0) FROM public.moto_deportiva_notices WHERE sent_at >= v_from),
+    'requests', (SELECT count(*) FROM public.rides WHERE service_type = 'moto_deportiva' AND created_at >= v_from),
+    'completed', (SELECT count(*) FROM public.rides WHERE service_type = 'moto_deportiva' AND status = 'completed' AND created_at >= v_from),
+    'canceled', (SELECT count(*) FROM public.rides WHERE service_type = 'moto_deportiva' AND status = 'canceled' AND created_at >= v_from),
+    'switched_to_moto', (SELECT count(*) FROM public.rides WHERE service_type = 'moto_deportiva' AND status = 'canceled'
+                          AND cancellation_reason = 'moto_deportiva_fallback' AND created_at >= v_from),
+    'revenue_cup', (SELECT COALESCE(sum(final_fare_cup), 0) FROM public.rides
+                     WHERE service_type = 'moto_deportiva' AND status = 'completed' AND created_at >= v_from),
+    'first_ride_people', (
+      SELECT count(*) FROM (
+        SELECT DISTINCT ON (r.customer_id) r.customer_id, r.service_type, r.completed_at
+          FROM public.rides r
+         WHERE r.status = 'completed'
+         ORDER BY r.customer_id, r.completed_at) f
+       WHERE f.service_type = 'moto_deportiva' AND f.completed_at >= v_from),
+    'pilot_hours_online', (
+      SELECT round(count(DISTINCT (h.driver_profile_id, date_trunc('hour', h.beat_at)
+                     + floor(extract(minute FROM h.beat_at) / 5) * interval '5 minutes')) * 5 / 60.0, 1)
+        FROM public.driver_heartbeat_log h
+        JOIN public.moto_deportiva_pilots mp ON mp.driver_profile_id = h.driver_profile_id
+       WHERE h.is_online AND h.beat_at >= v_from));
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_moto_deportiva_overview()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  RETURN jsonb_build_object(
+    'active', public._moto_deportiva_is_on(),
+    'visible', public._moto_deportiva_card_visible(),  -- 00680
+    'status', public._moto_deportiva_raw_status(),
+    'waitlist_count', (SELECT count(*) FROM public.moto_deportiva_waitlist),
+    'last_notice_at', (SELECT max(sent_at) FROM public.moto_deportiva_notices),
+    'pilots', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+               'driver_profile_id', dp.id, 'full_name', u.full_name,
+               'is_online', dp.is_online, 'status', dp.status) ORDER BY u.full_name)
+        FROM public.moto_deportiva_pilots mp
+        JOIN public.driver_profiles dp ON dp.id = mp.driver_profile_id
+        JOIN public.users u ON u.id = dp.user_id), '[]'::jsonb));
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_add_moto_deportiva_pilot(p_phone text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE v_user uuid; v_dp uuid;
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  v_user := public._user_id_by_verified_phone(p_phone);
+  IF v_user IS NULL THEN RETURN jsonb_build_object('error', 'phone_not_found'); END IF;
+  SELECT dp.id INTO v_dp FROM public.driver_profiles dp
+   WHERE dp.user_id = v_user AND dp.status = 'approved'
+     AND EXISTS (SELECT 1 FROM public.vehicles v WHERE v.driver_id = dp.id AND v.is_active AND v.type = 'moto');
+  IF v_dp IS NULL THEN RETURN jsonb_build_object('error', 'not_an_approved_moto_driver'); END IF;
+  INSERT INTO public.moto_deportiva_pilots (driver_profile_id, added_by) VALUES (v_dp, auth.uid())
+  ON CONFLICT (driver_profile_id) DO NOTHING;
+  IF FOUND THEN
+    INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, new_values)
+    VALUES (auth.uid(), 'moto_deportiva_add_pilot', 'driver_profile', v_dp::text, jsonb_build_object('pilot', true));
+  END IF;
+  RETURN jsonb_build_object('success', true, 'driver_profile_id', v_dp);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.admin_remove_moto_deportiva_pilot(p_driver_profile_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF NOT public.is_super_admin() THEN RETURN jsonb_build_object('error', 'forbidden'); END IF;
+  DELETE FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'not_a_pilot'); END IF;
+  INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, new_values)
+  VALUES (auth.uid(), 'moto_deportiva_remove_pilot', 'driver_profile', p_driver_profile_id::text,
+          jsonb_build_object('pilot', false));
+  RETURN jsonb_build_object('success', true);
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._vehicle_review_card(p_vehicle_id uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  -- 00745.
+  SELECT jsonb_build_object(
+           'id', v.id, 'driver_id', v.driver_id, 'type', v.type, 'make', v.make, 'model', v.model,
+           'year', v.year, 'color', v.color, 'plate_number', v.plate_number, 'has_plate', v.has_plate,
+           'capacity', v.capacity, 'photo_url', v.photo_url, 'accepts_cargo', v.accepts_cargo,
+           'is_active', v.is_active, 'review_status', v.review_status,
+           'review_reason', CASE WHEN v.review_status = 'rejected'
+                                 THEN (SELECT n.review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,
+           'reviewed_at', v.reviewed_at, 'removed_at', v.removed_at, 'created_at', v.created_at,
+           'plate_confirmed', v.plate_key IS NOT NULL,
+           'plate_to_confirm', v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
+                               AND v.removed_at IS NULL
+                               AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)),
+           'driver', jsonb_build_object('id', dp.id, 'user_id', dp.user_id, 'full_name', u.full_name,
+                                        'phone', u.phone, 'status', dp.status),
+           'documents', coalesce((
+             SELECT jsonb_agg(jsonb_build_object('id', d.id, 'document_type', d.document_type,
+                                                 'storage_path', d.storage_path, 'mime_type', d.mime_type,
+                                                 'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified,
+                                                 'rejection_reason', d.rejection_reason)
+                              ORDER BY d.uploaded_at DESC, d.id DESC)
+               FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
+           'license', (
+             SELECT jsonb_build_object('id', d.id, 'storage_path', d.storage_path, 'mime_type', d.mime_type,
+                                       'uploaded_at', d.uploaded_at, 'is_verified', d.is_verified)
+               FROM driver_documents d
+              WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
+              ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1),
+           'same_plate', coalesce((
+             SELECT jsonb_agg(jsonb_build_object('driver_id', o.driver_id, 'vehicle_id', o.id,
+                                                 'full_name', ou.full_name, 'review_status', o.review_status,
+                                                 'is_active', o.is_active, 'plate_confirmed', o.plate_key IS NOT NULL)
+                              ORDER BY o.created_at, o.id)
+               FROM vehicles o
+               JOIN driver_profiles od ON od.id = o.driver_id
+               JOIN users ou ON ou.id = od.user_id
+              WHERE v.has_plate AND o.has_plate AND o.removed_at IS NULL AND o.driver_id <> v.driver_id
+                AND public._plate_key(o.plate_number) = public._plate_key(v.plate_number)), '[]'::jsonb))
+    FROM vehicles v
+    JOIN driver_profiles dp ON dp.id = v.driver_id
+    JOIN users u ON u.id = dp.user_id
+   WHERE v.id = p_vehicle_id
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.ops_vehicles(p_driver_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00745: without a driver, the review queue: vehicles in review, and approved ones whose plate is
+  -- not confirmed, of approved or suspended drivers, oldest first. With a driver: all his vehicles,
+  -- removed ones included, the chosen one first. Each with its documents and the other accounts
+  -- that have the same plate.
+  IF NOT public.is_ops_staff() THEN
+    RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+  RETURN jsonb_build_object('vehicles', coalesce((
+    SELECT jsonb_agg(q.card ORDER BY q.k1, q.k2, q.k3)
+      FROM (
+        SELECT public._vehicle_review_card(v.id)
+               || jsonb_build_object('review_token', public._vehicle_review_token(v.id)) AS card,
+               CASE WHEN p_driver_id IS NULL THEN 0 WHEN v.is_active THEN 0 WHEN v.removed_at IS NULL THEN 1 ELSE 2 END AS k1,
+               CASE WHEN p_driver_id IS NULL THEN v.created_at END AS k2,
+               CASE WHEN p_driver_id IS NOT NULL THEN -extract(epoch FROM v.created_at) END AS k3
+          FROM vehicles v
+          JOIN driver_profiles dp ON dp.id = v.driver_id
+         WHERE (p_driver_id IS NOT NULL AND v.driver_id = p_driver_id)
+            OR (p_driver_id IS NULL AND v.removed_at IS NULL AND dp.status::text IN ('approved', 'suspended')
+                AND (v.review_status = 'pending'
+                     OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
+                         AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)))))
+      ) q), '[]'::jsonb));
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.ops_vehicles_to_review()
+ RETURNS bigint
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- 00745: keep this filter the one of ops_vehicles(NULL); the rehearsal compares them.
+  IF NOT public.is_ops_staff() THEN
+    RETURN NULL;
+  END IF;
+  RETURN (SELECT count(*)
+            FROM vehicles v
+            JOIN driver_profiles dp ON dp.id = v.driver_id
+           WHERE v.removed_at IS NULL AND dp.status::text IN ('approved', 'suspended')
+             AND (v.review_status = 'pending'
+                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
+                      AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)))));
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.notify_ride_status_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_recipient_id UUID;
+  v_title TEXT;
+  v_body TEXT;
+  v_payload JSONB;
+  v_service_key TEXT;
+  v_headers JSONB;
+  v_data JSONB;
+  v_is_delivery BOOLEAN;
+BEGIN
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
+    RETURN NEW;
+  END IF;
+  -- 00699: the "completed" pushes go out when the transaction commits, from the deferred
+  -- trigger trg_push_ride_completed (the one that passes an argument), with the ride as it ends
+  -- the transaction: complete_ride_and_pay turns a TriciCoin ride the wallet does not cover into
+  -- mixed after it completes it (00637), and the push names the payment method.
+  IF NEW.status = 'completed' THEN
+    IF TG_NARGS = 0 THEN
+      RETURN NEW;
+    END IF;
+    SELECT * INTO NEW FROM public.rides WHERE id = NEW.id;
+    IF NOT FOUND OR NEW.status IS DISTINCT FROM 'completed' THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  -- 00702: a delivery (ride_mode = cargo) gets package copy; its sender is usually not in the car (QA R9-05).
+  v_is_delivery := COALESCE(NEW.ride_mode, '') = 'cargo';
+  v_data := jsonb_build_object(
+    'type', 'ride',
+    'ride_id', NEW.id::text,
+    'status', NEW.status::text
+  );
+
+  CASE NEW.status
+    WHEN 'accepted' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := 'Conductor asignado';
+      v_body := 'Un conductor aceptó tu viaje';
+
+    WHEN 'driver_en_route' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := 'Conductor en camino';
+      v_body := 'Tu conductor va en camino';
+
+    WHEN 'arrived_at_pickup' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := 'Conductor llegó';
+      v_body := 'Tu conductor está en el punto de recogida';
+
+    WHEN 'in_progress' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := CASE WHEN v_is_delivery THEN 'Tu paquete va en camino' ELSE 'Viaje iniciado' END;
+      v_body := CASE WHEN v_is_delivery THEN 'El conductor recogió tu paquete y va al destino' ELSE 'Tu viaje ha comenzado' END;
+
+    WHEN 'arrived_at_destination' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := CASE WHEN v_is_delivery THEN 'Tu paquete llegó al destino' ELSE 'Llegaste a tu destino' END;
+      v_body := CASE WHEN v_is_delivery THEN 'El conductor está entregando tu paquete' ELSE 'Tu conductor ha llegado al punto de destino' END;
+
+    WHEN 'completed' THEN
+      v_recipient_id := NEW.customer_id;
+      v_title := CASE WHEN v_is_delivery THEN 'Paquete entregado' ELSE 'Viaje completado' END;
+      IF NEW.final_fare_cup IS NOT NULL AND NEW.final_fare_cup > 0 THEN
+        -- 00699: the amount as the "Viaje completado" screen shows it ("2,974 TriciCoin"):
+        -- comma thousands, no dollar sign.
+        -- 00815: on a ride paid with the wallet the unit is called TriciCoin, never TRC (TG-469).
+        v_body := 'Pago: ' || to_char(NEW.final_fare_cup, 'FM999,999,999')
+          || CASE WHEN NEW.payment_method = 'tricicoin' THEN ' TriciCoin' ELSE ' CUP' END
+          || CASE WHEN v_is_delivery THEN '. ¡Gracias por enviar con TriciGo!' ELSE '. ¡Gracias por viajar con TriciGo!' END;
+        v_data := v_data || jsonb_build_object(
+          'final_fare_cup', NEW.final_fare_cup,
+          'payment_method', COALESCE(NEW.payment_method, 'cash')
+        );
+      ELSE
+        v_body := CASE WHEN v_is_delivery THEN 'Tu paquete fue entregado. ¡Gracias!' ELSE 'Tu viaje ha terminado. ¡Gracias!' END;
+      END IF;
+
+    WHEN 'canceled' THEN
+      IF NEW.canceled_by = NEW.customer_id THEN
+        IF NEW.driver_id IS NOT NULL THEN
+          v_recipient_id := get_driver_user_id(NEW.driver_id);
+          v_title := 'Viaje cancelado';
+          v_body := 'El pasajero canceló el viaje';
+        ELSE
+          RETURN NEW;
+        END IF;
+      ELSE
+        -- 00739: notify_scheduled_ride_riders tells this one, with the reason.
+        IF NEW.is_scheduled AND NEW.driver_id IS NULL AND NEW.cancellation_reason = 'searching_abandoned' THEN
+          RETURN NEW;
+        END IF;
+        v_recipient_id := NEW.customer_id;
+        v_title := 'Viaje cancelado';
+        v_body := 'Tu viaje fue cancelado';
+      END IF;
+
+    ELSE
+      RETURN NEW;
+  END CASE;
+
+  IF v_recipient_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  v_service_key := get_service_role_key();
+  IF v_service_key IS NULL OR v_service_key = '' THEN
+    RETURN NEW;
+  END IF;
+
+  v_headers := jsonb_build_object(
+    'Content-Type',  'application/json',
+    'Authorization', 'Bearer ' || v_service_key,
+    'apikey',        v_service_key
+  );
+
+  v_payload := jsonb_build_object(
+    'user_id',  v_recipient_id::text,
+    'title',    v_title,
+    'body',     v_body,
+    'category', 'ride',
+    'data',     v_data
+  );
+
+  PERFORM net.http_post(
+    url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
+    headers := v_headers,
+    body    := v_payload
+  );
+
+  IF NEW.status = 'completed' AND NEW.driver_id IS NOT NULL THEN
+    PERFORM net.http_post(
+      url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
+      headers := v_headers,
+      body    := jsonb_build_object(
+        'user_id',  get_driver_user_id(NEW.driver_id)::text,
+        'title',    'Viaje completado',
+        'body',     'Viaje completado. ¡Revisa tus ganancias!',
+        'category', 'ride',
+        'data', jsonb_build_object(
+          'type',    'ride',
+          'ride_id', NEW.id::text,
+          'status', 'completed'
+        )
+      )
+    );
+  END IF;
+
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '[notify_ride_status_change] exception for ride %: % %', NEW.id, SQLSTATE, SQLERRM;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._vehicle_review_token(p_vehicle_id uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+SET "TimeZone" TO 'UTC'
+AS $fn$
+  -- 00745.
+  SELECT md5(jsonb_build_object(
+           'card', public._vehicle_review_card(v.id),
+           'vehicle', to_jsonb(v) - 'updated_at',
+           'documents', coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id)
+                                    FROM driver_documents d WHERE d.vehicle_id = v.id), '[]'::jsonb),
+           'license', (SELECT to_jsonb(d) FROM driver_documents d
+                        WHERE d.driver_id = v.driver_id AND d.document_type::text = 'drivers_license'
+                        ORDER BY d.uploaded_at DESC, d.id DESC LIMIT 1))::text)
+    FROM vehicles v WHERE v.id = p_vehicle_id
+$fn$;
+
+CREATE TRIGGER trg_push_ride_status AFTER UPDATE OF status ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.notify_ride_status_change();
+CREATE TRIGGER driver_profiles_moto_deportiva_online AFTER UPDATE OF is_online ON public.driver_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.tg_moto_deportiva_pilot_online();
+REVOKE ALL ON FUNCTION public._md_driver_allowed(uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._moto_deportiva_raw_status() FROM PUBLIC, anon, authenticated;
+
+-- A stand-in for the client guard: sends an approved vehicle back to review when its type or plate
+-- changes (what 00745 does), so the trigger order of 00855 is exercised.
+CREATE FUNCTION public.tg_vehicles_client_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND auth.uid() IS NOT NULL AND NOT public.is_admin()
+     AND coalesce(current_setting('app.vehicles_internal', true), '') <> '1'
+     AND (NEW.type IS DISTINCT FROM OLD.type OR NEW.plate_number IS DISTINCT FROM OLD.plate_number) THEN
+    NEW.review_status := 'pending';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_vehicles_client_guard BEFORE INSERT OR UPDATE ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.tg_vehicles_client_guard();
+
+-- Fixtures (fixed ids). Ending in a1 operator, a2 super admin, b* drivers' users, c1 a rider.
+INSERT INTO public.users (id, full_name, role) VALUES
+  ('00000000-0000-0000-0000-0000000000a1', 'Olga Operadora', 'operator'),
+  ('00000000-0000-0000-0000-0000000000a2', 'Sara Super', 'super_admin'),
+  ('00000000-0000-0000-0000-0000000000b1', 'Ana Moto', 'driver'),
+  ('00000000-0000-0000-0000-0000000000b2', 'Beto Moto', 'driver'),
+  ('00000000-0000-0000-0000-0000000000b3', 'Pepe Piloto', 'driver'),
+  ('00000000-0000-0000-0000-0000000000c1', 'Rita Pasajera', 'customer');
+INSERT INTO public.driver_profiles (id, user_id) VALUES
+  ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000b1'),
+  ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000b2'),
+  ('00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000b3');
+INSERT INTO public.vehicles (id, driver_id, type, make, model, plate_number, is_active, review_status) VALUES
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000d1', 'moto', 'Yamaha', 'R6', 'M100', true, 'approved'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000d2', 'moto', 'Suzuki', 'AX', 'M200', true, 'approved'),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000d3', 'moto', 'Honda', 'CBR', 'M300', true, 'approved'),
+  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000d1', 'auto', 'Lada', '2107', 'A400', false, 'approved');
+UPDATE public.vehicles SET plate_key = public._plate_key(plate_number);
+INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('00000000-0000-0000-0000-0000000000d3');
+INSERT INTO public.moto_deportiva_waitlist (user_id) VALUES ('00000000-0000-0000-0000-0000000000c1');
+INSERT INTO public.platform_config (key, value) VALUES
+  ('moto_deportiva_price_offset_cup', '-200'), ('moto_deportiva_card_visible', 'true'),
+  ('moto_deportiva_show_when_unavailable', 'true'), ('moto_deportiva_waitlist_cooldown_h', '3');
+INSERT INTO public.service_type_configs (slug, base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup,
+  per_wait_minute_rate_cup, free_wait_minutes, base_fare_usd, per_km_rate_usd, per_minute_rate_usd, min_fare_usd, per_wait_minute_rate_usd) VALUES
+  ('moto_standard', 0, 403, 0, 781, 116, 5, 0, 0.4152, 0, 0.8056, 0.1197),
+  ('moto_deportiva', 0, 403, 0, 569, 116, 5, 0, 0.4152, 0, 0.5870, 0.1197);
+INSERT INTO public.pricing_rules (service_type, time_window_start, time_window_end, is_active,
+  base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup, base_fare_usd, per_km_rate_usd, per_minute_rate_usd, min_fare_usd)
+SELECT s, w, e, true, 0, 340, 19, CASE s WHEN 'moto_standard' THEN 781 ELSE 569 END,
+       0, 0.35, 0.0197, CASE s WHEN 'moto_standard' THEN 0.8056 ELSE 0.5870 END
+  FROM unnest(ARRAY['moto_standard', 'moto_deportiva']) s,
+       (VALUES ('00:00'::time, '06:00'::time), ('06:00', '12:00'), ('12:00', '18:00'), ('18:00', '00:00')) t(w, e);
+RESET ROLE;
