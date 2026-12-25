@@ -7,7 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
@@ -526,6 +526,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
         // too long. The stop chosen stays on screen.
         alert(getErrorMessage(err, t));
         refetchWaypoints();
+      } else if (isRideRefusedByCompany(err)) {
+        // 00834: the company does not pay the ride with this stop, which was not saved. It stays on
+        // screen: a closer one may fit.
+        alert(getErrorMessage(err, t));
       } else {
         // Any other failure (network, server rejection) was silently
         // swallowed — the modal just stopped spinning with no feedback.

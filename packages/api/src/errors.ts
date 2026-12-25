@@ -73,6 +73,15 @@ export function isRideTooFarError(err: unknown): boolean {
   return err instanceof AppError && err.code === 'RIDE_TOO_FAR';
 }
 
+/**
+ * For an error of a ride or of a stop: the server says that the company does not pay it (its cap,
+ * its budget, its balance, a rider who is no longer its employee; 00625, 00834). The message is the
+ * server's Spanish sentence for the rider.
+ */
+export function isRideRefusedByCompany(err: unknown): err is AppError {
+  return err instanceof AppError && err.code.startsWith('CORPORATE_');
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'Access denied') {
     super(message, 'FORBIDDEN', 403);

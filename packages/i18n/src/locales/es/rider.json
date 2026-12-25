@@ -540,6 +540,7 @@
     "extra_fare": "Tarifa adicional estimada",
     "estimating_stop": "Calculando costo adicional...",
     "add_stop_failed": "No pudimos agregar la parada. Inténtalo de nuevo.",
+    "stop_company_refused_title": "La empresa no paga esta parada",
     "add_stop_invalid_location": "No pudimos ubicar esa dirección. Prueba con otra.",
     "estimate_stop_failed": "No pudimos calcular el costo extra. Puedes confirmar de todas formas.",
     "stop_driver_arrived": "Conductor en Parada {{n}}",
