@@ -182,8 +182,6 @@ const DARK: TextCase[] = [
  * worst ratio measured on 2026-12-09: a change may raise it, never lower it.
  */
 const DARK_KNOWN_BELOW_AA: Record<string, number> = {
-  'cubanDark.ink.subtle': 3.87,
-  'preset.cuban-dark.ink-3': 3.87,
   'darkColors.text.tertiary': 4.29,
   'driverDarkColors.text.tertiary': 2.9,
   'driverMapDarkColors.text.tertiary': 2.6,
@@ -259,6 +257,22 @@ describe('TG-100 small link text', () => {
 });
 
 describe('TG-100 component surfaces', () => {
+  it('keeps the payment hints of the booking sheet readable on every card, chosen or not', () => {
+    // «Al conductor», «Saldo: …» and «TriciCoin + efectivo» under Efectivo, TriciCoin and Mixto.
+    // The chosen card is #FFF5F0 in light and the orange glow over the dark sheet (elev1) in dark;
+    // neutral-500 measured 4.42:1 on the light one and the old dark subtle (#6B7F8F) 3.19:1 on the dark one.
+    const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
+    expect(source).toContain("style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>");
+    expect(source).toContain("backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff')");
+    expect(cubanDark.accent.orangeGlow).toBe('rgba(255, 77, 0, 0.25)');
+    const light = { chosen: '#FFF5F0', other: colors.brand.white };
+    const dark = { chosen: blend(cubanDark.accent.orange, 0.25, cubanDark.bg.elev1), other: cubanDark.bg.elev2 };
+    for (const bg of Object.values(light)) expect(contrast(cubanLight.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
+    for (const bg of Object.values(dark)) expect(contrast(cubanDark.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.neutral[500], light.chosen)).toBeLessThan(AA);
+    expect(contrast('#6B7F8F', dark.chosen)).toBeLessThan(AA);
+  });
+
   it('keeps flat trends readable over light surfaces and the forced-dark stat card', () => {
     for (const bg of Object.values(textComponentLightSurfaces)) {
       expect(contrast(colors.text.tertiary, bg)).toBeGreaterThanOrEqual(AA);

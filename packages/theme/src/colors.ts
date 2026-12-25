@@ -337,7 +337,7 @@ export const cubanDark = {
   ink: {
     primary: '#F4F0EA',     // Texto — crema tibia, no white clínico
     secondary: '#B7C4CF',   // Secondary
-    subtle: '#6B7F8F',      // Placeholders
+    subtle: '#8A9BAA',      // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
   },
   accent: {
     orange: '#FF4D00',
