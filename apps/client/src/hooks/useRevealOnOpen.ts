@@ -92,6 +92,8 @@ export function useRevealOnOpen(
       const last = lastRef.current;
       if (!last || performance.now() - last.at > LIST_SETTLES_MS) return;
       revealSection(listRef.current, last.sectionRef.current, last.roomBelow, (y) => {
+        // Measured before the rider moved the list, or before another section opened.
+        if (lastRef.current !== last) return false;
         // Already on its way there: the list has only told the height that was measured.
         if (last.y !== null && Math.abs(y - last.y) < 1) return false;
         last.y = y;
