@@ -141,8 +141,9 @@ function star(count: number): HTMLElement {
   return stars()[count - 1]!;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   backend = installFakeSupabase();
+  await backend.signIn({ id: DRIVER_USER_ID });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [TRIP]));

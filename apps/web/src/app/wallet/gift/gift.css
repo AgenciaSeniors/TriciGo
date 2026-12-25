@@ -1,0 +1,248 @@
+/* Sending a gift (/wallet/gift) and reading a friend's QR (/wallet/gift/scan). */
+.page-main.gift-page {
+  padding: 1rem min(1rem, 5vw) max(2rem, env(safe-area-inset-bottom));
+}
+.gift-page .page-container {
+  max-width: 520px;
+}
+
+.gift-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  color: var(--primary-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.gift-back:hover {
+  text-decoration: underline;
+}
+.gift-title {
+  margin: 0.25rem 0 1rem;
+  font-size: clamp(1.375rem, 5vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.gift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1rem min(1rem, 5vw);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.gift-card h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.gift-card p {
+  margin: 0;
+}
+.gift-card .input-base {
+  width: 100%;
+  min-height: 48px;
+}
+
+.gift-balance {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  color: var(--text-secondary);
+}
+.gift-balance strong {
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.gift-sent {
+  margin: -0.25rem 0 1rem;
+}
+
+/* By code or by phone. */
+.gift-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 0.5rem;
+}
+.gift-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.gift-modes button[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+  font-weight: 700;
+}
+
+.gift-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+}
+.gift-link:hover {
+  border-color: var(--text-secondary);
+}
+.gift-link--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.gift-link--primary:hover {
+  border-color: var(--primary);
+}
+
+.gift-recipient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-light);
+}
+.gift-recipient p {
+  color: var(--text-secondary);
+}
+.gift-recipient strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.gift-recipient button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gift-mine {
+  align-items: center;
+  text-align: center;
+}
+.gift-code {
+  font-size: clamp(1.25rem, 8vw, 1.75rem);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+}
+.gift-qr {
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  line-height: 0;
+}
+.gift-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+}
+.gift-code-actions > * {
+  flex: 1 1 9rem;
+}
+
+/* ── The camera ── */
+.gift-camera {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1 / 1;
+  border-radius: 1rem;
+  background: #000;
+}
+.gift-camera video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.gift-camera-frame {
+  position: absolute;
+  inset: 15%;
+  border: 3px solid var(--primary);
+  border-radius: 1.25rem;
+}
+/* In the flow, so the box grows with the text instead of cutting it. */
+.gift-camera-failure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem min(1.5rem, 5vw);
+  border-radius: inherit;
+  background: #0d0d1a;
+  color: #fff;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-align: center;
+}
+.gift-camera-failure p {
+  max-width: 26rem;
+  margin: 0;
+}
+.gift-camera-failure button {
+  min-height: 48px;
+  padding: 0.625rem 1.25rem;
+  border: 1px solid #fff;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gift-camera-state {
+  min-height: 1.5rem;
+  margin: 0.875rem 0;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+.gift-camera-state p {
+  margin: 0;
+}

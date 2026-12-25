@@ -32,7 +32,7 @@ const checkbox = (tag: string) =>
   document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${label('tag_' + tag)}"]`);
 let backend: FakeSupabase;
 
-beforeEach(() => {
+beforeEach(async () => {
   flags.categories = true;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
@@ -52,6 +52,7 @@ beforeEach(() => {
     return restRowsResponse(req, keys.map((key, i) => ({ id: key + '-id', tag_key: key, sort_order: i })));
   });
   useAuthStore.getState().setUser({ id: ride.customer_id, role: 'customer' } as User);
+  await backend.signIn({ id: ride.customer_id });
   useRideStore.getState().resetAll();
   useRideStore.getState().setActiveRide(ride);
   useRideStore.getState().setRideWithDriver(ride);

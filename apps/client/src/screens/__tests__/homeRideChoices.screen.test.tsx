@@ -124,16 +124,21 @@ it('leaves no space for the clock while the offline notice is over it', async ()
   expect(paddingTop(byTestId('ride-choices'))).toBeLessThan(CLOCK);
 });
 
-it('leaves no space for the clock while changes wait to be sent, with connection', async () => {
-  const waiting = (rows: QueuedMutation[]) => act(async () => {
-    await initOfflineQueue({ getItem: async () => JSON.stringify(rows), setItem: async () => {}, removeItem: async () => {} });
+it.each([
+  ['changes wait to be sent', { retries: 1, nextAttemptAt: Date.now() + 600_000 }],
+  ['it says that something could not be sent', { retries: 3, failedAt: Date.now() }],
+])('leaves no space for the clock while a notice is over it: %s, with connection', async (_what, state) => {
+  const stored = (rows: QueuedMutation[]) => act(async () => {
+    await AsyncStorage.setItem('@tricigo/offline-queue', JSON.stringify(rows));
+    await initOfflineQueue(AsyncStorage);
   });
-  await waiting([{ id: 'q', action: 'review.submit', timestamp: Date.now(), params: [], retries: 1, nextAttemptAt: Date.now() + 600_000 }]);
+  await stored([{ id: 'q', action: 'work.of.the.phone', timestamp: Date.now(), params: [], ...state }]);
   try {
     await openHome(2);
     expect(paddingTop(byTestId('ride-choices'))).toBeLessThan(CLOCK);
   } finally {
-    await waiting([]);
+    await AsyncStorage.clear();
+    await stored([]);
   }
   await waitFor(() => expect(paddingTop(byTestId('ride-choices'))).toBeGreaterThanOrEqual(CLOCK));
 });

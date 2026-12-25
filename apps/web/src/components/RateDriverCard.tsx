@@ -10,6 +10,11 @@ import { reviewService, useFeatureFlag, useRideReviewCheck } from '@tricigo/api'
 import { useTranslation } from '@tricigo/i18n/web';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideRated } from '@/lib/rideEvents';
+import { useOneAtATime } from '@/lib/useOneAtATime';
+import { FormButton, FormMessage } from './FormField';
+import { Button } from './ui/Button';
+import { ChoiceMark } from './ui/ChoiceMark';
+import './rate-driver.css';
 
 // Same fallback tags as the app's RideCompleteView, behind the same flag.
 const FALLBACK_POSITIVE_TAGS = ['clean_vehicle', 'great_conversation', 'expert_navigation', 'smooth_driving', 'went_above_and_beyond'];
@@ -35,11 +40,17 @@ interface Props {
   /** users.id of the driver (RideWithDriver.driver_user_id), never rides.driver_id. */
   driverUserId: string;
   driverName?: string | null;
+  /** A delivery: the question is about the package. */
+  delivery?: boolean;
+  /** The ride was for someone else (TG-10): who rates did not travel. `name` is null until it is known. */
+  guest?: { name: string | null } | null;
+  /** Of the card itself, which is only there when there is something to rate. */
+  className?: string;
   /** The ride can be rated now (true), or it is rated already (false). */
   onCanRate?: (canRate: boolean) => void;
 }
 
-export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, onCanRate }: Props) {
+export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, delivery = false, guest = null, className = '', onCanRate }: Props) {
   const { t } = useTranslation('rider');
   // An earlier rating cannot be changed, so nothing shows until the server says
   // there is none. A read that failed says so and asks again.
@@ -50,6 +61,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
   const [comment, setComment] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const oneAtATime = useOneAtATime();
   const [failed, setFailed] = useState(false);
 
   const canRate = check === 'open' && !sent;
@@ -75,8 +87,8 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
   const positive = rating >= 4;
   useEffect(() => { setTags([]); }, [positive]);
 
-  const submit = async () => {
-    if (!rating || submitting) return;
+  const submit = () => oneAtATime(async () => {
+    if (!rating) return;
     setSubmitting(true);
     setFailed(false);
     try {
@@ -96,42 +108,39 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
+  const card = `rate-driver ${className}`.trim();
   if (sent) {
     return (
-      <div role="status" style={{ textAlign: 'center' }}>
-        <p style={{ margin: 0, fontWeight: 700, color: 'var(--text-primary)' }}>{t('ride.review_thanks')}</p>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{t('web:track.review_helps')}</p>
+      <div role="status" className={card}>
+        <h2>{t('ride.review_thanks')}</h2>
+        <p>{t('web:track.review_helps')}</p>
       </div>
     );
   }
 
   if (check === 'failed') {
     return (
-      <div role="status" style={{ textAlign: 'center' }}>
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{t('ride.review_check_failed')}</p>
-        <button
-          type="button"
-          onClick={checkAgain}
-          disabled={checking}
-          style={{ minHeight: 44, padding: '0 1.25rem', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.875rem', cursor: checking ? 'wait' : 'pointer', opacity: checking ? 0.6 : 1 }}
-        >
-          {t('common:retry')}
-        </button>
+      <div className={card}>
+        <p role="status" style={{ marginBottom: '0.75rem' }}>{t('ride.review_check_failed')}</p>
+        <Button wide onClick={checkAgain} disabled={checking}>{t('common:retry')}</Button>
       </div>
     );
   }
   if (check !== 'open') return null;
 
-  const firstName = driverName?.split(' ')[0];
+  const driver = driverName?.split(' ')[0];
+  const question = delivery
+    ? (driver ? t('delivery_trip.rate_driver_named', { name: driver }) : t('delivery_trip.rate_driver'))
+    : guest
+      ? (guest.name && driver ? t('web:guest_ride.rate_question', { name: guest.name, driver }) : t('web:guest_ride.rate_question_ride'))
+      : driver ? t('ride.rate_driver_named', { name: driver }) : t('ride.rate_driver');
   return (
-    <div style={{ textAlign: 'center' }}>
-      <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 0.25rem', color: 'var(--text-primary)' }}>{t('ride.rate_driver_cta')}</h2>
-      <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-        {firstName ? t('ride.rate_driver_named', { name: firstName }) : t('ride.rate_driver')}
-      </p>
-      <div style={{ display: 'flex', justifyContent: 'center', gap: '0.25rem', marginBottom: '0.75rem' }}>
+    <div className={card}>
+      <h2>{t('ride.rate_driver_cta')}</h2>
+      <p>{question}</p>
+      <div className="rate-driver-stars" role="group" aria-label={question}>
         {[1, 2, 3, 4, 5].map((star) => (
           <button
             key={star}
@@ -139,62 +148,47 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
             onClick={() => setRating(star)}
             aria-label={t('ride.rate_stars', { count: star })}
             aria-pressed={rating === star}
-            style={{ minWidth: 44, minHeight: 44, background: 'none', border: 'none', cursor: 'pointer', fontSize: '2rem', lineHeight: 1, color: star <= rating ? '#F59E0B' : '#9CA3AF' }}
+            data-on={star <= rating ? '' : undefined}
           >
-            ★
+            <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+              <path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z" />
+            </svg>
           </button>
         ))}
       </div>
       {rating > 0 && (
         <>
           {tagsEnabled && (
-            <div style={{ marginBottom: '0.75rem' }}>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}>{t(positive ? 'web:track.rating_tags_title' : 'web:track.rating_tags_title_low')}</p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
+            <>
+              <p>{t(positive ? 'web:track.rating_tags_title' : 'web:track.rating_tags_title_low')}</p>
+              <div className="rate-driver-tags">
                 {(positive ? positiveTags : negativeTags).slice(0, 3).map((key) => {
                   const on = tags.includes(key);
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setTags((prev) => (on ? prev.filter((x) => x !== key) : [...prev, key]))}
-                      style={{
-                        padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
-                        border: on ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                        color: on ? 'var(--primary-text)' : 'var(--text-secondary)',
-                      }}
-                    >
+                    <button key={key} type="button" aria-pressed={on} onClick={() => setTags((prev) => (on ? prev.filter((x) => x !== key) : [...prev, key]))}>
+                      {on && <ChoiceMark />}
                       {t(`ride.tag_${key}`, { defaultValue: TAG_DEFAULTS[key]?.defaultLabel ?? key })}
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </>
           )}
           <textarea
+            className="input-base"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder={t('ride.rate_placeholder')}
             aria-label={t('ride.rate_placeholder')}
             maxLength={1000}
             rows={2}
-            style={{ width: '100%', boxSizing: 'border-box', padding: '0.75rem', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: '0.875rem', resize: 'none', marginBottom: '0.75rem' }}
           />
         </>
       )}
-      {failed && (
-        <p role="alert" style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--error)' }}>{t('common:errors.review_submit_failed')}</p>
-      )}
-      <button
-        type="button"
-        onClick={() => { void submit(); }}
-        disabled={!rating || submitting}
-        style={{ width: '100%', minHeight: 44, borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.9375rem', cursor: !rating || submitting ? 'not-allowed' : 'pointer', opacity: !rating || submitting ? 0.6 : 1 }}
-      >
+      {failed && <div style={{ marginBottom: '0.75rem' }}><FormMessage tone="error">{t('common:errors.review_submit_failed')}</FormMessage></div>}
+      <FormButton id="rate-driver-send" onClick={() => { void submit(); }} disabled={!rating || submitting} busy={submitting} missing={rating ? null : t('web:track.rate_pick')}>
         {t('ride.submit_review')}
-      </button>
+      </FormButton>
     </div>
   );
 }
