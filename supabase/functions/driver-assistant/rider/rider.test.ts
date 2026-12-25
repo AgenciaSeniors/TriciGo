@@ -405,9 +405,29 @@ describe('danger', () => {
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' }, source: { id: 'guia/seguridad/ayuda' } });
   });
   it('what only the model sees is danger all the same: the numbers go first', async () => {
-    const { result } = await run([answer({ frases: ['de_mas', 'sos'] })], {}, { question: 'el hombre me mira raro por el espejo' });
-    expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!, RIDER_PHRASES.de_mas!].map((one) => one.text.es).join(' '));
+    const { result } = await run([answer({ frases: ['equipo', 'sos'] })], {}, { question: 'el hombre me mira raro por el espejo' });
+    expect(result.answer!.text).toBe([RIDER_PHRASES.a_salvo!, RIDER_PHRASES.sos!, RIDER_PHRASES.equipo!].map((one) => one.text.es).join(' '));
     expect(result.answer).toMatchObject({ mood: 'serious', action: { type: 'ticket' } });
+  });
+  it('in danger, the charges are for who names one', async () => {
+    const all = { frases: ['a_salvo', 'sos', 'de_mas', 'reclamo'] };
+    const text = async (question: string) => (await run([answer(all)], {}, { question })).result.answer!.text;
+    expect(await text('se desvio y cuando le pregunto no me dice nada')).not.toContain(RIDER_PHRASES.de_mas!.text.es);
+    expect(await text('se desvio y cuando le pregunto no me dice nada')).not.toContain(RIDER_PHRASES.reclamo!.text.es);
+    for (const question of ['me dijo que si no le pago mas no me abre', 'no me deja bajar, me pide 500', 'he locked the doors and wants more money']) {
+      expect(await text(question)).toContain(RIDER_PHRASES.de_mas!.text.es);
+    }
+  });
+  it('who is upset and says no more is asked what happened, not told that it is not known', async () => {
+    for (const opening of ['entiendo', 'lamento']) {
+      const { result } = await run([answer({ frases: [opening] })], {}, { question: 'Eres un inútil' });
+      expect(result).toMatchObject({ outcome: 'ok', calls: 1 });
+      expect(result.answer!.text.endsWith(` ${RIDER_PHRASES.explica!.text.es}`)).toBe(true);
+    }
+  });
+  it('does not ask what it is about next to an answer', async () => {
+    expect((await run([answer({ frases: ['elige', 'ver_recibo', 'reclamo'] })])).result.answer!.text).not.toContain(RIDER_PHRASES.elige!.text.es);
+    expect((await run([answer({ frases: ['elige'] })])).result.answer!.text).toBe(RIDER_PHRASES.elige!.text.es);
   });
   it('nobody in danger is told to write to the driver, or to cancel and ask for another', async () => {
     const { result } = await run([answer({ frases: ['a_salvo', 'sos', 'triciclo_modelo', 'no_hago', 'otro_tema', 'late_driver.1', 'late_driver.2'] })], {}, { question: 'cambió el camino y no me responde, estoy sola' });

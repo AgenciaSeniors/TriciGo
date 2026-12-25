@@ -7,6 +7,7 @@ import { GUIDES } from './guides.ts';
 import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, scaleway, type Completion, type CompletionRequest } from './provider.ts';
 import { TOOLS } from './prompt.ts';
+import { RIDER_TOOLS } from './rider/prompt.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
 
 const FAQS = [
@@ -440,6 +441,17 @@ describe('what the model can and cannot do', () => {
   });
 });
 
+describe('a reading of the account', () => {
+  it.each([['drivers', TOOLS, 4], ['passengers', RIDER_TOOLS, 2]] as const)('takes one word that is always the same, so that nothing else can be written there (%s)', (_who, tools, count) => {
+    // With no properties their server let the model go on writing until the limit, and that is paid.
+    const readings = (tools as readonly { function: { name: string; parameters: Record<string, unknown> } }[]).map((tool) => tool.function).filter(({ name }) => name.startsWith('mi'));
+    expect(readings).toHaveLength(count);
+    for (const { parameters } of readings) {
+      expect(parameters).toMatchObject({ type: 'object', properties: { cuenta: { type: 'string', enum: ['de_quien_pregunta'] } }, required: ['cuenta'], additionalProperties: false });
+    }
+  });
+});
+
 describe('a model that does not choose', () => {
   it('is asked once more, and only for the answer', async () => {
     const { result, requests } = await run([answer({ frases: ['inventada'] }), answer({ frases: ['comision.1'] })]);
@@ -447,12 +459,26 @@ describe('a model that does not choose', () => {
     expect(requests[1].force).toBe('responder');
     expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('No elegiste ninguna frase que exista') });
   });
+  it.each(['', ' ', 'C1', 'responder '])('left the name of the function empty, or wrong ("%s"): with sentences in it, it is an answer', async (name) => {
+    // Seen with the real model, after it read the account.
+    const { result } = await run([{ toolCalls: [call('mi_saldo')] }, { toolCalls: [call(name, { frases: ['comision.1'], accion: 'ninguna' }, 'aB3dE6gH9')] }], { mi_saldo: null });
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
+  });
+  it('a call with a name that their server refuses never goes back to it', async () => {
+    for (const other of [[], [call('mi_saldo')]]) {
+      const { result, requests } = await run([{ toolCalls: [call('', { a: 1 }, 'aB3dE6gH9'), ...other] }, answer({ frases: ['comision.1'] })], { mi_saldo: null });
+      expect(result.outcome).toBe('ok');
+      const sent = requests[1].messages.flatMap((message) => (message.role === 'assistant' ? message.toolCalls ?? [] : []));
+      expect(sent.map(({ name }) => name)).toEqual(other.map(({ name }) => name));
+      expect(requests[1].messages.filter((message) => message.role === 'tool')).toHaveLength(other.length);
+    }
+  });
   it('named a reading among the sentences: it is asking for it', async () => {
     const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
     const { result, requests, readAccount } = await run([answer({ frases: ['no_veo', 'mi_saldo'] }), answer({ frases: ['C1'] })], wallet);
     expect(readAccount).toHaveBeenCalledTimes(1);
     expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('C1 ') });
-    expect(requests[1].force).toBeUndefined();
+    expect(requests[1].force).toBe('any');
     expect(result).toMatchObject({ outcome: 'ok', usedTools: ['mi_saldo'], calls: 2 });
     expect(result.answer!.text).toContain('Tu saldo no alcanza');
     // Already read, or with a sentence that answers: nothing more is read.
@@ -466,8 +492,11 @@ describe('a model that does not choose', () => {
   it('wrote its own words instead of choosing: they are not used, and it is asked the same again, not told to give up', async () => {
     const { result, requests } = await run([{ content: 'Sí, una bicimoto vale.', toolCalls: [] }, answer({ frases: ['comision.1'] })]);
     expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
-    expect(requests[1].force).toBe('responder');
     expect(requests[1].messages).toEqual(requests[0].messages);
+    // It had not read the account: it still can.
+    const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
+    expect((await run([{ content: 'Depende de tu saldo.', toolCalls: [] }, { toolCalls: [call('mi_saldo')] }, answer({ frases: ['C1'] })], wallet)).result)
+      .toMatchObject({ outcome: 'ok', calls: 3, usedTools: ['mi_saldo'] });
     expect((await run([{ content: 'Sí.', toolCalls: [] }, { content: 'Sí.', toolCalls: [] }])).result).toMatchObject({ outcome: 'fallback', calls: 2 });
   });
   it('gives way to two fixed sentences, the facts that were read and a person', async () => {
@@ -545,7 +574,7 @@ describe('limits', () => {
   it('never asks the model more than four times, and the last time it can only answer', async () => {
     const { result, requests, readAccount } = await run([reading(1), reading(2), reading(3), answer()], { mi_saldo: { sufficient: true } });
     expect(MAX_CALLS).toBe(4);
-    expect(requests.map((request) => request.force)).toEqual([undefined, undefined, undefined, 'responder']);
+    expect(requests.map((request) => request.force)).toEqual(['any', 'any', 'any', 'responder']);
     expect(readAccount).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ outcome: 'ok', calls: 4, inputTokens: 4000, outputTokens: 400 });
     expect(result.costMicroUsd).toBe(4 * Math.ceil((1000 * 0.15 + 100 * 0.35) * 1.25));
@@ -617,7 +646,8 @@ describe('limits', () => {
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };
   const again = Array.from({ length: 7 }, (_, index) => call('leer_guia', { id: guides[0]!.id }, `again_${index}`));
-  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
+  const flood = (name: string) => ({ content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(name, { id: long(900) }, `x${index}`))] });
+  const endless = flood('otra_funcion');
   it.each<[string, string, number, Reply[], string?]>([
     ['reads all there is, and answers after a correction', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, chatter, answer()]],
     ['reads all at once', 'ok', 3, [{ toolCalls: [...everything, ...bothGuides] }, chatter, answer()]],
@@ -627,6 +657,7 @@ describe('limits', () => {
     // More than they let it write: nothing else is asked. Measuring the whole request again for each
     // of the thousand calls took 78 seconds in CI.
     ['does not stop writing', 'fallback', 1, [endless]],
+    ['does not stop writing names that nobody would take back', 'ok', 2, [flood(long(900)), answer()]],
     ['does not stop writing at the end', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }, answer()]],
   ])('the biggest question there can be stays under what was reserved: the model %s', async (_what, outcome, asked, replies, letter) => {
     const { result, requests } = await run(replies, account as Record<AccountTool, unknown>, full(letter));

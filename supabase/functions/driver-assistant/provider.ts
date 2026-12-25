@@ -54,7 +54,7 @@ export interface Completion {
 export interface CompletionRequest {
   messages: ChatMessage[];
   tools: readonly object[];
-  /** Name of the only function the model may call. */
+  /** The function it has to call: one by its name, or 'any' of the list. */
   force?: string;
   timeoutMs: number;
 }
@@ -91,7 +91,7 @@ const bodyOf = (modelId: string, messages: ChatMessage[], tools: readonly object
   model: modelId,
   messages: messages.map(toWire),
   tools,
-  tool_choice: force ? { type: 'function', function: { name: force } } : 'auto',
+  tool_choice: force === 'any' ? 'required' : force ? { type: 'function', function: { name: force } } : 'auto',
   max_tokens: MAX_OUTPUT_TOKENS,
   temperature: 0.3,
   ...MODELS[modelId]?.extra,

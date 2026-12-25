@@ -46,7 +46,8 @@ ACCIONES (una como mucho; "ninguna" si no hace falta)
 - recargar, documentos, vehiculos, conectarme: abren esa pantalla. Úsalas cuando te pida ir ahí.
 - ticket: hablar con una persona del equipo. Para quejas, cobros que no reconoce, recargas que no aparecen, suspensiones, dinero que reclama, peligro o lo que no sabes.
 - revision: pedir que revisen su solicitud. Solo si las notas de mi_aprobacion dicen que puede.
-- problema_viaje: reportar un problema de un viaje suyo. Lee antes mis_viajes_y_ofertas y di cuál en "viaje".
+- problema_viaje: reportar un problema de un viaje suyo, también si falló la app durante el viaje. Lee antes mis_viajes_y_ofertas, di cuál en "viaje" y elige la frase boton.
+- Si encontró algo de un pasajero, o quiere que el equipo haga algo por él, equipo y ticket.
 
 APERTURA (una como mucho, la primera)
 ${Object.entries(OPENINGS).map(([id, by]) => `${id} ${by[character][locale]}`).join('\n')}
@@ -64,14 +65,15 @@ DE OTROS DÍAS CON ESTE CONDUCTOR (para recordar el tema; los datos de su cuenta
 ${past.map((turn) => `- Preguntó: ${turn.question}\n  Leyó: ${turn.text}`).join('\n')}` : ''}`;
 }
 
-const nothing = { type: 'object', properties: {}, additionalProperties: false };
+// Always the same word: with no properties, their server let the model write there until the limit. Nobody reads it.
+const own = { type: 'object', properties: { cuenta: { type: 'string', enum: ['de_quien_pregunta'] } }, required: ['cuenta'], additionalProperties: false };
 const tool = (name: string, description: string, parameters: object) => ({ type: 'function', function: { name, description, parameters } });
 
 export const TOOLS: readonly object[] = [
-  tool('mi_aprobacion', 'La solicitud del conductor: estado, motivo de un rechazo o una suspensión, documentos que faltan, en revisión o rechazados, y su vehículo.', nothing),
-  tool('mi_saldo', 'Su saldo TriciCoin, la comisión, si alcanza para el viaje más barato y sus últimos movimientos.', nothing),
-  tool('mis_viajes_y_ofertas', 'Si está en línea, qué le impide recibir ofertas, las ofertas y los pedidos de estos días y sus últimos viajes.', nothing),
-  tool('mi_reputacion', 'Sus estrellas, sus cancelaciones y si tiene una pausa de ofertas.', nothing),
+  tool('mi_aprobacion', 'La solicitud del conductor: estado, motivo de un rechazo o una suspensión, documentos que faltan, en revisión o rechazados, y su vehículo.', own),
+  tool('mi_saldo', 'Su saldo TriciCoin, la comisión, si alcanza para el viaje más barato y sus últimos movimientos.', own),
+  tool('mis_viajes_y_ofertas', 'Si está en línea, qué le impide recibir ofertas, las ofertas y los pedidos de estos días y sus últimos viajes.', own),
+  tool('mi_reputacion', 'Sus estrellas, sus cancelaciones y si tiene una pausa de ofertas.', own),
   tool('leer_guia', 'Lee una guía de la lista GUÍAS.', {
     type: 'object', properties: { id: { type: 'string', description: 'El id de la guía, como cuenta/vehiculos.' } }, required: ['id'], additionalProperties: false,
   }),
