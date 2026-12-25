@@ -1326,7 +1326,17 @@
     "queued_minutes_ago_other": "{{count}} min ago",
     "queued_hours_ago_one": "{{count}} h ago",
     "queued_hours_ago_many": "{{count}} h ago",
-    "queued_hours_ago_other": "{{count}} h ago"
+    "queued_hours_ago_other": "{{count}} h ago",
+    "ticket_queued": "Ticket saved",
+    "review_queued": "Rating saved",
+    "review_already": "You already rated this ride",
+    "queued_note": "We will send it when you are back online",
+    "unsent_ticket": "We could not send your support ticket",
+    "unsent_review": "We could not send your ride rating",
+    "unsent_other": "There is something we could not send",
+    "unsent_written": "Written on {{date}}",
+    "discard": "Discard",
+    "discard_failed": "We could not discard it. Try again."
   },
   "checkout": {
     "cancel_title": "Cancel the payment",
