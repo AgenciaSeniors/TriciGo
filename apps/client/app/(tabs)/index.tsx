@@ -10,7 +10,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
-import { useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidKeyboardInset, useKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
@@ -3793,6 +3793,7 @@ function SelectingView({ openPicker }: {
   const rootRef = useRef<View>(null);
   const sheetRef = useRef<View>(null);
   const keyboardHeight = useKeyboardInset(rootRef, sheetRef);
+  const searchKeyboard = useAndroidKeyboardInset(rootRef);
   const insets = useSafeAreaInsets();
   const sheetBottom = Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + insets.bottom : keyboardHeight;
   const { mapDetail } = useMapDetail();
@@ -4891,8 +4892,9 @@ function SelectingView({ openPicker }: {
       {searchingField && (
         <ScrollView
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
-          contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1 }}
-          // «Buscar cerca» is behind the keyboard: sliding the list closes it.
+          // «Buscar cerca» is behind the keyboard: sliding the list closes it. Android slides only
+          // a list longer than its box, so it gets the height of the keyboard at the end.
+          contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1, paddingBottom: searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0 }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
