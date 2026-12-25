@@ -124,6 +124,8 @@
         "^packages/api/src/services/_corporate-(balance|rides)\\.ts$",
         "^packages/api/src/services/corporate-request-(flow|key)\\.ts$",
         "^packages/api/src/services/_(optional-rate|promo-subsidy)\\.ts$",
+        "^packages/api/src/tip/",
+        "^apps/client/src/lib/tipKeeper\\.ts$",
         "^packages/utils/src/(ledger|fareCalculator|farePresentation|fareSplit|fareRaise|currency|signupPromo|receipt-template|netopia-errors|useWalletExchangeRate)\\.ts$",
         "^supabase/functions/_shared/(netopia-status|netopia-ipn|payment-intent-claim)\\.ts$",
         "^supabase/functions/(check-netopia-payment|create-netopia-payment-intent|create-netopia-recharge-intent|create-stripe-payment-intent|create-stripe-recharge-intent|process-netopia-webhook|process-stripe-webhook|generate-recharge-receipt|resolve-recharge-recipient|mint-netopia-proxy-credential|sync-exchange-rate)/",

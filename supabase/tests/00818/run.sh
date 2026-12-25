@@ -115,6 +115,10 @@ if [ "$MIG" != none ]; then
   refuses "N6 refuses a body that is not the one of the file" "did not end as this file writes it" "" "s/v_sent.amount IS DISTINCT FROM p_amount/v_sent.amount < p_amount/"
   refuses "N7 refuses to end without its search_path" "did not end as this file writes it" "" "/^ SET search_path TO/d"
 
+  refuses "N9 refuses to end with the question open to a caller without a session" "one_tip_per_ride does not say" "" "/^REVOKE ALL ON FUNCTION public.one_tip_per_ride/d"
+  refuses "N10 refuses to end with the apps unable to ask" "one_tip_per_ride does not say" "" "/^GRANT EXECUTE ON FUNCTION public.one_tip_per_ride/d"
+  refuses "N11 refuses an answer that is not yes" "one_tip_per_ride does not say" "" "s/prosrc LIKE '%tip_already_sent%'/prosrc LIKE '%another_rule%'/"
+
   # N8: a copy with Windows line endings (pasted into the SQL Editor) passes the same checks.
   fresh "${MAIN}_crlf"
   sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"

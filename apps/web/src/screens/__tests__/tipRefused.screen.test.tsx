@@ -28,6 +28,6 @@ it.each([
   await waitFor(() => expect(screenText()).not.toBe(before));
   await waitFor(() => expect(queryAllButtons(/%/).every((button) => !(button as HTMLButtonElement).disabled)).toBe(true));
   expect(calls).toBe(1);
-  expect(screenText()).toMatch(/saldo|propina de 100|Gracias/);
+  expect(screenText()).toMatch(/saldo|ya tiene tu propina[^]*100 TriciCoin/);
   expect(screenText()).not.toMatch(/[Ii]nsufficient|add_tip/);
 });

@@ -68,8 +68,8 @@ export function createSplitReader(
 }
 
 /**
- * Mirror a successful add_tip response in the current ride only. A ride has one tip (00818), so a copy
- * that a read of the ride already brought up to date stays as it is.
+ * The tip that the server says the ride has, in the current ride only. It is a total and never goes down,
+ * so an answer that arrives after a newer one changes nothing.
  */
 export function withConfirmedTip<T extends { id: string; tip_amount?: number | null }>(
   ride: T | null,

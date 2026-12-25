@@ -156,3 +156,30 @@ BEGIN
   v := rehearsal.tip('ana', 'ana', 7, 100);
   PERFORM rehearsal.t('10 the driver of ride 7 is paid', (SELECT balance = 100 FROM public.wallet_accounts WHERE user_id = rehearsal.person('cora') AND account_type = 'tricicoin'), v);
 END $$;
+
+-- 11. What the apps ask before they send again a tip whose answer was lost.
+DO $$
+DECLARE v_says boolean; v_old text;
+BEGIN
+  SET LOCAL ROLE authenticated;
+  EXECUTE 'SELECT public.one_tip_per_ride()' INTO v_says;
+  RESET ROLE;
+  PERFORM rehearsal.t('11 it says that a ride takes one tip', v_says, v_says::text);
+  BEGIN
+    SET LOCAL ROLE anon;
+    EXECUTE 'SELECT public.one_tip_per_ride()' INTO v_says;
+    PERFORM rehearsal.t('11 nobody without a session asks', false);
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- The rollback of this migration puts the old body back. Undone right after.
+  BEGIN
+    SELECT replace(pg_get_functiondef('public.add_tip(uuid,uuid,integer)'::regprocedure), 'tip_already_sent', 'x') INTO v_old;
+    EXECUTE v_old;
+    v_says := public.one_tip_per_ride();
+    RAISE EXCEPTION 'undo';
+  EXCEPTION WHEN raise_exception THEN
+    PERFORM rehearsal.t('11 with an add_tip without the rule it says no', v_says = false, v_says::text);
+  END;
+EXCEPTION WHEN undefined_function THEN
+  PERFORM rehearsal.t('11 the apps can ask whether a ride takes one tip', false, SQLERRM);
+END $$;

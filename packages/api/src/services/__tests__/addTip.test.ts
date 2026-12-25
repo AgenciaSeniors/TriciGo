@@ -75,6 +75,17 @@ describe('rideService.addTip', () => {
     await expect(tip(100)).rejects.toMatchObject({ code: 'P0001', message: 'Ride not found or not completed' });
   });
 
+  // Before 00818 the function does not exist. Without a yes, nothing is sent twice.
+  it.each([
+    ['yes', () => json(true), true],
+    ['that it does not know the question', () => json({ code: 'PGRST202', message: 'no function' }, 404), false],
+    ['nothing', () => json(null), false],
+    ['no answer at all', () => { throw new TypeError('Failed to fetch'); }, false],
+  ])('one tip per ride: the server says %s', async (_what, response, once) => {
+    server.next = response as () => Response;
+    await expect(rideService.takesOneTipPerRide()).resolves.toBe(once);
+  });
+
   // An answer without the id of the tip was shown as a tip that went out.
   it.each([['null', () => json(null)], ['nothing', () => new Response(null, { status: 204 })]])('an answer with %s says nothing about the tip', async (_what, response) => {
     server.next = response;

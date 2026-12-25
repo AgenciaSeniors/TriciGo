@@ -23,10 +23,15 @@
 -- The rest of the body is the one of 00386 with the wallet lock of 00421. The migration stops if the live
 -- one is any other: nobody has read it for this change, and a CREATE OR REPLACE would drop what it has.
 --
--- Order: apply it before the apps and the web that come with it. Without it every call is charged, as
--- until now, and the app that expects one tip per ride can show less than what two of them cost.
--- No table, data or grant changes, and it can be applied again.
--- Rehearsal: supabase/tests/00818/run.sh. Rollback: the body of 00386 with the FOR UPDATE of 00421.
+-- one_tip_per_ride() tells the app and the web that the rule is here. Without it they do not send again a
+-- tip whose answer was lost: it could be charged twice. With it they can, so a lost answer does not leave
+-- the rider without a tip. It reads the live add_tip: putting the old body back is enough to turn it off.
+--
+-- Order: before or after the apps and the web that come with it. Before is better: until then a rider whose
+-- answer was lost can only check.
+-- No table or data changes, no grant of add_tip changes, and it can be applied again.
+-- Rehearsal: supabase/tests/00818/run.sh. Rollback: the body of 00386 with the FOR UPDATE of 00421;
+-- one_tip_per_ride() then answers false by itself.
 
 DO $guard$
 DECLARE
@@ -137,9 +142,27 @@ $function$;
 COMMENT ON FUNCTION public.add_tip(uuid, uuid, integer) IS
   '00818: one tip per ride and rider, 100% to the driver. Sent again it answers with the same tip and charges nothing; with another amount it raises tip_already_sent, and HINT carries what was charged.';
 
+CREATE OR REPLACE FUNCTION public.one_tip_per_ride()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc
+     WHERE oid = pg_catalog.to_regprocedure('public.add_tip(uuid,uuid,integer)') AND prosrc LIKE '%tip_already_sent%');
+$function$;
+
+REVOKE ALL ON FUNCTION public.one_tip_per_ride() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.one_tip_per_ride() TO authenticated, service_role;
+
+COMMENT ON FUNCTION public.one_tip_per_ride() IS
+  '00818: whether add_tip takes one tip per ride, so that sending one again charges nothing. The apps and the web ask it after a lost answer.';
+
 DO $check$
 DECLARE
   v_fn regprocedure := 'public.add_tip(uuid,uuid,integer)'::regprocedure;
+  v_says regprocedure := 'public.one_tip_per_ride()'::regprocedure;
 BEGIN
   IF (SELECT md5(replace(prosrc, chr(13), '')) IS DISTINCT FROM '5db05ffeb1da08c7c0e5237b3d0e241a' OR NOT prosecdef
              OR proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_catalog'] FROM pg_proc WHERE oid = v_fn) THEN
@@ -151,6 +174,10 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
     RAISE EXCEPTION '00818: add_tip has the wrong grants';
+  END IF;
+  IF public.one_tip_per_ride() IS NOT TRUE OR (SELECT prosecdef FROM pg_proc WHERE oid = v_says)
+     OR has_function_privilege('anon', v_says, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_says, 'EXECUTE') THEN
+    RAISE EXCEPTION '00818: one_tip_per_ride does not say what it has to, or to whom';
   END IF;
 END
 $check$;

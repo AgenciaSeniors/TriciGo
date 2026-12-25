@@ -3395,8 +3395,29 @@ export const rideService = {
 
   // ==================== TIPS ====================
 
+  /** The tip that the ride has, 0 without one. It throws when it cannot be read. */
+  async getRideTip(rideId: string): Promise<number> {
+    const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
+    if (error) throw error;
+    return Number(data.tip_amount) || 0;
+  },
+
   /**
-   * Add a tip to a completed ride (100% to driver, no commission).
+   * Whether the server takes one tip per ride, so that sending it again charges nothing (00818). false
+   * until that is applied, and when it cannot be asked.
+   */
+  async takesOneTipPerRide(): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('one_tip_per_ride');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Add a tip to a completed ride (100% to driver, no commission). A screen uses `giveTip`: this charges
+   * on every call until 00818.
    *
    * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
    * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
@@ -3418,7 +3439,7 @@ export const rideService = {
     }
     if (error) throw error;
     // Without the id of the tip nobody knows how it ended, as when the answer is lost.
-    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió. Vuelve a enviarla: se cobra una sola vez.');
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió.');
     return data;
   },
 
