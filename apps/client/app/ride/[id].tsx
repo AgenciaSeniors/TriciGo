@@ -415,7 +415,7 @@ export default function RideDetailScreen() {
                 </Text>
                 <Pressable
                   onPress={handleCopyOtp}
-                  className="bg-primary-50 rounded-lg py-4 mb-3 items-center"
+                  className="bg-primary-50 dark:bg-cuban-dark-elev2 rounded-lg py-4 mb-3 items-center"
                   accessibilityRole="button"
                   accessibilityLabel={t('delivery.otp_copy', { defaultValue: 'Copiar código' })}
                 >

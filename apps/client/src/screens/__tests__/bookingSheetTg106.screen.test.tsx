@@ -29,6 +29,8 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
+import { colors, cubanDark } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
@@ -174,6 +176,22 @@ describe('what each vehicle is', () => {
     await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo: 5,000/));
   }, 30000);
 });
+
+// TG-101: the box stayed pale in dark, with its texts in the light ink of the theme.
+it.each([['light', colors.neutral[50]], ['dark', cubanDark.bg.elev2]] as const)('the box of a mixed payment is a surface of the theme (%s)', async (scheme, surface) => {
+  const before = themeStore.getState().mode;
+  try {
+    themeStore.getState().setMode(scheme);
+    await chooseHotelNacional();
+    await press(getButton('Mixto'));
+    const box = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="mixed-payment"]')!);
+    const expected = document.createElement('div');
+    expected.style.backgroundColor = surface;
+    expect(getComputedStyle(box).backgroundColor).toBe(expected.style.backgroundColor);
+  } finally {
+    themeStore.getState().setMode(before);
+  }
+}, 30000);
 
 describe('the vehicle selected before a tap', () => {
   it('with no history, the cheapest one', async () => {

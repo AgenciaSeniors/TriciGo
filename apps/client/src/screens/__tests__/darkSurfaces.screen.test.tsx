@@ -9,6 +9,7 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { DriverCard } from '@tricigo/ui/DriverCard';
 import { ETABadge } from '@tricigo/ui/ETABadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useAuthStore } from '@/stores/auth.store';
@@ -265,18 +266,19 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     see.border(boxOf(title, 'border-b'), cubanDark.border, colors.neutral[100]);
   });
 
+  const RIDE = {
+    id: RIDE_ID, customer_id: id, driver_id: '44444444-4444-4444-8444-444444444444', status: 'completed',
+    ride_mode: 'passenger', service_type: 'triciclo_basico', payment_method: 'cash',
+    pickup_address: 'El Capitolio', dropoff_address: '23 y 12, Vedado',
+    pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1418, dropoff_lng: -82.3806,
+    pickup_location: '0101000020E6100000C2172653059754C0516B9A779C223740',
+    dropoff_location: '0101000020E6100000E3361AC05B9854C0A3923A014D243740',
+    estimated_fare_cup: 2240, final_fare_cup: 2240, final_fare_trc: 2240, discount_amount_cup: 0,
+    estimated_distance_m: 3200, estimated_duration_s: 1920, created_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(), canceled_at: null, share_token: null, vehicle_id: null,
+  };
   it('ride detail: the help card and the buttons on it', async () => {
-    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
-      id: RIDE_ID, customer_id: id, driver_id: '44444444-4444-4444-8444-444444444444', status: 'completed',
-      ride_mode: 'passenger', service_type: 'triciclo_basico', payment_method: 'cash',
-      pickup_address: 'El Capitolio', dropoff_address: '23 y 12, Vedado',
-      pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1418, dropoff_lng: -82.3806,
-      pickup_location: '0101000020E6100000C2172653059754C0516B9A779C223740',
-      dropoff_location: '0101000020E6100000E3361AC05B9854C0A3923A014D243740',
-      estimated_fare_cup: 2240, final_fare_cup: 2240, final_fare_trc: 2240, discount_amount_cup: 0,
-      estimated_distance_m: 3200, estimated_duration_s: 1920, created_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(), canceled_at: null, share_token: null, vehicle_id: null,
-    }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
     backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([{ user_id: DRIVER_ID, rating_avg: 4.8, total_rides_completed: 120 }]));
     backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ full_name: 'Carlos Pérez', phone: null, avatar_url: null }]));
     backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
@@ -286,6 +288,25 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     const see = await painted();
     see.text(problem, elev2, '#FFFFFF');
     see.surface(problem.closest('[role="button"]')!.parentElement!, elev1, colors.neutral[50]);
+  });
+
+  // Its texts follow the theme, and the tile stayed pale: «Toca para copiar» was near-white on #FFF0EB.
+  it('ride detail: the code of a delivery and the words under it', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, ride_mode: 'cargo', status: 'in_progress' }]));
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([{ ride_id: RIDE_ID, recipient_name: 'Rosa', recipient_phone: '+5350000002', package_description: 'Libro', delivery_otp: '482913' }]));
+    setSearchParams({ id: RIDE_ID });
+    await renderScreen(RideDetailScreen);
+    const code = await waitFor(() => getByText('482913'));
+    const see = await painted();
+    see.text(getByText(tr('delivery.tap_to_copy', rider)), elev2, colors.primary[50]);
+    see.surface(code.closest('[role="button"]')!, elev2, colors.primary[50]);
+  });
+
+  it('the driver card: the plate', async () => {
+    await renderScreen(() => <DriverCard driverName="Carlos Pérez" vehiclePlate="P123456" />);
+    const plate = await waitFor(() => getByText('P123456'));
+    const see = await painted();
+    see.surface(plate.parentElement!, elev2, colors.neutral[100]);
   });
 
   it('preferences: an option, and the chosen one apart from it', async () => {
