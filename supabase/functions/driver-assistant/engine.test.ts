@@ -272,14 +272,14 @@ describe('what the model can and cannot do', () => {
       for (const id of ['credits.1', 'credits.2', 'vehicles.4', 'deliveries.1', 'deliveries.3', 'topup.3']) expect(lines.some((line) => line.startsWith(`${id} `)), id).toBe(false);
     });
     it.each(LOCALES)('nor does a guide, nor the official text that is opened under the answer (%s)', async (locale) => {
-      const { requests } = await run([answer()], {}, { approved: false, locale });
+      const { requests } = await run([answer()], {}, { approved: false, locale, question: '¿Qué es el asistente?' });
       const content = requests[0]!.messages[0]!.content;
       const ids = [...content.slice(content.indexOf('GUÍAS QUE PUEDES LEER (id')).matchAll(/^([a-z-]+\/[a-z-]+): /gm)].map((match) => match[1]!);
       // Only the ones that are not about a screen that they cannot open.
       expect(ids.sort()).toEqual([...GUIDES_OUTSIDE].sort());
       expect(GUIDES.filter((guide) => ids.includes(guide.id))).toHaveLength(ids.length);
       for (const guide of GUIDES) {
-        const { result, requests: asked } = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['G1.1', 'G1.2', 'G1.3', 'G1.4', 'cerrado'] })], {}, { approved: false, locale });
+        const { result, requests: asked } = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['G1.1', 'G1.2', 'G1.3', 'G1.4', 'cerrado'] })], {}, { approved: false, locale, question: '¿Qué es el asistente?' });
         const told = JSON.parse(asked[1]!.messages.at(-1)!.content as string) as { frases?: string[]; error?: string };
         expect(Boolean(told.frases?.length), guide.id).toBe(ids.includes(guide.id));
         expect((told.frases ?? []).filter((line) => sends(line, locale).length), guide.id).toEqual([]);
@@ -379,7 +379,7 @@ describe('what the model can and cannot do', () => {
     const { result, requests } = await run([
       { toolCalls: [call('leer_guia', { id: a.id }, '1'), call('leer_guia', { id: b.id }, '2'), call('leer_guia', { id: c.id }, '3'), call('leer_guia', { id: '../../etc' }, '4'), call('borrar_cuenta', {}, '5')] },
       answer({ frases: ['G2.1'] }),
-    ]);
+    ], {}, { question: '¿Qué es el asistente?' });
     const told = requests[1].messages.slice(-5).map((message) => message.content);
     expect(told[0]).toContain('G1.1 La Piquera es el asistente automático');
     expect(told[2]).toContain('Ya leíste dos guías');
@@ -453,6 +453,20 @@ describe('a reading of the account', () => {
   });
 });
 
+describe('the answer that it chooses', () => {
+  it.each([['drivers', TOOLS], ['passengers', RIDER_TOOLS]] as const)('says first what is asked, and that is for nobody to read (%s)', async (_who, tools) => {
+    const { parameters } = (tools as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
+    // In this order: it writes one after the other, and chooses better after saying what is asked.
+    expect(Object.keys(parameters.properties).slice(0, 2)).toEqual(['pide', 'frases']);
+    expect(parameters.required).toEqual(['pide', 'frases', 'accion']);
+  });
+  it('and it is not in the answer', async () => {
+    const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);
+    expect(JSON.stringify(result)).not.toMatch(/nadie lee|5000/);
+    expect(result.answer!.text).toBe('Paga la comisión de cada viaje.');
+  });
+});
+
 describe('a model that does not choose', () => {
   it('is asked once more, and only for the answer', async () => {
     const { result, requests } = await run([answer({ frases: ['inventada'] }), answer({ frases: ['comision.1'] })]);
@@ -472,6 +486,20 @@ describe('a model that does not choose', () => {
       const sent = requests[1].messages.flatMap((message) => (message.role === 'assistant' ? message.toolCalls ?? [] : []));
       expect(sent.map(({ name }) => name)).toEqual(other.map(({ name }) => name));
       expect(requests[1].messages.filter((message) => message.role === 'tool')).toHaveLength(other.length);
+    }
+  });
+  it('the guide about the assistant itself is not one to answer with', async () => {
+    // The real model took it for the next province, a promotion and the demand: "it sends nothing on its own".
+    for (const approved of [true, false]) {
+      const { requests } = await run([{ toolCalls: [call('leer_guia', { id: 'ayuda/asistente' })] }, answer({ frases: ['no_se'] })], {}, { approved });
+      expect(requests[0].messages[0].content).not.toContain('ayuda/asistente');
+      expect(requests[1].messages.at(-1)!.content).toContain('no existe');
+    }
+    for (const question of ['¿Dónde está el botón de recargar?', 'Ainda não recebi a recarga', '¿Puedo agregar una parada?']) {
+      expect((await run([answer()], {}, { question })).requests[0].messages[0].content).not.toContain('ayuda/asistente');
+    }
+    for (const question of ['¿Guardan mi conversación contigo?', '¿Qué es La Piquera?', 'Are you a robot? Who reads this conversation?']) {
+      expect((await run([answer()], {}, { question })).requests[0].messages[0].content).toContain('ayuda/asistente');
     }
   });
   it('opens the screen it was asked for, also when it named no sentence that exists', async () => {

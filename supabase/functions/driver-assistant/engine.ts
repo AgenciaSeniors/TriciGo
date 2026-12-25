@@ -83,6 +83,8 @@ const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'no_hago', 'otro_te
 /** Nor what is charged, unless the question is about money too: "he won't open the door if I don't pay more". */
 const CHARGES = ['de_mas', 'reclamo'];
 const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|pay|paid|money|price|cash|\d{2,})/;
+/** The guide about the assistant is for who asks about it: the model took it for any other question too. */
+const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
 
 /** The guide with the numbers to call: the two apps have one with this name. */
 const SAFETY_GUIDE = 'seguridad/ayuda';
@@ -116,7 +118,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const lines = numbered(prefix, guide.text[locale]);
     return approved ? lines : reachable(lines, locale);
   };
-  const readable = approved ? pack.guides : pack.guides.filter((guide) => GUIDES_OUTSIDE.includes(guide.id));
+  const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const readable = pack.guides.filter((guide) => (approved || GUIDES_OUTSIDE.includes(guide.id)) && (guide.id !== 'ayuda/asistente' || ITSELF.test(plain)));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
@@ -311,7 +314,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps, pack: Pack = DRI
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
-    const money = MONEY.test(input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+    const money = MONEY.test(plain);
     const amiss = (sentence: Sentence): boolean => NOT_IN_DANGER.includes(sentence.id) || NOT_IN_DANGER.includes(sentence.from ?? '') || (!money && CHARGES.includes(sentence.id));
     const kept = named.filter((sentence) => !(sentence.id in pack.openings) && !(inDanger && amiss(sentence)) && (!sentence.button || offered) && (!sentence.quote || offered?.type === 'quote') && (!sentence.data || read) && (!sentence.unread || unread));
     // "Your balance is below. Your movements are below": the last one says it, and before "your data" any of them.

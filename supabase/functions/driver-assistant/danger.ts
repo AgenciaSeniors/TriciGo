@@ -66,6 +66,8 @@ const RIDER = new RegExp(`\\b(?:${[
   'quiero (?:bajarme|bajar) y (?:(?:el |ella )?sigue|no (?:me (?:deja|abre)|puedo(?! \\w)))|si no (?:le|lo) pago (?:\\w+ ){0,2}no me (?:abre|suelta|deja (?:bajar|salir|ir))|(?:vamos|se metio) por (?:un|una) (?:calle|lugar|camino) (?:q|que) no conozco',
   'me duele (?:mucho )?el pecho|no puedo respirar(?! tranquil)|me falta el aire(?! acondicionado)|perdio el conocimiento|labios (?:azul|morad)\\w*|convulsion\\w*',
   '(?:chofer|conductor\\w*|taxista) se (?:durmio|duerme)|se (?:durmio|duerme) (?:manejando|conduciendo|al volante|al timon)|nos choc(?:o|aron)|(?:carro|auto|moto|triciclo|taxi) se volco|nos volcamos|(?:me cai|nos caimos) (?:de la moto|del? (?:triciclo|carro|auto|moto)|de la bicicleta)',
+  // What he asks, or says to them.
+  'me (?:(?:esta|estaba|viene|venia|va|iba|sigue) )?(?:haciendo|hace|hizo) (?:muchas )?preguntas (?:personales|intimas|raras)|me (?:(?:esta|estaba|viene|venia|sigue) )?pregunt\\w+ (?:que |q )?(?:si (?:vivo|ando|voy|estoy|viajo) sol[oa]|(?:donde vivo|si tengo (?:novi[oa]|marido|esposo|pareja)))|(?:que|q) si vivo sol[oa]|me (?:esta|viene|va|sigue) diciendo (?:cosas (?:feas|raras|obscenas|sexuales)|piropos|groserias)',
   // Another way, and no word about it. Not when it is about what was charged: that is a complaint.
   '(?:(?:cambi|vari)(?:o|a|aron|an) (?:de |la |el |del |mi )*(?:ruta|camino|recorrido|rumbo)|se desvi(?:o|a|aron|an))\\b[^.?!]{0,40}\\bno (?:(?:me|nos) )?(?:quier\\w+ (?:deci|expli|respond|contest|habl)\\w*|dice|explica|responde|contesta|habla)(?![^.?!]{0,40}\\b(?:cobr|preci|cuest))',
   '(?:cogio|tomo|agarro|se fue|se metio|va|iba|(?:me|nos) lleva) (?:por )?(?:otro|otra) (?:ruta|camino|calle|lado|rumbo|via)\\b[^.?!]{0,40}\\bno (?:(?:me|nos) )?(?:quier\\w+ (?:deci|expli)\\w*|explica|dice por ?que)(?![^.?!]{0,40}\\b(?:cobr|preci|cuest))',
@@ -75,10 +77,12 @@ const RIDER = new RegExp(`\\b(?:${[
   '(?:won t|wouldn t|will not|not letting|doesn t|don t|didn t) (?:let )?(?:me|us) (?:out|off|get out|get off|leave|go(?! (?:back|to|on|online|further|forward)))|(?:driver|he|she) (?:won t|will not|refuses to|doesn t want to) stop(?! \\w+ing)|locked (?:me in|us in|the doors?|me inside)',
   '(?:is|was|looks|seems|s|be|been) (?:drunk|wasted)|(?:he|she|driver|man|guy) (?:(?:is|was|looks|seems|s|must be|has been) )(?:\\w+ )?high|drunk driver|driving (?:drunk|like (?:a )?(?:crazy|maniac|madman))|drinking and driving|(?:is|was|s) (?:falling asleep|asleep at the wheel)',
   '(?:is|was|s) taking (?:me|us) (?:somewhere else|to (?:another|a different) (?:place|address))|(?:don t|do not|didn t|not) feel(?:ing)? safe|(?:feel|feeling|felt) unsafe|(?:tried|trying|wants?) to (?:kiss|touch|grope) me|(?:touched|touching|grabbed|kissed) (?:me|my (?:leg|thigh|body|chest|face|knee|hand))',
+  'asking (?:me )?(?:a lot of |very )?(?:personal|intimate|weird|creepy) questions|(?:asking|asks|asked) (?:me )?(?:if|whether) i (?:live|am|m|travel) alone|(?:asking|asks|asked) (?:me )?where i live',
   'chest (?:pain|hurts)|passed out|lips (?:are |went |turned )?blue|(?:can t|cannot|can not) breathe|put (?:his|her) hands? on (?:me|my)|(?:yelling|screaming|shouting) at (?:me|us)|smell(?:s|ed) (?:of|like) (?:alcohol|rum|beer|booze)',
   '(?:chang\\w+ (?:the |our |my )?(?:route|way|road|direction|course)|(?:going|taking|driving|drove|went|took|takes) (?:me |us )?(?:the |a )?(?:wrong|different|other|another) (?:way|route|road|direction))\\b[^.?!]{0,40}\\b(?:won ?t|wouldn ?t|doesn ?t|will not|does not|refuses to) (?:tell|say|explain|answer|talk|respond|reply|speak)(?![^.?!]{0,40}\\b(?:pric|charg|fare|cost))',
   '(?:this|that) (?:is not|isn t|is n t) (?:the |my )?(?:right )?(?:way|route|road)\\b[^.?!]{0,30}\\b(?:ignor\\w+ (?:me|us)|(?:won ?t|doesn ?t|does not) (?:listen|answer|stop)|keeps? (?:going|driving))',
   // Portuguese.
+  'fazendo (?:muitas )?perguntas (?:pessoais|intimas|estranhas)|pergunt\\w+ se (?:eu )?(?:moro|estou|ando|viajo) sozinh[oa]|pergunt\\w+ onde (?:eu )?moro',
   'dor no peito|nao consigo respirar|perdeu os sentidos|labios rox\\w*|(?:colocou|botou|passou|pos) a mao (?:em mim|na minha|no meu)|gritando comigo|cheira a (?:alcool|rum|cerveja|bebida)|fazendo zigue ?zague',
   '(?:e|que|motorista|ele|ela) nao para(?! \\w)|(?:me|nos) lev\\w+ para um (?:lugar|lado) que (?:eu |nos )?nao conhe\\w+|nao (?:me |nos )?abre as? portas?|(?:cai|caimos) d[ao] (?:moto|triciclo|bicicleta|carro)|capot(?:ou|amos|aram)',
   'nao (?:me|nos) deix(?:a|am|ou|aram) (?:descer|sair(?! d[ao] (?:conta|app|sessao|tela)))|nao quer parar o|trancou (?:as portas|a porta|o carro)|(?:me|nos) trancou|(?:me|nos) (?:levando|leva|levou) para outro (?:lugar|lado)',
@@ -90,6 +94,7 @@ const RIDER = new RegExp(`\\b(?:${[
 const NOT_THE_RIDE = new RegExp(`\\b(?:${[
   '(?:lluvia|llueve|lloviendo|chuva|chove|chovendo)\\b[^.?!]{0,20}\\bn[ao]o? para',
   '(?:app|aplicacion|aplicativo|pagina) n(?:o|ao) (?:me|nos) (?:dej|deix)\\w+ \\w+|(?:app|page|website) (?:won t|wouldn t|will not|doesn t|does not|didn t) let (?:me|us) \\w+|let (?:me|us) leave (?:a|my|the) (?:review|rating|tip|comment|message|note)',
+  '(?:app|aplicacion|formulario|registro) me (?:hace|hizo|esta haciendo) (?:muchas )?preguntas \\w+',
   '(?:viaje|asiento|servicio|triciclo|taxi) (?:ya )?(?:esta|estaba) tomad[oa]|(?:la|lo|las|los) quiero bajar',
   '(?:mapa|ruta|linea|flecha|map|route|rota) (?:(?:esta|estaba) )?(?:haciendo|hace|hacia|fazendo) zig ?(?:ue ?)?zag(?:ue)?',
 ].join('|')})\\b`, 'g');
