@@ -9,7 +9,7 @@
  * Reference: docs/DESIGN_CLIENT_HOME.md §4
  */
 import React from 'react';
-import { View, Text as RNText, StyleSheet, Pressable } from 'react-native';
+import { View, Text as RNText, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 
 export interface BalanceHeroCardProps {
@@ -45,6 +45,11 @@ export function BalanceHeroCard({
   note,
 }: BalanceHeroCardProps) {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
+  // The amount, its unit and the dollars share one row, and the amount is the
+  // only one that shrinks. With a larger text size there is no room for the
+  // three: at 200 % Yoga left the amount 0 of its 216 dp, and Android drew it
+  // tiny beside its own unit (P35). There, what does not fit goes under it.
+  const stacked = useWindowDimensions().fontScale > 1;
 
   const inner = (
     <View
@@ -79,15 +84,16 @@ export function BalanceHeroCard({
 
       <View style={styles.labelRow}>
         <View style={[styles.labelDiamond, { backgroundColor: tokens.accent.orange }]} />
-        <RNText style={[styles.label, { color: tokens.ink.subtle }]}>
+        <RNText style={[styles.label, { color: tokens.ink.secondary }]}>
           {label.toUpperCase()}
         </RNText>
       </View>
 
-      <View style={styles.row}>
-        <View style={styles.amountRow}>
+      <View testID="balance-row" style={[styles.row, stacked && styles.wrap]}>
+        <View style={[styles.amountRow, stacked && styles.wrap, stacked && styles.amountGap]}>
           {/* Long balances (e.g. "1,234,567") must shrink instead of wrapping
-              into the USD column on narrow (320-360dp) screens. */}
+              into the USD column on narrow (320-360dp) screens. With a larger
+              text size it is alone in its row and shrinks only past it. */}
           <RNText
             style={[styles.amount, { color: tokens.ink.primary }]}
             numberOfLines={1}
@@ -96,7 +102,7 @@ export function BalanceHeroCard({
           >
             {balanceTc === null ? '—' : formatTc(balanceTc)}
           </RNText>
-          <RNText style={[styles.unit, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
+          <RNText style={[styles.unit, stacked && styles.unitUnder, { color: tokens.ink.secondary }]}>TriciCoin</RNText>
         </View>
         {balanceTc !== null && balanceUsd !== null && (
           <RNText style={[styles.usd, { color: tokens.accent.warmText }]} numberOfLines={1}>
@@ -161,6 +167,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     flexShrink: 1,
+  },
+  wrap: {
+    flexWrap: 'wrap',
+    rowGap: 0,
+  },
+  // With large text the space before the unit is a gap: a margin would push it
+  // to the right when it goes under the amount.
+  amountGap: {
+    columnGap: 4,
+  },
+  unitUnder: {
+    marginLeft: 0,
   },
   amount: {
     fontFamily: 'BricolageGrotesque_700Bold',

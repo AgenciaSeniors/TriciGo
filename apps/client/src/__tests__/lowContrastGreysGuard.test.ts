@@ -25,7 +25,7 @@ const ROOTS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/dr
  * grey in another style of the file, or a second copy of the same style, is a new one.
  */
 const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
-  { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }", reason: 'cream on the brand\'s orange: the unread count' },
+  { file: 'apps/client/src/components/UnreadBadge.tsx', within: "{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }", reason: 'cream on the brand\'s orange: the unread count' },
   { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 15, color: '#FFFBF5' }", reason: 'cream on the brand\'s orange: the avatar' },
   { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 0.5, color: '#FFFBF5', }", reason: 'cream on the brand\'s orange: the button of an announcement' },
   { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400 dark:text-neutral-500 mt-3 text-center', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },

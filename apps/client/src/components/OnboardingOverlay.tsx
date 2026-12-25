@@ -14,7 +14,7 @@ import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -196,7 +196,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
               accessibilityRole="button"
               accessibilityLabel={t('onboarding.skip')}
             >
-              <Text style={[styles.skipText, { color: isDark ? darkColors.text.tertiary : colors.text.tertiary }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
+              <Text style={[styles.skipText, { color: tokens.ink.secondary }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
             </Pressable>
           )}
 
@@ -285,7 +285,6 @@ const styles = StyleSheet.create({
   },
   skipText: {
     fontSize: 14,
-    color: colors.text.tertiary,
     fontWeight: '500',
   },
   content: {
