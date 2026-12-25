@@ -130,9 +130,9 @@ BEGIN
   -- The fare without surcharge is a whole number and a surcharge is at least 1, so dividing gives it back.
   v_way    := round(round(v_booked / v_old) * p_multiplier)::integer;
   IF p_multiplier < v_old THEN
-    -- The least the server takes for a booking: the vehicle's minimum, or the one of its zone (00725).
+    -- The least the server took for this booking: the vehicle's minimum then, or the one of its zone (00725).
     v_way := GREATEST(v_way, LEAST(v_booked, GREATEST(COALESCE(v_snap.zone_min_fare, 0),
-               COALESCE((SELECT s.min_fare_cup FROM service_type_configs s WHERE s.slug = v_ride.service_type), 0))));
+               COALESCE(v_snap.min_fare, (SELECT s.min_fare_cup FROM service_type_configs s WHERE s.slug = v_ride.service_type), 0))));
   END IF;
   v_total := v_way + round(round((v_snap.total - v_booked) / v_old) * p_multiplier)::integer;
 
@@ -317,7 +317,8 @@ BEGIN
       PERFORM log_rpc_attempt('review_scheduled_prices', NULL, v_id, 'failed',
                               jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM, 'detail', v_detail));
       IF v_detail LIKE 'corporate%' THEN
-        -- The company no longer pays this ride (tg_rides_validate_corporate): nothing here solves it.
+        -- The company no longer pays for this ride, or allows less per ride than the new price
+        -- (tg_rides_validate_corporate): it stays as it was booked.
         INSERT INTO scheduled_price_checks (ride_id, checked_at) VALUES (v_id, now())
         ON CONFLICT (ride_id) DO UPDATE SET checked_at = EXCLUDED.checked_at;
         v_done := v_done + 1;
@@ -343,7 +344,7 @@ DECLARE
   v_uid    uuid := auth.uid();
   v_ride   public.rides%ROWTYPE;
   v_change public.scheduled_price_changes%ROWTYPE;
-  v_sky    jsonb;
+  v_sky    numeric;  -- the surcharge that is expected for that hour; NULL: nobody knows
   v_code   text;
   v_after  integer;
 BEGIN
@@ -364,9 +365,12 @@ BEGIN
     v_code := 'too_late';
   ELSIF p_accept THEN
     -- Nobody pays for a rain that is no longer expected, nor for others who share the fare since.
-    v_sky := get_weather_surge_at(v_ride.scheduled_at);
-    IF NOT _scheduled_price_one_payer(v_ride) OR v_sky ->> 'source' = 'off'
-       OR (v_sky ->> 'source' = 'forecast' AND (v_sky ->> 'multiplier')::numeric < v_change.multiplier_after) THEN
+    v_sky := (_weather_forecast_at(v_ride.scheduled_at)).multiplier;
+    IF v_ride.scheduled_at < now() + interval '2 hours' THEN
+      v_sky := GREATEST(v_sky, get_weather_surge());  -- the last two hours are paid with the weather of now
+    END IF;
+    IF NOT _scheduled_price_one_payer(v_ride) OR v_sky < v_change.multiplier_after
+       OR EXISTS (SELECT 1 FROM platform_config c WHERE c.key = 'weather_surge_enabled' AND lower(c.value #>> '{}') = 'false') THEN
       v_code := 'question_gone';
       PERFORM _close_scheduled_price_question(p_change_id, 'withdrawn');
     END IF;
@@ -436,11 +440,12 @@ DO $patch$
 DECLARE
   v_fns  text[] := ARRAY['public.enforce_ride_update_columns()', 'public.tg_rides_validate_promo_discount()', 'public.notify_scheduled_ride_riders()'];
   v_base text[] := ARRAY['4b08ffa8e2df4e03e991cd0f888bb2d6', 'e626d10bcd7dd003d981c59401eedf76', '5bea9cbe662d1c7094ffdd5b3469e364'];
-  v_done text[] := ARRAY['c21ab5f29fccfcd0a50db203fc7ebc7b', '5f3da901b2e90a32041c347713615898', '558c7cc76fc2f706ac87bf149a7a1a19'];
+  v_done text[] := ARRAY['c21ab5f29fccfcd0a50db203fc7ebc7b', 'ec42bac6ff5eddac0bf586f2760098e2', '558c7cc76fc2f706ac87bf149a7a1a19'];
   -- What is replaced: the function it is of, the text and the new one.
-  v_of   integer[] := ARRAY[1, 2, 2, 2, 3];
+  v_of   integer[] := ARRAY[1, 2, 2, 2, 2, 3];
   v_olds text[] := ARRAY[
     '    IF NEW.surge_multiplier IS DISTINCT FROM OLD.surge_multiplier' || chr(10),
+    '    (SELECT total FROM ride_pricing_snapshots' || chr(10),
     '  SELECT * INTO v_promo FROM promotions WHERE id = NEW.promo_code_id;' || chr(10),
     '    SELECT pp.id, pp.discount_percent' || chr(10),
     '    LIMIT 1;' || chr(10)
@@ -451,6 +456,9 @@ DECLARE
     '    -- 00835: the rider''s yes to the price of the forecast.' || chr(10)
       || '    IF (NEW.surge_multiplier IS DISTINCT FROM OLD.surge_multiplier' || chr(10)
       || '        AND COALESCE(current_setting(''app.ride_weather_price'', true), '''') <> ''1'')' || chr(10),
+    '    -- 00835: the discounts are of the way, as when it was booked (00633). The stops have none.' || chr(10)
+      || '    (SELECT CASE WHEN COALESCE(current_setting(''app.ride_weather_price'', true), '''') = ''1'' THEN COALESCE(pre_waypoints_total, total) ELSE total END' || chr(10)
+      || '       FROM ride_pricing_snapshots' || chr(10),
     '  SELECT * INTO v_promo FROM promotions WHERE id = NEW.promo_code_id;' || chr(10)
       || '  -- 00835: the price of a scheduled ride followed the forecast. Its promotion was claimed when it was' || chr(10)
       || '  -- booked and is not checked again.' || chr(10)

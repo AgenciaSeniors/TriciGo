@@ -103,6 +103,18 @@ $function$;
 REVOKE ALL ON FUNCTION public._scheduled_price_look_at(timestamptz, interval), public._scheduled_price_next_look(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._scheduled_price_look_at(timestamptz, interval), public._scheduled_price_next_look(timestamptz, timestamptz) TO service_role;
 
+-- What is forecast for that hour, if it was read in the last six hours. The step that ends after the ride begins:
+-- one at 14:00 sharp is in 14:00-17:00, not in 11:00-14:00.
+CREATE OR REPLACE FUNCTION public._weather_forecast_at(p_at timestamptz)
+RETURNS public.weather_forecast LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT f FROM public.weather_forecast f
+   WHERE f.slot_at > p_at AND f.slot_at <= p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
+   ORDER BY f.slot_at LIMIT 1
+$function$;
+REVOKE ALL ON FUNCTION public._weather_forecast_at(timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._weather_forecast_at(timestamptz) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.get_weather_surge_at(p_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
@@ -119,11 +131,8 @@ BEGIN
   IF lower((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = 'weather_surge_enabled')) = 'false' THEN
     RETURN jsonb_build_object('multiplier', 1, 'source', 'off', 'condition', NULL, 'may_change', false);
   END IF;
-  -- The step that ends after the ride begins: one at 14:00 sharp is in 14:00-17:00, not in 11:00-14:00.
-  SELECT * INTO v_row FROM public.weather_forecast f
-   WHERE f.slot_at > p_at AND f.slot_at <= p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
-   ORDER BY f.slot_at LIMIT 1;
-  IF NOT FOUND THEN
+  v_row := public._weather_forecast_at(p_at);
+  IF v_row.multiplier IS NULL THEN
     RETURN jsonb_build_object('multiplier', 1, 'source', 'none', 'condition', NULL, 'may_change', v_moves);
   END IF;
   RETURN jsonb_build_object('multiplier', v_row.multiplier, 'source', 'forecast', 'condition', v_row.condition, 'may_change', v_moves);

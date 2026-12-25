@@ -88,7 +88,7 @@ CREATE POLICY r_all ON public.rides FOR ALL TO authenticated USING (customer_id 
 CREATE TABLE public.ride_pricing_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE, snapshot_type text NOT NULL,
   surge_multiplier numeric NOT NULL DEFAULT 1, subtotal integer NOT NULL, total integer NOT NULL,
-  commission_rate numeric NOT NULL DEFAULT 0.15, commission_amount integer NOT NULL, pre_waypoints_total integer, zone_min_fare integer
+  commission_rate numeric NOT NULL DEFAULT 0.15, commission_amount integer NOT NULL, pre_waypoints_total integer, zone_min_fare integer, min_fare integer
 );
 CREATE TABLE public.ride_offers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL);
 CREATE TABLE public.ride_splits (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, user_id uuid);
