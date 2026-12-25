@@ -25,7 +25,8 @@ fresh() {
   { echo "SET ROLE tricigo_owner;"
     live_function 00487 _normalize_cuban_phone; live_function 00598 _user_id_by_verified_phone
     live_function 00717 _normalize_recipient_phone; live_function 00635 _third_party_person_name
-    echo "REVOKE ALL ON FUNCTION public._user_id_by_verified_phone(text), public._third_party_person_name(text) FROM PUBLIC;"
+    live_function 00496 anonymize_user_references
+    echo "REVOKE ALL ON FUNCTION public._user_id_by_verified_phone(text), public._third_party_person_name(text), public.anonymize_user_references(uuid) FROM PUBLIC;"
   } | db >/dev/null || { echo "could not create the live functions" >&2; exit 2; }
   if [ "$DIR" != "$LIB" ]; then
     db -1 -c "SET SESSION AUTHORIZATION tricigo_owner" -f "$(echo "$LIB"/../../migrations/00842_*.sql)" >/dev/null || { echo "00842 does not apply" >&2; exit 2; }

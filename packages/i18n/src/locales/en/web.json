@@ -1689,6 +1689,7 @@
     "mine_business": "You were invited to {{business}}.",
     "mine_employee": "You would join as an employee. The administrator decides later whether you can request deliveries.",
     "mine_admin": "You would join as an administrator: you will see the balance and the movements, and invite and remove people.",
+    "mine_shares": "If you accept, whoever manages the business will see your full name and your phone number.",
     "mine_until": "You can answer until {{date}}.",
     "accept": "Accept",
     "decline": "Decline",

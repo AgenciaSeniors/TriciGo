@@ -19,10 +19,11 @@
 --     answer (_user_id_by_verified_phone, 00598), never to users.phone.
 --   * The admin gets the same answer whether or not the number has an account. The one thing they
 --     are told is that the person already works there, which their own list says.
---   * It lasts 7 days, and only while the admin who sent it still is one: somebody who loses the
---     role cannot leave a door open behind them.
---   * 50 invitations per company a day, and 3 per number and company in 30 days. The rows stay 60
---     days, so taking one back resets no limit.
+--   * It lasts 7 days, and only while the admin who sent it still is one, with an account that
+--     works: somebody who loses the role, is blocked or deletes their account cannot leave a door
+--     open behind them.
+--   * 50 invitations per company a day, and 3 per number and company in 30 days. The rows stay 31
+--     days, so taking one back resets no limit. Those of a deleted account go with it.
 --   * No SMS, so nobody pays for one: the admin tells the person, and the page gives them the text.
 --     Somebody with an account also gets a push. It carries nothing the company typed.
 --   * Saying yes makes them staff and nothing else: the permission to ask for shipments is another
@@ -44,13 +45,15 @@ CREATE TABLE IF NOT EXISTS public.business_invitations (
   role                 text NOT NULL CHECK (role IN ('employee', 'admin')),
   status               text NOT NULL DEFAULT 'pending'
                          CHECK (status IN ('pending', 'accepted', 'declined', 'revoked', 'expired')),
-  invited_by           uuid NOT NULL REFERENCES public.users(id),
-  answered_by          uuid REFERENCES public.users(id),
+  -- They go with the account, on purpose: moved to the account of the deleted people (00496, which
+  -- leaves a CASCADE alone), an invitation would have it as its admin, and the number would stay.
+  invited_by           uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  answered_by          uuid REFERENCES public.users(id) ON DELETE CASCADE,
   created_at           timestamptz NOT NULL DEFAULT now(),
   expires_at           timestamptz NOT NULL DEFAULT now() + interval '7 days'
 );
 COMMENT ON TABLE public.business_invitations IS
-  '00842: invitations of a pilot business, by phone number. A pending one may be over: _business_invitation_state() says. Written only by the functions of 00842. The cron job prune-business-invitations deletes them after 60 days.';
+  '00842: invitations of a pilot business, by phone number. A pending one may be over: _business_invitation_state() says. Written only by the functions of 00842. The cron job prune-business-invitations deletes them after 31 days.';
 -- One open invitation per number and company. By number first: a person looks for theirs.
 CREATE UNIQUE INDEX IF NOT EXISTS business_invitations_open_key
   ON public.business_invitations (phone, corporate_account_id) WHERE status = 'pending';
@@ -71,6 +74,7 @@ AS $function$
     WHEN p_invitation.status <> 'pending' THEN p_invitation.status
     WHEN p_invitation.expires_at > now() AND EXISTS (
            SELECT 1 FROM public.corporate_employees e
+           JOIN public.users u ON u.id = e.user_id AND u.is_active
            WHERE e.corporate_account_id = p_invitation.corporate_account_id
              AND e.user_id = p_invitation.invited_by AND e.role = 'admin' AND e.is_active) THEN 'pending'
     ELSE 'expired'
@@ -122,7 +126,9 @@ DECLARE
   v_person uuid;
   v_row    public.business_invitations;
 BEGIN
-  IF v_uid IS NULL OR NOT public.is_corp_admin(p_account_id) THEN
+  -- A blocked account keeps its last session for up to an hour.
+  IF v_uid IS NULL OR NOT public.is_corp_admin(p_account_id)
+     OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.is_active) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Solo un administrador del negocio puede invitar personas.', DETAIL = 'corporate_not_admin';
   END IF;
@@ -259,7 +265,8 @@ CREATE OR REPLACE FUNCTION public.get_my_business_invitations()
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  SELECT i.id, ca.name, public._third_party_person_name(u.full_name), i.role, i.expires_at
+  -- The name is free text of the company: cut, so it cannot carry a message.
+  SELECT i.id, left(ca.name, 80), public._third_party_person_name(u.full_name), i.role, i.expires_at
   FROM auth.users me
   JOIN public.business_invitations i ON i.phone = '+' || ltrim(me.phone, '+') AND i.status = 'pending'
   JOIN public.corporate_accounts ca ON ca.id = i.corporate_account_id AND ca.status = 'approved'
@@ -332,10 +339,10 @@ BEGIN
 END;
 $function$;
 
--- 60 days: more than the 30 the limit per number looks back. No handler: a failure has to show in the
+-- 31 days: more than the 30 the limit per number looks back. No handler: a failure has to show in the
 -- run, for check_cron_sql_failures.
 SELECT cron.schedule('prune-business-invitations', '41 7 * * *',
-  $$DELETE FROM public.business_invitations WHERE created_at < now() - interval '60 days'$$);
+  $$DELETE FROM public.business_invitations WHERE created_at < now() - interval '31 days'$$);
 
 -- Who may call what. --------------------------------------------------------
 REVOKE ALL ON FUNCTION public._business_invitation_state(public.business_invitations) FROM PUBLIC, anon, authenticated, service_role;

@@ -16,6 +16,11 @@ DECLARE
   -- Who somebody is in A: read by the superuser, so the answer is of the table and not of a policy.
   row_of text := 'SELECT COALESCE((SELECT role || ''|'' || is_active FROM public.corporate_employees WHERE corporate_account_id = ''aaaaaaaa-0000-4000-8000-00000000000a'' AND user_id = %L), ''no row'')';
   ride   text := 'INSERT INTO public.rides (customer_id, corporate_account_id, payment_method, ride_mode, estimated_fare_cup, estimated_fare_trc) VALUES (%L, %L, ''corporate'', ''cargo'', 1000, 1000) RETURNING ''ok''';
+  -- Deleting an account, as prepare_account_deletion does: what is not the account's alone passes to the
+  -- account of the deleted people, which stays an admin of A. Then the account goes.
+  unstaff text := 'SU SELECT public.anonymize_user_references(''b0000000-0000-4000-8000-000000000002'')';
+  leave  text := 'DELETE FROM public.users WHERE id = ''';
+  block  text := 'SU UPDATE public.users SET is_active = false WHERE id = ''b0000000-0000-4000-8000-000000000002''';
   g      text;  -- an open invitation for Gil
 BEGIN
   g := format(inv, a, '5000 0007', 'employee');
@@ -26,6 +31,7 @@ BEGIN
   PERFORM rehearsal.t('I3 and so does one that somebody wrote and nobody confirmed', ana, 'authenticated', format('SELECT (public.create_business_invitation(%L, %L, %L) - ''id'' - ''created_at'' - ''expires_at'')::text', a, '50000009', 'admin'), '{"role": "admin", "phone": "+5350000009", "status": "pending"}');
   PERFORM rehearsal.t('I4 the second admin may too', beto, 'authenticated', format('SELECT (public.create_business_invitation(%L, %L) ->> ''role'')', a, '50000007'), 'employee');
   PERFORM rehearsal.t('I5 an employee may not', cora, 'authenticated', g, 'P0001:corporate_not_admin');
+  PERFORM rehearsal.t('I5a nor an admin whose account is blocked', beto, 'authenticated', block || ' ;; ' || g, 'P0001:corporate_not_admin');
   PERFORM rehearsal.t('I6 nor a former one', fede, 'authenticated', g, 'P0001:corporate_not_admin');
   PERFORM rehearsal.t('I7 nor the admin of another company', dani, 'authenticated', g, 'P0001:corporate_not_admin');
   PERFORM rehearsal.t('I8 nor a stranger', gil, 'authenticated', g, 'P0001:corporate_not_admin');
@@ -69,6 +75,7 @@ BEGIN
   PERFORM rehearsal.t('M6 a number of another country', ana, 'authenticated', format(inv, a, '+13055550142', 'admin') || ' ;; AS ' || irma || ' ;; ' || mine, 'Empresa A|Ana P.|admin');
   PERFORM rehearsal.t('M7 a blocked account sees nothing', ana, 'authenticated', g || ' ;; SU UPDATE public.users SET is_active = false WHERE full_name = ''Gil'' ;; AS ' || gil || ' ;; ' || mine, 'none');
   PERFORM rehearsal.t('M8 the publishable key cannot ask', NULL, 'anon', mine, '42501:permission denied for function get_my_business_invitations');
+  PERFORM rehearsal.t('M8a the name of a company cannot carry a message', ana, 'authenticated', g || ' ;; SU UPDATE public.corporate_accounts SET name = repeat(''x'', 5000) ;; AS ' || gil || ' ;; SELECT max(length(business_name))::text FROM public.get_my_business_invitations()', '80');
   PERFORM rehearsal.t('M9 the table is closed', gil, 'authenticated', 'SELECT count(*)::text FROM public.business_invitations', '42501:permission denied for table business_invitations');
   PERFORM rehearsal.t('M10 also to write', ana, 'authenticated', format('INSERT INTO public.business_invitations (corporate_account_id, phone, role, invited_by) VALUES (%L, ''+5350000007'', ''admin'', %L)', a, ana), '42501:permission denied for table business_invitations');
   PERFORM rehearsal.t('M11 a company out of the pilot shows none', ana, 'authenticated', g || ' ;; SU UPDATE public.business_pilot_accounts SET enrolled = false ;; AS ' || gil || ' ;; ' || mine, 'none');
@@ -101,6 +108,7 @@ BEGIN
   PERFORM rehearsal.t('A14 and it left their page', ana, 'authenticated', g || ' ;; SU UPDATE public.business_invitations SET expires_at = now() ;; AS ' || gil || ' ;; ' || mine, 'none');
   PERFORM rehearsal.t('A15 one of an admin who no longer is', beto, 'authenticated', g || ' ;; SU UPDATE public.corporate_employees SET is_active = false WHERE corporate_account_id = ''aaaaaaaa-0000-4000-8000-00000000000a'' AND user_id = ''b0000000-0000-4000-8000-000000000002'' ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_expired');
   PERFORM rehearsal.t('A16 also of one who is only an employee now', beto, 'authenticated', g || ' ;; SU UPDATE public.corporate_employees SET role = ''employee'' WHERE corporate_account_id = ''aaaaaaaa-0000-4000-8000-00000000000a'' AND user_id = ''b0000000-0000-4000-8000-000000000002'' ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_expired');
+  PERFORM rehearsal.t('A16a or whose account is blocked', beto, 'authenticated', g || ' ;; ' || block || ' ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_expired');
   PERFORM rehearsal.t('A17 a company that left the pilot', ana, 'authenticated', g || ' ;; SU UPDATE public.business_pilot_accounts SET enrolled = false ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_closed');
   PERFORM rehearsal.t('A18 or was suspended', ana, 'authenticated', g || format(' ;; SU UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L', a) || ' ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_closed');
   PERFORM rehearsal.t('A19 a no still counts there', ana, 'authenticated', g || format(' ;; SU UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L', a) || ' ;; AS ' || gil || ' ;; ' || no, 'declined');
@@ -135,7 +143,10 @@ BEGIN
   PERFORM rehearsal.t('X6 and the fourth when they pass', ana, 'authenticated', 'SU UPDATE public.business_invitations SET phone = ''+5350000007'', created_at = now() - interval ''31 days'' WHERE phone IN (''+5355000001'', ''+5355000002'', ''+5355000003'') ;; ' || g || ' ;; SELECT ''ok''', 'ok');
 
   -- ── What is left behind. ──
-  PERFORM rehearsal.t('Z1 an account that is deleted leaves its invitations to nobody', ana, NULL, g || format(' ;; UPDATE public.business_invitations SET invited_by = ''00000000-0000-0000-0000-000000000099'' WHERE invited_by = %L RETURNING ''gone'' ;; AS ', ana) || gil || ' ;; ' || mine, 'none');
-  PERFORM rehearsal.t('Z2 the job deletes them after 60 days and no sooner', ana, NULL, 'UPDATE public.business_invitations SET created_at = now() - CASE phone WHEN ''+5355000001'' THEN interval ''61 days'' ELSE interval ''59 days'' END RETURNING ''aged'' ;; SU DO $j$ BEGIN EXECUTE (SELECT command FROM cron.job WHERE jobname = ''prune-business-invitations''); END $j$ ;; SELECT count(*)::text FROM public.business_invitations', '48');
+  PERFORM rehearsal.t('Z1 while an account is being deleted its invitations are worth nothing', beto, NULL, g || ' ;; ' || unstaff || ' ;; AS ' || gil || ' ;; ' || mine, 'none');
+  PERFORM rehearsal.t('Z2 nor to answer', beto, NULL, g || ' ;; ' || unstaff || ' ;; AS ' || gil || ' ;; ' || yes, 'P0001:corporate_invitation_expired');
+  PERFORM rehearsal.t('Z3 and they go with it', beto, NULL, g || ' ;; ' || unstaff || ' ;; SU ' || leave || beto || ''' ;; SELECT count(*)::text FROM public.business_invitations WHERE phone = ''+5350000007''', '0');
+  PERFORM rehearsal.t('Z4 as the number of somebody who answered and then left', ana, NULL, g || ' ;; AS ' || gil || ' ;; ' || no || format(' ;; SU SELECT public.anonymize_user_references(%L)', gil) || ' ;; SU ' || leave || gil || ''' ;; SELECT count(*)::text FROM public.business_invitations WHERE phone = ''+5350000007''', '0');
+  PERFORM rehearsal.t('Z5 the job deletes them after 31 days and no sooner', ana, NULL, 'UPDATE public.business_invitations SET created_at = now() - CASE phone WHEN ''+5355000001'' THEN interval ''32 days'' ELSE interval ''30 days 12 hours'' END RETURNING ''aged'' ;; SU DO $j$ BEGIN EXECUTE (SELECT command FROM cron.job WHERE jobname = ''prune-business-invitations''); END $j$ ;; SELECT count(*)::text FROM public.business_invitations', '48');
 END
 $tests$;

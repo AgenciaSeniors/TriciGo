@@ -1689,6 +1689,7 @@
     "mine_business": "Te invitaron a {{business}}.",
     "mine_employee": "Entrarías como empleado. El administrador decide después si puedes pedir envíos.",
     "mine_admin": "Entrarías como administrador: podrás ver el saldo y los movimientos, e invitar y quitar personas.",
+    "mine_shares": "Si aceptas, quien administra el negocio verá tu nombre completo y tu teléfono.",
     "mine_until": "Puedes responder hasta el {{date}}.",
     "accept": "Aceptar",
     "decline": "No aceptar",

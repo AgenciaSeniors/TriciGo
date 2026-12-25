@@ -322,6 +322,7 @@ describe('an invited person', () => {
     expect(screenText().split(intro)).toHaveLength(2);
     expect(screenText().indexOf(intro)).toBeGreaterThan(screenText().indexOf(from()));
     expect(screenText()).toContain(say('mine_employee'));
+    expect(screenText()).toContain(say('mine_shares'));
     expect(screenText()).toContain(say('mine_until', { date: '27 de diciembre' }));
     await press(button('accept')!);
     await waitFor(() => expect(document.getElementById(`company-${B.id}`)).not.toBeNull());

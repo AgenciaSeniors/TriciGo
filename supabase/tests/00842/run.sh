@@ -12,7 +12,12 @@ MIG="${1:?usage: run.sh none|<migration file>}"
 green
 crlf
 
-broken "the check of who invites"            "I5"  's/^  IF v_uid IS NULL OR NOT public.is_corp_admin\(p_account_id\) THEN/  IF v_uid IS NULL THEN/'
+broken "the check of who invites"            "I5"  's/^  IF v_uid IS NULL OR NOT public.is_corp_admin\(p_account_id\)$/  IF v_uid IS NULL/'
+broken "the account that invites working"    "I5a" 's/ AND u.is_active\) THEN$/) THEN/'
+broken "the sender having an account"        "A16a" 's/^           JOIN public.users u ON u.id = e.user_id AND u.is_active$//'
+broken "the cut name"                        "M8a" 's/left\(ca.name, 80\)/ca.name/'
+broken "invitations going with their sender" "Z3"  's/(invited_by .*) ON DELETE CASCADE/\1/'
+broken "the number going with its person"    "Z4"  's/(answered_by .*) ON DELETE CASCADE/\1/'
 broken "the check of who reads the list"     "L3"  's/^  IF auth.uid\(\) IS NULL OR NOT public.is_corp_admin\(p_account_id\) THEN/  IF auth.uid() IS NULL THEN/'
 broken "the check of who takes it back"      "V5"  's/ AND public.is_corp_admin\(i.corporate_account_id\)$//'
 broken "the pilot check"                     "I13" 's/^  IF NOT public._business_pilot_enrolled\(p_account_id\) THEN/  IF false THEN/'

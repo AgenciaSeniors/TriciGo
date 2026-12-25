@@ -66,6 +66,7 @@ export function MyInvitations({ userId, onJoined, onOpen }: {
                       : t('business_people.mine_business', { business: one.business_name })}
                   </p>
                   <p className={styles.text}>{t(one.role === 'admin' ? 'business_people.mine_admin' : 'business_people.mine_employee')}</p>
+                  <p className={styles.text}>{t('business_people.mine_shares')}</p>
                   <p className={styles.text}>{t('business_people.mine_until', { date: formatProfileDate(one.expires_at, i18n.language, { day: 'numeric', month: 'long' }) })}</p>
                   <Button look="primary" wide busy={answering?.id === one.id && answering.accept} aria-label={t('business_people.accept_label', { business: one.business_name })} onClick={() => { void answer(one, true); }}>{t('business_people.accept')}</Button>
                   <Button wide busy={answering?.id === one.id && !answering.accept} aria-label={t('business_people.decline_label', { business: one.business_name })} onClick={() => { void answer(one, false); }}>{t('business_people.decline')}</Button>
