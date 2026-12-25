@@ -5061,7 +5061,8 @@ function SelectingView({ openPicker }: {
                      selection actually sticks and `deliveryVehicleToSlug`
                      can do its job at submit time. */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
-                {/* Five vehicles do not fit in one line of a small phone. */}
+                {/* Five vehicles do not fit in one line of a small phone, and with larger text not even
+                    four: "Triciclo" was cut in the middle at 200 %. Two to a line then (TG-480). */}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
                   {deliveryVehicleOptions.map((opt) => {
                     const vt = opt.type;
@@ -5088,7 +5089,7 @@ function SelectingView({ openPicker }: {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel, disabled: blocked }}
                         accessibilityLabel={reason ? `${vLabel} — ${reason}` : vLabel}
-                        style={{ flexGrow: 1, flexBasis: deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
+                        style={{ flexGrow: 1, flexBasis: fontScale > 1 ? '40%' : deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
                         <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                         {/* TG-106: what each vehicle costs for this delivery. */}

@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import en from '@tricigo/i18n/locales/en/rider.json';
 import es from '@tricigo/i18n/locales/es/rider.json';
@@ -36,6 +36,11 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => json(JSON.stringify(req.body).includes(PLACE.name) ? [PLACE] : []));
+  backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
+    json(['moto', 'triciclo', 'auto', 'confort'].map((vehicle_type) => ({
+      vehicle_type, max_weight_kg: 300, max_length_cm: 200, max_width_cm: 150, max_height_cm: 150,
+      accepted_categories: ['comida', 'documentos', 'fragil', 'paquete_grande', 'paquete_pequeno'], available_count: 5,
+    }))));
   backend.onPath('/rest/v1/service_type_configs', (req) => {
     const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1] ?? '';
     return restRowsResponse(req, [{
@@ -93,6 +98,18 @@ it('at the normal size the rows are as they were', async () => {
     expect(row.flexWrap, vehicle).not.toBe('wrap');
     expect(row.justifyContent, vehicle).not.toBe('flex-end');
     expect(['', '0px', 'auto'], vehicle).toContain(name.minWidth);
+  }
+}, 30_000);
+
+// The four vehicles of a delivery are in the same sheet: in one line, each has 68 points inside and
+// «Triciclo» needs 73 at 200 %. Two to a line, each has 146 («Motorcycle», 121).
+it.each([[1, '0'], [1.15, '40%'], [2, '40%']])('with text at %s each vehicle of a delivery asks for %s of its line', async (scale, basis) => {
+  await openSheet(scale);
+  await press(getByText('Mensajería').closest('[role="button"]') as HTMLElement);
+  await waitFor(() => getByText('Vehículo de envío'));
+  for (const vehicle of ['Moto', 'Triciclo', 'Auto', 'Confort']) {
+    const chip = await waitFor(() => getButton(vehicle));
+    expect(parseFloat(getComputedStyle(chip).flexBasis), vehicle).toBe(parseFloat(basis));
   }
 }, 30_000);
 
