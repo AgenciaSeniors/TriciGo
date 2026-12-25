@@ -20,7 +20,7 @@ const realNow = Date.now;
 let openActs = 0;
 
 /** act(), counted, so the cleanup can tell whether a test left one open. */
-async function inAct(callback: () => void | Promise<void>): Promise<void> {
+export async function inAct(callback: () => void | Promise<void>): Promise<void> {
   openActs++;
   try {
     await act(async () => {
