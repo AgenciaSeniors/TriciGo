@@ -1766,9 +1766,24 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       const line = await waitFor(() => getByText(failedLine('HOME10')));
       expect(line.getAttribute('aria-live')).toBe('polite');
       expect(document.querySelectorAll('[data-testid="promo-check-failed-line"]')).toHaveLength(1);
-      expect(line.nextElementSibling).toBe(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+      expect(line.closest('[role="button"]')!.nextElementSibling).toBe(getButton('Solicitar viaje Triciclo · 1,250 CUP'));
       expect(screenText()).not.toContain('Código HOME10: −');
       expect(useRideStore.getState().promoResult).toBeNull();
+    });
+
+    // Eduardo, 25/12: the line says to tap «Aplicar», which was inside a folded field.
+    it('a tap on it opens the code field, with the code and «Aplicar», and a second one keeps it open', async () => {
+      await homeCheckFails();
+      const line = await waitFor(() => getByText(failedLine('HOME10')));
+      expect(queryAllButtons('Aplicar')).toHaveLength(0);
+      await press(line.closest('[role="button"]') as HTMLElement);
+      expect(getField('Ingresa un código').value).toBe('HOME10');
+      await press(getByText(failedLine('HOME10')).closest('[role="button"]') as HTMLElement);
+      expect(getField('Ingresa un código').value).toBe('HOME10');
+      // Opening it asks for nothing: the rider decides to try again.
+      expect(checks()).toBe(1);
+      await press(getButton('Aplicar'));
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
     });
 
     it('goes when a tap applies the code', async () => {

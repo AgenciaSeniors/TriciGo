@@ -108,7 +108,7 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
+import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
@@ -4225,6 +4225,12 @@ function SelectingView({ openPicker, homePromoCode }: {
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  // TG-467: a code that could not be checked sends to «Aplicar». Closed, it opens and comes into view;
+  // already open and scrolled away, it only comes back into view.
+  const showPromoField = useCallback(() => {
+    setPromoExpanded(true);
+    revealSection(sheetListRef.current, promoFieldRef.current, SHEET_LIST_FADE);
+  }, [sheetListRef, promoFieldRef]);
   const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -5470,7 +5476,7 @@ function SelectingView({ openPicker, homePromoCode }: {
             </Text>
           )}
           {/* TG-467: a code checked by itself that got no answer is in the field with no discount. */}
-          {selectedEstimate && !tooClose && <PromoCheckFailedLine />}
+          {selectedEstimate && !tooClose && <PromoCheckFailedLine onPress={showPromoField} />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
