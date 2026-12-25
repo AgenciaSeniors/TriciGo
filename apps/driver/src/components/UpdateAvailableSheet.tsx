@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { walletService } from '@tricigo/api/services/wallet';
@@ -33,6 +34,7 @@ export function UpdateAvailableSheet() {
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  const openingCovers = useOpeningCovers();
 
   useEffect(() => {
     if (Platform.OS === 'web') return; // no store to link to on web
@@ -87,7 +89,7 @@ export function UpdateAvailableSheet() {
     setVisible(false);
   }, []);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal

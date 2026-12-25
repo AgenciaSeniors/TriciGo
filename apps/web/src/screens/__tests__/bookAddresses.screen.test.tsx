@@ -43,6 +43,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 import { finishStyle, gl, resetMapbox, theMap } from './support/fakeMapbox';
 
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6d';
@@ -144,7 +145,7 @@ async function pick(key: string, query: string, result: { place_name: string; ad
 async function requestButton() {
   await press(getButton(/^Triciclo/));
   return waitFor(() => {
-    const button = getButton(bookText('request_now_aria'));
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, 8000);
@@ -217,12 +218,12 @@ describe('B09: editing an endpoint drops its point', { timeout: 30_000 }, () => 
     const button = await requestButton();
     await typeInto(field('dropoff_placeholder'), 'Teatro Martí');
     await press(button);
-    await press(getButton(bookText('request_now_aria')));
+    await press(getRequestButton());
     await new Promise((r) => setTimeout(r, 500));
     await flush();
     expect(rides()).toHaveLength(0);
     expect(field('dropoff_placeholder').value).toBe('Teatro Martí');
-    expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+    expect(isDisabled(getRequestButton())).toBe(true);
   });
 });
 
@@ -230,7 +231,7 @@ describe('B03: no map, the destination is searched from the booking origin', { t
   it('a pickup restored in Baracoa finds a destination next to it', async () => {
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { lat: number | null };
       return json(body.lat != null && Math.abs(body.lat - BARACOA.latitude) < 0.5
@@ -426,7 +427,7 @@ describe('review round 2: B09 an edit while the request waits cancels it', { tim
       await new Promise((r) => setTimeout(r, 600));
       await flush();
       expect(rides()).toHaveLength(0);
-      expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+      expect(isDisabled(getRequestButton())).toBe(true);
       // A new confirmed pick books the new route, priced again.
       await pick(`${side}_placeholder`, 'Teatro Martí', C);
       await press(await requestButton());
@@ -558,7 +559,7 @@ describe('review v2 B14: no map, a stop is searched from the booking origin', { 
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
     const MARTI = { name: 'Parque Martí', address: 'Maceo, Baracoa, Guantánamo', latitude: 20.3462, longitude: -74.4978 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     const origins: Array<number | null> = [];
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { query?: string; p_query?: string; lat: number | null };
