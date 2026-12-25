@@ -1,0 +1,28 @@
+# Sourced by run.sh after the migration passed, over the same database. Every refusal runs in one
+# transaction, so it leaves the database as it was.
+ko() { db -c "INSERT INTO rehearsal._t_fail VALUES (\$k\$$1\$k\$, \$k\$${2:-}\$k\$)" >/dev/null || { echo "could not record $1" >&2; exit 2; }; }
+NEW="'_company_pays_for', '_cancel_unpaid_company_ride', '_cancel_unpaid_company_rides', 'cancel_unpaid_company_rides',
+  'tg_corporate_employees_cancel_rides', 'tg_corporate_accounts_cancel_rides', 'tg_rides_company_still_pays',
+  'corporate_open_rides', 'remove_corporate_employee', 'notify_ride_status_change', '_missed_rider_summary'"
+BODIES="SELECT string_agg(proname || ' ' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ($NEW)"
+want=$(db -c "$BODIES") || { echo "could not read the bodies"; exit 2; }
+# refuses <name> <what is different in the database> <text of the error>
+refuses() {
+  local out rc=0
+  out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -c "$2" -c "SELECT 'changed'" -f "$MIG" 2>&1) || rc=$?
+  [ "$rc" -eq 3 ] || ko "$1: it must stop" "psql exited $rc"
+  case "$out" in *changed*"$3"*) ;; *) ko "$1: it must say why" "$out" ;; esac
+}
+edit() { echo "DO \$e\$ BEGIN EXECUTE replace(pg_get_functiondef('public.$1'::regprocedure), $2, $3); END \$e\$"; }
+
+refuses 'N1 an unknown notice' "$(edit 'notify_ride_status_change()' "'fue cancelado'" "'se cancelo'")" 'notify_ride_status_change() has an unknown body'
+refuses 'N2 an unknown "Sin chofer"' "$(edit '_missed_rider_summary(uuid)' "'DISTINCT ON'" "'DISTINCT  ON'")" '_missed_rider_summary(uuid) has an unknown body'
+refuses 'N3 no "Sin chofer"' 'DROP FUNCTION public._missed_rider_summary(uuid)' '_missed_rider_summary(uuid) is missing'
+refuses 'N4 the notice is off' 'ALTER TABLE public.rides DISABLE TRIGGER trg_push_ride_status' 'trg_push_ride_status is not on public.rides'
+
+# Over the bodies saved with CRLF, a copy pasted from Windows: the same bodies as git.
+db -c "DO \$e\$ DECLARE r record; BEGIN FOR r IN SELECT oid FROM pg_proc WHERE proname IN ('notify_ride_status_change', '_missed_rider_summary') LOOP
+  EXECUTE replace(pg_get_functiondef(r.oid), chr(10), chr(13) || chr(10)); END LOOP; END \$e\$" >/dev/null || { echo "could not save the bodies with CRLF"; exit 2; }
+[ "$(db -c "$BODIES")" != "$want" ] || { echo "the bodies were not saved with CRLF"; exit 2; }
+out=$(sed 's/$/\r/' "$MIG" | db -1 -c "SET SESSION AUTHORIZATION postgres" -f - 2>&1) || ko 'N5 a CRLF copy applies' "$out"
+[ "$(db -c "$BODIES")" = "$want" ] || ko 'N6 a CRLF copy leaves the same bodies' "$(db -c "$BODIES")"
