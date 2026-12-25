@@ -6,11 +6,15 @@ import type { AudioMode } from 'expo-audio';
 
 const phone = vi.hoisted(() => ({
   os: 'ios' as 'ios' | 'android',
+  /** The silent switch of the iPhone. */
+  silenced: false,
   /** What the phone answers instead of taking the mode. */
   modeError: null as Error | null,
-  /** The mode the phone took, or null while it took none. */
-  mode: null as Partial<AudioMode> | null,
-  played: [] as unknown[],
+  /** The mode the phone has. It is one for the whole app: the voice of the navigation follows it too. */
+  mode: {} as Partial<AudioMode>,
+  heard: [] as unknown[],
+  /** Let the sound that is playing reach its end. */
+  finish: () => {},
 }));
 
 vi.mock('react-native', () => ({ Platform: { get OS() { return phone.os; } } }));
@@ -34,46 +38,66 @@ vi.mock('expo-audio', () => ({
   },
   createAudioPlayer: (source: unknown) => ({
     volume: 1,
-    addListener: () => ({ remove: () => {} }),
+    addListener: (_event: string, listener: (status: { didJustFinish: boolean }) => void) => {
+      phone.finish = () => listener({ didJustFinish: true });
+      return { remove: () => {} };
+    },
     remove: () => {},
-    play: () => { phone.played.push(source); },
+    play: () => {
+      if (phone.os === 'ios' && phone.silenced && !phone.mode.playsInSilentMode) return;
+      phone.heard.push(source);
+    },
   }),
 }));
 
-const NEW_REQUEST = 'new_request.wav';
+const OFFER = 'new_request.wav';
+const ACCEPTED = 'ride_accepted.wav';
 
 /** The app has just opened: the sounds are registered and no audio mode has been set yet. */
 async function openApp(os: 'ios' | 'android') {
   phone.os = os;
   vi.resetModules();
   const sounds = await import('../sounds.native');
-  sounds.registerSoundAssets({ new_request: NEW_REQUEST });
+  sounds.registerSoundAssets({ new_request: OFFER, ride_accepted: ACCEPTED });
   return sounds;
 }
 
 beforeEach(() => {
+  phone.silenced = false;
   phone.modeError = null;
-  phone.mode = null;
-  phone.played = [];
+  phone.mode = {};
+  phone.heard = [];
+  phone.finish = () => {};
 });
 
 describe('playSound on a phone', () => {
-  it('plays the offer sound on an iPhone', async () => {
+  it('plays every sound on an iPhone', async () => {
     const { playSound } = await openApp('ios');
+    await playSound('ride_accepted');
     await playSound('new_request');
-    expect(phone.played).toEqual([NEW_REQUEST]);
+    expect(phone.heard).toEqual([ACCEPTED, OFFER]);
   });
 
-  it('leaves the silent switch of an iPhone in charge', async () => {
+  it('plays only the offer on an iPhone with the silent switch on, whatever sounded before', async () => {
+    phone.silenced = true;
+    const { playSound } = await openApp('ios');
+    await playSound('ride_accepted');
+    await playSound('new_request');
+    await playSound('ride_accepted');
+    expect(phone.heard).toEqual([OFFER]);
+  });
+
+  it('puts the silent switch back in charge of the app when the offer ends', async () => {
     const { playSound } = await openApp('ios');
     await playSound('new_request');
-    expect(phone.mode).toMatchObject({ playsInSilentMode: false });
+    phone.finish();
+    await vi.waitFor(() => expect(phone.mode).toMatchObject({ playsInSilentMode: false }));
   });
 
   it('plays on Android too, and lowers the music meanwhile', async () => {
     const { playSound } = await openApp('android');
     await playSound('new_request');
-    expect(phone.played).toEqual([NEW_REQUEST]);
+    expect(phone.heard).toEqual([OFFER]);
     expect(phone.mode).toMatchObject({ interruptionMode: 'duckOthers' });
   });
 
@@ -81,6 +105,6 @@ describe('playSound on a phone', () => {
     phone.modeError = new Error('the audio session is busy');
     const { playSound } = await openApp(os);
     await playSound('new_request');
-    expect(phone.played).toEqual([NEW_REQUEST]);
+    expect(phone.heard).toEqual([OFFER]);
   });
 });

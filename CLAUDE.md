@@ -4166,6 +4166,15 @@ COMMIT;
 
 **Diagnóstico si reaparece "no se abre sola":** (1) ¿aparece la **burbuja flotante** al minimizar? Sí ⇒ el permiso `SYSTEM_ALERT_WINDOW` está OK (misma llave para burbuja y launch) y el problema es el canal, no el permiso. (2) versión del APK ≥ rebuild post-#817. (3) `launch_sent=N/M` en el summary log de `send-push`. (4) Sentry: `logger.warn('[rideOfferLaunch] …')`. El modo de falla es **silencioso-benigno**: siempre queda el push visible. (5) Hasta el 2026-11-21 la tarea no existía cuando el proceso estaba muerto (ver la sección siguiente).
 
+### Los sonidos de las apps en iPhone: el modo de audio (2026-12-25)
+
+Desde #665 (junio de 2026) ningún sonido propio de las apps sonaba en iPhone. `playSound` pedía `playsInSilentMode: false` con `duckOthers`, y `expo-audio` rechaza esa combinación en iOS (`validateAudioMode`, `ios/AudioUtils.swift`); el `catch` escondía el error. En Android no hay ese control.
+
+- **iOS usa `mixWithOthers` y Android `duckOthers`.** Con `playsInSilentMode: false`, iOS tampoco acepta `allowsRecording` ni `shouldPlayInBackground`.
+- **La oferta (`new_request`) suena también con el interruptor de silencio; los demás sonidos lo respetan** (decisión del 2026-12-25).
+- **El modo es uno para toda la app**, y la voz de la navegación (`expo-speech`) también lo usa. Por eso se pone antes de cada sonido y, cuando la oferta termina, el interruptor vuelve a mandar. Código nuevo que use `expo-audio` pone su propio modo antes de sonar.
+- Un modo rechazado no impide que suene. Pruebas: `packages/utils/src/__tests__/sounds.test.ts`, con un `expo-audio` de mentira que rechaza lo mismo que iOS. Falta oírlo en un iPhone real.
+
 ### Las ofertas de viaje van por su propio canal de Android (TG-40, 2026-12-04)
 
 Hasta TG-40, `send-push` mandaba todo por el canal `rides`, con el mismo sonido. Un conductor que silenciaba ese canal para callar los avisos de «conéctate» (21 por conductor en 28 días, contra 7 ofertas) silenciaba también las ofertas.
