@@ -273,6 +273,15 @@ describe('TG-100 component surfaces', () => {
     expect(contrast('#6B7F8F', dark.chosen)).toBeLessThan(AA);
   });
 
+  it('writes the chosen payment method in the orange for text on the light chosen card', () => {
+    // «Efectivo» was Go Orange: 3.10:1 on #FFF5F0. The dark card keeps Go Orange (3.98:1) until
+    // TG-101 has an orange for text on dark.
+    const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
+    expect(source).toContain("color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>");
+    expect(contrast(colors.link.onLight, '#FFF5F0')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.brand.orange, '#FFF5F0')).toBeLessThan(AA);
+  });
+
   it('keeps flat trends readable over light surfaces and the forced-dark stat card', () => {
     for (const bg of Object.values(textComponentLightSurfaces)) {
       expect(contrast(colors.text.tertiary, bg)).toBeGreaterThanOrEqual(AA);
