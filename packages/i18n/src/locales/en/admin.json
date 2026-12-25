@@ -625,6 +625,12 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "price_forecast_section": "Price changes because of the forecast",
+    "price_forecast_lowered": "Went down from {{before}} to {{after}}: the forecast improved",
+    "price_forecast_asked": "Asked to go from {{before}} to {{after}}: no answer",
+    "price_forecast_accepted": "Accepted going from {{before}} to {{after}}",
+    "price_forecast_declined": "Did not accept going from {{before}} to {{after}}",
+    "price_forecast_withdrawn": "Question withdrawn (from {{before}} to {{after}}): the forecast or the ride changed",
     "type_bicicleta": "Bicycle",
     "sort_estimated_fare": "Sort by estimated fare",
     "type_moto_deportiva": "Moto Deportiva",
@@ -2090,6 +2096,8 @@
     "scheduled_search_lead_min_help": "Minutes before its time when a scheduled ride starts looking for a driver (default 20; 0, at the ride's time; up to 120). The waiting the rider pays counts from the agreed time.",
     "scheduled_support_early_min": "Offer or assign a scheduled ride before its search (minutes)",
     "scheduled_support_early_min_help": "How many minutes before a scheduled ride's search opens support may offer or assign it by hand (default 120; 0, only once the search opens; up to 1440). The driver who takes it is busy with it until its time.",
+    "scheduled_weather_reprice_enabled": "The price of a scheduled ride follows the weather forecast",
+    "scheduled_weather_reprice_enabled_help": "With «true», the price of a scheduled ride changes with the forecast: a day before and three hours before, if it improves the price goes down by itself and the rider is told; if it gets worse the rider is asked, and it only goes up with a yes. Rides paid by a company or split can only go down. With «false», the price does not change after booking.",
     "support_alert_after_s": "Alert support after (seconds)",
     "support_alert_after_s_help": "Seconds without a driver after which the ride appears in the panel's alert and support gets the push and the e-mail (default 60).",
     "support_offer_ttl_s": "Support offer duration (seconds)",

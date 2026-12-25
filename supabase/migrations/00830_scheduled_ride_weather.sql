@@ -7,7 +7,7 @@
 --   weather_forecast          one row per 3 hours, written every hour by the Edge Function
 --                             sync-weather-forecast. Closed: RLS without policies.
 --   get_weather_surge_at(at)  what the app and the web ask to price a ride:
---                             {multiplier, source, condition}. source says where it comes from:
+--                             {multiplier, source, condition, may_change}. source says where it comes from:
 --                               now       within 2 hours: get_weather_surge(), rain by hand included.
 --                                         Without it, scheduling half an hour later would skip the
 --                                         rain that is falling.
@@ -15,8 +15,9 @@
 --                               none      nobody knows yet (beyond 5 days, or the forecast is old): 1
 --                               off       weather_surge_enabled is off: 1
 --
--- The price is still worked out when booking and does not change afterwards. Nothing on the server
--- charges by this function, so the apps that do not know it go on as they are.
+-- The price is still worked out when booking, and nothing on the server charges by this function, so the
+-- apps that do not know it go on as they are. may_change says that the price of a ride booked for that hour
+-- follows the forecast afterwards: 00832 does it, and brings its switch; until then it is false.
 --
 -- One row per step, 8 a day, never deleted: each hour the newer reading replaces it, so what stays is the
 -- last one before its hour. What a ride paid is in the ride (rides.surge_multiplier).
@@ -54,30 +55,33 @@ CREATE OR REPLACE FUNCTION public.get_weather_surge_at(p_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
-  v_row public.weather_forecast%ROWTYPE;
+  v_row   public.weather_forecast%ROWTYPE;
+  -- A ride booked less than 5 hours before is not looked at again.
+  v_moves boolean := COALESCE(p_at > now() + interval '5 hours', false) AND COALESCE(
+    (SELECT lower(c.value #>> '{}') = 'true' FROM public.platform_config c WHERE c.key = 'scheduled_weather_reprice_enabled'), false);
 BEGIN
   IF p_at IS NULL OR p_at < now() + interval '2 hours' THEN
-    RETURN jsonb_build_object('multiplier', public.get_weather_surge(), 'source', 'now', 'condition', NULL);
+    RETURN jsonb_build_object('multiplier', public.get_weather_surge(), 'source', 'now', 'condition', NULL, 'may_change', false);
   END IF;
   -- As get_weather_surge() reads it.
   IF lower((SELECT c.value #>> '{}' FROM public.platform_config c WHERE c.key = 'weather_surge_enabled')) = 'false' THEN
-    RETURN jsonb_build_object('multiplier', 1, 'source', 'off', 'condition', NULL);
+    RETURN jsonb_build_object('multiplier', 1, 'source', 'off', 'condition', NULL, 'may_change', false);
   END IF;
   -- The step that ends after the ride begins: one at 14:00 sharp is in 14:00-17:00, not in 11:00-14:00.
   SELECT * INTO v_row FROM public.weather_forecast f
    WHERE f.slot_at > p_at AND f.slot_at <= p_at + interval '3 hours' AND f.fetched_at > now() - interval '6 hours'
    ORDER BY f.slot_at LIMIT 1;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('multiplier', 1, 'source', 'none', 'condition', NULL);
+    RETURN jsonb_build_object('multiplier', 1, 'source', 'none', 'condition', NULL, 'may_change', v_moves);
   END IF;
-  RETURN jsonb_build_object('multiplier', v_row.multiplier, 'source', 'forecast', 'condition', v_row.condition);
+  RETURN jsonb_build_object('multiplier', v_row.multiplier, 'source', 'forecast', 'condition', v_row.condition, 'may_change', v_moves);
 END
 $function$;
 REVOKE ALL ON FUNCTION public.get_weather_surge_at(timestamptz) FROM PUBLIC;
 -- anon too: the web shows prices before signing in, as with get_weather_surge().
 GRANT EXECUTE ON FUNCTION public.get_weather_surge_at(timestamptz) TO anon, authenticated, service_role;
 COMMENT ON FUNCTION public.get_weather_surge_at(timestamptz) IS
-  '00830: the weather surcharge of a ride at that hour, for the quote: {multiplier, source: now|forecast|none|off, condition}.';
+  '00830: the weather surcharge of a ride at that hour, for the quote: {multiplier, source: now|forecast|none|off, condition, may_change}.';
 
 SELECT cron.unschedule('sync-weather-forecast') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'sync-weather-forecast');
 SELECT cron.schedule('sync-weather-forecast', '11 * * * *', $cron$

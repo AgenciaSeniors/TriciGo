@@ -119,6 +119,8 @@ export interface FareEstimate {
   surge_type: SurgeType;
   /** Only for a ride scheduled for later: which weather its price uses (00830). */
   weather_source?: WeatherSource;
+  /** The price of that ride can still follow the forecast: down by itself, up with a yes (00832). */
+  weather_may_change?: boolean;
   pricing_rule_id: string;
   /** Effective per-km rate used (CUP/TRC whole units) */
   per_km_rate_cup: number;

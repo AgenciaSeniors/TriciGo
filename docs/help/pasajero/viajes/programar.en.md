@@ -19,8 +19,17 @@ To travel later, look for **Schedule ride** when choosing a service on the websi
 
 1. Turn on **Schedule ride**. Choose a pickup date and time at least 30 minutes and up to 7 days ahead.
 2. Check the date and **Cuba time**, even if you are abroad. For a 9 a.m. pickup in Havana, choose 9 a.m.
-3. Check the route, the service and the price. If you change the time, check them again. The price is the one for that time and does not change once the ride is scheduled: if bad weather is expected, it already includes that surcharge; if there is no forecast yet, it has none.
+3. Check the route, the service and the price. If you change the time, check them again. The price is the one for that time: if bad weather is expected, it already includes that surcharge; if there is no forecast yet, it has none. Below the time it says whether that price can change later.
 4. Tap the button that starts with **Schedule**. In the app, if it is a delivery, the button says **Request delivery** even after you choose the time.
+
+## If the weather forecast changes
+
+When the screen with the time says that the price can change, we look at the forecast again a day before the ride and about three hours before:
+
+- **If it improves**, the price goes down by itself and we tell you.
+- **If bad weather is expected**, we ask you. Open the ride, look at the two prices and choose. The price only goes up if you accept it; if you do not answer, it stays the same. In bad weather it can be harder to find a driver.
+
+A ride paid by a company, or that you split with another person, can only go down.
 
 ## What happens at ride time
 

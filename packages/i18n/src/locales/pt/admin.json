@@ -625,6 +625,12 @@
     "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "price_forecast_section": "Mudanças de preço pela previsão",
+    "price_forecast_lowered": "Baixou de {{before}} para {{after}}: a previsão melhorou",
+    "price_forecast_asked": "Perguntamos se passa de {{before}} para {{after}}: sem resposta",
+    "price_forecast_accepted": "Aceitou passar de {{before}} para {{after}}",
+    "price_forecast_declined": "Não aceitou passar de {{before}} para {{after}}",
+    "price_forecast_withdrawn": "Pergunta retirada (de {{before}} para {{after}}): a previsão ou a viagem mudou",
     "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
@@ -2090,6 +2096,8 @@
     "scheduled_search_lead_min_help": "Minutos antes da hora em que uma viagem agendada começa a procurar motorista (padrão 20; 0, na hora da viagem; até 120). A espera que o passageiro paga conta a partir da hora combinada.",
     "scheduled_support_early_min": "Oferecer ou atribuir uma viagem agendada antes da busca (minutos)",
     "scheduled_support_early_min_help": "Quantos minutos antes de começar a busca de uma viagem agendada o suporte pode oferecê-la ou atribuí-la manualmente (padrão 120; 0, só quando a busca começa; até 1440). O motorista que a aceita fica ocupado com ela até a hora.",
+    "scheduled_weather_reprice_enabled": "O preço de uma viagem agendada segue a previsão do tempo",
+    "scheduled_weather_reprice_enabled_help": "Com «true», o preço de uma viagem agendada muda com a previsão: um dia antes e três horas antes, se melhora ele baixa sozinho e o passageiro é avisado; se piora, perguntamos e ele só sobe se a pessoa aceitar. Viagens pagas por uma empresa ou divididas só podem baixar. Com «false», o preço não muda depois da reserva.",
     "support_alert_after_s": "Avisar o suporte depois de (segundos)",
     "support_alert_after_s_help": "Segundos sem motorista depois dos quais a viagem entra no alerta do painel e o suporte recebe o push e o e-mail (padrão 60).",
     "support_offer_ttl_s": "Duração da oferta do suporte (segundos)",

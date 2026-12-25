@@ -69,6 +69,16 @@ SELECT rehearsal.same('T15 and not for one of the day after tomorrow',
   rehearsal.surge('48 hours', '[{"in": "49 hours", "multiplier": 1, "condition": "clear"}]', jsonb_build_object('weather_manual_surge_until', now() + interval '6 hours')), 1, 'forecast', 'clear');
 SELECT rehearsal.same('T16 who has not signed in sees the same price', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}]', '{}', 'anon'), 2.2, 'forecast', 'storm');
 
+-- Will the price of that ride follow the forecast? (00832 brings the switch.)
+CREATE FUNCTION rehearsal.moves(p_name text, p_got text, p_want boolean) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO rehearsal._t_fail SELECT p_name, COALESCE(p_got, 'NULL') WHERE (p_got::jsonb ->> 'may_change')::boolean IS DISTINCT FROM p_want $f$;
+SELECT rehearsal.moves('T20 without the switch no price moves', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]'), false);
+SELECT rehearsal.moves('T21 with it, the one of a ride with a forecast', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]', '{"scheduled_weather_reprice_enabled": "true"}'), true);
+SELECT rehearsal.moves('T22 and of one without a forecast yet', rehearsal.surge('6 days', '[]', '{"scheduled_weather_reprice_enabled": true}'), true);
+SELECT rehearsal.moves('T23 not of one in less than five hours', rehearsal.surge('4 hours 59 minutes', '[{"in": "5 hours", "multiplier": 2.2}]', '{"scheduled_weather_reprice_enabled": true}'), false);
+SELECT rehearsal.moves('T24 nor of one for now', rehearsal.surge(NULL, '[]', '{"scheduled_weather_reprice_enabled": true}'), false);
+SELECT rehearsal.moves('T25 nor with the weather surcharge off', rehearsal.surge('70 hours', '[]', '{"scheduled_weather_reprice_enabled": true, "weather_surge_enabled": false}'), false);
+
 -- Who touches the table.
 DO $t$
 DECLARE

@@ -19,8 +19,17 @@ Para viajar mais tarde, procure **Agendar viagem** ao escolher o serviço no sit
 
 1. Ative **Agendar viagem**. Escolha a data e a hora do embarque com pelo menos 30 minutos e no máximo 7 dias de antecedência.
 2. Confira a data e a **Hora de Cuba**, mesmo que esteja em outro país. Para embarcar às 9 da manhã em Havana, escolha 9 da manhã.
-3. Confira o trajeto, o serviço e o preço. Se mudar a hora, confira tudo de novo. O preço é o desse horário e não muda depois de agendar a viagem: se há previsão de mau tempo, já inclui esse acréscimo; se ainda não há previsão, vai sem ele.
+3. Confira o trajeto, o serviço e o preço. Se mudar a hora, confira tudo de novo. O preço é o desse horário: se há previsão de mau tempo, já inclui esse acréscimo; se ainda não há previsão, vai sem ele. Abaixo do horário aparece se esse preço pode mudar depois.
 4. Toque no botão que começa com **Agendar**. No app, se for uma entrega, o botão mostra **Solicitar entrega** mesmo depois de escolher a hora.
+
+## Se a previsão do tempo mudar
+
+Quando a tela do horário diz que o preço pode mudar, olhamos a previsão de novo um dia antes e cerca de três horas antes da viagem:
+
+- **Se melhorar**, o preço baixa sozinho e avisamos você.
+- **Se houver previsão de mau tempo**, perguntamos. Abra a viagem, veja os dois preços e escolha. O preço só sobe se você aceitar; se não responder, continua igual. Com mau tempo pode ser mais difícil encontrar motorista.
+
+Uma viagem paga por uma empresa, ou que você divide com outra pessoa, só pode baixar.
 
 ## O que acontece na hora da viagem
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultScheduleAt, formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, scheduleDayToCalendar, scheduleFromField, scheduleFromPicker, scheduleLimits,
   scheduleProblem, scheduleToField, scheduleToPicker, scheduleWithDay, SCHEDULE_MAX_ADVANCE_DAYS, SCHEDULE_PICKER_TIME_ZONE, SCHEDULE_MIN_ADVANCE_MIN, SCHEDULE_PROBLEM_TEXT,
-  waitStartsAt, schedulePriceNote, SCHEDULE_PRICE_NOTE_TEXT,
+  waitStartsAt, schedulePriceNote, SCHEDULE_PRICE_NOTE_TEXT, isScheduledPriceNotice,
 } from '../scheduleRide';
 
 const NOW = Date.parse('2026-12-10T15:02:30Z'); // 11:02 in Cuba
@@ -159,5 +159,21 @@ describe('what the price of a scheduled ride says of the weather (00830)', () =>
   ] as const)('%s', (_name, estimate, note) => {
     expect(schedulePriceNote(estimate)).toBe(note);
     expect(SCHEDULE_PRICE_NOTE_TEXT[note]).toMatch(/no cambia\.$/);
+  });
+
+  // 00832: the price can still move, so nothing says that it does not.
+  it.each([
+    ['a dry hour', { surge_multiplier: 1, weather_source: 'forecast' }, 'price_note_follows'],
+    ['bad weather at that hour', { surge_multiplier: 1.7, weather_source: 'forecast' }, 'price_note_forecast_follows'],
+    ['nobody knows yet', { surge_multiplier: 1, weather_source: 'none' }, 'price_note_no_forecast_follows'],
+  ] as const)('the price follows the forecast: %s', (_name, estimate, note) => {
+    expect(schedulePriceNote({ ...estimate, weather_may_change: true })).toBe(note);
+    expect(SCHEDULE_PRICE_NOTE_TEXT[note]).not.toContain('no cambia');
+    expect(schedulePriceNote({ ...estimate, weather_may_change: false })).toBe(note.replace('_follows', ''));
+  });
+
+  it('knows the notices about that price', () => {
+    expect(['scheduled_price_up', 'scheduled_price_down', 'scheduled_late', undefined].map((event) => isScheduledPriceNotice({ event }))).toEqual([true, true, false, false]);
+    expect(isScheduledPriceNotice(null)).toBe(false);
   });
 });

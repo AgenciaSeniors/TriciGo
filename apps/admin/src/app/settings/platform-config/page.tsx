@@ -219,6 +219,12 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   missed_ride_auto_apology_enabled: { type: 'select', helpKey: 'platform_config.missed_ride_auto_apology_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_since: { type: 'text', helpKey: 'platform_config.missed_ride_auto_apology_since_help' },
   scheduled_search_lead_min: { type: 'number', helpKey: 'platform_config.scheduled_search_lead_min_help' },
+  // 00832: the price of a scheduled ride follows the forecast.
+  scheduled_weather_reprice_enabled: {
+    type: 'select',
+    helpKey: 'platform_config.scheduled_weather_reprice_enabled_help',
+    options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }],
+  },
   scheduled_support_early_min: { type: 'number', helpKey: 'platform_config.scheduled_support_early_min_help' },
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },

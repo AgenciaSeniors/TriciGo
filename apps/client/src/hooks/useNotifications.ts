@@ -14,6 +14,7 @@ import {
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
   isLiveActiveRide,
+  isScheduledPriceNotice,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -274,6 +275,12 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
   const ticketRoute = supportTicketRoute(data);
   if (ticketRoute) {
     router.push(ticketRoute);
+    return;
+  }
+
+  // The price of a ride for later (00832): its detail has the question. The home knows nothing of it yet.
+  if (isScheduledPriceNotice(data) && typeof data.ride_id === 'string') {
+    router.push(`/ride/${data.ride_id}`);
     return;
   }
 
