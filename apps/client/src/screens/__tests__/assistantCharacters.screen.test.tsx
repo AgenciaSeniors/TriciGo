@@ -15,7 +15,9 @@ import { getButton, getField, press, queryAllButtons, renderScreen, screenText, 
 import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 import AssistantRoute from '../../../app/profile/assistant';
 import HelpScreen from '../../../app/profile/help';
 
@@ -233,6 +235,65 @@ describe('the voice', () => {
     await choose('nena');
     await waitFor(() => expect(screenText()).toContain(tr('unreachable')));
     expect(audioPlayers()).toHaveLength(0);
+    // Nor later, when it answers: they are reading by then. The button is there.
+    backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => json(open));
+    await press(getButton(tr('try_again')));
+    await waitFor(() => expect(listen('Nena')).toHaveLength(1));
+    expect(audioPlayers()).toHaveLength(0);
+  });
+  it.each(['away', 'with another screen on top'])('who is %s when the account arrives hears nothing, and neither when they come back', async (where) => {
+    let arrive = (_value: Response) => {};
+    backend.onPath('/rest/v1/rpc/get_my_rider_assistant', () => new Promise<Response>((resolve) => { arrive = resolve; }));
+    await show();
+    await see('assistant-talk');
+    await press(byId('assistant-face-nena')!);
+    await press(byId('assistant-talk')!);
+    await see('assistant-stage');
+    const eye = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(where === 'away' ? 'hidden' : 'visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); if (where !== 'away') blurScreens(); });
+    await act(async () => { arrive(json(open)); });
+    await see('assistant-greeting');
+    expect(audioPlayers()).toHaveLength(0);
+    eye.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(listen('Nena')).toHaveLength(1));
+    expect(audioPlayers()).toHaveLength(0);
+    eye.mockRestore();
+  });
+  it('nobody speaks aloud in the car of somebody else', async () => {
+    useRideStore.setState({ activeRide: { id: 'r-1', status: 'in_progress' } as never });
+    await show();
+    await choose('nena');
+    await waitFor(() => getButton(tr('ask_price')));
+    expect(audioPlayers()).toHaveLength(0);
+    expect(listen('Nena')).toEqual([]);
+    await act(async () => useRideStore.setState({ activeRide: null }));
+  });
+  it('closed and open again is not somebody who has just been chosen', async () => {
+    await show();
+    await choose('nena');
+    await waitFor(() => expect(audioPlayers()).toHaveLength(1));
+    open = { available: false, reason: 'month_cap' };
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(screenText()).toContain(tr('closed_title')));
+    open = mine();
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(listen('Nena')).toHaveLength(1));
+    expect(audioPlayers()).toHaveLength(1);
+  });
+  it('the face is not drawn while nobody sees it', async () => {
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
+    const running = new Set<unknown>();
+    const [set, clear] = [globalThis.setInterval, globalThis.clearInterval];
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((run: () => void, ms?: number) => { const id = set(run, ms); if (ms && ms < 500) running.add(id); return id; }) as never);
+    vi.spyOn(globalThis, 'clearInterval').mockImplementation(((id: never) => { running.delete(id); clear(id); }) as never);
+    await show();
+    await waitFor(() => { expect(byId('assistant-pose-talk')).not.toBeNull(); expect(running.size).toBe(1); }, 6000);
+    await act(async () => blurScreens());
+    expect(running.size).toBe(0);
+    await act(async () => refocusScreens());
+    expect(running.size).toBe(1);
   });
 });
 

@@ -164,7 +164,7 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
       <KeyboardAwareView>
         {/* Hidden and not removed: the character does not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
-          <CharacterStage character={character} mode={mode} height={stage} onArrived={onArrived} voice={voice} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
+          <CharacterStage character={character} mode={mode} height={stage} onArrived={onArrived} voice={voice} hidden={typing} label={t('assistant.picture_label', { name, vehicle: t(look.vehicleKey), place })} />
         </View>
         <ScrollView
           ref={scroll}

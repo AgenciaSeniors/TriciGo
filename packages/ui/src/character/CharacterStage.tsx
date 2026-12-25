@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View, type ImageSourcePropType, type ImageStyle } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../Text';
@@ -67,8 +68,8 @@ const patch = ([left, top, width, height]: Box, shown: boolean): ImageStyle => (
 });
 
 /** Mouths while they talk, the ones of the sound if there is one, and a blink now and then. The only part that is drawn all the time. */
-function Face({ look, talking, sound }: { look: CharacterFilm; talking: boolean; sound?: () => Mouth }) {
-  const tick = useTicks(true, sound ? VOICE_TICK_MS : TICK_MS);
+function Face({ look, talking, sound, seen }: { look: CharacterFilm; talking: boolean; sound?: () => Mouth; seen: boolean }) {
+  const tick = useTicks(seen, sound ? VOICE_TICK_MS : TICK_MS);
   const mouth = sound ? sound() : talking ? MOUTHS[(tick * 7 + (tick >> 2) * 3) % MOUTHS.length] : -1;
   const blinking = tick % 29 < 2 && tick > 2;
   return (
@@ -109,7 +110,7 @@ function Arrival({ look, width, height, onArrived }: { look: CharacterFilm; widt
  * The character in their city. All the poses stay mounted: a picture that is decoded when it is
  * needed leaves a hole for an instant. With "reduce motion" nothing moves; the pose still changes.
  */
-export function CharacterStage({ look, mode, height, label, voice, colors, onArrived }: {
+export function CharacterStage({ look, mode, height, label, voice, colors, hidden = false, onArrived }: {
   look: CharacterFilm;
   mode: StageMode;
   height: number;
@@ -118,10 +119,17 @@ export function CharacterStage({ look, mode, height, label, voice, colors, onArr
   voice?: { mouth: () => Mouth; text: string };
   /** Of the words. */
   colors: { paper: string; ink: string };
+  /** Out of sight, behind the keyboard: the face is not drawn. */
+  hidden?: boolean;
   onArrived?: () => void;
 }) {
   const width = Math.min(useWindowDimensions().width, MAX_WIDTH);
   const still = useReduceMotion();
+  const [onTop, setOnTop] = useState(true);
+  useFocusEffect(useCallback(() => {
+    setOnTop(true);
+    return () => setOnTop(false);
+  }, []));
   // Nobody is drawn until the phone says whether it wants movement: whoever arrives was not there.
   const arriving = mode === 'arrive' && still !== true;
   // On a short phone they stand a little higher, or the words would cover the mouth that says them.
@@ -145,7 +153,7 @@ export function CharacterStage({ look, mode, height, label, voice, colors, onArr
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}
-            {pose === 'talk' && still === false ? <Face look={look} talking={mode === 'talk'} sound={voice?.mouth} /> : null}
+            {pose === 'talk' && still === false ? <Face look={look} talking={mode === 'talk'} sound={voice?.mouth} seen={onTop && !hidden} /> : null}
           </View>
         )}
       </View>

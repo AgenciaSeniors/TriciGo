@@ -80,6 +80,9 @@ function Talk({ character, chosen = false, onChange = () => {} }: { character: R
 
   const waiting = exchange?.status === 'waiting';
   const closed = access === 'closed';
+  // The greeting is for who chose them, not for who sees it open again.
+  const hasClosed = useRef(false);
+  if (closed) hasClosed.current = true;
   const limited = exchange?.status === 'limit' || assistant.remaining === 0;
   const send = (question: string, again = false) => {
     if (!question.trim() || waiting || closed || (limited && !again)) return;
@@ -150,9 +153,10 @@ function Talk({ character, chosen = false, onChange = () => {} }: { character: R
     const failed = !!exchange && !waiting && !exchange.answer;
     return (
       <CharacterScreen
-        cast={CAST} character={character} chosen={chosen} onBack={back} onChange={onChange}
+        cast={CAST} character={character} chosen={chosen && !hasClosed.current} onBack={back} onChange={onChange}
         talk={{
-          ready: !!mine, asking: !!exchange,
+          // Without an answer they are not greeted later either: by then they are reading.
+          ready: access !== 'loading', open: !!mine, asking: !!exchange,
           said: exchange ? exchange.answer?.text ?? (waiting ? '' : exchange.id) : mine ? 'hello' : '',
           text: exchange?.answer?.text ?? '',
           mood: danger || failed ? 'serious' : exchange?.answer?.mood ?? 'normal',

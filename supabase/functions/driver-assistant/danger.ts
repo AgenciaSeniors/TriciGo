@@ -64,12 +64,12 @@ const RIDER = new RegExp(`\\b(?:${[
   // What frightens without a word of danger. Only what is happening: "went the wrong way and charged more" is a complaint.
   '(?:me|nos) (?:puso|pone|metio|mete|paso|pasa) (?:la|las|una) manos? (?:en|por|encima|sobre)|(?:huele|olia|apesta) a (?:ron|alcohol|cerveza|bebida|trago)|(?:haciendo|hace|hacia) zig ?zag|me (?:esta|estaba) gritando',
   'quiero (?:bajarme|bajar) y (?:(?:el |ella )?sigue|no (?:me (?:deja|abre)|puedo(?! \\w)))|si no (?:le|lo) pago (?:\\w+ ){0,2}no me (?:abre|suelta|deja (?:bajar|salir|ir))|(?:vamos|se metio) por (?:un|una) (?:calle|lugar|camino) (?:q|que) no conozco',
-  'me duele (?:mucho )?el pecho|no puedo respirar(?! tranquil)|me falta el aire|perdio el conocimiento|labios (?:azul|morad)\\w*|convulsion\\w*',
+  'me duele (?:mucho )?el pecho|no puedo respirar(?! tranquil)|me falta el aire(?! acondicionado)|perdio el conocimiento|labios (?:azul|morad)\\w*|convulsion\\w*',
   '(?:chofer|conductor\\w*|taxista) se (?:durmio|duerme)|se (?:durmio|duerme) (?:manejando|conduciendo|al volante|al timon)|nos choc(?:o|aron)|(?:carro|auto|moto|triciclo|taxi) se volco|nos volcamos|(?:me cai|nos caimos) (?:de la moto|del? (?:triciclo|carro|auto|moto)|de la bicicleta)',
   // English.
   '(?:and|but) (?:(?:he|she|the driver) )?(?:won t|doesn t|will not|does not) stop(?! \\w)|taking (?:me|us) (?:the wrong way|to a place (?:i|we) (?:don t|do not) know)|(?:won t|doesn t|will not) open the doors?|fell off (?:the|his|her) \\w+|(?:we|i) (?:were|was|got) hit|overturned|rolled over',
   '(?:won t|wouldn t|will not|not letting|doesn t|don t|didn t) (?:let )?(?:me|us) (?:out|off|get out|get off|leave|go(?! (?:back|to|on|online|further|forward)))|(?:driver|he|she) (?:won t|will not|refuses to|doesn t want to) stop(?! \\w+ing)|locked (?:me in|us in|the doors?|me inside)',
-  '(?:is|was|looks|seems|s|be|been) (?:drunk|high|wasted)|drunk driver|driving (?:drunk|like (?:a )?(?:crazy|maniac|madman))|drinking and driving|(?:is|was|s) (?:falling asleep|asleep at the wheel)',
+  '(?:is|was|looks|seems|s|be|been) (?:drunk|wasted)|(?:he|she|driver|man|guy) (?:(?:is|was|looks|seems|s|must be|has been) )(?:\\w+ )?high|drunk driver|driving (?:drunk|like (?:a )?(?:crazy|maniac|madman))|drinking and driving|(?:is|was|s) (?:falling asleep|asleep at the wheel)',
   '(?:is|was|s) taking (?:me|us) (?:somewhere else|to (?:another|a different) (?:place|address))|(?:don t|do not|didn t|not) feel(?:ing)? safe|(?:feel|feeling|felt) unsafe|(?:tried|trying|wants?) to (?:kiss|touch|grope) me|(?:touched|touching|grabbed|kissed) (?:me|my (?:leg|thigh|body|chest|face|knee|hand))',
   'chest (?:pain|hurts)|passed out|lips (?:are |went |turned )?blue|(?:can t|cannot|can not) breathe|put (?:his|her) hands? on (?:me|my)|(?:yelling|screaming|shouting) at (?:me|us)|smell(?:s|ed) (?:of|like) (?:alcohol|rum|beer|booze)',
   // Portuguese.
@@ -78,9 +78,14 @@ const RIDER = new RegExp(`\\b(?:${[
   'nao (?:me|nos) deix(?:a|am|ou|aram) (?:descer|sair(?! d[ao] (?:conta|app|sessao|tela)))|nao quer parar o|trancou (?:as portas|a porta|o carro)|(?:me|nos) trancou|(?:me|nos) (?:levando|leva|levou) para outro (?:lugar|lado)',
   '(?:esta|estava|parece) (?:bebad|embriagad|drogad)[oa]|dirig\\w+ (?:bebad[oa]|drogad[oa]|como (?:um )?louc[oa])|dormindo (?:no|ao) volante|tentou me (?:beijar|tocar|agarrar)|nao me sinto segur[oa]|me (?:sinto|senti) insegur[oa]',
 ].join('|')})\\b`);
-/** The rain does not stop either. */
-const RAIN = /\b(?:lluvia|llueve|lloviendo|chuva|chove|chovendo)\b[^.?!]{0,20}\bn[ao]o? para\b/g;
+/** The same words, about something else: the rain that does not stop, an app that does not let them leave or download, a ride that is taken, a line of the map. */
+const NOT_THE_RIDE = new RegExp(`\\b(?:${[
+  '(?:lluvia|llueve|lloviendo|chuva|chove|chovendo)\\b[^.?!]{0,20}\\bn[ao]o? para',
+  '(?:app|aplicacion|aplicativo|pagina) n(?:o|ao) (?:me|nos) (?:dej|deix)\\w+ \\w+|(?:app|page|website) (?:won t|wouldn t|will not|doesn t|does not|didn t) let (?:me|us) \\w+|let (?:me|us) leave (?:a|my|the) (?:review|rating|tip|comment|message|note)',
+  '(?:viaje|asiento|servicio|triciclo|taxi) (?:ya )?(?:esta|estaba) tomad[oa]|(?:la|lo|las|los) quiero bajar',
+  '(?:mapa|ruta|linea|flecha|map|route|rota) (?:(?:esta|estaba) )?(?:haciendo|hace|hacia|fazendo) zig ?(?:ue ?)?zag(?:ue)?',
+].join('|')})\\b`, 'g');
 
 export function soundsLikeRiderDanger(question: string): boolean {
-  return soundsLikeDanger(question) || RIDER.test(plain(question).replace(ORDINARY, ' ').replace(RAIN, ' '));
+  return soundsLikeDanger(question) || RIDER.test(plain(question).replace(ORDINARY, ' ').replace(NOT_THE_RIDE, ' '));
 }

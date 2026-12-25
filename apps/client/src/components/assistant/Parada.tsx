@@ -11,6 +11,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { RIDER_CHARACTERS } from '@tricigo/utils';
 import type { AssistantMood, RiderAssistantCharacter } from '@tricigo/types';
 import { useTokens } from '@/hooks/useTokens';
+import { useRideStore } from '@/stores/ride.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { WORDS, type RiderCast } from './looks';
 
@@ -66,7 +67,7 @@ export function CharacterScreen({ cast, character, chosen, talk, onBack, onChang
   /** Just now: they say hello aloud. */
   chosen: boolean;
   /** What is going on in the conversation. */
-  talk: { ready: boolean; said: string; text: string; mood: AssistantMood; waiting: boolean; asking: boolean };
+  talk: { ready: boolean; open: boolean; said: string; text: string; mood: AssistantMood; waiting: boolean; asking: boolean };
   onBack: () => void;
   onChange: () => void;
   children: React.ReactNode;
@@ -83,8 +84,10 @@ export function CharacterScreen({ cast, character, chosen, talk, onBack, onChang
     return () => { show.remove(); hide.remove(); };
   }, []);
   const { name, place } = RIDER_CHARACTERS.find((one) => one.id === character)!;
+  // In somebody else's car nobody speaks aloud.
+  const riding = useRideStore((state) => state.activeRide?.status === 'in_progress' || state.activeRide?.status === 'arrived_at_destination');
   const { mode, voice, canSpeak, toggle, onArrived } = useCharacter({
-    id: character, recordings: cast.recordings, chosen, ...talk, quiet: !talk.ready || talk.asking || typing || !i18n.language.startsWith('es'),
+    id: character, recordings: cast.recordings, chosen, ...talk, quiet: !talk.open || riding || talk.asking || typing || !i18n.language.startsWith('es'),
   });
   const stage = Math.round(fontScale >= 1.5 ? height * 0.26 : talk.asking ? Math.min(width * 0.8, height * 0.37) : Math.min(width * 0.94, height * 0.43));
   return (
@@ -93,7 +96,7 @@ export function CharacterScreen({ cast, character, chosen, talk, onBack, onChang
       <KeyboardAwareView>
         {/* Hidden and not removed: they do not arrive again when the keyboard closes. */}
         <View style={typing ? { height: 0, overflow: 'hidden' } : null}>
-          <CharacterStage look={cast.looks[character]} mode={mode} height={stage} voice={voice} onArrived={onArrived} colors={{ paper: tokens.bg.paper, ink: tokens.ink.primary }} label={t('assistant.picture_label', { name, about: t(WORDS[character].aboutKey), place })} />
+          <CharacterStage look={cast.looks[character]} mode={mode} height={stage} voice={voice} hidden={typing} onArrived={onArrived} colors={{ paper: tokens.bg.paper, ink: tokens.ink.primary }} label={t('assistant.picture_label', { name, about: t(WORDS[character].aboutKey), place })} />
         </View>
         <View style={{ flex: 1, marginTop: typing ? insets.top : -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: tokens.bg.elev1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6 }}>

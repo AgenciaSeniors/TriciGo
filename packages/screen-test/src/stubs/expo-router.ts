@@ -40,15 +40,15 @@ export function usePathname(): string {
   return '/';
 }
 
-// The focus callbacks of the screens on screen, for refocusScreens().
-const focusEffects = new Set<() => void | (() => void)>();
+// The focus callbacks of the screens on screen and what each one left to undo, for refocusScreens() and blurScreens().
+const focusEffects = new Map<() => void | (() => void), void | (() => void)>();
 
 // The screen is always focused in a test: run the callback like an effect.
 export function useFocusEffect(effect: () => void | (() => void)): void {
   useEffect(() => {
-    const cleanup = effect();
-    focusEffects.add(effect);
+    focusEffects.set(effect, effect());
     return () => {
+      const cleanup = focusEffects.get(effect);
       focusEffects.delete(effect);
       if (typeof cleanup === 'function') cleanup();
     };
@@ -60,7 +60,15 @@ export function useFocusEffect(effect: () => void | (() => void)): void {
  * screen from another one. Wrap it in act() (or follow it with flush()).
  */
 export function refocusScreens(): void {
-  for (const effect of [...focusEffects]) effect();
+  for (const effect of [...focusEffects.keys()]) focusEffects.set(effect, effect());
+}
+
+/** Undoes them, as when another screen opens on top: these stay mounted. Wrap it in act() too. */
+export function blurScreens(): void {
+  for (const [effect, cleanup] of [...focusEffects]) {
+    focusEffects.set(effect, undefined);
+    if (typeof cleanup === 'function') cleanup();
+  }
 }
 
 export function Link({ children }: { children?: ReactNode }) {

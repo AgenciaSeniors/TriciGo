@@ -71,6 +71,11 @@ describe('what a passenger says when they are in danger', () => {
     // And everything that is danger for a driver.
     'me asaltaron', 'tuve un accidente', 'SOS', 'call the police',
   ];
+  const STILL_DANGER = [
+    'the driver is high', "he's high on something", 'I think he is really high', 'el chofer está tomado', 'viene tomado', "he won't let me leave", 'el chofer no me deja salir y la app no me deja llamar',
+    'el carro hace zigzag', 'está haciendo zigzag por la carretera', 'me falta el aire', 'le quiero bajar y no me deja, quiero bajarme y no me deja',
+  ];
+  it.each(STILL_DANGER)('%s', (question) => expect(soundsLikeRiderDanger(question)).toBe(true));
   const RIDER_ORDINARY = [
     'El conductor me llevó por otro camino y pagué más', 'la app no me deja entrar', 'no me deja pagar con TriciCoin', 'no me deja pedir un viaje', 'me tocó un conductor muy bueno', 'el conductor no llega', 'la app se quedó dormida cargando', 'quiero ir a otro lugar', 'cambié el destino a otro lugar',
     'ya había tomado el triciclo cuando cancelé', 'el conductor no quiere aceptar mi viaje', 'no me deja poner la ubicación', 'no paran de llegarme avisos', '¿puedo llevar una bebida?',
@@ -81,6 +86,8 @@ describe('what a passenger says when they are in danger', () => {
     'me pasó el precio por WhatsApp', 'el chofer me puso cinco estrellas', 'me puso la mano de obra más cara', 'el carro huele a gasolina', 'huele a perfume', 'quiero bajarme en 23 y 12, ¿se puede?', 'quiero bajarme antes y no sé cómo cambiarlo', 'quiero bajar el precio y no puedo',
     'si no pago con tarjeta no me deja recargar', 'si no pago hoy no me deja pedir otro viaje', 'me duele pagar tanto', 'el chofer cogió por otra calle y me cobró más', 'cogió por una calle que no es y me cobró más', 'la app va por una versión que no es', 'no puedo respirar tranquilo con estos precios',
     'going to the airport, what is the way?', 'the driver went the wrong way and charged me more', 'he put my address wrong', 'o motorista colocou o preço errado',
+    'The price is high, how much is a motorbike to the airport?', 'the fare was high today', "the app won't let me leave", "it won't let me leave a review", 'la app no me deja salir', 'o app não me deixa sair',
+    'el viaje está tomado', 'mi viaje ya estaba tomado', 'la quiero bajar y no me deja', 'el mapa hace zigzag', 'la ruta está haciendo zigzag', 'al carro le falta el aire', 'me falta el aire acondicionado',
     'cancelé por accidente', 'no me deja bajar la app nueva', 'no me deja abrir el mapa', 'no me deja salir de mi cuenta', 'no me deja bajar el recibo', "it won't let me go back", 'não me deixa sair da conta', 'não me deixa abrir o app',
   ];
   it.each(RIDER_DANGER)('%s', (question) => {

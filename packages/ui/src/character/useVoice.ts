@@ -34,6 +34,7 @@ export function useVoice<Id extends string>(recordings: Partial<Record<Id, Recor
   const turn = useRef(0);
   const player = useRef<{ it: AudioPlayer; off: () => void; giveUp: ReturnType<typeof setTimeout> } | null>(null);
   const sound = useRef<{ mouths: string; time: number; at: number } | null>(null);
+  const onTop = useRef(false);
 
   const stop = useCallback(() => {
     turn.current++;
@@ -61,7 +62,8 @@ export function useVoice<Id extends string>(recordings: Partial<Record<Id, Recor
     const { source, words, second, mouths } = recording;
     const mine = turn.current;
     const play = () => {
-      if (mine !== turn.current) return;
+      // They left, or called, before it could start: the phone would play it all the same.
+      if (mine !== turn.current || !onTop.current || AppState.currentState !== 'active') return;
       try {
         const it = createAudioPlayer(source, { updateInterval: VOICE_TICK_MS });
         const listener = it.addListener('playbackStatusUpdate', (status) => {
@@ -90,7 +92,10 @@ export function useVoice<Id extends string>(recordings: Partial<Record<Id, Recor
   }, []);
 
   // Another screen on top, this one gone, or the app away.
-  useFocusEffect(useCallback(() => stop, [stop]));
+  useFocusEffect(useCallback(() => {
+    onTop.current = true;
+    return () => { onTop.current = false; stop(); };
+  }, [stop]));
   useEffect(() => stop, [stop]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') stop(); });
