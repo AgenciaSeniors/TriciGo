@@ -98,7 +98,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-06 | Pasajero | Formulario del envío | Con la app en inglés siguen en español los vehículos, las categorías y "Nombre" | arreglado (#1277) |
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | arreglado (#1277) |
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | arreglado (#1277) |
-| R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
+| R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | arreglado (#1405 y #1546; 00729 y 00778 aplicadas) |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
 ## Before round A · Footer downloads · TG-14 item 1 (2026-12-18)
@@ -1088,7 +1088,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Causa:** la política `lt_select` de `ledger_transactions` es `(created_by = auth.uid()) OR is_admin()`. Un regalo es una sola transacción que crea quien lo manda, así que quien lo recibe no la puede leer, aunque su propio `ledger_entries` esté en ella. Por lo mismo, la lista nunca muestra los ajustes por tipo de cambio (`fx_revaluation`, que crea la cuenta de plataforma): María tiene 89 y no se ve ninguno. Como SQL actuando como María, la transacción del regalo no aparece y la de su propio envío sí.
 - **Esperado:** quien recibe un regalo lo ve en su historial, con la nota.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
-- **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
+- **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; en la app que trae #1546, en TriciCoin → Regalos.
+- **Arreglado:** la política no cambió. El historial ya no lee `ledger_transactions`: lee `get_my_wallet_movements` (00778, #1546) y, si no está, `get_my_wallet_transactions` (00729, #1405). Las dos devuelven todo movimiento de la propia billetera, lo haya creado quien lo haya creado, con la nota del regalo. También salen los ajustes por tipo de cambio, en Ajustes. Comprobado el 2026-12-25 en el código, con el ensayo de la 00778 (un regalo recibido, con su nota) y las dos funciones presentes en producción; falta verlo en un teléfono. Una app anterior a #1405 sigue leyendo la tabla.
 
 ## Before round A · Driver legal fallback · TG-12, item 13 (2026-12-20)
 
