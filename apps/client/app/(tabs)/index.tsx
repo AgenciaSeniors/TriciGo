@@ -5607,8 +5607,8 @@ function SearchingView() {
   // "Cancelar viaje" (iPhone 17). Each card that arrives is brought into view once, when it does.
   /** The search whose raise card arrived: the card can go and come back in the same one. */
   const [fareRaiseArrival, setFareRaiseArrival] = useState<number | null>(null);
-  const { listRef: searchListRef, sectionRef: fareRaiseRef } = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM);
-  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, searchListRef);
+  const fareRaiseReveal = useRevealOnOpen(fareRaiseArrival, ARRIVED_CARD_ROOM);
+  const { sectionRef: proposalRef } = useRevealOnOpen(proposal?.id, ARRIVED_CARD_ROOM, fareRaiseReveal);
   const onFareRaiseShown = () => {
     // Never away from a proposal the rider is answering: "+30 %" came to rest under "Aceptar".
     if (activeRide && !proposalRef.current) setFareRaiseArrival(searchStartedAtMs(activeRide));
@@ -5857,7 +5857,8 @@ function SearchingView() {
   return (
     <View className="flex-1">
       <ScrollView
-        ref={searchListRef}
+        ref={fareRaiseReveal.listRef}
+        {...fareRaiseReveal.listProps}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingTop: 16 }}
         showsVerticalScrollIndicator={false}
@@ -5978,7 +5979,7 @@ function SearchingView() {
             </View>
           )}
           {activeRide && (
-            <View ref={fareRaiseRef} collapsable={false} onLayout={onRaiseLayout} className="w-full">
+            <View ref={fareRaiseReveal.sectionRef} collapsable={false} onLayout={onRaiseLayout} className="w-full">
               <FareRaiseCard
                 key={activeRide.id}
                 ride={activeRide}

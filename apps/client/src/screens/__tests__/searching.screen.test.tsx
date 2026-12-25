@@ -442,6 +442,8 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
   let proposalCard: Box;
   /** How far the list is scrolled. */
   let scrolled: number;
+  /** What the screen still lacks of its safe margins, over and under the list. */
+  let missing: { top: number; bottom: number };
   let scrollTo: ReturnType<typeof vi.fn>;
   let ride: Record<string, unknown>;
   /** What get_my_ride_service_proposal answers. */
@@ -461,12 +463,13 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     if (!screenText().includes('Buscando hace')) return { top: 0, height: 0 };
     const list = searchList();
     const content = list.firstElementChild;
-    if (el === list) return { top: LIST_TOP, height: listBottom() - LIST_TOP };
-    if (el === content) return { top: LIST_TOP - scrolled, height: 1100 };
+    if (el === list) return { top: LIST_TOP - missing.top, height: listBottom() + missing.bottom - (LIST_TOP - missing.top) };
+    const up = scrolled + missing.top;
+    if (el === content) return { top: LIST_TOP - up, height: 1100 };
     if (el.parentElement !== content) return { top: 0, height: 0 };
     // The place of the raise is there before its card, with no height.
-    if (holdsRaise(el)) return { top: raiseCard.top - scrolled, height: el.textContent?.includes(RAISE) ? raiseCard.height : 0 };
-    return el.textContent?.includes(PROPOSAL) ? { top: proposalCard.top - scrolled, height: proposalCard.height } : { top: 0, height: 0 };
+    if (holdsRaise(el)) return { top: raiseCard.top - up, height: el.textContent?.includes(RAISE) ? raiseCard.height : 0 };
+    return el.textContent?.includes(PROPOSAL) ? { top: proposalCard.top - up, height: proposalCard.height } : { top: 0, height: 0 };
   }
 
   const asksItsPlace = (el: Element) => typeof (el as Element & { __reactLayoutHandler?: unknown }).__reactLayoutHandler === 'function';
@@ -476,11 +479,14 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     && (el.textContent?.includes(RAISE) || asksItsPlace(el));
 
   /** What the phone does when that place is another, as when a card comes or goes over it. */
-  async function laidOut() {
-    const targets = Array.from(searchList().firstElementChild!.children).filter(asksItsPlace);
+  const laidOut = () => tellPlace(Array.from(searchList().firstElementChild!.children).filter(asksItsPlace));
+  /** The same for the list, as when the screen gets its safe margins. */
+  const listLaidOut = () => tellPlace([searchList()].filter(asksItsPlace));
+
+  async function tellPlace(targets: Element[]) {
     await act(async () => { for (const target of targets) for (const observed of observers) observed([{ target }]); });
-    // react-native-web answers in a timer.
-    await advance(1);
+    // react-native-web answers each measure in a timer.
+    await advance(5);
   }
 
   /** The scroll that leaves the whole card, and the room under it, over the end of the list. */
@@ -518,6 +524,7 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     raiseCard = { top: 610, height: 270 };
     proposalCard = { top: 610, height: 230 };
     scrolled = 0;
+    missing = { top: 0, bottom: 0 };
     scrollTo = vi.fn((to: { y: number }) => { scrolled = to.y; });
     ride = searchingRide();
     proposal = null;
@@ -613,6 +620,67 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
     } finally {
       resetServerClock();
     }
+  });
+
+  // Seen on an iPhone 17, 5 of 5: the app is on the home and finds a search that has been running for a
+  // while. The searching view is drawn first without its safe margins (62 points over and 34 under), so
+  // the list was measured 96 points taller than it was going to be, and the card stayed 96 points short.
+  describe('also when the screen gets its safe margins after the card', () => {
+    const SAFE = { top: 62, bottom: 34 };
+    const drag = () => act(async () => {
+      (searchList() as unknown as { getScrollResponder: () => { scrollResponderHandleScrollBeginDrag: (e: unknown) => void } })
+        .getScrollResponder().scrollResponderHandleScrollBeginDrag({});
+    });
+    /** The card arrives with the list measured too tall. */
+    async function arrive(card: 'the raise' | 'the proposal') {
+      ride = searchingRide(120);
+      missing = SAFE;
+      // The view is on the screen before the card: the server answers once the test watches the list.
+      let answer!: () => void;
+      const asked = new Promise<void>((resolve) => { answer = resolve; });
+      if (card === 'the raise') {
+        backend.onPath('/rest/v1/platform_config', async () => {
+          await asked;
+          return json([{ key: 'fare_raise_enabled', value: true }, { key: 'fare_raise_steps_pct', value: [10, 20, 30] }]);
+        });
+      }
+      await openSearch(false);
+      if (card === 'the raise') await act(async () => { answer(); });
+      else proposal = supportProposal('p1');
+      const title = card === 'the raise' ? RAISE : PROPOSAL;
+      for (let ms = 0; ms < 6000 && !screenText().includes(title); ms += 50) await advance(50);
+      await advance(5);
+      expect(screenText()).toContain(title);
+      const short = scrollThatShows(card === 'the raise' ? raiseCard : proposalCard, LIST_BOTTOM.withHelp) - SAFE.top - SAFE.bottom;
+      expect(scrollTo.mock.calls).toEqual([[{ y: short, animated: true }]]);
+      return { short, whole: short + SAFE.top + SAFE.bottom };
+    }
+    async function getMargins() {
+      missing = { top: 0, bottom: 0 };
+      await listLaidOut();
+    }
+
+    it.each(['the raise', 'the proposal'] as const)('%s is brought up again, whole', async (card) => {
+      const { short, whole } = await arrive(card);
+      await advance(50);
+      await getMargins();
+      expect(scrollTo.mock.calls).toEqual([[{ y: short, animated: true }], [{ y: whole, animated: true }]]);
+
+      // The same place told again, and a list that changes later ("Pide ayuda" goes and comes), move nothing.
+      await listLaidOut();
+      scrolled = 0;
+      await advance(2500);
+      await listLaidOut();
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+    });
+
+    it('but not from under the finger of a rider who has moved the list', async () => {
+      await arrive('the raise');
+      await drag();
+      scrolled = 0;
+      await getMargins();
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+    });
   });
 
   // Seen in the review of #2103. The two cards share a place, neither asks for a confirmation, and a

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Platform, type ScrollView, type View } from 'react-native';
 import { withFocusedField } from '@tricigo/ui/useRevealFocusedField';
 
@@ -25,6 +25,15 @@ export function revealSection(scrollView: ScrollView | null, section: View | nul
   });
 }
 
+/** How long after a section came into view its list can still get its final height (ms). */
+const LIST_SETTLES_MS = 2000;
+
+/** The list several sections open in, and the last one of them that was brought into view. */
+interface RevealList {
+  listRef: RefObject<ScrollView | null>;
+  lastRef: RefObject<{ sectionRef: RefObject<View | null>; roomBelow: number; at: number } | null>;
+}
+
 /**
  * A section that opens at the end of a list is below what the list shows: brings
  * it into view when it opens (TG-84). Only then, so it never moves a list the
@@ -33,20 +42,37 @@ export function revealSection(scrollView: ScrollView | null, section: View | nul
  *
  * `open` is whether the section is open or, where one can follow another, which
  * one is: a value that is another for each, like an id. A second section of the same
- * list takes the first one's `listRef` as `sharedListRef`.
+ * list takes what the first one returned as `shared`.
+ *
+ * A screen is first drawn without its safe margins, so a section that opens with the
+ * screen is measured in a list taller than it will be, and stayed 96 points short on an
+ * iPhone (TG-34). With `listProps` on the ScrollView, the section comes into view again
+ * when the list changes right after, unless the rider has moved the list.
  */
 export function useRevealOnOpen(
   open: boolean | number | string | null | undefined,
   roomBelow: number,
-  sharedListRef?: RefObject<ScrollView | null>,
+  shared?: RevealList,
 ) {
   const ownListRef = useRef<ScrollView>(null);
-  const listRef = sharedListRef ?? ownListRef;
+  const ownLastRef: RevealList['lastRef'] = useRef(null);
+  const listRef = shared?.listRef ?? ownListRef;
+  const lastRef = shared?.lastRef ?? ownLastRef;
   const sectionRef = useRef<View>(null);
   useEffect(() => {
-    if (open) revealSection(listRef.current, sectionRef.current, roomBelow);
-  }, [open, roomBelow, listRef]);
-  return { listRef, sectionRef };
+    if (!open) return;
+    lastRef.current = { sectionRef, roomBelow, at: performance.now() };
+    revealSection(listRef.current, sectionRef.current, roomBelow);
+  }, [open, roomBelow, listRef, lastRef]);
+  const listProps = useMemo(() => ({
+    onLayout: () => {
+      const last = lastRef.current;
+      if (!last || performance.now() - last.at > LIST_SETTLES_MS) return;
+      revealSection(listRef.current, last.sectionRef.current, last.roomBelow);
+    },
+    onScrollBeginDrag: () => { lastRef.current = null; },
+  }), [listRef, lastRef]);
+  return { listRef, sectionRef, lastRef, listProps };
 }
 
 /**
