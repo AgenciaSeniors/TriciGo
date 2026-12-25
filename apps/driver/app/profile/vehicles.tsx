@@ -311,6 +311,17 @@ function VehicleCard({
               {t('vehicles.rejected_hint', { defaultValue: 'Corrígelo o sube otro documento y vuelve a revisión.' })}
             </Text>
           )}
+          {vehicle.sport_status ? (
+            <Text testID={`vehicle-sport-${vehicle.id}`} style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 4 }}>
+              {vehicle.sport_status === 'approved'
+                ? t('vehicles.sport_badge_approved', { defaultValue: 'Moto deportiva: aprobada' })
+                : vehicle.sport_status === 'pending'
+                  ? t('vehicles.sport_badge_pending', { defaultValue: 'Moto deportiva: en revisión' })
+                  : vehicle.sport_reason
+                    ? t('vehicles.sport_badge_rejected', { reason: vehicle.sport_reason, defaultValue: 'Moto deportiva: no aprobada ({{reason}})' })
+                    : t('vehicles.sport_badge_rejected_no_reason', { defaultValue: 'Moto deportiva: no aprobada' })}
+            </Text>
+          ) : null}
         </View>
       </View>
 

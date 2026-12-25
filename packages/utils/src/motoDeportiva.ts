@@ -28,3 +28,15 @@ export function motoDeportivaCard(s: MotoDeportivaStatus | null): MotoDeportivaC
 export function shouldOfferMotoFallback(p: { serviceType: string | null | undefined; status: string | null | undefined; elapsedSeconds: number }): boolean {
   return p.serviceType === MOTO_DEPORTIVA_SLUG && p.status === 'searching' && p.elapsedSeconds >= MOTO_FALLBACK_AFTER_S;
 }
+
+/**
+ * 00855: a sport moto can take a regular moto request, and the rider of that ride is told the driver
+ * comes on a sport motorbike. Not for a Moto Deportiva request (he asked for it) nor a delivery.
+ */
+export function showsSportMotoNotice(ride: {
+  vehicle_is_sport?: boolean | null;
+  service_type?: string | null;
+  ride_mode?: string | null;
+} | null | undefined): boolean {
+  return !!ride?.vehicle_is_sport && ride.service_type !== MOTO_DEPORTIVA_SLUG && ride.ride_mode !== 'cargo';
+}

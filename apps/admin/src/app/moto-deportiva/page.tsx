@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bike, Plus, Search, Eye, EyeOff } from 'lucide-react';
+import Link from 'next/link';
+import { Bike, Search, Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import {
   motoDeportivaService,
@@ -53,13 +54,10 @@ export default function MotoDeportivaPage() {
   const [toggleOpen, setToggleOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [phone, setPhone] = useState('');
-  const [pilotToRemove, setPilotToRemove] = useState<MotoDeportivaPilot | null>(null);
   const [subToRemove, setSubToRemove] = useState<MotoDeportivaSubscriber | null>(null);
   const [filter, setFilter] = useState('');
 
   const closeToggle = useCallback(() => setToggleOpen(false), []);
-  const closePilot = useCallback(() => setPilotToRemove(null), []);
   const closeSub = useCallback(() => setSubToRemove(null), []);
 
   const errorMessage = useCallback(
@@ -166,35 +164,6 @@ export default function MotoDeportivaPage() {
     }
   };
 
-  const addPilot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!phone.trim()) return;
-    setBusy(true);
-    try {
-      await motoDeportivaService.addPilot(phone.trim());
-      showToast('success', t('moto_deportiva.pilot_added', { defaultValue: 'Piloto agregado.' }));
-      setPhone('');
-      await load();
-    } catch (err) {
-      showToast('error', errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmRemovePilot = async () => {
-    const pilot = pilotToRemove;
-    setPilotToRemove(null);
-    if (!pilot) return;
-    try {
-      await motoDeportivaService.removePilot(pilot.driver_profile_id);
-      showToast('success', t('moto_deportiva.pilot_removed', { defaultValue: 'Piloto quitado.' }));
-      await load();
-    } catch (err) {
-      showToast('error', errorMessage(err));
-    }
-  };
-
   const confirmRemoveSub = async () => {
     const sub = subToRemove;
     setSubToRemove(null);
@@ -215,7 +184,7 @@ export default function MotoDeportivaPage() {
       case 'busy':
         return t('moto_deportiva.status_busy', { defaultValue: 'Ocupada' });
       case 'offline':
-        return t('moto_deportiva.status_offline', { defaultValue: 'Activada · piloto desconectado' });
+        return t('moto_deportiva.status_offline', { defaultValue: 'Activada · ninguna moto deportiva libre en línea' });
       default:
         return t('moto_deportiva.status_off', { defaultValue: 'Desactivada' });
     }
@@ -232,6 +201,7 @@ export default function MotoDeportivaPage() {
   const removeBtnCls =
     'whitespace-nowrap rounded-full border border-red-500/40 px-3 py-1 text-[12px] text-red-700 hover:bg-red-500/10 dark:text-red-400';
 
+  // 00855: the pilots are the sport motos the drivers marked; the mark is reviewed in «Vehículos».
   const pilotColumns: DataColumn<MotoDeportivaPilot>[] = [
     {
       id: 'name',
@@ -240,19 +210,28 @@ export default function MotoDeportivaPage() {
       cell: (p) => <span className="font-medium text-ink">{p.full_name || '—'}</span>,
     },
     {
-      id: 'online',
-      header: t('moto_deportiva.col_online', { defaultValue: 'En línea' }),
-      cell: (p) => (p.is_online ? t('moto_deportiva.yes', { defaultValue: 'Sí' }) : t('moto_deportiva.no', { defaultValue: 'No' })),
+      id: 'moto',
+      header: t('moto_deportiva.col_moto', { defaultValue: 'Moto' }),
+      cell: (p) => [p.make, p.model, p.plate_number ?? t('moto_deportiva.no_plate', { defaultValue: 'Sin chapa' })]
+        .filter(Boolean).join(' · '),
     },
     {
-      id: 'actions',
-      header: '',
-      align: 'right',
-      cell: (p) => (
-        <button type="button" onClick={() => setPilotToRemove(p)} className={removeBtnCls}>
-          {t('moto_deportiva.remove', { defaultValue: 'Quitar' })}
-        </button>
-      ),
+      id: 'mark',
+      header: t('moto_deportiva.col_mark', { defaultValue: 'Deportiva' }),
+      cell: (p) => (p.sport_status === 'approved'
+        ? <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[12px] font-medium text-green-700 dark:text-green-400">
+            {t('moto_deportiva.mark_approved', { defaultValue: 'Aprobada' })}
+          </span>
+        : <Link href="/vehicle-review" className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[12px] font-medium text-amber-800 underline-offset-2 hover:underline dark:text-amber-400">
+            {t('moto_deportiva.mark_pending', { defaultValue: 'Por revisar' })}
+          </Link>),
+    },
+    {
+      id: 'online',
+      header: t('moto_deportiva.col_online', { defaultValue: 'En línea' }),
+      cell: (p) => (p.is_online && p.is_chosen
+        ? t('moto_deportiva.yes', { defaultValue: 'Sí' })
+        : t('moto_deportiva.no', { defaultValue: 'No' })),
     },
   ];
 
@@ -400,30 +379,30 @@ export default function MotoDeportivaPage() {
 
       {overview && (
         <section className="flex flex-col gap-2">
-          <h2 className="font-display text-title-lg font-semibold text-ink">{t('moto_deportiva.pilots', { defaultValue: 'Pilotos' })}</h2>
+          <h2 className="font-display text-title-lg font-semibold text-ink">{t('moto_deportiva.pilots', { defaultValue: 'Motos deportivas' })}</h2>
           <DataTable
             columns={pilotColumns}
             rows={overview.pilots}
-            keyField="driver_profile_id"
-            empty={{ icon: Bike, title: t('moto_deportiva.no_pilots', { defaultValue: 'Todavía no hay pilotos.' }) }}
+            keyField="vehicle_id"
+            empty={{ icon: Bike, title: t('moto_deportiva.no_pilots', { defaultValue: 'Todavía no hay motos deportivas.' }) }}
           />
-          <form onSubmit={addPilot} className="flex flex-wrap items-center gap-2">
-            <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              inputMode="tel"
-              placeholder={t('moto_deportiva.pilot_phone', { defaultValue: 'Teléfono del piloto' })}
-              aria-label={t('moto_deportiva.pilot_phone', { defaultValue: 'Teléfono del piloto' })}
-              className={`${inputCls} w-full sm:w-64`}
-            />
-            <button
-              type="submit"
-              disabled={busy || !phone.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" /> {t('moto_deportiva.add', { defaultValue: 'Agregar' })}
-            </button>
-          </form>
+          <p className="text-[12.5px] text-ink-muted">
+            {t('moto_deportiva.pilots_how', {
+              defaultValue: 'Los choferes marcan su moto como deportiva al agregarla o editarla. Se revisa en «Vehículos por revisar» y, aprobada, recibe pedidos de Moto Deportiva además de los de moto.',
+            })}
+          </p>
+          {(overview.pending_count ?? 0) > 0 && (
+            <Link href="/vehicle-review" className="self-start text-[12.5px] font-medium text-primary-700 underline-offset-2 hover:underline dark:text-primary-400">
+              {t('moto_deportiva.pending_link', { defaultValue: 'Revisar {{n}} moto(s) deportiva(s)', n: overview.pending_count })}
+            </Link>
+          )}
+          {overview.has_sport_motos === false && (
+            <p className="text-[12.5px] text-amber-800 dark:text-amber-400">
+              {t('moto_deportiva.no_sport_motos', {
+                defaultValue: 'Sin motos deportivas aprobadas la tarjeta no aparece en la app.',
+              })}
+            </p>
+          )}
         </section>
       )}
 
@@ -543,19 +522,6 @@ export default function MotoDeportivaPage() {
         variant={cardVisible ? 'warning' : 'default'}
         onConfirm={confirmCard}
         onCancel={() => setCardOpen(false)}
-      />
-      <AdminConfirmModal
-        open={!!pilotToRemove}
-        title={t('moto_deportiva.remove_pilot_title', { defaultValue: 'Quitar piloto' })}
-        message={t('moto_deportiva.remove_pilot_message', {
-          defaultValue: '{{name}} dejará de ser piloto de Moto Deportiva.',
-          name: pilotToRemove?.full_name || '',
-        })}
-        confirmLabel={t('moto_deportiva.remove', { defaultValue: 'Quitar' })}
-        cancelLabel={t('moto_deportiva.cancel', { defaultValue: 'Cancelar' })}
-        variant="danger"
-        onConfirm={confirmRemovePilot}
-        onCancel={closePilot}
       />
       <AdminConfirmModal
         open={!!subToRemove}

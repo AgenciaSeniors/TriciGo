@@ -634,6 +634,8 @@ export interface RideWithDriver extends Ride {
   vehicle_year: number | null;
   /** Vehicle type slug (triciclo, moto, auto, confort) */
   vehicle_type: string | null;
+  /** 00855: the vehicle is an approved sport moto (the rider of a regular moto ride is told). */
+  vehicle_is_sport?: boolean;
 }
 
 /**

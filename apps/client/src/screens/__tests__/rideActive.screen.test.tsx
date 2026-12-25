@@ -638,3 +638,32 @@ describe('scrolling the panel', () => {
     expect(getComputedStyle(title).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
   }, 15_000);
 });
+
+// 00855: a sport moto can take a regular moto request; the rider of that ride is told.
+describe('a sport moto took a regular moto ride', { timeout: 30_000 }, () => {
+  async function startWith(sport: boolean, service = 'moto_standard') {
+    useRideStore.getState().setActiveRide(ride('accepted', { service_type: service }) as never);
+    useRideStore.getState().setRideWithDriver({ ...withDriver('accepted'), service_type: service, vehicle_is_sport: sport } as never);
+    useRideStore.getState().setFlowStep('active');
+    return renderScreen(RideActiveView);
+  }
+  const notice = () => document.querySelector('[data-testid="sport-moto-notice"]');
+
+  it('says the driver comes on a sport motorbike', async () => {
+    await startWith(true);
+    await waitFor(() => expect(notice()).not.toBeNull(), 3000);
+    expect(screenText()).toContain(tr('ride.sport_moto_notice', { ns: 'rider' }));
+  });
+
+  it('says nothing for a regular moto', async () => {
+    await startWith(false);
+    await waitFor(() => expect(screenText()).toContain('QA Moto'), 3000);
+    expect(notice()).toBeNull();
+  });
+
+  it('says nothing when the rider asked for Moto Deportiva', async () => {
+    await startWith(true, 'moto_deportiva');
+    await waitFor(() => expect(screenText()).toContain('QA Moto'), 3000);
+    expect(notice()).toBeNull();
+  });
+});

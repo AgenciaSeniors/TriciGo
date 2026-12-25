@@ -2,10 +2,17 @@ import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { parseMotoDeportivaStatus, type MotoDeportivaStatus } from '@tricigo/utils';
 
-export interface MotoDeportivaPilot { driver_profile_id: string; full_name: string | null; is_online: boolean; status: string }
+/** 00855: a sport moto (approved or pending) and its driver. */
+export interface MotoDeportivaPilot {
+  driver_profile_id: string; full_name: string | null; is_online: boolean; status: string;
+  vehicle_id: string; make: string | null; model: string | null; plate_number: string | null;
+  is_chosen: boolean; vehicle_review_status: string; sport_status: 'approved' | 'pending';
+}
 export interface MotoDeportivaOverview {
   /** visible: false when the panel hid the card (00680); absent before that migration. */
   active: boolean; visible?: boolean; status: string; waitlist_count: number; last_notice_at: string | null; pilots: MotoDeportivaPilot[];
+  /** 00855: sport marks waiting for review, and whether any approved sport moto exists (else the card hides). */
+  pending_count?: number; has_sport_motos?: boolean;
 }
 export interface MotoDeportivaMetrics {
   days: number; subscribers_now: number; subscribers_new: number; notices_sent: number; people_notified: number;
@@ -60,13 +67,5 @@ export const motoDeportivaService = {
   async metrics(days = 30): Promise<MotoDeportivaMetrics> {
     const { data, error } = await getSupabaseClient().rpc('admin_moto_deportiva_metrics', { p_days: days });
     return rpcResult<MotoDeportivaMetrics>(data, error);
-  },
-  async addPilot(phone: string): Promise<void> {
-    const { data, error } = await getSupabaseClient().rpc('admin_add_moto_deportiva_pilot', { p_phone: phone });
-    rpcResult(data, error);
-  },
-  async removePilot(driverProfileId: string): Promise<void> {
-    const { data, error } = await getSupabaseClient().rpc('admin_remove_moto_deportiva_pilot', { p_driver_profile_id: driverProfileId });
-    rpcResult(data, error);
   },
 };

@@ -5,6 +5,9 @@
 import type { VehicleType, PackageCategory } from './enums';
 
 /** 00745: each vehicle is reviewed on its own. */
+/** 00855. */
+export type VehicleSportStatus = 'pending' | 'approved' | 'rejected';
+
 export type VehicleReviewStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Vehicle {
@@ -41,6 +44,14 @@ export interface Vehicle {
    */
   review_reason?: string | null;
   reviewed_at?: string | null;
+  /**
+   * 00855: the Moto Deportiva mark of a moto. null = not sport; pending = the driver asked;
+   * approved = gets Moto Deportiva requests besides the moto ones; rejected = see sport_reason.
+   * Optional: absent until the migration runs.
+   */
+  sport_status?: VehicleSportStatus | null;
+  /** Why the sport mark was rejected (vehicle_review_notes.sport_review_reason), read with the notes. */
+  sport_reason?: string | null;
   /** Deleted by the driver, or replaced by a redone registration. The row stays for old rides. */
   removed_at?: string | null;
   /** false for a moto or triciclo without a plate; plate_number is then "Sin chapa". */

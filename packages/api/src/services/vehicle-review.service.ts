@@ -11,7 +11,7 @@
 // (plate_in_use_elsewhere). Admins and operators only; the server checks the caller and logs each decision.
 // ============================================================
 
-import type { DocumentType, DriverStatus, VehicleReviewStatus, VehicleType } from '@tricigo/types';
+import type { DocumentType, DriverStatus, VehicleReviewStatus, VehicleSportStatus, VehicleType } from '@tricigo/types';
 import { callOpsRpc, trimmedText } from './_ops-rpc';
 
 /** An ops function the database does not have yet (00745 not applied). */
@@ -91,6 +91,10 @@ export interface VehicleReviewCard {
   review_token: string;
   /** Approved, with a real plate that is not confirmed yet: approving it again confirms the plate. */
   plate_to_confirm: boolean;
+  /** 00855: the Moto Deportiva mark of a moto (absent before the migration). */
+  sport_status?: VehicleSportStatus | null;
+  /** Why the sport mark was rejected. */
+  sport_reason?: string | null;
   driver: VehicleReviewDriver;
   /** Newest first. */
   documents: VehicleReviewDocument[];
@@ -149,5 +153,23 @@ export const vehicleReviewService = {
       reviewStatus: result.review_status as VehicleReviewStatus,
       chosen: result.chosen === true,
     };
+  },
+
+  /**
+   * 00855: approve or reject a moto's Moto Deportiva mark, as the card showed it. Only for an
+   * approved vehicle whose mark is pending. A rejection needs a reason the driver reads.
+   */
+  async reviewSport(
+    card: Pick<VehicleReviewCard, 'id' | 'review_token'>,
+    decision: VehicleReviewDecision,
+    reason?: string | null,
+  ): Promise<VehicleSportStatus> {
+    const result = await call('ops_review_vehicle_sport', {
+      p_vehicle_id: card.id,
+      p_decision: decision,
+      p_expected_token: card.review_token,
+      p_reason: trimmedText(reason),
+    });
+    return result.sport_status as VehicleSportStatus;
   },
 };

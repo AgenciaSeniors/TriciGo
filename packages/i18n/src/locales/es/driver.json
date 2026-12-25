@@ -1601,7 +1601,17 @@
     "plate_no_plate_hint": "Si no tiene chapa, marca «Mi vehículo no tiene chapa».",
     "change_offline_hint": "Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.",
     "change_trip_hint": "Termina el viaje en curso antes de cambiar el tipo o la chapa del vehículo.",
-    "not_found": "No encontramos ese vehículo en tu cuenta."
+    "not_found": "No encontramos ese vehículo en tu cuenta.",
+    "sport_checkbox": "Es una moto deportiva",
+    "sport_hint": "La revisamos con la foto. Aprobada, recibes además los pedidos de Moto Deportiva.",
+    "sport_status_approved": "Aprobada: recibe pedidos de Moto Deportiva además de los de moto.",
+    "sport_status_pending": "En revisión. Mientras tanto recibe pedidos de moto.",
+    "sport_status_rejected": "No aprobada: {{reason}}. Guarda de nuevo para pedir otra revisión.",
+    "sport_status_rejected_no_reason": "No aprobada. Guarda de nuevo para pedir otra revisión.",
+    "sport_badge_approved": "Moto deportiva: aprobada",
+    "sport_badge_pending": "Moto deportiva: en revisión",
+    "sport_badge_rejected": "Moto deportiva: no aprobada ({{reason}})",
+    "sport_badge_rejected_no_reason": "Moto deportiva: no aprobada"
   },
   "driver": {
     "cannot_offline_active_ride": "No puedes desconectarte durante un viaje activo",

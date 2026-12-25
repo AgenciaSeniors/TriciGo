@@ -1934,6 +1934,7 @@ export const rideService = {
       vehicle_photo_url: null,
       vehicle_year: null,
       vehicle_type: null,
+      vehicle_is_sport: false,
     };
 
     // If driver assigned, fetch details
@@ -2022,12 +2023,13 @@ export const rideService = {
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
         const rideVehicleId = rideData.vehicle_id ?? null;
         if (!hasVehicleColumn || rideVehicleId) {
+          // '*': sport_status (00855) is read when the column exists, without failing before it.
           const vehicleQuery = supabase
             .from('vehicles')
-            .select('make, model, color, plate_number, photo_url, year');
+            .select('*');
           const vehicleRead = await settleRead<{
             make: string; model: string; color: string; plate_number: string;
-            photo_url: string | null; year: number | null;
+            photo_url: string | null; year: number | null; sport_status?: string | null;
           }>(() => (rideVehicleId
             ? vehicleQuery.eq('id', rideVehicleId)
             : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
@@ -2044,6 +2046,7 @@ export const rideService = {
             result.vehicle_plate = vehicle.plate_number;
             result.vehicle_photo_url = vehicle.photo_url ?? null;
             result.vehicle_year = vehicle.year ?? null;
+            result.vehicle_is_sport = vehicle.sport_status === 'approved';
           }
         }
       } else {

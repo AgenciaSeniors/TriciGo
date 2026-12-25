@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatTRC, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay, showsSportMotoNotice } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -1588,6 +1588,19 @@ export function RideActiveView() {
             plateLabel={t('ride.plate_label')}
           />
           </Pressable>
+          {showsSportMotoNotice(rideWithDriver) ? (
+            <View
+              testID="sport-moto-notice"
+              accessibilityRole="text"
+              style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingHorizontal: 12, paddingVertical: 8,
+                       borderRadius: 10, backgroundColor: isDark ? 'rgba(255,77,0,0.16)' : '#FFF3ED' }}
+            >
+              <Ionicons name="flash" size={16} color={isDark ? '#FF9466' : '#B23600'} />
+              <Text style={{ marginLeft: 6, flexShrink: 1, fontSize: 13, fontWeight: '600', color: isDark ? '#FFD2BF' : '#7A2500' }}>
+                {t('ride.sport_moto_notice', { defaultValue: 'Tu conductor viene en una moto deportiva.' })}
+              </Text>
+            </View>
+          ) : null}
           {/* I4.1: See more / See less toggle — min 44px touch target */}
           <Pressable
             onPress={() => {

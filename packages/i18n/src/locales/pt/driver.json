@@ -1601,7 +1601,17 @@
     "plate_no_plate_hint": "Se não tiver placa, marque “Meu veículo não tem placa”.",
     "change_offline_hint": "Fique offline antes de mudar o tipo ou a placa do veículo com que você trabalha.",
     "change_trip_hint": "Termine a viagem em andamento antes de mudar o tipo ou a placa do veículo.",
-    "not_found": "Não encontramos esse veículo na sua conta."
+    "not_found": "Não encontramos esse veículo na sua conta.",
+    "sport_checkbox": "É uma moto esportiva",
+    "sport_hint": "Nós a revisamos com a foto. Aprovada, você também recebe os pedidos de Moto Esportiva.",
+    "sport_status_approved": "Aprovada: recebe pedidos de Moto Esportiva além dos de moto.",
+    "sport_status_pending": "Em revisão. Enquanto isso, recebe pedidos de moto.",
+    "sport_status_rejected": "Não aprovada: {{reason}}. Salve de novo para pedir outra revisão.",
+    "sport_status_rejected_no_reason": "Não aprovada. Salve de novo para pedir outra revisão.",
+    "sport_badge_approved": "Moto esportiva: aprovada",
+    "sport_badge_pending": "Moto esportiva: em revisão",
+    "sport_badge_rejected": "Moto esportiva: não aprovada ({{reason}})",
+    "sport_badge_rejected_no_reason": "Moto esportiva: não aprovada"
   },
   "driver": {
     "cannot_offline_active_ride": "Você não pode ficar offline durante uma viagem ativa",

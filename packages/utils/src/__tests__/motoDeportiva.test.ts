@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   motoDeportivaCard, shouldOfferMotoFallback, MOTO_FALLBACK_AFTER_S,
-  parseMotoDeportivaStatus,
+  parseMotoDeportivaStatus, showsSportMotoNotice,
 } from '../motoDeportiva';
 
 describe('motoDeportivaCard', () => {
@@ -42,5 +42,17 @@ describe('shouldOfferMotoFallback', () => {
     expect(shouldOfferMotoFallback({ serviceType: 'moto_deportiva', status: 'searching', elapsedSeconds: 120 })).toBe(true);
     expect(shouldOfferMotoFallback({ serviceType: 'moto_standard', status: 'searching', elapsedSeconds: 500 })).toBe(false);
     expect(shouldOfferMotoFallback({ serviceType: 'moto_deportiva', status: 'accepted', elapsedSeconds: 500 })).toBe(false);
+  });
+});
+
+describe('showsSportMotoNotice', () => {
+  it('tells the rider of a regular moto ride taken by a sport moto', () => {
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_standard', ride_mode: 'passenger' })).toBe(true);
+  });
+  it('says nothing for a Moto Deportiva request, a delivery or a regular moto', () => {
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_deportiva', ride_mode: 'passenger' })).toBe(false);
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_standard', ride_mode: 'cargo' })).toBe(false);
+    expect(showsSportMotoNotice({ vehicle_is_sport: false, service_type: 'moto_standard', ride_mode: 'passenger' })).toBe(false);
+    expect(showsSportMotoNotice(null)).toBe(false);
   });
 });

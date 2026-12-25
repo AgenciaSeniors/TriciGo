@@ -182,6 +182,39 @@ describe('Agregar vehículo', () => {
     expect(getField(driver('onboarding.plate_number'))).toBeTruthy();
   });
 
+  // 00855: a moto can be marked as sport; the mark goes to review with the moto.
+  it('sends a moto marked as sport to review as sport, and an auto never', async () => {
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc' } as never);
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', null);
+    await press(byRole('checkbox', driver('vehicles.no_plate_checkbox')));
+    expect(screenText()).toContain(driver('vehicles.sport_hint'));
+    await press(byRole('checkbox', driver('vehicles.sport_checkbox')));
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration_no_plate'), 'file:///invoice.jpg');
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register.mock.calls[0]![0]).toMatchObject({ type: 'moto', sport_status: 'pending' });
+  });
+
+  it('an auto has no sport box, and leaving the moto takes the mark off', async () => {
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc' } as never);
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', null);
+    await press(byRole('checkbox', driver('vehicles.sport_checkbox')));
+    await press(byRole('radio', 'Auto'));
+    expect(screenText()).not.toContain(driver('vehicles.sport_checkbox'));
+    await press(byRole('radio', 'Moto'));
+    await press(byRole('checkbox', driver('vehicles.no_plate_checkbox')));
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration_no_plate'), 'file:///invoice.jpg');
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register.mock.calls[0]![0]).toMatchObject({ type: 'moto', sport_status: null });
+  });
+
   it('asks for the vehicle photo and the registration, not the operating license', async () => {
     await renderScreen(AddVehicleScreen);
     await fillVehicle('Moto', 'M481516');

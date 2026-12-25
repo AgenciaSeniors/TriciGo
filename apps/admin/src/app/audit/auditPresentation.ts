@@ -112,6 +112,8 @@ const fields: Partial<Record<Action, Record<string, Formatter>>> = {
   vehicle_no_plate: { has_plate: flag },
   approve_vehicle: vehicle,
   reject_vehicle: vehicle,
+  approve_vehicle_sport: vehicle,
+  reject_vehicle_sport: vehicle,
   confirm_vehicle_plate: vehicle,
   auto_fail_tropipay: { auto: flag },
   cancel_ride: { status: ride },

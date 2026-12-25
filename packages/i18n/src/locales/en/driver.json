@@ -1601,7 +1601,17 @@
     "plate_no_plate_hint": "If it has no plate, tick “My vehicle has no license plate”.",
     "change_offline_hint": "Go offline before changing the type or the plate of the vehicle you work with.",
     "change_trip_hint": "Finish the current trip before changing the type or the plate of the vehicle.",
-    "not_found": "We could not find that vehicle in your account."
+    "not_found": "We could not find that vehicle in your account.",
+    "sport_checkbox": "It is a sport motorbike",
+    "sport_hint": "We check it with the photo. Once approved, you also get Sport Motorbike requests.",
+    "sport_status_approved": "Approved: it gets Sport Motorbike requests besides the motorbike ones.",
+    "sport_status_pending": "Under review. Meanwhile it gets motorbike requests.",
+    "sport_status_rejected": "Not approved: {{reason}}. Save again to ask for another review.",
+    "sport_status_rejected_no_reason": "Not approved. Save again to ask for another review.",
+    "sport_badge_approved": "Sport motorbike: approved",
+    "sport_badge_pending": "Sport motorbike: under review",
+    "sport_badge_rejected": "Sport motorbike: not approved ({{reason}})",
+    "sport_badge_rejected_no_reason": "Sport motorbike: not approved"
   },
   "driver": {
     "cannot_offline_active_ride": "You can't go offline during an active ride",

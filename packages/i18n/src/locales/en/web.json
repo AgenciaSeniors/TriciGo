@@ -684,6 +684,7 @@
     "cta_delivery": "View delivery in progress"
   },
   "track": {
+    "sport_moto_notice": "Your driver is coming on a sport motorbike.",
     "trip_ended": "This trip has ended",
     "trip_ended_completed": "The trip reached its destination.",
     "trip_ended_canceled": "The trip was canceled.",

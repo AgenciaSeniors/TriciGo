@@ -25,6 +25,7 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'pricing.filter_all', value: 'all' },
   { labelKey: 'pricing.filter_triciclo', value: 'triciclo_basico' },
   { labelKey: 'pricing.filter_moto', value: 'moto_standard' },
+  { labelKey: 'pricing.filter_moto_deportiva', value: 'moto_deportiva' },
   { labelKey: 'pricing.filter_auto', value: 'auto_standard' },
   { labelKey: 'pricing.filter_confort', value: 'auto_confort' },
   { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
@@ -34,6 +35,8 @@ const SERVICE_TAB_KEYS = [
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
+  // 00855: priced from its own rules, like any service.
+  'moto_deportiva',
   'auto_standard',
   'auto_confort',
 ];
@@ -74,10 +77,11 @@ function TimeBandBadge({ start, end, t }: { start: string | null | undefined; en
 
 // Pricing matrix component
 function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) => string }) {
-  const serviceTypes = ['triciclo_basico', 'moto_standard', 'auto_standard'];
+  const serviceTypes = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard'];
   const serviceLabels: Record<string, string> = {
     triciclo_basico: 'Triciclo',
     moto_standard: 'Moto',
+    moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
   };
   const bands = [

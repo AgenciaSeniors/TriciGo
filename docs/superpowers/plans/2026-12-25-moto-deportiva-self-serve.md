@@ -25,7 +25,14 @@ request is searching. Many drivers have asked to join, so it stops being occasio
    want. A Moto Deportiva request needs no notice.
 6. **The notice stays:** "Avísame", the waitlist and the cooldown push when a sport moto goes online.
 
-## Server (one migration, number computed at write time; today ≥ 00855)
+## Also asked on 2026-12-25
+
+- The driver is told by push when his sport mark is approved or rejected, with the reason.
+- The card hides while no approved sport moto exists, instead of showing grey.
+- Pending sport marks count in the panel's home and bell (the vehicle review queue).
+- Everything the panel does for a service (Pricing tab and rules) works for Moto Deportiva.
+
+## Server (00855)
 
 - `vehicles.sport_status text` — `NULL` (not sport), `pending`, `approved`, `rejected` — plus
   `sport_review_notes` in `vehicle_review_notes`. CHECK: not NULL only for `vehicle_type = 'moto'`.

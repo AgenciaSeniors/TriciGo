@@ -10,6 +10,8 @@ import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, vehicleNeedsPlate } from '@t
 import type { VehicleType } from '@tricigo/types';
 import { VEHICLE_CONFIGS, type VehicleConfig } from './vehicleConfigs';
 import { PlateField, plateErrorText } from './PlateField';
+import { SportMotoField } from './SportMotoField';
+import type { VehicleSportStatus } from '@tricigo/types';
 import { canHaveNoPlate, isPlateAcceptable, keepsSavedPlate, type SavedPlate } from '@/lib/vehiclePlate';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -24,6 +26,8 @@ export interface VehicleFieldsValue {
   plate: string;
   hasPlate: boolean;
   capacity: string;
+  /** 00855: "Es una moto deportiva" (only a moto). */
+  sport: boolean;
 }
 
 export const EMPTY_VEHICLE_FIELDS: VehicleFieldsValue = {
@@ -35,6 +39,7 @@ export const EMPTY_VEHICLE_FIELDS: VehicleFieldsValue = {
   plate: '',
   hasPlate: true,
   capacity: '',
+  sport: false,
 };
 
 /**
@@ -107,6 +112,8 @@ export function vehicleNumbers(value: VehicleFieldsValue): { year: number; capac
 /** The change of fields that choosing a type brings: a moto carries one, an auto needs a plate. */
 export function fieldsForType(value: VehicleFieldsValue, config: VehicleConfig): Partial<VehicleFieldsValue> {
   const patch: Partial<VehicleFieldsValue> = { type: config.vehicleType };
+  // 00855: only a moto can be sport.
+  if (config.vehicleType !== 'moto') patch.sport = false;
   if (config.vehicleType === 'bicicleta') {
     // TG-4: a bicycle is always "Sin chapa" and carries no passengers.
     return { ...patch, hasPlate: false, plate: '', capacity: '0' };
@@ -148,6 +155,7 @@ export function VehicleFields({
   errors,
   choices = VEHICLE_CONFIGS,
   typeLocked = false,
+  savedSport,
 }: {
   value: VehicleFieldsValue;
   onChange: (patch: Partial<VehicleFieldsValue>) => void;
@@ -159,6 +167,8 @@ export function VehicleFields({
    * chosen when the save started (TG-4, Codex review of #1551: a switch mid-upload sent hidden ones).
    */
   typeLocked?: boolean;
+  /** 00855: the sport mark the server has for the vehicle being edited, and why it was rejected. */
+  savedSport?: { status: VehicleSportStatus | null; reason: string | null };
 }) {
   const { t } = useTranslation('driver');
   const isBicycle = isBicycleFields(value);
@@ -304,6 +314,15 @@ export function VehicleFields({
           variant="light"
         />
         <FieldError message={errors.capacity} />
+        {value.type === 'moto' ? (
+          <SportMotoField
+            checked={value.sport}
+            onChange={(sport) => onChange({ sport })}
+            savedStatus={savedSport?.status}
+            savedReason={savedSport?.reason}
+            variant="light"
+          />
+        ) : null}
         </>
         )}
       </Card>

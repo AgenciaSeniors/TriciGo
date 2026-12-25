@@ -14,6 +14,7 @@ import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
 import { realEmail, formatPhoneForDisplay, vehicleNeedsPlate } from '@tricigo/utils';
 import { platePayload } from '@/lib/vehiclePlate';
+import { sportPayload } from '@/components/vehicle/SportMotoField';
 import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -174,6 +175,7 @@ export default function ReviewScreen() {
         max_cargo_width_cm: vehicle.accepts_cargo && vehicle.max_cargo_width_cm ? parseInt(vehicle.max_cargo_width_cm, 10) : null,
         max_cargo_height_cm: vehicle.accepts_cargo && vehicle.max_cargo_height_cm ? parseInt(vehicle.max_cargo_height_cm, 10) : null,
         accepted_cargo_categories: vehicle.accepts_cargo ? vehicle.accepted_cargo_categories : [],
+        ...sportPayload(vehicle.type, vehicle.sport === true),
         is_active: true,
         photo_url: null,
       });

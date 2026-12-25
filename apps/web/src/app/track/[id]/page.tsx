@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer } from '@tricigo/utils';
-import { serviceMarkerType } from '@tricigo/utils';
+import { serviceMarkerType, showsSportMotoNotice } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -1413,6 +1413,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
                     {ride.vehicle_plate && (
                       <div className="track-driver-plate">{ride.vehicle_plate}</div>
                     )}
+                    {showsSportMotoNotice(ride) && (
+                      <div className="track-driver-sport" data-testid="sport-moto-notice">
+                        {t('track.sport_moto_notice', { defaultValue: 'Tu conductor viene en una moto deportiva.' })}
+                      </div>
+                    )}
                   </div>
                   <span aria-hidden="true" style={{ marginLeft: 'auto', color: 'var(--text-tertiary)' }}>›</span>
                 </Link>
@@ -1431,6 +1436,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
                     {ride.driver_rating && <RatingStars rating={ride.driver_rating} />}
                     {ride.vehicle_plate && (
                       <div className="track-driver-plate">{ride.vehicle_plate}</div>
+                    )}
+                    {showsSportMotoNotice(ride) && (
+                      <div className="track-driver-sport" data-testid="sport-moto-notice">
+                        {t('track.sport_moto_notice', { defaultValue: 'Tu conductor viene en una moto deportiva.' })}
+                      </div>
                     )}
                   </div>
                 </div>

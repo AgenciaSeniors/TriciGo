@@ -310,6 +310,63 @@ describe('panel: vehicle review queue', () => {
     });
   });
 
+  // 00855: the Moto Deportiva mark of an approved moto is decided on its own.
+  describe('a moto marked as sport', () => {
+    const sportCard = () => pendingCard({
+      id: 'veh-9', type: 'moto', make: 'Yamaha', model: 'R6', plate_number: 'M900900', is_active: true,
+      review_status: 'approved', plate_confirmed: true, review_token: 'token-9', sport_status: 'pending',
+    });
+    let sportReviews: FakeRequest[];
+    beforeEach(() => {
+      sportReviews = [];
+      backend.onPath('/rest/v1/rpc/ops_review_vehicle_sport', (req) => {
+        sportReviews.push(req);
+        const decision = (req.body as { p_decision: string }).p_decision;
+        return json({ success: true, sport_status: decision === 'approve' ? 'approved' : 'rejected' });
+      });
+    });
+
+    it('approves it bound to the card, and tells who reviews what it gets', async () => {
+      queue = [sportCard()];
+      await renderScreen(Page);
+      await settle(() => cardOf('Moto M900900'));
+      const card = cardOf('Moto M900900');
+      expect(card.textContent).toContain(a('vehicle_review.sport_pending'));
+      expect(card.textContent).toContain(a('vehicle_review.sport_review_hint'));
+      expect(screenText()).toContain(a('vehicle_review.summary_sport', { n: 1 }));
+
+      queue = [];
+      await press(buttonIn(card, a('vehicle_review.sport_approve'))!);
+      await settle(() => expect(screenText()).toContain(a('vehicle_review.toast_sport_approved')));
+      expect(sportReviews[0]!.body).toEqual({
+        p_vehicle_id: 'veh-9', p_decision: 'approve', p_expected_token: 'token-9', p_reason: null,
+      });
+      expect(reviews).toHaveLength(0);
+    });
+
+    it('rejects it only with a reason, which goes to the driver', async () => {
+      queue = [sportCard()];
+      await renderScreen(Page);
+      await settle(() => cardOf('Moto M900900'));
+      const card = cardOf('Moto M900900');
+      await press(buttonIn(card, a('vehicle_review.sport_reject'))!);
+      const confirm = () => buttonIn(cardOf('Moto M900900'), a('vehicle_review.reject_confirm'))!;
+      expect(confirm().hasAttribute('disabled')).toBe(true);
+      await typeInto(getField(a('vehicle_review.sport_reject_title')), 'Es una moto de 125');
+      queue = [];
+      await press(confirm());
+      await settle(() => expect(screenText()).toContain(a('vehicle_review.toast_sport_rejected')));
+      expect(sportReviews[0]!.body).toMatchObject({ p_decision: 'reject', p_reason: 'Es una moto de 125' });
+    });
+
+    it('shows no sport decision while the moto itself is in review', async () => {
+      queue = [sportCard()].map((c) => ({ ...c, review_status: 'pending' as const }));
+      await renderScreen(Page);
+      await settle(() => cardOf('Moto M900900'));
+      expect(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_approve'))).toBeUndefined();
+    });
+  });
+
   it('shows the refusal when another account is online with the plate', async () => {
     queue = [plateToConfirmCard()];
     reviewAnswer = () => json({ error: 'plate_in_use_elsewhere' });

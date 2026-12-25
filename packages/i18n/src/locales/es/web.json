@@ -684,6 +684,7 @@
     "cta_delivery": "Ver envío en curso"
   },
   "track": {
+    "sport_moto_notice": "Tu conductor viene en una moto deportiva.",
     "trip_ended": "Este viaje terminó",
     "trip_ended_completed": "El viaje llegó a su destino.",
     "trip_ended_canceled": "El viaje se canceló.",

@@ -257,6 +257,7 @@
   },
 
   "ride": {
+    "sport_moto_notice": "Tu conductor viene en una moto deportiva.",
     "driver_profile_chat": "Chat",
     "after_ride_support": "Contactar a soporte",
     "split_phone_missing": "Escribe el teléfono de la persona que quieres invitar.",

@@ -25,6 +25,7 @@ import { driverService } from '@tricigo/api';
 import { BICYCLE_MAX_WEIGHT_KG, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
 import { liveFieldErrors, vehicleExample } from '@/components/vehicle/VehicleFields';
+import { SportMotoField } from '@/components/vehicle/SportMotoField';
 import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -164,6 +165,7 @@ export default function VehicleInfoScreen() {
   const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
   const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
   const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
+  const [sport, setSport] = useState(vehicle.sport === true);
   const isBicycle = vehicleType === 'bicicleta';
   const [cargoSwitch, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   // A bicycle always takes deliveries: there is no switch for it.
@@ -275,6 +277,7 @@ export default function VehicleInfoScreen() {
       max_cargo_width_cm: acceptsCargo ? maxCargoWidth : '',
       max_cargo_height_cm: acceptsCargo ? maxCargoHeight : '',
       accepted_cargo_categories: acceptsCargo ? acceptedCategories : [],
+      sport: vehicleType === 'moto' && sport,
     });
     const profileId = useOnboardingStore.getState().driverProfileId;
     if (profileId && vehicleType) void driverService.saveSignupVehicleType(profileId, vehicleType).catch(() => {});
@@ -488,6 +491,9 @@ export default function VehicleInfoScreen() {
                         <Ionicons name="people" size={24} color={midnightEmber.map.text.tertiary} />
                       </View>
                     </View>
+                    {vehicleType === 'moto' ? (
+                      <SportMotoField checked={sport} onChange={setSport} variant="dark" />
+                    ) : null}
                     </>
                     )}
                   </Card>
