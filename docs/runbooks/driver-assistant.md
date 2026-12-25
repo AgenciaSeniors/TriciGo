@@ -128,15 +128,21 @@ provider is one for both, and it is paid from the drivers' cap, or from the pass
 has no room.
 
 To turn it on: 00834 (the weather of a scheduled ride, which its prices use) and its function
-`sync-weather-forecast`, 00831, the function `driver-assistant`, the app, the paragraph of privacy for passengers,
+`sync-weather-forecast`, the panel, 00831, the function `driver-assistant`, the app, the paragraph of privacy for passengers
+(`docs/privacy/rider-assistant.md`),
 the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
 before does not have the door, so it changes nothing for it.
+
+The panel goes before 00831: one from before it shows the questions of both apps and saves any of them as the
+drivers'. Reload the tabs that were open. 00801 is not run again after 00831: it would undo a part of it, and
+every question would fail until 00831 is run again.
 
 ## Data
 
 The text of a conversation is kept for 90 days (`prune-assistant-conversations`, every night) and is
 deleted with the account. The provider receives the question, the last turns, the published texts and
-the facts of the account that the answer needs: no name, phone, address, plate or document photo. A
+the facts of the account that the answer needs: no name, phone, plate or document photo, and no address
+except the ones somebody writes, such as the two of a quote. A
 rejection reason goes as the team wrote it, so personal data does not belong in a reason.
 
 ## Changing the pictures

@@ -253,6 +253,14 @@ describe('when it does not answer', () => {
     expect((await ask()).body).toEqual({ status: 'off' });
     expect(model).not.toHaveBeenCalled();
   });
+  it('goes on when who asked is gone: otherwise it would keep the money that was reserved for it', async () => {
+    const waitUntil = vi.fn();
+    vi.stubGlobal('EdgeRuntime', { waitUntil });
+    await ask();
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await waitUntil.mock.calls[0]![0];
+    expect(db.calls.map(({ name }) => name)).toContain('assistant_finish_turn');
+  });
   it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
     vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));
     vi.resetModules();

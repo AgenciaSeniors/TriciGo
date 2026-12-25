@@ -11,8 +11,8 @@
 --   The passenger (auth.uid(), never a user as a parameter): get_my_rider_assistant, assistant_my_rides,
 --   assistant_my_wallet, send_rider_assistant_ticket. None returns an address, a place, or who the driver was.
 --
--- A reason that somebody of the team typed when they canceled a trip never leaves the database here:
--- only the codes do, and each app has its own sentence for them.
+-- A reason that somebody of the team typed when they canceled a trip does not leave the database here: only
+-- what has the shape of a code (words_like_this) does, and the function drops the ones it does not know.
 
 SET LOCAL lock_timeout = '2s';
 

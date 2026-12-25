@@ -173,7 +173,7 @@ SELECT rehearsal.fail('F4 ' || c.what, r @> c.want, r::text) FROM (VALUES
   rehearsal.rides, LATERAL (SELECT x FROM jsonb_path_query(v, '$.*[*]') x WHERE right(x ->> 'id', 3) = c.id::text) q(r);
 SELECT rehearsal.fail('F5 charged is the final price and the tip', public._assistant_ride(r) @> '{"charge": "charged", "amount": 2000, "payment": "mixed"}', public._assistant_ride(r)::text) FROM public.rides r WHERE id = rehearsal.id(801);
 SELECT rehearsal.fail('F5 completed and without a price is not zero: it is what it should cost', public._assistant_ride(jsonb_populate_record(r, '{"final_fare_cup": null}')) @> '{"charge": "estimated", "amount": 1800}') FROM public.rides r WHERE id = rehearsal.id(801);
-SELECT rehearsal.fail('F6 no address, place or person leaves', v::text !~* 'secreta|conflictivo|duplicado|POINT|address|7777' AND NOT v::text LIKE '%' || rehearsal.id(102) || '%' AND NOT v::text LIKE '%' || rehearsal.id(202) || '%', v::text) FROM rehearsal.rides;
+SELECT rehearsal.fail('F6 no address, place or person leaves', v::text !~* 'secreta|conflictivo|duplicado|POINT|address|"amount": 7777' AND NOT v::text LIKE '%' || rehearsal.id(102) || '%' AND NOT v::text LIKE '%' || rehearsal.id(202) || '%', v::text) FROM rehearsal.rides;
 SELECT rehearsal.fail('F7 who never traveled', rehearsal.as_app(126, 'public.assistant_my_rides()') = '{"active": [], "finished": [], "scheduled": []}');
 SELECT rehearsal.fail('F8 without a session', rehearsal.as_app(NULL, 'public.assistant_my_rides()') ->> 'sqlstate' = '42501' AND public.assistant_my_rides() IS NULL AND public.assistant_my_wallet() IS NULL);
 

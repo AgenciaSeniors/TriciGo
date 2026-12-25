@@ -7,18 +7,21 @@ import type { Action } from '../types.ts';
 type Quote = Extract<Action, { type: 'quote' }>;
 
 const plain = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** "Mi trabajo", "del trabajo" and "desde mi trabajo" are the same place. */
-const BEFORE = /^(?:(?:a|al|de|del|desde|hasta|para|from|da|do|dos|das|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+/;
+/** "Mi trabajo", "del trabajo" and "desde mi trabajo" are the same place. A and O are streets too: "A y 23", "O entre 17 y 19". */
+const BEFORE = /^(?:(?:a|al|de|del|desde|hasta|para|from|da|do|dos|das|el|la|los|las|the|to|o|os|as|ao|aos|mi|mis|my|meu|minha) )+(?!(?:y|e|entre|esq|esquina|and|between) )/;
 /** The saved places of the passenger, unless it is somebody else's: "casa de mi mamá", "oficina de correos". */
 const OWN = /^(?:casa|home|house|trabajo|trabalho|work|oficina|office|job)$/;
 const MAX_PLACE = 80;
 
-/** The place as the model wrote it, if those words are in one of the passenger's messages. */
+/** The place as the model wrote it, with its signs ("Neptuno # 160"), if those words are in one of the passenger's messages. */
 function place(value: string, said: readonly string[]): string | null {
   const words = plain(value).replace(BEFORE, '');
   if (!words || words.length > MAX_PLACE) return null;
   const found = new RegExp(`(?:^| )${words}(?= |$)${OWN.test(words) ? '(?! (?:de|del|da|do|das|dos|of) )' : ''}`);
-  return said.some((message) => found.test(message)) ? value.trim().split(/\s+/).slice(-words.split(' ').length).join(' ') : null;
+  if (!said.some((message) => found.test(message))) return null;
+  const kept = value.trim().split(/\s+/);
+  while (kept.length > 1 && plain(kept.join(' ')) !== words) kept.shift();
+  return kept.join(' ');
 }
 
 /** A day or an hour. A bare number and a date can be streets in Cuba: 23 y 12, 10 de Octubre, Quinta Avenida. */

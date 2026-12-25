@@ -247,6 +247,10 @@ describe('a quote', () => {
     [{ desde: 'casa', hasta: 'Regla' }, 'de la casa de mi mamá a Regla', { from: null, to: 'Regla', unclear: ['from'] }],
     [{ desde: 'casa de mi mamá', hasta: 'Regla' }, 'de la casa de mi mamá a Regla', { from: 'casa de mi mamá', to: 'Regla', unclear: [] }],
     [{ desde: 'la oficina' }, 'desde la oficina de correos', { from: null, unclear: ['from'] }],
+    // Cuban addresses are kept whole, with their signs, and a street can be called A or O.
+    [{ desde: 'Neptuno # 160', hasta: 'Línea / G' }, 'de Neptuno # 160 a Línea / G', { from: 'Neptuno # 160', to: 'Línea / G', unclear: [] }],
+    [{ desde: 'la Calle 23 - Vedado', hasta: 'A y 23' }, 'desde la calle 23 - Vedado hasta A y 23', { from: 'Calle 23 - Vedado', to: 'A y 23', unclear: [] }],
+    [{ desde: 'O entre 17 y 19', hasta: 'a 23 y 12' }, 'de O entre 17 y 19 a 23 y 12', { from: 'O entre 17 y 19', to: '23 y 12', unclear: [] }],
     [{ desde: 'casa' }, 'de casa de mi tía a mi casa', { from: 'casa', unclear: [] }],
   ])('%j', async (args, question, expected) => { expect((await quote(args, question)).action).toMatchObject({ type: 'quote', when: null, ...expected }); });
   it('what was said before in this conversation counts, and what was said another day does not', async () => {
