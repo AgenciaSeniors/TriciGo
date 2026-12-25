@@ -13,6 +13,7 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
+import type { CompanyOpenRides } from '@tricigo/utils';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateAllowsRide,
@@ -92,6 +93,30 @@ export interface CorporateRequestReceipt {
   status: string;
   /** The company name the server has (null from a server that does not send it). */
   name: string | null;
+}
+
+/**
+ * The person's rides are not the ones the question showed: a driver took one,
+ * or left one, or they asked for another. Nobody was removed; `details` has
+ * the numbers of now (00855).
+ */
+export const CORPORATE_RIDES_CHANGED = 'CORPORATE_RIDES_CHANGED';
+
+/** The two numbers of corporate_open_rides. Anything else is an answer nobody can show. */
+function openRides(data: unknown): CompanyOpenRides {
+  const { to_cancel, to_pay } = (data ?? {}) as Partial<CompanyOpenRides>;
+  if (!Number.isInteger(to_cancel) || !Number.isInteger(to_pay)) {
+    throw new AppError('No pudimos leer sus viajes. Inténtalo de nuevo.', 'CORPORATE_OPEN_RIDES_UNREADABLE', 400);
+  }
+  return { to_cancel: to_cancel!, to_pay: to_pay! };
+}
+
+function notRemoved(): AppError {
+  return new AppError(
+    'No se pudo quitar a esta persona: ya no está en la empresa o ya no la administras.',
+    'CORPORATE_EMPLOYEE_NOT_REMOVED',
+    400,
+  );
 }
 
 /** Rows asked for at once: the server gives 1,000 at most and does not say when it cut the answer. */
@@ -505,8 +530,50 @@ export const corporateService = {
     return former as CorporateEmployee;
   },
 
-  async removeEmployee(accountId: string, userId: string): Promise<void> {
+  /**
+   * How many rides removing this person would cancel, and how many the company
+   * would still pay (00855); without a person, the whole company, for the panel
+   * before it suspends one. Null when the server does not have the rule yet:
+   * removing somebody then touches no ride.
+   */
+  async getOpenRides(accountId: string, userId?: string): Promise<CompanyOpenRides | null> {
+    const { data, error } = await getSupabaseClient().rpc('corporate_open_rides', {
+      p_account_id: accountId,
+      ...(userId ? { p_user_id: userId } : {}),
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw error;
+    }
+    return openRides(data);
+  },
+
+  /**
+   * Takes the person out. Their rides without a driver are canceled in the same
+   * step, and the person gets a notice; the ones with a driver go on, paid by
+   * the company (00855). `seen` is what getOpenRides answered and the question
+   * showed: with other numbers the server removes nobody and this throws
+   * CORPORATE_RIDES_CHANGED.
+   */
+  async removeEmployee(accountId: string, userId: string, seen: CompanyOpenRides | null): Promise<void> {
     const supabase = getSupabaseClient();
+    if (seen) {
+      const { data, error } = await supabase.rpc('remove_corporate_employee', {
+        p_account_id: accountId,
+        p_user_id: userId,
+        p_expected_cancel: seen.to_cancel,
+        p_expected_pay: seen.to_pay,
+      });
+      if (error) throw corporateServerRejection(error) ?? error;
+      const answer = data as { removed?: boolean; error?: string } | null;
+      if (answer?.removed) return;
+      if (answer?.error === 'rides_changed') {
+        throw new AppError('Sus viajes cambiaron. Vuelve a intentarlo.', CORPORATE_RIDES_CHANGED, 400, { ...openRides(data) });
+      }
+      throw notRemoved();
+    }
+
+    // Before 00855.
     const { data, error } = await supabase
       .from('corporate_employees')
       .update({ is_active: false })
@@ -517,13 +584,7 @@ export const corporateService = {
     // RLS turns the update of anyone who does not manage the company into no
     // row, without an error. So does a list that went stale: the person's row
     // moves away when they delete their account.
-    if (!data?.length) {
-      throw new AppError(
-        'No se pudo quitar a esta persona: ya no está en la empresa o ya no la administras.',
-        'CORPORATE_EMPLOYEE_NOT_REMOVED',
-        400,
-      );
-    }
+    if (!data?.length) throw notRemoved();
   },
 
   async getEmployees(

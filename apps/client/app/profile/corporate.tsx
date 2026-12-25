@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, TextInput } from 'react-native';
+import { ActivityIndicator, View, Alert, Pressable, TextInput } from 'react-native';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
@@ -8,13 +8,13 @@ import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
@@ -125,6 +125,9 @@ export default function CorporateProfileScreen() {
   }, [refetchAccounts]);
   useRefreshOnFocus(refetchCorporate);
 
+  // The person whose open rides are being read, before the question that removes them.
+  const [readingRidesOf, setReadingRidesOf] = useState<string | null>(null);
+
   // Role map: accountId -> role (loaded eagerly)
   const [roleMap, setRoleMap] = useState<Record<string, CorporateEmployeeRole | null>>({});
 
@@ -233,27 +236,48 @@ export default function CorporateProfileScreen() {
     }
   };
 
-  const handleRemoveEmployee = (empUserId: string, empName: string) => {
-    if (!expandedAccountId) return;
+  /** The question, with what happens to the person's rides (TG-492): `rides` is null while the server has no rule for them. */
+  const askToRemove = (accountId: string, empUserId: string, empName: string, rides: CompanyOpenRides | null, changed = false) => {
     Alert.alert(
       t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' }),
-      t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
+      [
+        t('corporate.remove_employee_confirm', { defaultValue: '¿Quitar a {{name}}?', name: empName }),
+        ...(changed ? [t('common:company_rides.changed')] : []),
+        ...(rides ? removedPersonRidesText(t, rides) : []),
+      ].join('\n\n'),
       [
         { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
-          text: t('common:delete', { defaultValue: 'Eliminar' }),
+          text: t('corporate.remove_employee_button'),
           style: 'destructive',
           onPress: async () => {
             try {
-              await corporateService.removeEmployee(expandedAccountId, empUserId);
-              await loadEmployees(expandedAccountId);
+              await corporateService.removeEmployee(accountId, empUserId, rides);
+              await loadEmployees(accountId);
             } catch (err) {
-              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
+              // A driver took one meanwhile: the person decides again, with the numbers of now.
+              if (err instanceof AppError && err.code === CORPORATE_RIDES_CHANGED) {
+                askToRemove(accountId, empUserId, empName, err.details as unknown as CompanyOpenRides, true);
+                return;
+              }
+              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err, t));
             }
           },
         },
       ],
     );
+  };
+
+  const handleRemoveEmployee = async (empUserId: string, empName: string) => {
+    if (!expandedAccountId) return;
+    setReadingRidesOf(empUserId);
+    try {
+      askToRemove(expandedAccountId, empUserId, empName, await corporateService.getOpenRides(expandedAccountId, empUserId));
+    } catch (err) {
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err, t));
+    } finally {
+      setReadingRidesOf(null);
+    }
   };
 
   const handleToggleBilling = useCallback(async (accountId: string) => {
@@ -825,12 +849,16 @@ export default function CorporateProfileScreen() {
                     </View>
                     {isAdmin && emp.user_id !== userId && emp.user_id !== acc.created_by && emp.is_active && (
                       <Pressable
-                        onPress={() => handleRemoveEmployee(emp.user_id, emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone))}
-                        hitSlop={8}
+                        onPress={() => { void handleRemoveEmployee(emp.user_id, emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone)); }}
+                        hitSlop={11}
+                        disabled={readingRidesOf !== null}
                         accessibilityRole="button"
+                        accessibilityState={{ busy: readingRidesOf === emp.user_id, disabled: readingRidesOf !== null }}
                         accessibilityLabel={t('corporate.remove_employee_title', { defaultValue: 'Quitar empleado' })}
                       >
-                        <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />
+                        {readingRidesOf === emp.user_id
+                          ? <ActivityIndicator size="small" color={colors.error.DEFAULT} />
+                          : <Ionicons name="close-circle-outline" size={22} color={colors.error.DEFAULT} />}
                       </Pressable>
                     )}
                   </View>

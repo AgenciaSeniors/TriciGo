@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { corporateService, fleetService, onboardingService, walletService } from '@tricigo/api';
-import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
+import { formatTriciCoin, getErrorMessage, type CompanyOpenRides } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
@@ -56,6 +56,19 @@ export default function BusinessDetailPage() {
 
   const closeReject = () => { setShowRejectModal(false); setRejectReason(''); };
   const closeSuspend = () => { setShowSuspendModal(false); setSuspendReason(''); };
+
+  // What suspending it does to its rides, read when the window opens (00855). Null: the server has no rule for them yet.
+  const [openRides, setOpenRides] = useState<CompanyOpenRides | 'loading' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!showSuspendModal || !id) return;
+    let left = false;
+    setOpenRides('loading');
+    corporateService.getOpenRides(id).then(
+      (rides) => { if (!left) setOpenRides(rides); },
+      () => { if (!left) setOpenRides('failed'); },
+    );
+    return () => { left = true; };
+  }, [showSuspendModal, id]);
 
   async function fetchData() {
     if (!id) return;
@@ -450,6 +463,17 @@ export default function BusinessDetailPage() {
           </>
         }
       >
+        <div role="status" className="mb-3 space-y-1 text-sm text-ink-muted">
+          {openRides === 'loading' ? <p>{t('businesses.suspend_rides_loading')}</p>
+            : openRides === 'failed' ? <p>{t('businesses.suspend_rides_failed')}</p>
+            : openRides && (
+              <>
+                {openRides.to_cancel > 0 && <p>{t('businesses.suspend_cancels', { count: openRides.to_cancel })}</p>}
+                {openRides.to_pay > 0 && <p>{t('businesses.suspend_pays', { count: openRides.to_pay })}</p>}
+                {openRides.to_cancel + openRides.to_pay === 0 && <p>{t('businesses.suspend_no_rides')}</p>}
+              </>
+            )}
+        </div>
         <textarea
           className="w-full rounded-lg border border-line-strong bg-surface p-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:text-sm"
           rows={3}
