@@ -1615,6 +1615,22 @@
   "auth": {
     "authenticating": "Entrando..."
   },
+  "email_optout": {
+    "loading": "Um momento…",
+    "title": "Quer deixar de receber nossos e-mails?",
+    "desc": "Se você confirmar, paramos de enviar promoções e novidades. Os recibos e os avisos da sua conta continuam chegando.",
+    "confirm": "Deixar de receber",
+    "saving": "Salvando…",
+    "done_title": "Pronto, não vamos mais enviar",
+    "done_desc": "Se mudar de ideia, ative «{{setting}}» nas Configurações do seu perfil.",
+    "bad_link_title": "Este link não funciona mais",
+    "bad_link_desc": "Ele pode estar incompleto ou ser de um e-mail antigo. Escreva para nós e tiramos você da lista, ou confira se «{{setting}}» está desligado nas Configurações do seu perfil:",
+    "failed_title": "Não conseguimos salvar sua escolha",
+    "failed_desc": "Tente de novo em alguns minutos. Se continuar, escreva para nós e tiramos você da lista:",
+    "network_title": "Não conseguimos conectar",
+    "network_desc": "Verifique sua conexão com a internet e tente de novo.",
+    "retry": "Tentar de novo"
+  },
   "email_confirmed": {
     "verifying": "Confirmando seu e-mail…",
     "success_title": "E-mail confirmado",
