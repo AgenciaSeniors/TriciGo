@@ -1,11 +1,13 @@
 // The tip of a finished ride when its answer gets lost or comes late (TG-18). The screen and the service are
 // the real ones, against a backend that charges as add_tip does since 00818: one tip per ride.
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { getPendingMutations, initOfflineQueue, registerAllOfflineMutations, setOfflineQueueAccount, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideCompleteView } from '@/components/RideCompleteView';
@@ -169,4 +171,76 @@ it.each([['went out', () => undefined], ['got lost', lost]])('a tip that %s afte
   await waitFor(() => expect(calls).toBe(1));
   await act(async () => { await new Promise((done) => { setTimeout(done, 50); }); });
   expect(Toast.show).not.toHaveBeenCalled();
+});
+
+// TG-334 keeps a rating written without a connection and sends it later. A tip is money: it goes out only
+// when the rider presses it, and what the phone keeps for later has nothing of it.
+describe('next to a rating written without a connection', () => {
+  const waiting = () => getPendingMutations().map(({ action }) => action);
+  let ratings: unknown[];
+  let connected: boolean;
+
+  beforeEach(async () => {
+    ratings = [];
+    connected = false;
+    backend.onPath('/rest/v1/reviews', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      if (!connected) lost();
+      ratings.push(req.body);
+      return json([{ ...(req.body as object), id: 'review-1' }], { status: 201 });
+    });
+    registerAllOfflineMutations();
+    setOfflineQueueAccount(RIDER.id);
+    setOnlineStatus(false);
+    await initOfflineQueue(AsyncStorage);
+  });
+  afterEach(() => {
+    setOfflineQueueAccount(null);
+    setOnlineStatus(true);
+  });
+
+  it('the tip is offered and charged once, and never waits on the phone', async () => {
+    const id = ride(9);
+    await AsyncStorage.setItem('@tricigo/offline-queue', JSON.stringify([{
+      id: 'kept-1', action: 'review.submit', timestamp: Date.now(), retries: 0,
+      params: [{ ride_id: id, reviewer_id: RIDER.id, reviewee_id: DRIVER.driver_user_id, rating: 5 }],
+    }]));
+    await initOfflineQueue(AsyncStorage);
+    await loseTheFirst(id);
+    expect(screenText()).toContain(tr('offline_banner.review_already'));
+    expect(document.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(waiting()).toEqual(['review.submit']);
+
+    // The connection is back: the rating goes out by itself, and the tip does not.
+    connected = true;
+    await act(async () => { setOnlineStatus(true); });
+    await waitFor(() => expect(waiting()).toEqual([]));
+    expect(ratings).toHaveLength(1);
+    expect(calls).toBe(1);
+
+    await press(tip('100'));
+    await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
+    expect(calls).toBe(2);
+    expect(charged).toEqual({ [id]: 100 });
+    expect(onRide()).toBe(100);
+  });
+
+  it('the rating is kept and goes out once, and the tip already given is not sent again', async () => {
+    const id = ride(9);
+    await loseTheFirst(id);
+    await press(tip('100'));
+    await waitFor(() => expect(screenText()).toContain(t('ride.thanks_tip')));
+
+    await press(document.querySelectorAll<HTMLElement>('[role="radio"]')[4]!);
+    await press(getButton(t('ride.submit_review')));
+    await waitFor(() => expect(lastToast()).toMatchObject({ type: 'info', text1: tr('offline_banner.review_queued') }));
+    expect(waiting()).toEqual(['review.submit']);
+
+    connected = true;
+    await act(async () => { setOnlineStatus(true); });
+    await waitFor(() => expect(waiting()).toEqual([]));
+    expect(ratings).toEqual([expect.objectContaining({ ride_id: id, rating: 5 })]);
+    expect(calls).toBe(2);
+    expect(charged).toEqual({ [id]: 100 });
+  });
 });
