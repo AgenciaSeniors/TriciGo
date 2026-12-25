@@ -1943,9 +1943,6 @@ export default function BookPage() {
                       style={{
                         opacity: motoLocked ? 0.55 : 1,
                         display: 'flex',
-                        // With large text the price goes under the name, whole.
-                        flexWrap: motoLocked ? 'nowrap' : 'wrap',
-                        gap: '0.25rem 0.5rem',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         padding: '0.85rem 1rem',
@@ -1981,7 +1978,7 @@ export default function BookPage() {
                           </div>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right', marginLeft: 'auto', minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <div style={{ textAlign: 'right', minWidth: 0, overflowWrap: 'anywhere' }}>
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
