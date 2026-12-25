@@ -1,0 +1,109 @@
+import React, { useEffect, useRef } from 'react';
+import { Image, Pressable, ScrollView, useWindowDimensions, View, type ImageSourcePropType } from 'react-native';
+import { Text } from '../Text';
+import { SkyFade } from './CharacterStage';
+import { ON_ORANGE, ORANGE } from './colors';
+import { useReduceMotion } from './useReduceMotion';
+
+/** The picture is taller than its window: what shows is the street, not the sky. */
+const ZOOM = 1.38;
+
+export interface PickerCharacter<Id extends string> {
+  id: Id;
+  name: string;
+  face: ImageSourcePropType;
+  /** Where they stand in the picture of the four: left and width, as fractions of its width. */
+  spot: readonly [number, number];
+  /** What a screen reader says of their face. */
+  label: string;
+  /** Under the name, and what they say of themselves. */
+  about: string;
+  line: string;
+}
+
+/**
+ * The four waiting in the street. Tap one, in the picture or in the row of faces, and they come to you.
+ * The picture is for the eyes: a screen reader gets the row, which says the same.
+ */
+export function CharacterPicker<Id extends string>({ characters, street, selected, height, colors, onSelect, children }: {
+  characters: ReadonlyArray<PickerCharacter<Id>>;
+  street: { source: ImageSourcePropType; ratio: number };
+  selected: Id;
+  height: number;
+  colors: { sheet: string; ink: string; inkSoft: string };
+  onSelect: (character: Id) => void;
+  /** The button to go on, and what has to be said before. */
+  children: React.ReactNode;
+}) {
+  const { width } = useWindowDimensions();
+  const still = useReduceMotion();
+  const scroll = useRef<ScrollView>(null);
+  const long = height * ZOOM * street.ratio;
+  const chosen = characters.find((character) => character.id === selected)!;
+  const center = Math.min(Math.max((chosen.spot[0] + chosen.spot[1] / 2) * long - width / 2, 0), Math.max(long - width, 0));
+  useEffect(() => {
+    scroll.current?.scrollTo?.({ x: center, animated: still === false });
+  }, [center, still]);
+
+  return (
+    <>
+      <View style={{ height, overflow: 'hidden', backgroundColor: '#E9D5B7' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentOffset={{ x: center, y: 0 }}>
+          <View style={{ width: long, height }}>
+            <Image source={street.source} fadeDuration={0} style={{ position: 'absolute', left: 0, top: -height * (ZOOM - 1), width: long, height: height * ZOOM }} />
+            {characters.map(({ id, name, spot }) => (
+              <Pressable
+                key={id}
+                testID={`assistant-street-${id}`}
+                onPress={() => onSelect(id)}
+                style={{ position: 'absolute', top: 0, bottom: 0, left: spot[0] * long, width: spot[1] * long, alignItems: 'center', justifyContent: 'flex-end' }}
+              >
+                <View style={{ marginBottom: 34, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 6, backgroundColor: id === selected ? ORANGE : '#FFFBF5' }}>
+                  <Text variant="body" style={{ color: ON_ORANGE, fontWeight: '600' }}>{name}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
+        <SkyFade />
+      </View>
+      <ScrollView
+        style={{ flex: 1, marginTop: -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.sheet }}
+        contentContainerStyle={{ flexGrow: 1, padding: 18, gap: 14 }}
+      >
+        <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
+          {characters.map(({ id, name, face, label }) => {
+            const size = Math.min((width - 36 - 24) / 4 - 10, 76);
+            return (
+              <Pressable
+                key={id}
+                testID={`assistant-face-${id}`}
+                onPress={() => onSelect(id)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: id === selected }}
+                aria-checked={id === selected}
+                accessibilityLabel={label}
+                style={{ flex: 1 }}
+              >
+                <View style={{ alignItems: 'center', gap: 5 }}>
+                  <View style={{ borderRadius: 24, borderWidth: 3, padding: 2, borderColor: id === selected ? ORANGE : 'transparent' }}>
+                    <Image source={face} fadeDuration={0} style={{ width: size, height: size, borderRadius: size * 0.3 }} accessible={false} />
+                  </View>
+                  <Text variant="bodySmall" numberOfLines={1} style={{ color: colors.ink, fontWeight: '600' }}>{name}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10 }}>
+            <Text variant="displayMd" accessibilityRole="header" style={{ color: colors.ink }}>{chosen.name}</Text>
+            <Text variant="bodySmall" style={{ color: colors.inkSoft }}>{chosen.about}</Text>
+          </View>
+          <Text variant="body" style={{ color: colors.ink }}>{chosen.line}</Text>
+        </View>
+        <View style={{ marginTop: 'auto', gap: 10 }}>{children}</View>
+      </ScrollView>
+    </>
+  );
+}

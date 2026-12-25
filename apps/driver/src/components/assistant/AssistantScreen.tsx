@@ -11,6 +11,7 @@ import {
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { useVoice } from '@tricigo/ui/character';
 import { Text } from '@tricigo/ui/Text';
 import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
@@ -25,7 +26,7 @@ import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
-import { useVoice } from './useVoice';
+import { VOICES } from './voices';
 
 /** Where each screen is, for a driver who works and for one who is still registering. */
 const ROUTES: Record<Destination, string> = {
@@ -140,7 +141,7 @@ function Talk({ character, userId, registering, chosen, onChange }: { character:
   // The voice -----------------------------------------------------------------------------------
   // The recording is always the same: it is for who has just come, with nothing serious to hear and no
   // trip to attend. There is only one language of it.
-  const { speaking, mouth, say, stop } = useVoice();
+  const { speaking, mouth, say, stop } = useVoice(VOICES);
   const onRoad = useDriverRideStore((state) => state.incomingRequests.length > 0 || (!!state.activeTrip && !isFinishedTripStatus(state.activeTrip.status)));
   const canSpeak = arrived && !!mine && !closed && mood !== 'serious' && !exchange && !typing && !onRoad && appLocale(i18n.language) === 'es';
   useEffect(() => { if (!canSpeak) stop(); }, [canSpeak, stop]);

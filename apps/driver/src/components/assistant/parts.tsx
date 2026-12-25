@@ -1,18 +1,15 @@
 // The small pieces that every state of La Piquera shares.
 import React from 'react';
 import { Image, Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
+import { ON_ORANGE, ORANGE } from '@tricigo/ui/character';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import type { AssistantCharacter } from '@tricigo/types';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { LOOKS } from './looks';
 
-/** Almost black on the brand orange: 5.9:1. White is 3.3:1. */
-export const ON_ORANGE = '#1A1414';
-export const ORANGE = '#FF4D00';
+export { ON_ORANGE, ORANGE };
 
 /** The outline of what can be tapped: 3:1 on the card, to be seen in the sun. The theme's `line` is 1.2:1. */
 const EDGE = { light: 'rgba(26, 20, 20, 0.48)', dark: 'rgba(244, 240, 234, 0.42)' } as const;
@@ -20,12 +17,6 @@ const EDGE = { light: 'rgba(26, 20, 20, 0.48)', dark: 'rgba(244, 240, 234, 0.42)
 export function usePalette() {
   const scheme = usePageScheme();
   return { ...(scheme === 'dark' ? cubanDark : cubanLight), edge: EDGE[scheme] };
-}
-
-/** The phone's clock and battery are read over roofs and trees: the sky gets lighter behind them. */
-export function SkyFade() {
-  const { top } = useSafeAreaInsets();
-  return <LinearGradient pointerEvents="none" colors={['rgba(255, 251, 245, 0.86)', 'rgba(255, 251, 245, 0.62)', 'rgba(255, 251, 245, 0)']} locations={[0, 0.55, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 22 }} />;
 }
 
 export function CharacterFace({ character, size, round }: { character: AssistantCharacter; size: number; round?: boolean }) {

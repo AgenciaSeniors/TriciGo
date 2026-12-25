@@ -64,7 +64,8 @@
     "./WalletMigrationBanner": "./src/WalletMigrationBanner.tsx",
     "./SubmitPoiSheet": "./src/SubmitPoiSheet.tsx",
     "./useSubmitPoi": "./src/useSubmitPoi.ts",
-    "./SourceAttribution": "./src/SourceAttribution.tsx"
+    "./SourceAttribution": "./src/SourceAttribution.tsx",
+    "./character": "./src/character/index.ts"
   },
   "dependencies": {
     "@tricigo/api": "workspace:*",

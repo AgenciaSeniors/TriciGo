@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_CHARACTERS } from '@tricigo/utils';
-import { MOUTH_FPS, mouthAt, VOICE_TICK_MS, VOICES, type Mouth } from '../voices';
+import { MOUTH_FPS, mouthAt, VOICE_TICK_MS, type Mouth } from '@tricigo/ui/character';
+import { VOICES } from '../voices';
 
 const TICK = VOICE_TICK_MS / 1000;
 /** The mouths of a whole greeting, one for each picture that is drawn. */

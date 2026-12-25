@@ -1,29 +1,9 @@
 import type { ImageSourcePropType } from 'react-native';
 import type { AssistantCharacter, AssistantScreen } from '@tricigo/types';
+import type { CharacterFilm } from '@tricigo/ui/character';
 import type { AssistantHeadlineKind, AssistantQuestionKey } from '@tricigo/utils';
 
-/** Left, top, width and height of a patch, as fractions of the body picture. */
-type Box = readonly [number, number, number, number];
-
-export interface CharacterLook {
-  pictures: {
-    talk: ImageSourcePropType;
-    think: ImageSourcePropType;
-    glad: ImageSourcePropType;
-    serious: ImageSourcePropType;
-    /** Three mouths and the closed eyes, painted over `talk`. */
-    mouths: readonly [ImageSourcePropType, ImageSourcePropType, ImageSourcePropType];
-    eyes: ImageSourcePropType;
-    arrive: ImageSourcePropType;
-    city: ImageSourcePropType;
-    face: ImageSourcePropType;
-  };
-  mouth: Box;
-  eyes: Box;
-  /** Width over height of `arrive`. */
-  arriveRatio: number;
-  /** How much the body goes up on a 360-point phone, so the four heads start at the same height. */
-  up: number;
+export interface CharacterLook extends CharacterFilm {
   /** Where they stand in the picture of the four, as fractions of its width. */
   spot: readonly [number, number];
   vehicleKey: string;
@@ -32,8 +12,7 @@ export interface CharacterLook {
   waitKey: string;
 }
 
-/** Width over height of the body pictures, and of the picture of the four. */
-export const BODY_RATIO = 720 / 907;
+/** `ratio`: width over height of the picture of the four. */
 export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3 };
 
 export const LOOKS: Record<AssistantCharacter, CharacterLook> = {

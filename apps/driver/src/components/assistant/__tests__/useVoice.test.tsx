@@ -5,18 +5,18 @@ import { act } from 'react';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { renderScreen } from '@tricigo/screen-test/dom';
-import { useVoice, type Voice } from '../useVoice';
+import { useVoice, type Voice } from '@tricigo/ui/character';
 import { VOICES } from '../voices';
 
-let voice: Voice;
+let voice: Voice<keyof typeof VOICES>;
 let screen: Awaited<ReturnType<typeof renderScreen>>;
 function Probe() {
-  voice = useVoice();
+  voice = useVoice(VOICES);
   return null;
 }
 const last = () => audioPlayers()[audioPlayers().length - 1]!;
 /** Says it, and the phone starts to sound. */
-const start = async (character: Parameters<Voice['say']>[0] = 'pancho') => {
+const start = async (character: Parameters<typeof voice.say>[0] = 'pancho') => {
   await act(async () => { voice.say(character); });
   await act(async () => { last().tell({ playing: true, currentTime: 0.05 }); });
 };
