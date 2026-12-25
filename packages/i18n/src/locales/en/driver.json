@@ -290,8 +290,6 @@
     "surge_active": "Bad weather surcharge {{multiplier}}x",
     "not_found": "Trip not found",
     "not_found_body": "It may belong to another account. Your trips are in My trips.",
-    "unavailable_title": "We couldn't load this trip",
-    "unavailable_body": "Check your connection and try again.",
     "distance": "Distance",
     "duration": "Duration",
     "payment": "Payment",

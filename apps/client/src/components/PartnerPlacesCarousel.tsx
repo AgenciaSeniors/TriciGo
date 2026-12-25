@@ -63,6 +63,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
           deceleration is the combination that actually pages these cards. */}
       <ScrollView
         horizontal
+        // Without it, the first tap on a card in the search only closed the keyboard.
         keyboardShouldPersistTaps="handled"
         snapToInterval={cardWidth + 10}
         snapToAlignment="start"

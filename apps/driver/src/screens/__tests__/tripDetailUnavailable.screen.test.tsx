@@ -17,6 +17,7 @@ const RIDE = {
   discount_amount_cup: 0, estimated_distance_m: 3200, estimated_duration_s: 1920, created_at: '2026-12-10T03:50:00Z',
 };
 const word = (key: string) => tr(`trip.${key}`, { ns: 'driver' });
+const FAILED = tr('errors.ride_load_failed');
 const RETRY = tr('retry');
 const reads = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rides?')).length;
 let backend: FakeSupabase;
@@ -38,7 +39,7 @@ describe('a trip that cannot be shown', { timeout: 30_000 }, () => {
     });
     await renderScreen(TripDetailScreen);
 
-    await waitFor(() => getByText(word('unavailable_title')));
+    await waitFor(() => getByText(FAILED));
     expect(screenText()).toContain(word('trip_detail'));
     expect(screenText()).not.toContain(word('not_found'));
 
@@ -46,12 +47,12 @@ describe('a trip that cannot be shown', { timeout: 30_000 }, () => {
     const before = reads();
     await press(getButton(RETRY));
     await waitFor(() => { expect(reads()).toBeGreaterThan(before); getButton(RETRY); });
-    expect(screenText()).toContain(word('unavailable_title'));
+    expect(screenText()).toContain(FAILED);
 
     online = true;
     await press(getButton(RETRY));
     await waitFor(() => getByText('El Capitolio'));
-    expect(screenText()).not.toContain(word('unavailable_title'));
+    expect(screenText()).not.toContain(FAILED);
   });
 
   it('says it is not there when the server answered without it, with no Reintentar', async () => {

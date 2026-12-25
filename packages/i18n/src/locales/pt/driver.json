@@ -290,8 +290,6 @@
     "surge_active": "Tarifa por mau tempo {{multiplier}}x",
     "not_found": "Viagem não encontrada",
     "not_found_body": "Pode ser de outra conta. Suas viagens estão em Minhas viagens.",
-    "unavailable_title": "Não conseguimos carregar esta viagem",
-    "unavailable_body": "Verifique sua conexão e tente novamente.",
     "distance": "Distância",
     "duration": "Duração",
     "payment": "Pagamento",
