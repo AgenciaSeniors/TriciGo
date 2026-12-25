@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, Animated, StyleSheet } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
@@ -57,13 +58,13 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
   useEffect(() => {
     // Slide in + fade in
     Animated.parallel([
-      Animated.spring(slideAnim, {
+      Motion.spring(slideAnim, {
         toValue: 0,
         tension: 65,
         friction: 8,
         useNativeDriver: true,
       }),
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 250,
         useNativeDriver: true,
@@ -80,7 +81,7 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
   }, [slideAnim, opacityAnim]);
 
   const handleDismiss = () => {
-    Animated.timing(opacityAnim, {
+    Motion.timing(opacityAnim, {
       toValue: 0,
       duration: 200,
       useNativeDriver: true,

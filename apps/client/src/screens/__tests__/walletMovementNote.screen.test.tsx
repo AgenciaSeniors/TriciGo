@@ -120,8 +120,6 @@ describe.each(['android', 'web'])('the text stored with a movement (%s)', { time
     setSearchParams({ gift: '55555555-5555-4555-8555-555555555555', opened: '1' });
     await open([team], 'Regalo recibido');
     expect(lines('Regalo recibido')).toEqual(['Regalo recibido', 'Gracias por tu paciencia', 'Hoy']);
-    // The web build of the app does not open a gift from its notice.
-    if (os === 'web') return;
     await waitFor(() => expect(screenText()).toContain('Te regalaron TriciCoin'));
     expect(lines('Te regalaron TriciCoin').slice(0, 2)).toEqual(['Te regalaron TriciCoin', 'Gracias por tu paciencia']);
   });
@@ -163,7 +161,8 @@ describe('the text stored with a movement can be read', { timeout: 30_000 }, () 
     const note = getComputedStyle(getByText(TEAM_NOTE));
     const words = getByText('Ajuste').parentElement!;
     expect(note.width).toBe('100%');
-    expect(getComputedStyle(words).minWidth).toBe('100px');
+    // It grows with the text (TG-122): 100 at the normal size.
+    expect(getComputedStyle(words).minWidth).toBe('200px');
     // A line fits half as many letters, so the same words take twice the lines.
     expect(note.getPropertyValue('-webkit-line-clamp')).toBe('6');
     expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
