@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Linking, useColorScheme, StyleSheet } from 'react-native';
+import { View, Pressable, Linking, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -7,9 +7,11 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { i18n, useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 import { rideService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
+import { EMERGENCY_RED } from '@/lib/emergencyRed';
 import { logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -18,13 +20,14 @@ import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useThemeStore } from '@/stores/theme.store';
 
 const SAFETY_TIPS = ['tip_1', 'tip_2', 'tip_3', 'tip_4', 'tip_5'] as const;
 
 export default function SafetyCenterScreen() {
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  // The theme of the app, the one `tokens` follows: the phone's can be another.
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const tokens = useTokens();
   const CARD_SHADOW = {
     shadowColor: '#000',
@@ -94,6 +97,12 @@ export default function SafetyCenterScreen() {
     return t(key, { defaultValue: type });
   };
 
+  // The report still open calls; green says it is closed. Orange is for the main button.
+  const reportStatusStyle = (status: string) =>
+    status === 'resolved' ? { color: isDark ? colors.success.DEFAULT : colors.success.dark }
+    : status === 'dismissed' ? { color: tokens.ink.secondary }
+    : { color: tokens.ink.primary, fontWeight: '700' as const };
+
   const getReportStatusLabel = (status: string) => {
     const key = `safety.report_status_${status}` as const;
     return t(key, { defaultValue: status });
@@ -111,7 +120,7 @@ export default function SafetyCenterScreen() {
         {/* Emergency Services */}
         <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
           <View className="flex-row items-center mb-3">
-            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: EMERGENCY_RED, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
               <Ionicons name="warning" size={20} color="#FFFFFF" />
             </View>
             <View className="flex-1">
@@ -258,7 +267,7 @@ export default function SafetyCenterScreen() {
                     {new Date(incident.created_at).toLocaleDateString('es-CU', { timeZone: cubaTimeZone(incident.created_at) })}
                   </Text>
                 </View>
-                <Text variant="caption" color={incident.status === 'resolved' ? 'accent' : 'secondary'}>
+                <Text variant="caption" style={reportStatusStyle(incident.status)}>
                   {getReportStatusLabel(incident.status)}
                 </Text>
               </View>
