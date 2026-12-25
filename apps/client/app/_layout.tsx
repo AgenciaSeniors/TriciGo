@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { Stack, useSegments, useRouter, useNavigationContainerRef } from 'expo-router';
+import { ThemeProvider } from '@react-navigation/native';
 import { View, ActivityIndicator, Platform, Alert, LogBox, AppState } from 'react-native';
 import { useFonts } from 'expo-font';
 import {
@@ -23,11 +24,13 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProviders } from '@/providers/app-providers';
 import { useAuthStore } from '@/stores/auth.store';
+import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
-import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
+import { reportOpening } from '@/lib/motion';
 import { colors, cubanDark } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
@@ -233,28 +236,34 @@ function RootNavigator() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="profile" />
-      <Stack.Screen name="ride" />
-      <Stack.Screen name="refer" />
-      <Stack.Screen name="promo" />
-      <Stack.Screen name="chat" />
-      <Stack.Screen name="driver-profile" />
-      <Stack.Screen name="support" />
-      {/* BUG-294: route name must match the actual registered route
-          (notifications/index.tsx → 'notifications/index'). Was emitting
-          a `[Layout children]: No route named "notifications"` warning
-          on every Stack reconcile. */}
-      <Stack.Screen name="notifications/index" />
-      <Stack.Screen name="+not-found" />
-    </Stack>
+    <ThemeProvider value={navigationTheme(resolvedScheme)}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="ride" />
+        <Stack.Screen name="refer" />
+        <Stack.Screen name="promo" />
+        <Stack.Screen name="chat" />
+        <Stack.Screen name="driver-profile" />
+        <Stack.Screen name="support" />
+        {/* BUG-294: route name must match the actual registered route
+            (notifications/index.tsx → 'notifications/index'). Was emitting
+            a `[Layout children]: No route named "notifications"` warning
+            on every Stack reconcile. */}
+        <Stack.Screen name="notifications/index" />
+        <Stack.Screen name="+not-found" />
+      </Stack>
+    </ThemeProvider>
   );
 }
 
 // Keep splash screen visible while loading fonts
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Gone at once when it hides. By default it fades for 400 ms, over the opening
+// that is already moving under it (TG-457).
+SplashScreen.setOptions({ duration: 0, fade: false });
+const hideNativeSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 function RootLayoutInner() {
   const [fontsLoaded] = useFonts({
@@ -273,26 +282,14 @@ function RootLayoutInner() {
     JetBrainsMono_600SemiBold,
   });
 
-  const onLayoutReady = useCallback(async () => {
-    if (fontsLoaded) {
-      await SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded]);
+  // The native splash hides when the pin of the opening is drawn under it, so
+  // the pin never blinks out. After 400 ms it hides anyway.
+  const [openingDrawn, onPinLoad] = useOpeningDrawn(fontsLoaded, hideNativeSplash);
 
-  useEffect(() => {
-    onLayoutReady();
-  }, [onLayoutReady]);
-
-  // BUG-289 — keep AnimatedSplash visible 2.5s after fonts load so the
-  // pulse + dot loader + tagline have time to read. Was 1.2s but felt
-  // rushed (200ms fade-in + ~700ms visible + 250ms fade-out = ~1s total).
-  // 2500ms gives ~2s of fully visible polished splash before fade-out.
-  const [splashVisible, setSplashVisible] = React.useState(true);
-  useEffect(() => {
-    if (!fontsLoaded) return;
-    const t = setTimeout(() => setSplashVisible(false), 2500);
-    return () => clearTimeout(t);
-  }, [fontsLoaded]);
+  // The opening gives way when its movement is over and the app knows which
+  // screen comes first, and never later than 3 s (TG-457).
+  const sessionResolved = useAuthStore((s) => !s.isLoading);
+  const [openingVisible, onOpeningMoved] = useOpeningVisible(openingDrawn, sessionResolved);
 
   if (!fontsLoaded) {
     return null;
@@ -317,15 +314,22 @@ function RootLayoutInner() {
         <DemoBanner />
         <Toast config={brandToastConfig} />
       </AppProviders>
-      {/* BUG-289 — animated splash overlay (orange gradient, white pin
-          + wordmark, dot loader, "Cuba" tagline). Sits above everything
-          and fades out 250ms after splashVisible flips to false. */}
-      <AnimatedSplash
-        visible={splashVisible}
-        variant="client"
+      {/* Above everything: continues the native splash and opens onto the app. */}
+      <OpeningSplash
+        visible={openingVisible}
+        playing={openingDrawn}
+        onPinLoad={onPinLoad}
+        onMoved={onOpeningMoved}
         tagline="Cuba"
-        pinSource={require('../assets/adaptive-icon.png')}
+        pinSource={require('../assets/opening/pin.png')}
         wordmarkSource={require('../assets/logo-wordmark-white.png')}
+        vehicles={{
+          moto: require('../assets/opening/moto.png'),
+          auto: require('../assets/opening/auto.png'),
+          triciclo: require('../assets/opening/triciclo.png'),
+        }}
+        onMeasured={reportOpening}
+        onError={(error) => Sentry.captureException(error)}
       />
     </ErrorBoundary>
   );
