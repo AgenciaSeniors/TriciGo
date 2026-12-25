@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
@@ -19,6 +19,7 @@ import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
 import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
 
@@ -46,7 +47,9 @@ function ContactList({ userId }: { userId?: string }) {
   // with a failure, is from before (TG-390).
   const latestRead = useRef(0);
   const lastRead = useRef<'pending' | 'ok' | 'failed'>('pending');
-  const loadContacts = useCallback(async () => {
+  const hasList = useRef(false);
+  /** quiet: nobody asked for it, so its failure does not take away the list that is there. */
+  const loadContacts = useCallback(async (quiet = false) => {
     if (!userId) return;
     const read = ++latestRead.current;
     lastRead.current = 'pending';
@@ -54,12 +57,13 @@ function ContactList({ userId }: { userId?: string }) {
       const data = await trustedContactService.getContacts(userId);
       if (read !== latestRead.current) return;
       lastRead.current = 'ok';
+      hasList.current = true;
       setContacts(data);
       setError(null);
     } catch (err) {
       if (read !== latestRead.current) return;
       lastRead.current = 'failed';
-      setError(readErrorKey(err, 'driver/trusted_contacts'));
+      if (!(quiet && hasList.current)) setError(readErrorKey(err, 'driver/trusted_contacts'));
     } finally {
       if (read === latestRead.current) {
         setLoading(false);
@@ -68,9 +72,8 @@ function ContactList({ userId }: { userId?: string }) {
     }
   }, [userId]);
 
-  useEffect(() => {
-    loadContacts();
-  }, [loadContacts]);
+  // On arrival, and each time the screen or the app comes back.
+  useRefreshOnFocus(() => { void loadContacts(true); });
 
   const handleRefresh = useCallback(() => {
     if (!userId) return;

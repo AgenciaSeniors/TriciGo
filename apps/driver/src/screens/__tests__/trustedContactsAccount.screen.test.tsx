@@ -12,6 +12,7 @@ import { Alert, type AlertButton } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -176,6 +177,24 @@ describe('another account signs in on this phone', () => {
     await flush();
     expect(sent('DELETE')).toHaveLength(0);
   });
+});
+
+it('opening the screen again shows a contact added somewhere else', async () => {
+  await open();
+  stored = [...stored, contact(A, 'Carla')];
+  await act(async () => { refocusScreens(); });
+  await waitFor(() => expect(screenText()).toContain('Carla'));
+});
+
+it('coming back with no server keeps the list', async () => {
+  await open();
+  const reads = sent('GET').length;
+  failing = 'GET';
+  await act(async () => { refocusScreens(); });
+  await waitFor(() => expect(sent('GET')).toHaveLength(reads + 1));
+  await flush();
+  expect(screenText()).toContain('Ana');
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
 });
 
 describe('two changes in a row', () => {
