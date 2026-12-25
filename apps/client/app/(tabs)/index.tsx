@@ -5563,6 +5563,9 @@ const ARRIVED_CARD_ROOM = 12;
 /** A finger already on its way when a card moves does not stop: for this long it touches nothing (ms). */
 const MOVED_CARD_HOLD_MS = 600;
 
+/** A move shorter than this leaves the same button under the finger. */
+const SMALL_CARD_MOVE = 20;
+
 function SearchingView() {
   const { t } = useTranslation('rider');
   // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
@@ -5621,12 +5624,29 @@ function SearchingView() {
   // comes, "Aceptar" lands where "+10 %" was. Neither asks for a confirmation, so while the raise has just
   // moved, both cards let a tap go by. A card that comes up alone moves nothing and answers at once.
   const raiseTopRef = useRef<number | null>(null);
+  /** When the place of the raise last moved, also with no card in it yet: one can come up there. */
+  const raiseMovedAtRef = useRef(-Infinity);
   const onRaiseLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
-    const moved = raiseTopRef.current !== null && Math.abs(layout.y - raiseTopRef.current) >= 1;
+    const from = raiseTopRef.current;
+    if (from !== null && Math.abs(layout.y - from) < SMALL_CARD_MOVE) return;
     raiseTopRef.current = layout.y;
-    if (moved && layout.height > 0) onCardsMoved();
+    if (from === null) return;
+    raiseMovedAtRef.current = performance.now();
+    if (layout.height > 0) onCardsMoved();
   };
-  const cardsJustMoved = () => performance.now() - cardsMovedAtRef.current < MOVED_CARD_HOLD_MS;
+  const justNow = (at: number) => performance.now() - at < MOVED_CARD_HOLD_MS;
+  const cardsJustMoved = () => justNow(cardsMovedAtRef.current);
+  const raiseJustMoved = () => cardsJustMoved() || justNow(raiseMovedAtRef.current);
+
+  // Support can propose again before the first answer: the second proposal takes the same place.
+  const proposalId = proposal?.id ?? null;
+  const shownProposalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (proposalId && shownProposalRef.current && proposalId !== shownProposalRef.current) {
+      cardsMovedAtRef.current = performance.now();
+    }
+    shownProposalRef.current = proposalId;
+  }, [proposalId]);
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
@@ -5985,7 +6005,7 @@ function SearchingView() {
               <FareRaiseCard
                 key={activeRide.id}
                 ride={activeRide}
-                justMoved={cardsJustMoved}
+                justMoved={raiseJustMoved}
                 onShown={onFareRaiseShown}
                 onRaised={() => {
                   if (!customerId) return;

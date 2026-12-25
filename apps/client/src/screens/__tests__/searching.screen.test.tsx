@@ -666,10 +666,10 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
       await getMargins();
       expect(scrollTo.mock.calls).toEqual([[{ y: short, animated: true }], [{ y: whole, animated: true }]]);
 
-      // The same place told again, and a list that changes later ("Pide ayuda" goes and comes), move nothing.
+      // The same place told again, and a list that gets shorter later, move nothing.
       await listLaidOut();
-      scrolled = 0;
       await advance(2500);
+      missing = { top: 0, bottom: -40 };
       await listLaidOut();
       expect(scrollTo).toHaveBeenCalledTimes(2);
     });
@@ -691,6 +691,20 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
       await advance(200);
       await press(getButton(button));
       expect(asked()).toBe(1);
+    });
+
+    // At 45 s "Pide ayuda" comes with the raise: the list tells its new height while it is still on its way.
+    it('a list that tells the height the card was measured with is left alone, and the card answers', async () => {
+      backend.onPath('/rest/v1/rpc/raise_ride_fare', () => json({ fare_cup: 1943, raise_pct: 10, raise_cup: 177, offers_notified: 1 }));
+      await openSearch();
+      for (let s = 0; s < 50 && !screenText().includes(RAISE); s++) await advance(1000);
+      await advance(5);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      scrolled /= 2;
+      await listLaidOut();
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      await press(getButton(/^\+10 %/));
+      expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/raise_ride_fare'))).toHaveLength(1);
     });
 
     it('a list that changes without moving the card does not hold a tap', async () => {
@@ -771,6 +785,74 @@ describe('a card that arrives while the rider waits comes into view', { timeout:
       await advance(700);
       await press(accept());
       expect(asked('respond_ride_service_proposal')).toBe(1);
+    });
+
+    it('when support proposes again and the second proposal takes the place of the first', async () => {
+      await openSearch(false);
+      await laidOut();
+      proposal = supportProposal('p1');
+      for (let s = 0; s < 6 && !screenText().includes(PROPOSAL); s++) await advance(1000);
+      await advance(1000);
+      proposal = { ...supportProposal('p2'), to_service_type: 'auto_standard', to_fare_cup: 6400 };
+      for (let ms = 0; ms < 6000 && !screenText().includes('6,400'); ms += 100) await advance(100);
+      expect(screenText()).toContain('6,400');
+      await press(accept());
+      expect(asked('respond_ride_service_proposal')).toBe(0);
+
+      await advance(700);
+      await press(accept());
+      expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/respond_ride_service_proposal')).map((req) => req.body))
+        .toEqual([{ p_proposal_id: 'p2', p_accept: true }]);
+    });
+
+    it('when the raise comes up where a proposal was a moment before', async () => {
+      raiseCard = { top: PLACE + PROPOSAL_SPACE, height: 270 };
+      await openSearch();
+      proposal = supportProposal('p1');
+      await waitSeconds(40);
+      await laidOut();
+      expect(screenText()).toContain(PROPOSAL);
+      expect(screenText()).not.toContain(RAISE);
+
+      await advance(3600);
+      await press(accept());
+      proposal = null;
+      raiseCard = { top: PLACE, height: 270 };
+      await laidOut();
+      expect(screenText()).not.toContain(PROPOSAL);
+      for (let ms = 0; ms < 550 && !screenText().includes(RAISE); ms += 10) await advance(10);
+      expect(screenText()).toContain(RAISE);
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(0);
+      await advance(700);
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(1);
+    });
+
+    // An expired proposal leaves its margin until the next poll, up to 5 s later: 14 points that take
+    // no button from under the finger.
+    it('but not when the raise moves less than a button', async () => {
+      await openSearch();
+      await laidOut();
+      await waitSeconds(46);
+      await laidOut();
+      raiseCard = { top: PLACE - 14, height: 270 };
+      await laidOut();
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(1);
+    });
+
+    it('and two small moves count as the one they add up to', async () => {
+      await openSearch();
+      await laidOut();
+      await waitSeconds(46);
+      await laidOut();
+      for (const top of [PLACE - 14, PLACE - 28]) {
+        raiseCard = { top, height: 270 };
+        await laidOut();
+      }
+      await press(getButton(OPTION));
+      expect(asked('raise_ride_fare')).toBe(0);
     });
 
     it('but a card that comes up alone answers the first tap', async () => {

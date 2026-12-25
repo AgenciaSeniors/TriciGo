@@ -8,13 +8,14 @@ type ListRef = ScrollView & Pick<View, 'measure'> & { getInnerViewRef?: () => Vi
 /**
  * Scrolls `scrollView` until `section`, anywhere inside it, is in view, with `roomBelow`
  * points under it. A section already in view does not move the list, and one taller than
- * the list keeps its start in view. `onMoved` says that the list was moved.
+ * the list keeps its start in view. `mayScrollTo` is told where the list is about to go,
+ * and can say no.
  */
 export function revealSection(
   scrollView: ScrollView | null,
   section: View | null,
   roomBelow: number,
-  onMoved?: () => void,
+  mayScrollTo: (y: number) => boolean = () => true,
 ): void {
   const list = scrollView as ListRef | null;
   const content = list?.getInnerViewRef?.() ?? null;
@@ -24,9 +25,8 @@ export function revealSection(
       list.measure((_lx, _ly, _lw, listHeight, _lpx, listTop) => {
         const covered = top + height + roomBelow - (listTop + listHeight);
         const move = Math.min(covered, top - listTop);
-        if (move <= 0) return;
-        list.scrollTo({ y: listTop - contentTop + move, animated: true });
-        onMoved?.();
+        const y = listTop - contentTop + move;
+        if (move > 0 && mayScrollTo(y)) list.scrollTo({ y, animated: true });
       });
     });
   });
@@ -35,10 +35,18 @@ export function revealSection(
 /** How long after a section came into view its list can still get its final height (ms). */
 const LIST_SETTLES_MS = 2000;
 
+/** A section that was brought into view: when, and where the list went for it (null if it stayed). */
+interface Reveal {
+  sectionRef: RefObject<View | null>;
+  roomBelow: number;
+  at: number;
+  y: number | null;
+}
+
 /** The list several sections open in, and the last one of them that was brought into view. */
 interface RevealList {
   listRef: RefObject<ScrollView | null>;
-  lastRef: RefObject<{ sectionRef: RefObject<View | null>; roomBelow: number; at: number } | null>;
+  lastRef: RefObject<Reveal | null>;
 }
 
 /**
@@ -63,20 +71,30 @@ export function useRevealOnOpen(
   { list, onMovedAgain }: { list?: RevealList; onMovedAgain?: () => void } = {},
 ) {
   const ownListRef = useRef<ScrollView>(null);
-  const ownLastRef: RevealList['lastRef'] = useRef(null);
+  const ownLastRef = useRef<Reveal | null>(null);
   const listRef = list?.listRef ?? ownListRef;
   const lastRef = list?.lastRef ?? ownLastRef;
   const sectionRef = useRef<View>(null);
   useEffect(() => {
     if (!open) return;
-    lastRef.current = { sectionRef, roomBelow, at: performance.now() };
-    revealSection(listRef.current, sectionRef.current, roomBelow);
+    const reveal: Reveal = { sectionRef, roomBelow, at: performance.now(), y: null };
+    lastRef.current = reveal;
+    revealSection(listRef.current, sectionRef.current, roomBelow, (y) => {
+      reveal.y = y;
+      return true;
+    });
   }, [open, roomBelow, listRef, lastRef]);
   const listProps = {
     onLayout: () => {
       const last = lastRef.current;
       if (!last || performance.now() - last.at > LIST_SETTLES_MS) return;
-      revealSection(listRef.current, last.sectionRef.current, last.roomBelow, onMovedAgain);
+      revealSection(listRef.current, last.sectionRef.current, last.roomBelow, (y) => {
+        // Already on its way there: the list has only told the height that was measured.
+        if (last.y !== null && Math.abs(y - last.y) < 1) return false;
+        last.y = y;
+        onMovedAgain?.();
+        return true;
+      });
     },
     onScrollBeginDrag: () => { lastRef.current = null; },
   };
