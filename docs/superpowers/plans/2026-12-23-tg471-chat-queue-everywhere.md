@@ -57,7 +57,7 @@ saved it or the chat is known to be over. Not knowing is waiting.
 - "Chat closed" no longer drops anything by itself. The queue asks the server
   what the ride is for this person: ended, going on, looking for a driver
   again, or not theirs. Only the first and the last drop the message; an
-  unanswered question keeps it.
+  unanswered question keeps it. ("Not theirs" needs more since the third round.)
 - The driver's ride given back by a heartbeat needs nothing loaded on the phone:
   the driver is read from the server, so it works while the app is opening. A
   heartbeat that did not reach the server keeps the message, and so does a read
@@ -82,15 +82,30 @@ saved it or the chat is known to be over. Not knowing is waiting.
   storage and the session have 10 s, and a request 45 s.
 - **A refusal the database will always repeat** (22, 23) was tried every minute
   without a word. It is now final, as a message that is too long.
-- **"Not theirs" after a heartbeat is final only in a later try:** the heartbeat
-  says yes also when giving the ride back failed inside it.
 - **Deleting the account left its messages on the device.** What an app keeps for
   later goes away in one place, `onAccountDeleted`, whatever screen asked: the
   chat of the three surfaces and the driver's trip points. It also works when the
   sign-out fails, or when the answer was lost and GoTrue says the account is gone.
 
-Discarded: two tabs that both say that a message was refused. Each tab tells its
-own reader, and a lock across tabs would let a stuck one stop the other.
+## After Codex's third round (chat-queue-everywhere-v3)
+
+- **B1, order after a failed read.** An entry that could not be read holds the
+  whole ride: its key says the ride, not when it was written. With the list
+  itself failing, everything waits. A message still inside the old list holds the
+  ones written after it. The other rides go out.
+- **B2, "not theirs" is never counted.** Heartbeats say yes also when the ride
+  did not come back, so no number of them is a proof. The server says it:
+  `get_left_ride_state` (00858) answers `taken` or `over`, the only two that drop
+  the message. While the ride looks for a driver, or the release can still be
+  undone, it answers `waiting`. Without the migration, or without an answer, the
+  message waits.
+- **B3, trip points after a sign-out.** The session of a deleted account can end
+  before the answer arrives, and that empties the profile. The buffer remembers
+  the driver id of each account it has seen since the app opened.
+- **R1, two tabs.** When an entry goes away without this tab doing it, the open
+  chat asks the server whether the message was saved, and changes its bubble. The
+  browser tells the other tabs (`storage`); a tab that was frozen finds out on its
+  next try.
 
 ## Limits
 
@@ -101,9 +116,6 @@ own reader, and a lock across tabs would let a stuck one stop the other.
   background. It goes out on coming back.
 - The web chat still has two notices without a connection, the site's red one and
   the chat's amber one. The site's notice is shared by every page.
-- Two web tabs: the bubble in the tab that did not send it changes when the row
-  arrives by realtime or by the poll. If it is rejected, the tab that sent it
-  says so.
 
 ## Also here, seen on the emulator
 

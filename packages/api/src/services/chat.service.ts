@@ -30,6 +30,9 @@ export function isFinalChatSendError(err: unknown): boolean {
  */
 export type ChatState = 'open' | 'paused' | 'over' | 'not_mine';
 
+/** `mine`: it came back. `waiting`: it still can. `taken`: another driver has it. `over`: it ended. */
+export type LeftRideState = 'mine' | 'waiting' | 'taken' | 'over';
+
 const OPEN_CHAT_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 const ENDED_CHAT_STATUSES = ['completed', 'canceled', 'disputed'];
 
@@ -194,6 +197,29 @@ export const chatService = {
     if (!status) return 'not_mine';
     if (ENDED_CHAT_STATUSES.includes(status)) return 'over';
     return OPEN_CHAT_STATUSES.includes(status) ? 'open' : 'paused';
+  },
+
+  /**
+   * What became of a ride that is `not_mine` (00858). A driver released by silence can still get
+   * his back, so only `taken` and `over` are final. Null when the server has nothing to tell this
+   * person. Throws when it did not say, also before the migration.
+   */
+  async getLeftRideState(rideId: string): Promise<LeftRideState | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_left_ride_state', { p_ride_id: rideId });
+    if (error) throw error;
+    return (data as LeftRideState | null) ?? null;
+  },
+
+  /** The message saved under a bubble's id, or null. Throws when it could not be read. */
+  async getMessageByKey(senderId: string, clientKey: string): Promise<ChatMessage | null> {
+    const { data, error } = await getSupabaseClient()
+      .from('ride_messages')
+      .select('*')
+      .eq('sender_id', senderId)
+      .eq('client_key', clientKey)
+      .maybeSingle();
+    if (error) throw error;
+    return data as ChatMessage | null;
   },
 
   subscribeToMessages(

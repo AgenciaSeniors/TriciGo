@@ -9,6 +9,7 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -104,6 +105,35 @@ describe('deleting the driver account', () => {
     await press(confirmButton());
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
     expect(getBufferCount()).toBe(0);
+  });
+
+  // Codex, chat-queue-everywhere-v3 (B3): the session can end before the answer to the deletion arrives.
+  it('takes them off too when the sign-out came first, and leaves those of another account', async () => {
+    const me = { id: '44444444-4444-4444-8444-444444444477', user_id: '11111111-1111-4111-8111-111111111111' };
+    const other = { id: '55555555-5555-4555-8555-555555555477', user_id: '66666666-6666-4666-8666-666666666477' };
+    const point = (driverId: string) => ({
+      latitude: 23.13, longitude: -82.35, heading: null, speed: null, accuracy: 5, timestamp: Date.now(),
+      rideId: '33333333-3333-4333-8333-333333333477', driverId, clientEventId: newClientEventId(),
+    });
+    await backend.signIn({ id: me.user_id });
+    useDriverStore.setState({ profile: other as never });
+    useDriverStore.setState({ profile: me as never });
+    bufferLocation(point(other.id));
+    bufferLocation(point(me.id));
+    const kept = async () => (JSON.parse((await AsyncStorage.getItem('@tricigo/location-buffer')) ?? '[]') as { driverId: string }[]).map((p) => p.driverId);
+    backend.onFunction('delete-account', () => {
+      useDriverStore.getState().reset(); // what SIGNED_OUT does (useAuthInit)
+      return json({ success: true });
+    });
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    await press(confirmButton());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(getBufferCount()).toBe(1);
+    expect(await kept()).toEqual([other.id]);
+    // The background task can still have one of theirs on its way.
+    bufferLocation(point(me.id));
+    expect(getBufferCount()).toBe(1);
   });
 
   it('cancelling sends nothing and forgets the word', async () => {

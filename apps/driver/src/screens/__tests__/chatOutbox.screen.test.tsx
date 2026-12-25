@@ -294,12 +294,18 @@ describe('Driver app: a message the server will never take', () => {
 
     it('when somebody else has it now, the message is not sent and the app says it', async () => {
       beat = () => json(null);
+      let became = 'waiting';
+      backend.onPath('/rest/v1/rpc/get_left_ride_state', () => json(became));
       await renderScreen(App);
-      await vi.waitFor(() => expect(beats).toHaveLength(1));
-      await flush();
-      // The heartbeat says yes also when the ride did not come back with it: the next one can.
-      expect(await stored()).toHaveLength(1);
+      // The heartbeat says yes also when the ride did not come back with it: a later one can.
+      for (let n = 1; n <= 4; n++) {
+        await vi.waitFor(() => expect(beats).toHaveLength(n));
+        await flush();
+        expect(await stored()).toHaveLength(1);
+        if (n < 4) again();
+      }
       expect(Toast.show).not.toHaveBeenCalled();
+      became = 'taken';
       again();
       await vi.waitFor(() => expect(Toast.show).toHaveBeenCalledTimes(1));
       expect(await stored()).toEqual([]);

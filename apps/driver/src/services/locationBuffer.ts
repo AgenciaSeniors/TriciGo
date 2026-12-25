@@ -319,12 +319,23 @@ export function flushBuffer(driverId: string): Promise<void> {
   return flushing;
 }
 
+/**
+ * The driver id of each account seen on this phone while the app is open. The session of a deleted
+ * account can end before the answer to the deletion arrives, and that empties the profile.
+ */
+const driverOf = new Map<string, string>();
+const learnDriver = ({ profile }: { profile: { id: string; user_id: string } | null }) => {
+  if (profile) driverOf.set(profile.user_id, profile.id);
+};
+learnDriver(useDriverStore.getState());
+useDriverStore.subscribe(learnDriver);
+
 /** The account was deleted: its trail leaves the phone with it. */
 onAccountDeleted(async (userId) => {
-  const profile = useDriverStore.getState().profile;
-  if (profile?.user_id !== userId) return;
-  forgotten.add(profile.id);
-  remove(buffer.filter((p) => p.driverId === profile.id));
+  const driverId = driverOf.get(userId);
+  if (!driverId) return;
+  forgotten.add(driverId);
+  remove(buffer.filter((p) => p.driverId === driverId));
   await persistBuffer();
 });
 

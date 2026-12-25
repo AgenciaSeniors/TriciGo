@@ -22,6 +22,8 @@ export interface ChatQueueStorage {
   getItem: (key: string) => string | null | Promise<string | null>;
   setItem: (key: string, value: string) => void | Promise<void>;
   removeItem: (key: string) => void | Promise<void>;
+  /** On the web, tell when another tab removes an entry. Returns how to stop. */
+  watchRemovals?: (removed: () => void) => () => void;
 }
 
 /** Called for each queued message that was saved, or dropped for good (`null`, with the server's reason). */
@@ -115,6 +117,10 @@ const inOrder = (a: QueuedChatMessage, b: QueuedChatMessage) =>
  * it. "Chat closed" alone does not say that: a ride looking for a driver again
  * answers the same and its chat can open later (TG-471). Whatever is not known,
  * a ride, an entry that could not be read, waits and is tried again.
+ *
+ * Messages of one ride go out in the order they were written: the server dates a
+ * message when it arrives. One that could not go out, or could not be read,
+ * holds the ones after it. The other rides go on.
  */
 export function createChatQueue(
   name: string,
@@ -144,6 +150,11 @@ export function createChatQueue(
   const writing = new Map<string, number>();
   // The old list could not be read or moved: its messages wait inside it.
   let oldListWaits = false;
+  // Those messages, or null when it could not even be read.
+  let oldListLeft: QueuedChatMessage[] | null = [];
+  // What this app has seen waiting and not been told about since. An entry that
+  // goes away by itself was sent or dropped by another tab.
+  const known = new Map<string, QueuedChatMessage>();
 
   const observers = new Set<ChatQueueObserver>();
   // Whoever called send() for a message, until it is tried.
@@ -189,6 +200,7 @@ export function createChatQueue(
   async function settle(item: QueuedChatMessage): Promise<void> {
     settled.add(item.localId);
     unsaved.delete(item.localId);
+    known.delete(item.localId);
     await erase(item);
   }
 
@@ -200,28 +212,42 @@ export function createChatQueue(
    * is read inside it.
    */
   async function moveOldList(): Promise<void> {
+    let left: QueuedChatMessage[] | null = null;
     oldListWaits = !(await attempt('move the old list', async () => {
       if ((await storage.getItem(name)) === null) return;
       const move = async () => {
         const raw = await storage.getItem(name);
         if (raw === null) return;
         const list = parse(raw);
-        for (const item of Array.isArray(list) ? list.filter(isQueuedMessage) : []) {
-          if (!settled.has(item.localId)) await storage.setItem(entryKey(item), JSON.stringify(item));
+        left = (Array.isArray(list) ? list.filter(isQueuedMessage) : []).filter((m) => !settled.has(m.localId));
+        for (const item of left) {
+          await storage.setItem(entryKey(item), JSON.stringify(item));
+          left = left.filter((m) => m !== item);
         }
         await storage.removeItem(name);
       };
       const locks = originalWebLockManager();
       await (locks ? locks.request(`${name}:move`, { mode: 'exclusive' }, move) : move());
     }));
+    oldListLeft = oldListWaits ? left : [];
   }
 
-  /** What `userId` has waiting. With `complete` false something else may wait: a read failed. */
-  async function pendingItems(userId: string): Promise<{ items: QueuedChatMessage[]; complete: boolean }> {
-    let unread = 0;
+  interface Pending {
+    items: QueuedChatMessage[];
+    /** False when something else may wait: a read failed. */
+    complete: boolean;
+    /** Entries that are there and could not be read. */
+    unread: string[];
+    /** Whether an earlier message of its ride may be waiting without having been read. */
+    isBehindUnread: (item: QueuedChatMessage) => boolean;
+  }
+
+  /** What `userId` has waiting. */
+  async function pendingItems(userId: string): Promise<Pending> {
+    const prefix = `${name}:${userId}:`;
+    const unread: string[] = [];
     const found = new Map([...unsaved].filter(([, m]) => m.senderId === userId));
     const listed = await attempt('list', async () => {
-      const prefix = `${name}:${userId}:`;
       for (const key of await storage.keys()) {
         if (!key.startsWith(prefix)) continue;
         const read = await attempt('read', async () => {
@@ -232,10 +258,19 @@ export function createChatQueue(
           else if (settled.has(item.localId)) await erase(item);
           else found.set(item.localId, item);
         });
-        if (!read) unread++;
+        if (!read) unread.push(key);
       }
     });
-    return { items: [...found.values()].sort(inOrder), complete: listed && unread === 0 && !oldListWaits };
+    // The key says the ride, not when the message was written: it may be the first one.
+    const unreadRides = new Set(unread.map((key) => key.slice(prefix.length).split(':')[0]!));
+    const stuck = oldListLeft?.filter((m) => m.senderId === userId);
+    return {
+      items: [...found.values()].sort(inOrder),
+      complete: listed && unread.length === 0 && !oldListWaits,
+      unread,
+      isBehindUnread: (item) => !listed || !stuck || unreadRides.has(item.rideId)
+        || stuck.some((m) => m.rideId === item.rideId && inOrder(m, item) < 0),
+    };
   }
 
   /** Another tab sent it since this drain listed it. */
@@ -251,21 +286,22 @@ export function createChatQueue(
   // which would drop the message of an account that signed out.
   const isSignedIn = async (userId: string) => (await currentSession()) === userId;
 
-  // Refused once after `askForRide`. The heartbeat answers "ok" also when the ride did not come
-  // back with it (00686), so it is final only in a later try.
-  const refusedOnce = new Set<string>();
-
-  /** Whether the chat is really over, after the server refused a message because it is closed. */
+  /**
+   * Whether the chat is really over, after the server refused a message because it is closed. A ride
+   * that is not theirs may still come back: the heartbeat answers "ok" also when it did not bring it
+   * (00686). Only the server can say that another driver has it (00858).
+   */
   async function chatState(item: QueuedChatMessage): Promise<ChatState | 'unknown'> {
     try {
-      const state = await chatService.getChatState(item.rideId);
-      if (state !== 'not_mine' || !askForRide) return state;
-      await askForRide(item);
-      const after = await chatService.getChatState(item.rideId);
-      if (after !== 'not_mine') return after;
-      if (refusedOnce.delete(item.localId)) return after;
-      refusedOnce.add(item.localId);
-      return 'unknown';
+      let state = await chatService.getChatState(item.rideId);
+      if (state === 'not_mine' && askForRide) {
+        await askForRide(item);
+        state = await chatService.getChatState(item.rideId);
+      }
+      if (state !== 'not_mine') return state;
+      const left = await chatService.getLeftRideState(item.rideId);
+      if (left === 'over') return 'over';
+      return left === 'taken' ? 'not_mine' : 'unknown';
     } catch (err) {
       logger.warn('[Chat] A closed chat could not be checked: its message waits', { error: String(err) });
       return 'unknown';
@@ -316,13 +352,14 @@ export function createChatQueue(
         // While the account changes, the next one's messages wait for its own
         // start: before that nobody would hear what happened to them.
         const userId = started !== undefined && started?.userId !== session ? null : session;
-        // A ride whose earlier message could not go out: the server dates a message when it
-        // arrives, so the ones behind it wait, or both people would read them in another order.
+        // A ride whose earlier message could not go out or be read: the ones behind it wait.
         // They are not counted as tried: they go right after the earlier one does.
         const held = new Set<string>();
         const batch: QueuedChatMessage[] = [];
-        for (const m of userId ? (await pendingItems(userId)).items : []) {
-          if (attempted.get(m.localId) === connectionGeneration) held.add(m.rideId);
+        const waiting = userId ? await pendingItems(userId) : null;
+        for (const m of waiting?.items ?? []) {
+          known.set(m.localId, m);
+          if (attempted.get(m.localId) === connectionGeneration || waiting!.isBehindUnread(m)) held.add(m.rideId);
           else if (!held.has(m.rideId)) batch.push(m);
         }
         if (batch.length === 0) {
@@ -356,8 +393,35 @@ export function createChatQueue(
       draining = false;
       // Not tried: nobody is signed in, or it is another account's.
       for (const localId of [...senders.keys()]) tell(localId, 'waiting');
-      void retryLater();
+      void catchUp().then(retryLater);
     }
+  }
+
+  /**
+   * Another tab sent or dropped messages that the open chat of this one still shows as waiting: ask
+   * the server which. The other tab tells about the rides whose chat is not open here.
+   */
+  let catchingUp: Promise<boolean> | null = null;
+  function catchUp(): Promise<boolean> {
+    catchingUp ??= (async () => {
+      let allTold = true;
+      const session = await currentSession();
+      for (const item of [...known.values()]) {
+        // This tab is sending: it looks again when it is done.
+        if (draining) return allTold;
+        if (item.senderId !== session || settled.has(item.localId) || !(await isGone(item))) continue;
+        if (!watched.has(item.rideId)) { known.delete(item.localId); continue; }
+        try {
+          const saved = await limited(() => chatService.getMessageByKey(item.senderId, item.localId), REQUEST_LIMIT);
+          if (!(await isSignedIn(item.senderId)) || !known.delete(item.localId)) continue;
+          notify(item, saved);
+        } catch {
+          allTold = false;
+        }
+      }
+      return allTold;
+    })().finally(() => { catchingUp = null; });
+    return catchingUp;
   }
 
   // A lost answer with the connection up brings no notice of any kind, so what
@@ -368,12 +432,12 @@ export function createChatQueue(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retries = 0;
 
-  async function retryLater(): Promise<void> {
+  async function retryLater(allTold = true): Promise<void> {
     clearTimeout(retryTimer);
     const run = started;
     if (!run) return;
     const { items, complete } = await pendingItems(run.userId);
-    if (items.length === 0 && complete) return;
+    if (items.length === 0 && complete && allTold) return;
     if (draining || started !== run) return;
     clearTimeout(retryTimer);
     const delay = CHAT_QUEUE_RETRY_DELAYS[Math.min(retries, CHAT_QUEUE_RETRY_DELAYS.length - 1)];
@@ -383,6 +447,7 @@ export function createChatQueue(
   async function enqueue(item: QueuedChatMessage): Promise<void> {
     if (draining) drainRequested = true;
     unsaved.set(item.localId, item);
+    known.set(item.localId, item);
     // A second try right away: a single failure should not leave the message
     // only in memory, where closing the app would lose it.
     if (!(await persist(item))) await persist(item);
@@ -397,7 +462,9 @@ export function createChatQueue(
 
   onAccountDeleted(async (userId) => {
     await moveOldList();
-    for (const item of (await pendingItems(userId)).items) await settle(item);
+    const { items, unread } = await pendingItems(userId);
+    for (const item of items) await settle(item);
+    for (const key of unread) await attempt('remove', async () => storage.removeItem(key));
   });
 
   return {
@@ -433,7 +500,12 @@ export function createChatQueue(
         else watcher.onRejected(item, reason);
       });
       void moveOldList().then(() => pendingItems(userId)).then(({ items }) => {
-        if (open) watcher.onPending(items.filter((m) => m.rideId === rideId && !done.has(m.localId)));
+        if (!open) return;
+        const mine = items.filter((m) => m.rideId === rideId && !done.has(m.localId));
+        for (const m of mine) known.set(m.localId, m);
+        watcher.onPending(mine);
+        // Another tab may have taken one since it was read.
+        if (!draining && mine.length) void catchUp().then(retryLater);
       });
       return () => {
         if (!open) return;
@@ -449,7 +521,9 @@ export function createChatQueue(
       const run = { userId };
       started = run;
       void drain();
+      const stopWatching = device.watchRemovals?.(() => { if (!draining) void catchUp().then(retryLater); });
       return () => {
+        stopWatching?.();
         if (started !== run) return;
         started = null;
         clearTimeout(retryTimer);

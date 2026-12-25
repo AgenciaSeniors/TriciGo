@@ -60,6 +60,8 @@ function deferred() {
 
 const send = vi.spyOn(chatService, 'sendMessage');
 const chat = vi.spyOn(chatService, 'getChatState');
+const left = vi.spyOn(chatService, 'getLeftRideState');
+const saved = vi.spyOn(chatService, 'getMessageByKey');
 const sentKeys = () => send.mock.calls.map((call) => call[3]);
 
 beforeEach(() => {
@@ -67,6 +69,10 @@ beforeEach(() => {
   web.locks = undefined;
   chat.mockReset();
   chat.mockResolvedValue('over');
+  left.mockReset();
+  left.mockResolvedValue('taken');
+  saved.mockReset();
+  saved.mockResolvedValue(null);
   send.mockReset();
   send.mockImplementation(async (ride_id, sender_id, body, client_key) =>
     ({ id: `row-${client_key}`, ride_id, sender_id, body, client_key, created_at: '' }) as ChatMessage);
@@ -249,22 +255,27 @@ describe('chat queue: a storage failure loses nothing (TG-461)', () => {
     expect(d.ids()).toEqual([]);
   });
 
-  it('entries that cannot be read stay for the next notice, and the rest go out', async () => {
-    const d = device(item('first'), item('second'));
+  it('one that cannot be read holds its ride until it is read, and the other rides go out', async () => {
+    const elsewhere = { ...item('other ride'), rideId: 'ride-2', queuedAt: 3 };
+    const d = device(item('first'), item('second'), elsewhere);
     const queue = queueOn(d);
     d.fail.keys = 1;
     await queue.drain();
     expect(send).not.toHaveBeenCalled();
-    expect(d.ids()).toEqual(['first', 'second']);
+    expect(d.ids()).toEqual(['first', 'other ride', 'second']);
 
     const getItem = d.storage.getItem;
     d.storage.getItem = async (key) => { if (key === keyOf(item('first'))) throw new Error('read failed'); return getItem(key); };
     await queue.drain();
-    expect(sentKeys()).toEqual(['second']);
-    expect(d.ids()).toEqual(['first']);
+    expect(sentKeys()).toEqual(['other ride']);
+    // One written now does not pass it either, from the device or from memory.
+    expect(await queue.send({ ...item('third'), queuedAt: 4 })).toBe('waiting');
+    d.fail.setItem = 2;
+    expect(await queue.send({ ...item('fourth'), queuedAt: 5 })).toBe('waiting');
+    expect(sentKeys()).toEqual(['other ride']);
     d.storage.getItem = getItem;
     await queue.drain();
-    expect(sentKeys()).toEqual(['second', 'first']);
+    expect(sentKeys()).toEqual(['other ride', 'first', 'second', 'third', 'fourth']);
   });
 
   it('a sent message whose entry cannot be removed is not sent again, and goes when it can', async () => {
@@ -557,9 +568,10 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     expect(send).toHaveBeenCalledTimes(4);
   });
 
-  it.each(['over', 'not_mine'] as const)('"chat closed" drops the message when the ride is %s', async (state) => {
+  it.each([['over', 'taken'], ['not_mine', 'taken'], ['not_mine', 'over']] as const)('"chat closed" drops the message when the ride is %s, %s', async (state, became) => {
     const d = device();
     chat.mockResolvedValue(state);
+    left.mockResolvedValue(became);
     send.mockRejectedValue(closed());
     expect(await queueOn(d).send(item('first'))).toBe('rejected');
     await vi.waitFor(() => expect(d.ids()).toEqual([]));
@@ -580,16 +592,40 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
     expect(await queue.send(item('not-asked'))).toBe('waiting');
     expect(d.ids()).toEqual(['not-asked']);
 
-    // The heartbeat arrived and the ride is still not theirs: it can come back with the next one (00686).
-    const later = device();
-    const again = createChatQueue(NAME, later.storage, async () => {});
-    send.mockRejectedValue(closed());
-    expect(await again.send(item('gone'))).toBe('waiting');
-    expect(later.ids()).toEqual(['gone']);
-    await vi.waitFor(async () => {
-      await again.drain();
-      expect(later.ids()).toEqual([]);
+  });
+
+  // Codex, chat-queue-everywhere-v3 (B2): the second heartbeat that did not bring the ride back dropped
+  // the message, and the third one brought it.
+  it.each([
+    ['it can still come back', async () => 'waiting' as const],
+    ['it just came back', async () => 'mine' as const],
+    ['the server has nothing to tell', async () => null],
+    ['the server does not say (before 00858)', async () => { throw { code: 'PGRST202' }; }],
+  ])('however many heartbeats answer, the message waits while %s, and goes out once', async (_, became) => {
+    const d = device();
+    let beats = 0;
+    const queue = createChatQueue(NAME, d.storage, async () => { beats++; if (beats === 6) chat.mockResolvedValue('open'); });
+    const heard: unknown[] = [];
+    queue.observe((m, message) => heard.push([m.localId, message?.id ?? null]));
+    chat.mockResolvedValue('not_mine');
+    left.mockImplementation(became);
+    send.mockImplementation(async (ride_id, sender_id, body, client_key) => {
+      if (beats < 6) throw closed();
+      return { id: `row-${client_key}`, ride_id, sender_id, body, client_key, created_at: '' } as ChatMessage;
     });
+    expect(await queue.send(item('kept'))).toBe('waiting');
+    const next = async (n: number) => {
+      void queue.drain();
+      await vi.waitFor(() => expect(beats).toBe(n));
+    };
+    for (const n of [2, 3, 4, 5]) await next(n);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(d.ids()).toEqual(['kept']);
+    expect(heard).toEqual([]);
+    await next(6);
+    await vi.waitFor(() => expect(heard).toEqual([['kept', 'row-kept']]));
+    expect(d.ids()).toEqual([]);
+    expect(new Set(sentKeys())).toEqual(new Set(['kept']));
   });
 
   it('a message the server can never save is dropped without asking about the ride', async () => {
@@ -622,9 +658,116 @@ describe('chat queue: it goes on whatever the screen (TG-471)', () => {
   });
 });
 
+// Codex, chat-queue-everywhere-v3 (R1): the bubble of the tab that did not get the answer stayed "waiting".
+describe('chat queue: another tab took the message (TG-471)', () => {
+  /** Two tabs over one storage: a removal in one is told to the other, as browsers do. */
+  function tabs(...initial: QueuedChatMessage[]) {
+    const d = device(...initial);
+    const listeners = new Map<number, () => void>();
+    const tab = (n: number) => createChatQueue(NAME, {
+      ...d.storage,
+      removeItem: async (key) => { await d.storage.removeItem(key); listeners.forEach((told, other) => { if (other !== n) told(); }); },
+      watchRemovals: (removed) => { listeners.set(n, removed); return () => { listeners.delete(n); }; },
+    });
+    return { d, one: tab(1), two: tab(2), deaf: () => listeners.clear() };
+  }
+  /** Both tabs looked while nobody was signed in, and are done. */
+  const idle = () => new Promise((done) => { setTimeout(done, 50); });
+  const stops: (() => void)[] = [];
+  afterEach(() => { stops.splice(0).forEach((f) => f()); vi.useRealTimers(); });
+  function open(queue: ReturnType<typeof queueOn>) {
+    const heard: string[] = [];
+    stops.push(queue.watch('ride', ME, {
+      onPending: (items) => heard.push(`pending ${items.map((m) => m.localId)}`),
+      onSent: (m, message) => heard.push(`sent ${m.localId} ${message.id}`),
+      onRejected: (m) => heard.push(`rejected ${m.localId}`),
+    }));
+    return heard;
+  }
+
+  it.each([
+    ['dropped it', () => send.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED')), null, 'rejected A'],
+    ['sent it', () => {}, { id: 'row-A' } as ChatMessage, 'sent A row-A'],
+  ])('the open chat of this one says it when the other tab %s, once', async (_, prepare, row, expected) => {
+    const { d, one, two } = tabs();
+    session.userId = null;
+    stops.push(one.start(ME), two.start(ME));
+    await one.enqueue(item('A'));
+    const heard = open(one);
+    const own = open(two);
+    await vi.waitFor(() => expect([heard, own]).toEqual([['pending A'], ['pending A']]));
+    await idle();
+    session.userId = ME;
+    prepare();
+    saved.mockResolvedValue(row);
+    await two.drain();
+    await vi.waitFor(() => expect(heard).toEqual(['pending A', expected]));
+    expect(own).toEqual(['pending A', expected]);
+    expect(d.ids()).toEqual([]);
+    await one.drain();
+    await two.drain();
+    expect([heard.length, own.length]).toEqual([2, 2]);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tab that was not told finds out on its next try, and asks again if the server did not answer', async () => {
+    vi.useFakeTimers();
+    const { one, two, deaf } = tabs(item('A'));
+    send.mockRejectedValueOnce(new Error('offline'));
+    const heard = open(one);
+    stops.push(one.start(ME));
+    await vi.advanceTimersByTimeAsync(100);
+    deaf(); // it was frozen
+    send.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    await vi.advanceTimersByTimeAsync(0);
+    const other = two.drain();
+    await vi.advanceTimersByTimeAsync(100);
+    await other;
+    saved.mockRejectedValueOnce(new Error('503'));
+    expect(heard).toEqual(['pending A']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual(['pending A']);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(heard).toEqual(['pending A', 'rejected A']);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('with that chat closed here it says nothing: the other tab told its reader', async () => {
+    const { d, one, two } = tabs();
+    session.userId = null;
+    stops.push(one.start(ME));
+    await one.enqueue(item('A'));
+    const heard: unknown[] = [];
+    one.observe((m) => heard.push(m));
+    await idle();
+    session.userId = ME;
+    send.mockRejectedValueOnce(new AppError('closed', 'CHAT_CLOSED'));
+    await two.drain();
+    expect(d.ids()).toEqual([]);
+    await one.drain();
+    expect(heard).toEqual([]);
+    expect(saved).not.toHaveBeenCalled();
+  });
+});
+
 const never = () => new Promise<never>(() => {});
 
 describe('chat queue: order', () => {
+  it('a message still inside the old list goes before the ones written after it', async () => {
+    const d = device({ ...item('new'), queuedAt: 5 }, { ...item('other ride'), rideId: 'ride-2', queuedAt: 6 });
+    d.items.set(NAME, JSON.stringify([item('old')]));
+    const setItem = d.storage.setItem;
+    d.storage.setItem = async () => { throw new Error('full'); };
+    const queue = queueOn(d);
+    await queue.drain();
+    expect(sentKeys()).toEqual(['other ride']);
+    d.storage.setItem = setItem;
+    await queue.drain();
+    expect(sentKeys()).toEqual(['other ride', 'old', 'new']);
+  });
+
   it('two messages, the first request fails once: they arrive in order', async () => {
     const d = device({ ...item('1-Voy al porton'), queuedAt: 1 }, { ...item('2-El azul, no el verde'), queuedAt: 2 });
     const server: string[] = [];
@@ -698,6 +841,15 @@ describe('chat queue: a deleted account', () => {
   it('takes its messages off the device, also from the old list, and only its own', async () => {
     const d = device(item('mine'), item('theirs', OTHER));
     d.items.set(NAME, JSON.stringify([item('old')]));
+    queueOn(d);
+    await forgetOnDevice(ME);
+    expect(d.ids()).toEqual(['theirs']);
+  });
+
+  it('also one that cannot be read', async () => {
+    const d = device(item('mine'), item('theirs', OTHER));
+    const getItem = d.storage.getItem;
+    d.storage.getItem = async (key) => { if (key.includes(ME)) throw new Error('read failed'); return getItem(key); };
     queueOn(d);
     await forgetOnDevice(ME);
     expect(d.ids()).toEqual(['theirs']);

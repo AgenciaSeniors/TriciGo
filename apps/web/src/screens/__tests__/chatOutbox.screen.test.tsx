@@ -191,6 +191,34 @@ describe('web: the chat shows what waits', () => {
   });
 });
 
+// Codex, chat-queue-everywhere-v3 (R1). What the browser does in this tab when another one removes an entry.
+describe('web: another tab sent or dropped the message', () => {
+  const takenByTheOtherTab = (m: ReturnType<typeof waiting>) => {
+    localStorage.removeItem(keyOf(m));
+    window.dispatchEvent(new StorageEvent('storage', { key: keyOf(m), newValue: null }));
+  };
+  const pendingBubble = () => document.body.innerHTML.includes(tr('web.message_pending'));
+
+  it.each([
+    ['dropped', []],
+    ['sent', [{ id: '77777777-7777-4777-8777-777777777471', ride_id: RIDE_ID, sender_id: ME.id, body: 'Ya llego', client_key: 'a', created_at: new Date().toISOString(), read_at: null }]],
+  ])('%s: its bubble no longer says that it waits', async (what, rows) => {
+    answer = unavailable;
+    const m = waiting('a', 'Ya llego');
+    store(m);
+    await renderScreen(ChatOutbox);
+    await renderScreen(ChatPage);
+    await waitFor(() => expect(pendingBubble()).toBe(true), 8000);
+    await flush();
+    backend.onPath('/rest/v1/ride_messages', (req) => restRowsResponse(req, rows));
+    await act(async () => takenByTheOtherTab(m));
+    await waitFor(() => expect(pendingBubble()).toBe(false), 3000);
+    expect(screenText().includes('Ya llego')).toBe(what === 'sent');
+    expect(screenText().includes(tr('chat.send_failed', NS))).toBe(what === 'dropped');
+    expect(notice()).toBeNull();
+  });
+});
+
 describe('web: a message the server will never take', () => {
   it('a chat closed only while the ride looks for another driver keeps the message until it opens', async () => {
     answer = chatClosed;
