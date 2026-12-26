@@ -58,6 +58,7 @@ const RIDER = {
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const LAST_SERVICE = `@tricigo/last_service:${RIDER.id}`;
+const CHOSEN_PICKUPS = '@tricigo/chosen_pickup_rides';
 
 // Flat prices: the fare is the minimum, so each vehicle has its own number.
 const MIN_FARE: Record<string, number> = {
@@ -333,6 +334,7 @@ describe('the vehicle selected before a tap', () => {
 
   it('"Cambiar a Moto" after the app was opened again gives the Moto, not the last vehicle used', async () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'auto_standard');
+    await AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([RIDE_ID]));
     // Opened again while searching: the draft is the default one, the ride comes from the server.
     useRideStore.setState({
       activeRide: {
@@ -511,6 +513,9 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
       ...overrides,
     } as Ride;
   }
+
+  // The rider chose where these rides start: "Solicitar" has nothing to ask about it (TG-355).
+  beforeEach(() => AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([searchingMoto().id])));
 
   it.each([false, true])('replaces a restored guest ride with guest booking flag %s (B1)', async (enabled) => {
     useRideStore.setState({ guestRidesEnabled: enabled, trackingRideSlots: true });
@@ -1024,7 +1029,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, checkFailed: false },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, beforeMap: 0, checkFailed: false },
         promoCode: ' review25 ',
       });
     });
@@ -1828,10 +1833,10 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
       backend.onPath('/rest/v1/rpc/get_my_signup_promotion', signupPromotion);
       await reopenBookingThroughMap();
       await waitFor(() => expect(useRideStore.getState().signupPromo?.code).toBe('SIGN25'));
-      expect((await openPromoField()).value).toBe('HOME10');
-      await press(getButton('Aplicar'));
+      // Back from the map its discount comes back by itself (TG-355).
       await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
       await waitFor(() => expect(rideInserts()).toHaveLength(1));
+      expect(useRideStore.getState().promoCode).toBe('HOME10');
       expect(sentPromo()).toBe(PROMO_ID);
       expect(validated()).toEqual(['HOME10', 'HOME10', 'HOME10']);
     });

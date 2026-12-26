@@ -7,15 +7,18 @@ import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
+import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { noteChosenPickupRide } from '@/lib/chosenPickupRides';
+import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -514,13 +517,26 @@ export function useRideActions() {
   /**
    * `opts.partnerDiscount`: what the partner place at the destination takes off, as the sheet shows it
    * when it is asked. It is asked again before the ride goes: the place can answer after the tap.
+   *
+   * `opts.confirmPickup` opens the map on a pickup the app wrote from a GPS reading, when nothing recent
+   * says the rider is still there (TG-355). It is decided here, in the tap, with what is known at
+   * that moment, and the tap ends there: nothing waits for the answer on the map.
    */
-  const confirmRide = useCallback(async (opts?: { partnerDiscount?: () => PlaceDiscount }) => {
+  const confirmRide = useCallback(async (opts?: {
+    partnerDiscount?: () => PlaceDiscount;
+    confirmPickup?: (pickup: { address: string; location: GeoPoint }) => void;
+  }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
     }
     if (pendingRequestIdRef.current !== null) return; // Request already in flight
+
+    const { draft: { pickup: offered }, latestPosition } = useRideStore.getState();
+    if (opts?.confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, performance.now())) {
+      opts.confirmPickup(offered);
+      return;
+    }
 
     const requestId = Date.now().toString(36) + Math.random().toString(36).slice(2);
     pendingRequestIdRef.current = requestId;
@@ -654,7 +670,7 @@ export function useRideActions() {
     }
 
     // The pending validation can belong to a previous booking-screen mount.
-    if (useRideStore.getState().promoValidating) {
+    if (useRideStore.getState().promoValidating || promoToCheckAgain(useRideStore.getState())) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });
@@ -933,6 +949,9 @@ export function useRideActions() {
         stillConfirmed: () => !bookingChanged(),
         onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
+      if (!d.pickup.automatic) noteChosenPickupRide(ride.id);
+      // The code went with this ride: in the next booking it waits for a tap.
+      useRideStore.getState().setPromoAutoCheck(promoEntry.id, false);
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});

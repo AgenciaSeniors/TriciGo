@@ -29,6 +29,10 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   const { t } = useTranslation('rider');
   const look = useWebMapStyle();
   const { theme, tokens, styleURL, attempt, onLoaded } = look;
+  // The map outlives the theme it was opened with: who hears that a style loaded is the one of now.
+  // Set in the same pass that asks for the style, before it (the effects run in order).
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => { onLoadedRef.current = onLoaded; }, [onLoaded]);
   const reducedMotion = useReducedMotion();
   const themeRef = useRef(theme);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +56,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
     // Also after the theme changes: the new style brings Mapbox's own colours.
     map.on('style.load', () => {
       paintBase(map, themeRef.current);
-      onLoaded();
+      onLoadedRef.current();
     });
     mapRef.current = map;
 
@@ -153,7 +157,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   return (
     <View style={{ height, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: selectMode ? 2 : 1, borderColor: selectMode ? tokens.route.center : tokens.base.roadEdge }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
+      <MapVeil key={`veil-${look.load}`} map={look} />
     </View>
   );
 }

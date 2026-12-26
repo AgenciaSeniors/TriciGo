@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pinConfidence } from '../mapPicker';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -1492,6 +1494,16 @@ describe('isPlaceholderAddress', () => {
     'Destino',
     'Mi ubicación',
   ];
+
+  // The app in English said "Finding your address..." and this list still had the old words: the text
+  // counted as an address, and went out with the ride (TG-355).
+  it.each(['es', 'en', 'pt'].flatMap((language) => ['rider', 'web'].map((file) => [language, file])))(
+    'knows what the screens say while they look for the address (%s, %s)', (language, file) => {
+      const { home, book } = JSON.parse(readFileSync(join(__dirname, `../../../i18n/src/locales/${language}/${file}.json`), 'utf8'));
+      const words = home?.detecting_address ?? book?.detecting_address;
+      expect(words).toBeTruthy();
+      expect(isPlaceholderAddress(words)).toBe(true);
+    });
 
   it.each(PLACEHOLDERS)('treats %j as a placeholder', (s) => {
     expect(isPlaceholderAddress(s)).toBe(true);

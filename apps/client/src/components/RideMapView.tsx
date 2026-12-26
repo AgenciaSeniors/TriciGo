@@ -569,7 +569,7 @@ function RideMapViewInner({
     <View {...frame}>
       <MapboxGL.MapView
         // "Reintentar" builds the map again.
-        key={map.attempt}
+        key={`map-${map.attempt}`}
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={map.styleURL}
@@ -687,7 +687,7 @@ function RideMapViewInner({
         )}
       </MapboxGL.MapView>
 
-      <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
+      <MapVeil key={`veil-${map.load}`} map={map} />
 
       {/* Only while the rider paused the follow (after touching the map during the search or a ride). */}
       {following && paused && <Recentre onPress={resume} {...recentreAt} theme={theme} ink={tokens.base.labelStrong} />}

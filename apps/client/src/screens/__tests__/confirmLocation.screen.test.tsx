@@ -9,13 +9,15 @@
 // ============================================================
 
 import { act } from 'react';
+import * as Location from 'expo-location';
+import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { tr } from '@tricigo/screen-test/i18n';
 import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { contrast, over, parseColour } from './colour';
-import { finishStyle, hasLayer, mapStandIn, paintOf, reduceMotion, resetMapStandIn, shapeOf } from './mapStandIn';
+import { finishStyle, hasLayer, mapStandIn, moveCamera, paintOf, reduceMotion, resetMapStandIn, shapeOf, touchMap } from './mapStandIn';
 
 vi.mock('@/lib/mapbox', async (original) =>
   (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
@@ -28,14 +30,15 @@ vi.mock('react-native', async (original) => ({
 }));
 
 /** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
-const geocoder = vi.hoisted(() => ({ string: 'Calle 23 e/ L y M, Vedado' as string | null, source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>), neverAnswers: false }));
+const geocoder = vi.hoisted(() => ({ string: 'Calle 23 e/ L y M, Vedado' as string | null, source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>), neverAnswers: false, pending: null as null | Promise<string | null> }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
-  reverseGeocode: async () => geocoder.neverAnswers ? new Promise(() => {}) : geocoder.string,
+  reverseGeocode: async () => geocoder.neverAnswers ? new Promise(() => {}) : geocoder.pending ?? geocoder.string,
   reverseGeocodeStructured: async (lat: number) => ({ street: await geocoder.answer?.(lat) ?? 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
 }));
 
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
@@ -62,10 +65,12 @@ const isGreenOrBlue = (colour: string) => {
 
 beforeEach(() => {
   resetMapStandIn();
+  useRideStore.getState().forgetLatestPosition();
   geocoder.string = 'Calle 23 e/ L y M, Vedado';
   geocoder.source = 'cross_streets';
   geocoder.answer = null;
   geocoder.neverAnswers = false;
+  geocoder.pending = null;
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
@@ -379,6 +384,300 @@ describe('"Confirmar" while the map is still loading its streets', () => {
   });
 });
 
+// Codex on TG-355: what was sent with the map still moving was the point from before, or one on the way.
+describe('"Confirmar" with the map still moving', () => {
+  const HALFWAY = { latitude: 23.1390, longitude: -82.3713 };
+  const at = (point: { latitude: number; longitude: number }): [number, number] => [point.longitude, point.latitude];
+  /** One frame: the camera says its middle, and the map answers the same when asked. */
+  const frame = async (point: { latitude: number; longitude: number }) => {
+    mapStandIn.center = at(point);
+    await moveCamera({ zoom: 16, center: at(point) });
+  };
+  const sent = (onConfirm: ReturnType<typeof vi.fn>) => onConfirm.mock.calls.map(([, point]) => point);
+  const locate = () => press(getButton(tr('ride.center_on_me', { ns: 'rider' })));
+
+  beforeEach(() => {
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() } as never);
+  });
+
+  it('on its way to "mi ubicación", from before its first frame: sends where it lands', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    mapStandIn.center = at(CAPITOLIO);
+    await locate();
+    expect(mapStandIn.setCamera).toHaveLength(1);
+    await press(confirmButton());
+    // The tap is seen: the button turns while the map arrives.
+    expect(document.querySelector('[role="progressbar"]')).not.toBeNull();
+    await wait(80);
+    await frame(HALFWAY);
+    await wait(80);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  // 160 ms between two frames is a slow phone with the map full of names, and 400 a very slow one.
+  it.each([16, 160, 400])('after a drag that is still sliding, %i ms a frame: sends where it stops', async (ms) => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await touchMap();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    await wait(ms);
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('a finger that stops the trip to "mi ubicación": sends where the finger left it, without waiting for the rest', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await locate();
+    await frame(HALFWAY);
+    await touchMap();
+    await wait(550);
+    await press(confirmButton());
+    await wait(50);
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
+  });
+
+  it('a map that goes on saying the same place has stopped: sends it', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    for (let i = 0; i < 80; i++) { await frame(HALFWAY); await wait(50); }
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
+  });
+
+  // Codex, second review of TG-355: the end of the wait was taken for a stop, and a point on the way was sent.
+  it('a map that does not stop: sends nothing, says so, and the next "Confirmar" sends where it stopped', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    vi.mocked(Toast.show).mockClear();
+    const onTheWay = (i: number) => ({ latitude: CAPITOLIO.latitude + i * 0.0002, longitude: CAPITOLIO.longitude - i * 0.0005 });
+    await frame(onTheWay(1));
+    await press(confirmButton());
+    for (let i = 2; i < 50; i++) { await frame(onTheWay(i)); await wait(100); }
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.map_still_moving', { ns: 'rider' })]);
+
+    await frame(HOTEL_NACIONAL);
+    await wait(300);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(confirmButton());
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('a map that moves again while it says where it is: sends where it stops', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await frame(HALFWAY);
+    await wait(550);
+    let answer!: (center: [number, number]) => void;
+    mapStandIn.answerCenter = () => new Promise((resolve) => { answer = resolve; });
+    await press(confirmButton());
+    await frame(CAPITOLIO);
+    mapStandIn.answerCenter = null;
+    await act(async () => { answer(at(HALFWAY)); });
+    await wait(50);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('no map'))],
+    ['never answers', () => new Promise<never>(() => undefined)],
+  ])('a map that %s when it is asked, and had not said where it is: says so, and "Confirmar" can be tapped again', async (_how, answer) => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    vi.mocked(Toast.show).mockClear();
+    await act(async () => (mapStandIn.mapProps.onCameraChanged as (state: unknown) => void)({ properties: {} }));
+    mapStandIn.answerCenter = answer;
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.map_no_answer', { ns: 'rider' })]);
+
+    mapStandIn.answerCenter = null;
+    mapStandIn.center = at(HOTEL_NACIONAL);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('a position that comes after "Confirmar" does not take the map, or the point, somewhere else', async () => {
+    const onConfirm = vi.fn();
+    let answer!: (v: unknown) => void;
+    vi.mocked(Location.getCurrentPositionAsync).mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
+    await open({ onConfirm });
+    await finishStyle();
+    await locate();
+    await frame(HALFWAY);
+    await press(confirmButton());
+    await act(async () => { answer({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() }); });
+    await wait(4_000);
+    expect(mapStandIn.setCamera).toEqual([]);
+    expect(sent(onConfirm)).toEqual([HALFWAY]);
+  });
+});
+
+// Codex on #2143, seventh review: the waits of a confirmation give the screen time to change.
+describe('what is sent is what is on screen when it is sent', () => {
+  const stillMoving = tr('ride.map_still_moving', { ns: 'rider' });
+  const dark = (on: boolean) => act(async () => { themeStore.setState({ resolvedScheme: on ? 'dark' : 'light' }); });
+  /** A geocoder that answers when the test says. */
+  const holdGeocoder = () => {
+    let answer!: (address: string | null) => void;
+    geocoder.pending = new Promise((resolve) => { answer = resolve; });
+    return async (address: string | null) => { await act(async () => { answer(address); }); await wait(50); };
+  };
+  beforeEach(() => { vi.mocked(Toast.show).mockClear(); });
+
+  it('the map is loaded again while it says where the pin is: nothing is sent, and the next tap sends', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(500);
+    let say!: (center: [number, number]) => void;
+    mapStandIn.answerCenter = () => new Promise((resolve) => { say = resolve; });
+    await act(async () => { confirmButton().click(); });
+    await dark(true);
+    await act(async () => { say([CAPITOLIO.longitude, CAPITOLIO.latitude]); });
+    mapStandIn.answerCenter = null;
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await finishStyle();
+    await wait(500);
+    mapStandIn.center = [CAPITOLIO.longitude, CAPITOLIO.latitude];
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm.mock.calls.map(([, at]) => at)).toEqual([CAPITOLIO]);
+  });
+
+  it.each([['the pin goes somewhere else', false], ['the map is loaded again', true]])('%s while its address is asked: nothing is sent', async (_what, theme) => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(500);
+    const answer = holdGeocoder();
+    await act(async () => { confirmButton().click(); });
+    await wait(300);
+    if (theme) await dark(true);
+    else await moveCamera({ zoom: 17, center: [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude] });
+    await answer('Calle 23 e/ L y M, Vedado');
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([stillMoving]);
+  });
+
+  // Codex, eighth review: a camera on its way somewhere else passes over the point of the tap again.
+  it('the camera only passes over the point when its address comes: nothing is sent', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(500);
+    const answer = holdGeocoder();
+    await act(async () => { confirmButton().click(); });
+    await wait(300);
+    await act(async () => { touchMap(); });
+    for (const metres of [10, 6, 3, 1]) {
+      await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude + metres / 111_320] });
+      await wait(20);
+    }
+    await answer('Calle 23 e/ L y M, Vedado');
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([stillMoving]);
+  });
+
+  it('a map that says the same middle again did not move: it is sent', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+    await wait(500);
+    const answer = holdGeocoder();
+    await act(async () => { confirmButton().click(); });
+    await wait(300);
+    await moveCamera({ zoom: 18, center: [CAPITOLIO.longitude + 1e-6, CAPITOLIO.latitude] });
+    await answer('Calle 23 e/ L y M, Vedado');
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('the address that goes with the point is the one written of it, not the one at the tap', async () => {
+    const onConfirm = vi.fn();
+    const [b, c] = [{ latitude: 23.0100, longitude: -82.4000 }, { latitude: 23.0101, longitude: -82.4000 }];
+    geocoder.answer = (lat) => Promise.resolve(lat === CAPITOLIO.latitude ? 'Calle A' : 'Calle B');
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(500);
+    expect(screenText()).toContain('Calle A');
+    geocoder.string = null;
+    mapStandIn.center = [b.longitude, b.latitude];
+    await moveCamera({ zoom: 17, center: [b.longitude, b.latitude] });
+    await act(async () => { confirmButton().click(); }); // the map is still on its way
+    await act(async () => { void (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    for (let i = 0; i < 8; i++) { await moveCamera({ zoom: 17, center: [b.longitude, b.latitude + (i % 2) * 0.00004] }); await wait(100); }
+    expect(screenText()).toContain('Calle B');
+    mapStandIn.center = [c.longitude, c.latitude];
+    await moveCamera({ zoom: 17, center: [c.longitude, c.latitude] });
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0]![0]).toContain('Calle B');
+    expect(onConfirm.mock.calls[0]![0]).not.toContain('Calle A');
+  });
+});
+
+// Codex, eighth review: a municipality is true of a whole town, and «Confirmar» took it for an answer.
+describe('an old pickup of which only the municipality is known', () => {
+  const anyway = () => getButton(tr('ride.confirm_anyway', { ns: 'rider' }));
+  const typeIt = tr('ride.old_pickup_no_map', { ns: 'rider' });
+  const openAt = async (street: string, onConfirm = vi.fn()) => {
+    geocoder.answer = async () => street;
+    geocoder.source = street ? 'road' : 'locality';
+    await open({ confirmHint: 'old_pickup', onConfirm } as never);
+    await finishStyle();
+    await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+    await wait(1_000);
+    return onConfirm;
+  };
+
+  it('waits for the streets of the map, and says how to choose another one', async () => {
+    const onConfirm = await openAt('');
+    expect(screenText()).toContain('Plaza, La Habana');
+    expect(screenText()).toContain(typeIt);
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    await wait(1_000);
+    expect(screenText()).not.toContain(typeIt);
+    await press(anyway());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('with a street, or a place, it can be confirmed before that', async () => {
+    const onConfirm = await openAt('Calle 23');
+    expect(screenText()).not.toContain(typeIt);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('without a map', () => {
   it('says so, does not leave a pin over the message, and asks again', async () => {
     await open();
@@ -423,6 +722,30 @@ describe('without a map', () => {
     await wait(4_000);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm.mock.calls[0]![1]).toEqual(initialLocation ?? CAPITOLIO);
+  });
+
+  // Codex, eighth review: the map and its veil had the same key, and React kept the maps of before.
+  it('"Reintentar" leaves one map, and the style of the one before does not uncover it', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    const maps = () => document.querySelectorAll('[data-map]').length;
+    const loaded = [mapStandIn.mapProps.onDidFinishLoadingStyle as () => void];
+    for (const again of [1, 2]) {
+      await wait(11_000);
+      await press(getButton(tr('retry', { ns: 'common' })));
+      expect(maps(), `after ${again}`).toBe(1);
+      loaded.push(mapStandIn.mapProps.onDidFinishLoadingStyle as () => void);
+    }
+    expect(errors.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
+    errors.mockRestore();
+    await act(async () => { loaded[0]!(); loaded[1]!(); });
+    expect(document.querySelector('[data-testid="map-veil"]')).not.toBeNull();
+    expect(confirmButton().getAttribute('aria-disabled')).toBe('true');
+    await finishStyle();
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it('nor can a point be confirmed before the map is there, or before the map says where its middle is', async () => {

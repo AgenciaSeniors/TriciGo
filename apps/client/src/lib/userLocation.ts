@@ -9,6 +9,8 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { askNow, isNewFix, newFix, recentPosition, type FixAccuracy } from './latestPosition';
+import { isPrecise } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -50,26 +52,33 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 }
 
 /**
- * Resolve a fresh position, cheapest source first: the OS last-known fix
- * (instant when any app touched GPS recently), then an actual fix. The
- * result is written to the cache. Each source has a time limit: one that never
- * answered left "Centrar en mi ubicación" off for good (TG-8).
+ * Resolve a fresh position: the one the app asked for in the last two minutes (instant), then
+ * an actual fix. The position the phone has stored can be hours old and only its date tells,
+ * which a change of the hour makes lie: "Centrar en mi ubicación" would take the pin there
+ * (TG-355). There is a time limit: a phone that never answered left that button off for good
+ * (TG-8). The result is written to the cache. `approximate`: the rider can be somewhere else, too far for
+ * it to say that they are at a pickup.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
  */
 export async function getFreshPosition(
-  accuracy: Location.Accuracy = Location.Accuracy.Balanced,
-): Promise<LatLng | null> {
+  accuracy: FixAccuracy = Location.Accuracy.Balanced,
+): Promise<(LatLng & { approximate?: true }) | null> {
   try {
-    let pos = await withTimeLimit(Location.getLastKnownPositionAsync());
-    if (!pos) pos = await withTimeLimit(Location.getCurrentPositionAsync({ accuracy }));
-    if (!pos) return null;
-    const { latitude, longitude } = pos.coords;
+    let known: LatLng & { accuracy?: number | null } | null = recentPosition();
+    if (!known) {
+      const question = askNow();
+      const fix = await withTimeLimit(newFix({ accuracy }));
+      // An iPhone can answer with the one it had stored: that is not where the rider is.
+      known = fix && isNewFix(fix, question) ? fix.coords : null;
+    }
+    if (!known) return null;
+    const { latitude, longitude } = known;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
     const loc = { latitude, longitude };
     void cacheLocation(loc);
-    return loc;
+    return isPrecise(known) ? loc : { ...loc, approximate: true };
   } catch {
     return null;
   }

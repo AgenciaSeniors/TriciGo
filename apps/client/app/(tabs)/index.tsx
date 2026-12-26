@@ -28,7 +28,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -57,7 +57,10 @@ import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
+import { hadChosenPickup } from '@/lib/chosenPickupRides';
+import { lastKnownFix, newFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
+import { SearchPanelList } from '@/components/SearchPanelList';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { refreshHomeBadge } from '@/lib/notificationReads';
@@ -2429,6 +2432,8 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  // TG-355: where the phone is now, to know at "Solicitar" if the rider is still at the pickup.
+  useLatestPosition(flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
   const { activePromos, lastRide, homePromoCode } = useHomeBookingData(user?.id, flowStep === 'idle');
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
@@ -2444,6 +2449,16 @@ function NativeHomeScreen() {
   // confirmation, "Elegir en el mapa", long-press, place tap, "Ajustar") says
   // explicitly what it wants — see PickerState.
   const [picker, setPicker] = useState<PickerState | null>(null);
+  const closePicker = () => {
+    useRideStore.getState().keepPromoOverMap();
+    setPicker(null);
+  };
+  /** The size of the boxes of the booking sheet: built again when the map closes, it is as tall as it was. */
+  const sheetSizes = useRef<KeptSizes>({});
+  useEffect(() => {
+    if (flowStep === 'selecting') return;
+    sheetSizes.current = {};
+  }, [flowStep]);
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2518,11 +2533,11 @@ function NativeHomeScreen() {
             initialAddress={pickerInitialAddress(picker, draftEndpoint?.address)}
             seeded={!!picker.seed || picker.keepAddress}
             confirmPrompt={picker.confirm}
-            confirmHint={picker.zoneHint ? 'zone' : null}
+            confirmHint={picker.oldPickup ? 'old_pickup' : picker.zoneHint ? 'zone' : null}
             counterpart={counterpart}
             topInset={topEdgeFree ? undefined : 0}
             onConfirm={(address, location) => {
-              if (!isValidCoordinate(location.latitude, location.longitude)) { setPicker(null); return; }
+              if (!isValidCoordinate(location.latitude, location.longitude)) { closePicker(); return; }
               // Adjusting the pin does not discard the note the rider wrote.
               if (isPickupPicker) {
                 setPickup(address, location, draft.pickup?.notes);
@@ -2532,14 +2547,14 @@ function NativeHomeScreen() {
               } else {
                 setDropoff(address, location, draft.dropoff?.notes);
               }
-              setPicker(null);
+              closePicker();
             }}
-            onClose={() => setPicker(null)}
+            onClose={closePicker}
           />
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} />;
+    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} keptSizes={sheetSizes.current} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -2617,7 +2632,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const setDropoff = useRideStore((s) => s.setDropoff);
-  const setPickup = useRideStore((s) => s.setPickup);
+  const setAutomaticPickup = useRideStore((s) => s.setAutomaticPickup);
   const prefetchedPickup = useRideStore((s) => s.prefetchedPickup);
   const setPrefetchedPickup = useRideStore((s) => s.setPrefetchedPickup);
   // Sticky-serviceType fix: setServiceType fixes the slug the user tapped in
@@ -2687,10 +2702,11 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
           setLocationDenied(true);
           return;
         }
-        // Try cached position first, fall back to fresh GPS
-        let pos = await Location.getLastKnownPositionAsync();
+        // Try cached position first, fall back to fresh GPS. The cached one can be hours old: the
+        // pickup it writes is marked automatic, and "Solicitar" asks about it (TG-355).
+        let pos = await lastKnownFix();
         if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
 
@@ -2699,7 +2715,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
         if (accuracy > 100) {
           // Try fresh GPS with higher accuracy
           try {
-            const freshPos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+            const freshPos = await newFix({ accuracy: Location.Accuracy.High });
             if (freshPos && (freshPos.coords.accuracy ?? 999) < 100) pos = freshPos;
           } catch { /* use what we have */ }
         }
@@ -2717,7 +2733,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
           if (cancelled) return;
           setPrefetchedPickup({ address, location: loc });
           // The home screen can remount while a restored booking waits to be resumed.
-          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+          if (!useRideStore.getState().bookingStep) setAutomaticPickup(address, loc);
         };
 
         // Show placeholder while geocoding resolves
@@ -2741,7 +2757,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
       }
     })();
     return () => { cancelled = true; };
-  }, [setPrefetchedPickup, setPickup]);
+  }, [setPrefetchedPickup, setAutomaticPickup]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -2843,7 +2859,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
     try {
       // Use prefetched pickup if available (instant, no GPS wait)
       if (prefetchedPickup) {
-        setPickup(prefetchedPickup.address, prefetchedPickup.location);
+        setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
         setDropoff(pred.address, { latitude: pred.latitude, longitude: pred.longitude });
         resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
         setFlowStep('selecting');
@@ -2856,9 +2872,9 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
         handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const pos = await newFix({ accuracy: Location.Accuracy.Balanced });
       const pickupAddress = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-      setPickup(
+      setAutomaticPickup(
         pickupAddress ?? `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
         { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
       );
@@ -2869,7 +2885,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
       // Fallback: just go to selecting view with dropoff only
       handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
     }
-  }, [handleRecentTap, setPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
+  }, [handleRecentTap, setAutomaticPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
 
   const insets = useSafeAreaInsets();
 
@@ -2911,7 +2927,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
     // Auto-fill pickup if we have the prefetched current location —
     // one-tap-book behavior, same as handleOneTapPrediction.
     if (prefetchedPickup) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
     setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
@@ -3687,6 +3703,8 @@ interface PickerState {
   keepAddress: boolean;
   /** The point is a ZONE result: ask to move the pin to the exact spot. */
   zoneHint?: boolean;
+  /** Opened by "Solicitar" on a pickup the app wrote from an old GPS reading (TG-355). */
+  oldPickup?: boolean;
 }
 
 function isValidCoordinate(lat: number, lng: number): boolean {
@@ -3740,9 +3758,10 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker, homePromoCode }: {
+function SelectingView({ openPicker, homePromoCode, keptSizes }: {
   openPicker: (state: PickerState | null) => void;
   homePromoCode: string | null;
+  keptSizes: KeptSizes;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3789,6 +3808,7 @@ function SelectingView({ openPicker, homePromoCode }: {
     prefetchedPickup,
     allFareEstimates,
     setPickup,
+    setAutomaticPickup,
     setDropoff,
     swapPickupDropoff,
     setServiceType,
@@ -3971,7 +3991,16 @@ function SelectingView({ openPicker, homePromoCode }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide({ partnerDiscount: () => partnerNowRef.current });
+    void confirmRide({
+      partnerDiscount: () => partnerNowRef.current,
+      confirmPickup: (pickup) => openPicker({
+        target: 'pickup',
+        confirm: true,
+        oldPickup: true,
+        seed: pickup.location,
+        keepAddress: !isPlaceholderAddress(pickup.address),
+      }),
+    });
   });
   const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4159,7 +4188,11 @@ function SelectingView({ openPicker, homePromoCode }: {
   // waits for that answer (TG-84). A code the rider brought goes either way.
   const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;
   const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
-  const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;
+  // Back from the map the code is checked again (see the effect that asks, below). Meanwhile, the whole
+  // price, and its line waits.
+  const recheckingPromo = useRideStore(promoToCheckAgain);
+  const codeInCheck = useRideStore((s) => s.promoEntry.beforeMap) > partnerDiscountCup && recheckingPromo;
+  const bestDiscountCup = codeInCheck ? 0 : placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
   const mixedWalletCup = Math.round(netCup * draft.walletRatio);
@@ -4464,10 +4497,13 @@ function SelectingView({ openPicker, homePromoCode }: {
   useEffect(() => {
     if (!prefetchedPickup) return;
     const currentPickup = useRideStore.getState().draft.pickup;
-    if (!currentPickup || (currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+    // TG-355: only the address of that same point is brought. Another point stays, also when its
+    // address is only a coordinate: the rider chose it, or it is where they are now.
+    if (!currentPickup || (currentPickup.automatic && coordsEqual(currentPickup.location, prefetchedPickup.location)
+      && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
-  }, [prefetchedPickup, setPickup]);
+  }, [prefetchedPickup, setAutomaticPickup]);
 
   // When the home screen did not finish locating the rider (a quick tap, or
   // no GPS fix yet), keep looking from here. Runs after the effect above, so
@@ -4492,6 +4528,12 @@ function SelectingView({ openPicker, homePromoCode }: {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
+
+  // This sheet is built again when the map closes, and its new price drops the discount: the code the rider
+  // had applied is checked again by itself (TG-355).
+  useEffect(() => {
+    if (recheckingPromo && !validatingPromo && !isFareEstimating) void validatePromo({ auto: true });
+  }, [recheckingPromo, validatingPromo, isFareEstimating, validatePromo]);
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -4564,11 +4606,10 @@ function SelectingView({ openPicker, homePromoCode }: {
   // TG-90: another hour, stop or point drops the price until the new one comes. What was on the
   // sheet because there was a price stays meanwhile, without an amount, so nothing moves.
   const showsFare = !!selectedEstimate && !tooClose;
-  const hadFare = useRef(false);
+  const hadFare = useRef('fare-box' in keptSizes); // Also before the map, in this same booking.
   if (showsFare) hadFare.current = true;
   else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
   const keepsFare = !showsFare && hadFare.current;
-  const keptSizes = useRef<KeptSizes>({}).current;
   // In the place of an amount: a price that failed is not on its way.
   const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
   const offersSharing = draft.serviceType === 'triciclo_basico' && canShare && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
@@ -4680,7 +4721,8 @@ function SelectingView({ openPicker, homePromoCode }: {
     ]),
   };
   // "Reintentar" prices the trip again; a request goes through confirmRide.
-  const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
+  // The code applied stays, and is checked with the new price.
+  const onPressCta = ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
     ? (selectedEstimate ? formatFare(netCup, netTrc) : null)
     : null;
@@ -4961,14 +5003,7 @@ function SelectingView({ openPicker, homePromoCode }: {
 
       {/* Fullscreen search panel — opens when user taps an address input */}
       {searchingField && (
-        <ScrollView
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
-          // «Buscar cerca» is behind the keyboard: sliding the list closes it. Android slides only
-          // a list longer than its box, so it gets the height of the keyboard at the end.
-          contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1, paddingBottom: searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0 }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
+        <SearchPanelList keyboard={searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0} paddingTop={topInset + 8} backgroundColor={tokens.bg.paper}>
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
             <Pressable onPress={() => setSearchingField(null)} accessibilityRole="button" accessibilityLabel={t('back', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
@@ -4995,7 +5030,9 @@ function SelectingView({ openPicker, homePromoCode }: {
                 : t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
             onSelect={(address, location, meta) => {
               if (searchingField === 'pickup') {
-                setPickup(address, location, meta?.notes);
+                // "Usar mi ubicación" says "where I am": if they walk away afterwards, it is asked about.
+                if (meta?.fromGps) setAutomaticPickup(address, location);
+                else setPickup(address, location, meta?.notes);
                 // Same 00537 rule as the dropoff branch below: a street or a
                 // ZONE result asks the rider to confirm the pin. This branch
                 // used to ignore the flag, so a zone picked as PICKUP was
@@ -5035,7 +5072,7 @@ function SelectingView({ openPicker, homePromoCode }: {
               if (target) openPicker({ target, confirm: false, keepAddress: false });
             }}
           />
-        </ScrollView>
+        </SearchPanelList>
       )}
 
       {/* Route distance/duration badge (floating above bottom panel)
@@ -5596,7 +5633,7 @@ function SelectingView({ openPicker, homePromoCode }: {
                 over "Método de pago" each new price moved it (TG-90). While the price is
                 asked again the box stays, without an amount: the list keeps its length. */}
             {(showsFare || keepsFare) && (
-              <KeptRoom sizes={keptSizes} name="fare-box" filled={showsFare} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
+              <KeptRoom sizes={keptSizes} name="fare-box" filled={showsFare && !recheckingPromo} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 {!selectedEstimate || !showsFare ? (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -5625,8 +5662,9 @@ function SelectingView({ openPicker, homePromoCode }: {
                       <FareLines
                         fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                         tricicoin={draft.paymentMethod === 'tricicoin'}
-                        discountFrom={placeWins ? partnerDiscount?.place_name
+                        discountFrom={placeWins && !codeInCheck ? partnerDiscount?.place_name
                           : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                        checkingDiscount={codeInCheck}
                         waitTerms={selectedEstimate.wait_terms}
                         scheduled={!!draft.scheduledAt}
                       />
@@ -5719,7 +5757,7 @@ function SelectingView({ openPicker, homePromoCode }: {
             label={ctaLabel}
             price={ctaPrice}
             onPress={onPressCta}
-            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo || recheckingPromo}
             disabled={!online || ctaState.disabled}
           />
           </View>
@@ -6009,6 +6047,7 @@ function SearchingView() {
     } catch {
       return;
     }
+    const automaticPickup = !(await hadChosenPickup(ride.id));
     const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
     if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
@@ -6016,7 +6055,7 @@ function SearchingView() {
     if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
     state.startMotoReplacement(ride, [...stops]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((stop) => ({ address: stop.address, location: stop.location })));
+      .map((stop) => ({ address: stop.address, location: stop.location })), automaticPickup);
   }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land

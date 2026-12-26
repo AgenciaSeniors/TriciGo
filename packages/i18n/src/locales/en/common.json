@@ -46,6 +46,7 @@
     "stops": "Stops surcharge",
     "raise": "Offer increase (+{{pct}}%)",
     "discount": "Discount",
+    "checking": "Checking…",
     "share": "Shared ride discount",
     "company": "Company rate adjustment",
     "wait": "Waiting charge",
