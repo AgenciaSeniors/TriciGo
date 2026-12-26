@@ -30,6 +30,9 @@ export interface PositionReading extends GeoPoint {
   askedAt: number;
 }
 
+/** Off by PICKUP_NEAR_M at most. A phone that does not say its accuracy is believed. */
+export const isPrecise = ({ accuracy }: { accuracy?: number | null }) => (accuracy ?? 0) <= PICKUP_NEAR_M;
+
 /**
  * What the phone answered to the question of `askedAt`, or null when it says nothing: a point that is not one,
  * or one that can be off by more than PICKUP_NEAR_M. A phone with only its approximate location goes on
@@ -39,9 +42,9 @@ export function positionReading(
   { coords }: { coords: { latitude: number; longitude: number; accuracy?: number | null } },
   askedAt: number,
 ): PositionReading | null {
-  const { latitude, longitude, accuracy } = coords;
+  const { latitude, longitude } = coords;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  return (accuracy ?? 0) > PICKUP_NEAR_M ? null : { latitude, longitude, askedAt };
+  return isPrecise(coords) ? { latitude, longitude, askedAt } : null;
 }
 
 /** The newer of the two by when they were asked, not by when they arrived. */

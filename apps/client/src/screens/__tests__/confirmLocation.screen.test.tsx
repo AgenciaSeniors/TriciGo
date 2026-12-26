@@ -12,7 +12,7 @@ import { act } from 'react';
 import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { tr } from '@tricigo/screen-test/i18n';
 import { camelPaint, mapBasePaint, mapStyleFor, MAP_PICKUP_SIZE, MAP_THEME, type MapThemeName } from '@tricigo/utils';
@@ -582,10 +582,30 @@ describe('what is sent is what is on screen when it is sent', () => {
     expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([stillMoving]);
   });
 
+  // Codex, eighth review: a camera on its way somewhere else passes over the point of the tap again.
+  it('the camera only passes over the point when its address comes: nothing is sent', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await wait(500);
+    const answer = holdGeocoder();
+    await act(async () => { confirmButton().click(); });
+    await wait(300);
+    await act(async () => { touchMap(); });
+    for (const metres of [10, 6, 3, 1]) {
+      await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude + metres / 111_320] });
+      await wait(20);
+    }
+    await answer('Calle 23 e/ L y M, Vedado');
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([stillMoving]);
+  });
+
   it('a map that says the same middle again did not move: it is sent', async () => {
     const onConfirm = vi.fn();
     await open({ onConfirm });
     await finishStyle();
+    await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
     await wait(500);
     const answer = holdGeocoder();
     await act(async () => { confirmButton().click(); });
@@ -616,6 +636,45 @@ describe('what is sent is what is on screen when it is sent', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm.mock.calls[0]![0]).toContain('Calle B');
     expect(onConfirm.mock.calls[0]![0]).not.toContain('Calle A');
+  });
+});
+
+// Codex, eighth review: a municipality is true of a whole town, and «Confirmar» took it for an answer.
+describe('an old pickup of which only the municipality is known', () => {
+  const anyway = () => getButton(tr('ride.confirm_anyway', { ns: 'rider' }));
+  const typeIt = tr('ride.old_pickup_no_map', { ns: 'rider' });
+  const openAt = async (street: string, onConfirm = vi.fn()) => {
+    geocoder.answer = async () => street;
+    geocoder.source = street ? 'road' : 'locality';
+    await open({ confirmHint: 'old_pickup', onConfirm } as never);
+    await finishStyle();
+    await moveCamera({ zoom: 17, center: [CAPITOLIO.longitude, CAPITOLIO.latitude] });
+    await wait(1_000);
+    return onConfirm;
+  };
+
+  it('waits for the streets of the map, and says how to choose another one', async () => {
+    const onConfirm = await openAt('');
+    expect(screenText()).toContain('Plaza, La Habana');
+    expect(screenText()).toContain(typeIt);
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    await wait(1_000);
+    expect(screenText()).not.toContain(typeIt);
+    await press(anyway());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('with a street, or a place, it can be confirmed before that', async () => {
+    const onConfirm = await openAt('Calle 23');
+    expect(screenText()).not.toContain(typeIt);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -663,6 +722,30 @@ describe('without a map', () => {
     await wait(4_000);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm.mock.calls[0]![1]).toEqual(initialLocation ?? CAPITOLIO);
+  });
+
+  // Codex, eighth review: the map and its veil had the same key, and React kept the maps of before.
+  it('"Reintentar" leaves one map, and the style of the one before does not uncover it', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    const maps = () => document.querySelectorAll('[data-map]').length;
+    const loaded = [mapStandIn.mapProps.onDidFinishLoadingStyle as () => void];
+    for (const again of [1, 2]) {
+      await wait(11_000);
+      await press(getButton(tr('retry', { ns: 'common' })));
+      expect(maps(), `after ${again}`).toBe(1);
+      loaded.push(mapStandIn.mapProps.onDidFinishLoadingStyle as () => void);
+    }
+    expect(errors.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
+    errors.mockRestore();
+    await act(async () => { loaded[0]!(); loaded[1]!(); });
+    expect(document.querySelector('[data-testid="map-veil"]')).not.toBeNull();
+    expect(confirmButton().getAttribute('aria-disabled')).toBe('true');
+    await finishStyle();
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it('nor can a point be confirmed before the map is there, or before the map says where its middle is', async () => {

@@ -521,6 +521,7 @@
     "use_my_location": "Usar minha localização",
     "locating": "Obtendo localização...",
     "location_error": "Não foi possível obter sua localização",
+    "location_approximate": "Sua localização é aproximada: você pode estar a mais de 150 metros desse ponto.",
     "search_address": "Buscar endereço...",
     "popular_places": "Locais populares",
     "search_categories": "Buscar por perto",

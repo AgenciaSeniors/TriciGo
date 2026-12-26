@@ -66,19 +66,21 @@ interface ConfirmLocationScreenProps {
  * street/locality address. Null result → line2 says there is no address
  * ("Punto en el mapa") so the bar is never blank (Bug 2b), and `unresolved`
  * keeps that text out of the confirmed address. TG-105: it used to show the
- * raw coordinate. Pure so it's trivially testable.
+ * raw coordinate. `area`: a municipality or a province, without a street: true of a whole town.
+ * Pure so it's trivially testable.
  */
 export function toDisplay(
   s: StructuredAddress | null,
   noAddress: string,
-): { line1?: string; line2: string; unresolved?: boolean } {
+): { line1?: string; line2: string; unresolved?: boolean; area?: true } {
   if (!s) return { line2: noAddress, unresolved: true };
   const line2 = [s.street, s.municipality, s.province].filter(Boolean).join(', ');
-  return line2 ? { line1: s.poiName, line2 } : { line1: s.poiName, line2: noAddress, unresolved: true };
+  return line2 ? { line1: s.poiName, line2, ...(!s.street && { area: true as const }) } : { line1: s.poiName, line2: noAddress, unresolved: true };
 }
 
-/** An address or a place, and not «Punto en el mapa»: something to know where the pin is. */
-const isReference = (display: ReturnType<typeof toDisplay> | null) => !!display && (!display.unresolved || !!display.line1);
+/** A street or a place, not «Punto en el mapa» nor «Plaza, La Habana»: something to know where the pin is. */
+const isReference = (display: ReturnType<typeof toDisplay> | null) =>
+  !!display && (!!display.line1 || (!display.unresolved && !display.area));
 
 /** How long "Confirmar" waits for a map that goes on moving. */
 const MAP_PATIENCE_MS = 3_000;
@@ -452,13 +454,14 @@ export function ConfirmLocationScreen({
   };
 
   /**
-   * What is sent is what is on screen when it is sent: the map of the tap, drawn, with the pin still on that
-   * point and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
+   * What is sent is what is on screen when it is sent: the map of the tap, drawn, with the pin at rest on that
+   * point (a camera that only passes over it is on its way somewhere else) and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
    * change, so it is looked at again right before sending (Codex, seventh review).
    */
   const isOnScreen = (center: GeoPoint) => {
     const shown = shownRef.current;
-    if (shown.load !== load || !shown.ready || !placedRef.current || haversineDistance(centerRef.current, center) > STILL_M) return false;
+    if (shown.load !== load || !shown.ready || !placedRef.current || !rest.isStill()
+      || haversineDistance(centerRef.current, center) > STILL_M) return false;
     return confirmHint !== 'old_pickup'
       || (shown.seen && (isSamePlace(streetsAtRef.current, center) || isSamePlace(knownAtRef.current, center)));
   };
@@ -599,7 +602,7 @@ export function ConfirmLocationScreen({
       {/* Map */}
       <MapboxGL.MapView
         // "Reintentar" builds the map again.
-        key={map.attempt}
+        key={`map-${map.attempt}`}
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={map.styleURL}
@@ -707,7 +710,7 @@ export function ConfirmLocationScreen({
         )}
       </MapboxGL.MapView>
 
-      <MapVeil key={load} map={map} onGone={() => setUnveiledLoad(load)} />
+      <MapVeil key={`veil-${load}`} map={map} onGone={() => setUnveiledLoad(load)} />
 
       {/* The pin: its tip on the exact middle of the map, which is the point that is sent. A shape
           with a tip leaves the street under it readable; a flat disc was taken for one more place

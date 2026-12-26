@@ -153,7 +153,7 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   return (
     <View style={{ height, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: selectMode ? 2 : 1, borderColor: selectMode ? tokens.route.center : tokens.base.roadEdge }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <MapVeil key={look.load} map={look} />
+      <MapVeil key={`veil-${look.load}`} map={look} />
     </View>
   );
 }

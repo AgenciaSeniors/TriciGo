@@ -57,7 +57,7 @@ export function useMapStyle(): MapStyle {
   const [gate, setGate] = useState({ styleURL, ready: false, failed: false, attempt: 0, load: 0 });
   if (gate.styleURL !== styleURL) setGate({ ...gate, styleURL, ready: false, failed: false, load: gate.load + 1 });
 
-  const { ready, attempt } = gate;
+  const { ready, attempt, load } = gate;
   useEffect(() => {
     if (ready) return;
     const timer = setTimeout(() => setGate((g) => (g.ready ? g : { ...g, failed: true })), STYLE_TIMEOUT_MS);
@@ -65,13 +65,17 @@ export function useMapStyle(): MapStyle {
   }, [ready, styleURL, attempt]);
 
   // Also after the timeout: Mapbox keeps asking, and the style can come late.
+  // Not of a load that is gone: it says nothing of the map on screen (TG-355).
+  const loadNow = useRef(load);
+  loadNow.current = load;
   const onLoaded = useCallback(() => {
+    if (loadNow.current !== load) return;
     setGate((g) => (g.ready ? g : { ...g, ready: true, failed: false }));
     onStyleLoaded();
-  }, [onStyleLoaded]);
+  }, [onStyleLoaded, load]);
   const retry = useCallback(() => setGate((g) => ({ ...g, ready: false, failed: false, attempt: g.attempt + 1, load: g.load + 1 })), []);
 
-  return { theme, tokens: MAP_THEME[theme], styleURL, ready, failed: gate.failed, attempt, load: gate.load, onLoaded, retry };
+  return { theme, tokens: MAP_THEME[theme], styleURL, ready, failed: gate.failed, attempt, load, onLoaded, retry };
 }
 
 const LAYER_OF = { background: 'BackgroundLayer', fill: 'FillLayer', line: 'LineLayer', symbol: 'SymbolLayer' } as const;
@@ -135,7 +139,7 @@ const SPINNER_AFTER_MS = 1_200;
 
 /**
  * Covers the map with the colour of its land until the style and the brand's paint are on it.
- * Give it `key={map.load}`: each load is a new veil.
+ * Give it a key with `map.load`: each load is a new veil. Not the bare number, which can be the key of the map beside it.
  * `onGone`: nothing covers the map any more.
  */
 export function MapVeil({ map, onGone }: { map: MapStyle; onGone?: () => void }) {

@@ -39,7 +39,8 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
-  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included. Absent when
+  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included, or it stayed from a
+   *  ride that ended. Absent when
    *  the rider chose it (search, pin, drag, saved or recent place, or this same point confirmed on
    *  the map). */
   automatic?: true;
@@ -1014,10 +1015,15 @@ export const useRideStore = create<RideState>((set, get) => {
       // With several rides, a booking paused on its form or confirmation (bookingStep) owns the
       // draft and the prices, not the ride that completed: they stay for when the rider resumes it
       // (TG-10 review v5, B1).
+      // The pickup was chosen, or confirmed on the map, for that ride. What stays of it was written by the
+      // app: the next booking asks about it as about any other old one (TG-355).
       set((s) => (s.bookingStep ? { flowStep: 'completed' } : {
         flowStep: 'completed',
         ...NO_FARES,
-        draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
+        draft: {
+          ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery },
+          pickup: s.draft.pickup && { ...s.draft.pickup, automatic: true },
+        },
       }));
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});

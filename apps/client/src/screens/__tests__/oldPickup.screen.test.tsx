@@ -869,6 +869,19 @@ describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30
     await expectRequested();
   });
 
+  // Codex, eighth review: with only the approximate location, 2 km off, it took the pin there as if it knew.
+  it.each([[2_000, true], [10, false]])('a position %i m off: the map goes there, and says when it is approximate', async (accuracy, approximate) => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    vi.mocked(Toast.show).mockClear();
+    phone.now = async () => { const pos = fix(MIRAMAR); return { ...pos, coords: { ...pos.coords, accuracy } } as Fix; };
+    await locate();
+    await waitFor(() => expect(mapStandIn.setCamera).toHaveLength(1));
+    await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual(approximate ? [tr('ride.location_approximate', { ns: 'rider' })] : []));
+  });
+
   it('on the question it says the rider is still there: closed, the next tap requests', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
     await book();
@@ -1050,6 +1063,26 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await request();
     await waitFor(() => expect(inserts()).toHaveLength(2));
     expect((inserts()[1]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+  });
+
+  // Codex, eighth review: the pickup confirmed for one ride passed for the one chosen for the next.
+  it('the pickup confirmed for a ride is asked about again in the next booking', async () => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    await confirmOnMap();
+    await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+    await request();
+    await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
+    phone.last = null;
+    await finishRide();
+    expect(pickup()?.location).toEqual(CAPITOLIO);
+    await homeSearch();
+    await request();
+    await waitFor(() => expect(screenText()).toContain(QUESTION));
+    expect(inserts()).toHaveLength(1);
   });
 
   // The rider is at the destination of the ride before: the next one starts without a price, and that kept

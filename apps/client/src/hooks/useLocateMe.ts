@@ -14,7 +14,7 @@ import { getFreshPosition } from '@/lib/userLocation';
  * moves its pin, the vehicle-selection map just flies the camera.
  *
  * A position that does not come is said: the map stays where it was, and without a word it looked as
- * if that was where the rider is (TG-355).
+ * if that was where the rider is (TG-355). So is one that can be a long way off.
  *
  * `moves` counts what the rider did to the map: a position that comes after they
  * moved it themselves does not take it away from there (TG-8).
@@ -44,8 +44,9 @@ export function useLocateMe(onFix: (lng: number, lat: number) => void, moves?: (
       const before = moves?.();
       const pos = await getFreshPosition();
       if (!mountedRef.current || moves?.() !== before) return;
-      if (pos) onFix(pos.longitude, pos.latitude);
-      else sayNoPosition();
+      if (!pos) { sayNoPosition(); return; }
+      onFix(pos.longitude, pos.latitude);
+      if (pos.approximate) Toast.show({ type: 'info', text1: t('ride.location_approximate') });
     } catch {
       if (mountedRef.current) sayNoPosition();
     } finally {

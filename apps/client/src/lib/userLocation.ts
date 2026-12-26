@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { askNow, isNewFix, newFix, recentPosition, type FixAccuracy } from './latestPosition';
+import { isPrecise } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -55,16 +56,17 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
  * an actual fix. The position the phone has stored can be hours old and only its date tells,
  * which a change of the hour makes lie: "Centrar en mi ubicación" would take the pin there
  * (TG-355). There is a time limit: a phone that never answered left that button off for good
- * (TG-8). The result is written to the cache.
+ * (TG-8). The result is written to the cache. `approximate`: the rider can be somewhere else, too far for
+ * it to say that they are at a pickup.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
  */
 export async function getFreshPosition(
   accuracy: FixAccuracy = Location.Accuracy.Balanced,
-): Promise<LatLng | null> {
+): Promise<(LatLng & { approximate?: true }) | null> {
   try {
-    let known: LatLng | null = recentPosition();
+    let known: LatLng & { accuracy?: number | null } | null = recentPosition();
     if (!known) {
       const question = askNow();
       const fix = await withTimeLimit(newFix({ accuracy }));
@@ -76,7 +78,7 @@ export async function getFreshPosition(
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
     const loc = { latitude, longitude };
     void cacheLocation(loc);
-    return loc;
+    return isPrecise(known) ? loc : { ...loc, approximate: true };
   } catch {
     return null;
   }

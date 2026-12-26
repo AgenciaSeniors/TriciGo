@@ -107,7 +107,11 @@ without a map.
    the map before says nothing of the one on screen (Codex, sixth review).
 5. **What is sent is what is on screen when it is sent.** A confirmation waits for the map and for the address, and the
    screen can change meanwhile: `isOnScreen` looks again right before sending, for every use of the picker. An address
-   is kept with the point it is of (Codex, seventh review).
+   is kept with the point it is of (Codex, seventh review). The camera has to be at rest on it too: one on its way
+   somewhere else can pass over the same point (Codex, eighth review).
+7. **A pickup is chosen for one ride.** When the ride ends, what stays of it in the form counts as written by the
+   app, and the next booking asks about it again (Codex, eighth review).
+8. **A municipality is not an address.** Without a street or a place, «Confirmar» waits for the streets of the map.
 6. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. A pickup the rider chose is
    noted on the phone when the ride is asked for (`chosenPickupRides.ts`): canceling the ride empties the store, and the
    booking on screen can be another one. Without that note, also when the phone does not answer, it asks.
