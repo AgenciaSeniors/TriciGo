@@ -4,9 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
+import { LoginHeader, LoginScroll, LOGIN_SKY } from '@tricigo/ui/LoginHeader';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
@@ -34,7 +34,10 @@ import {
 import { useThemeStore } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 
-const vehicleRow = require('../../assets/login-hero.png');
+const loginPhoto = require('../../assets/login-hero.jpg');
+
+/** The sides only: the photo's sky runs behind the status bar. */
+const SIDES = ['left', 'right'] as const;
 
 // Sign in with Apple uses the NATIVE iOS sheet (expo-apple-authentication) +
 // Supabase signInWithIdToken — the flow Apple requires on iOS (App Store
@@ -169,29 +172,19 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen bg="white" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="white" statusBarStyle="light-content" padded={false} edges={SIDES}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
-        <ScrollView
+        <LoginScroll
+          sky={LOGIN_SKY.client}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero section with gradient — vibrant orange in light,
-              muted deeper oranges in dark to keep brand without
-              clashing with the dark scheme. */}
-          <LinearGradient
-            colors={
-              isDark
-                ? ['#8B2900', '#B53600', '#FF4D00']
-                : ['#FF4D00', '#FF6B2C', '#FF8F5C']
-            }
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ paddingTop: 80, paddingBottom: 40, paddingHorizontal: 24, borderBottomLeftRadius: 32, borderBottomRightRadius: 32 }}
-          >
+          {/* The Malecón at sunset, the same in the two themes */}
+          <LoginHeader photo={loginPhoto} sky={LOGIN_SKY.client} paddingTop={36}>
             <View
               style={!isPhone ? { maxWidth: 420, width: '100%', alignSelf: 'center' } : undefined}
             >
@@ -204,21 +197,12 @@ export default function LoginScreen() {
               <Text
                 variant="body"
                 className="mt-3"
-                style={{ color: 'rgba(255,255,255,0.85)', fontSize: 16 }}
+                style={{ color: '#fff', fontSize: 16 }}
               >
                 {t('auth.tagline', { defaultValue: 'Tu plataforma de movilidad en Cuba' })}
               </Text>
-
-              {/* Vehicle illustration — small, subtle, right-aligned (hi-res, gaps cleaned) */}
-              <View style={{ alignItems: 'flex-end', marginTop: 16 }}>
-                <Image
-                  source={vehicleRow}
-                  style={{ width: 250, height: 93, opacity: 0.9 }}
-                  resizeMode="contain"
-                />
-              </View>
             </View>
-          </LinearGradient>
+          </LoginHeader>
 
           {/* Form section */}
           <View
@@ -391,7 +375,7 @@ export default function LoginScreen() {
               </Text>
             </Text>
           </View>
-        </ScrollView>
+        </LoginScroll>
       </KeyboardAvoidingView>
 
       {/* Legal Content Modal */}

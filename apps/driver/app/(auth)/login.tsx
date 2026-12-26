@@ -5,9 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
+import { LoginHeader, LoginScroll, LOGIN_SKY } from '@tricigo/ui/LoginHeader';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
@@ -29,7 +29,10 @@ import {
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
-const vehicleRow = require('../../assets/login-hero.png');
+const loginPhoto = require('../../assets/login-hero.jpg');
+
+/** The sides only: the photo's sky runs behind the status bar. */
+const SIDES = ['left', 'right'] as const;
 
 // Sign in with Apple uses the NATIVE iOS sheet (expo-apple-authentication) +
 // Supabase signInWithIdToken — the flow Apple requires on iOS (App Store
@@ -174,23 +177,19 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SIDES}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
-        <ScrollView
+        <LoginScroll
+          sky={LOGIN_SKY.driver}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero section — deep dark premium gradient */}
-          <LinearGradient
-            colors={['#0a0a0f', '#1a1a2e', '#0a0a0f']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ paddingTop: 60, paddingBottom: 40, paddingHorizontal: 24, borderBottomLeftRadius: 32, borderBottomRightRadius: 32 }}
-          >
+          {/* The Malecón at night */}
+          <LoginHeader photo={loginPhoto} sky={LOGIN_SKY.driver} paddingTop={28}>
             <View
               style={!isPhone ? { maxWidth: 420, width: '100%', alignSelf: 'center' } : undefined}
             >
@@ -208,8 +207,8 @@ export default function LoginScreen() {
               {/* Driver badge */}
               <View className="flex-row items-center mt-2 mb-1">
                 <View className="bg-primary-500 px-3 py-1.5 rounded-full flex-row items-center">
-                  <Ionicons name="car-sport" size={13} color="white" />
-                  <Text variant="badge" color="inverse" className="ml-1.5 font-bold uppercase tracking-wider">
+                  <Ionicons name="car-sport" size={13} color={colors.neutral[950]} />
+                  <Text variant="badge" className="ml-1.5 font-bold uppercase tracking-wider" style={{ color: colors.neutral[950] }}>
                     {td('common.driver_label')}
                   </Text>
                 </View>
@@ -220,25 +219,8 @@ export default function LoginScreen() {
                   {t('auth.driver_tagline')}
                 </Text>
               </Animated.View>
-
-              {/* Vehicle illustration — small, subtle, right-aligned (hi-res, gaps cleaned) */}
-              <Animated.View style={{ alignItems: 'flex-end', marginTop: 16, opacity: fadeAnim }}>
-                <Image
-                  source={vehicleRow}
-                  style={{ width: 250, height: 95, opacity: 1 }}
-                  resizeMode="contain"
-                />
-              </Animated.View>
             </View>
-          </LinearGradient>
-
-          {/* Orange accent line */}
-          <LinearGradient
-            colors={[colors.brand.orange, '#FF6B2C']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{ height: 3 }}
-          />
+          </LoginHeader>
 
           {/* Form section */}
           <Animated.View
@@ -399,7 +381,7 @@ export default function LoginScreen() {
               </Text>
             </Text>
           </Animated.View>
-        </ScrollView>
+        </LoginScroll>
       </KeyboardAvoidingView>
 
       {/* Legal Content Modal */}
