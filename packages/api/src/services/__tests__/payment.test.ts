@@ -115,15 +115,15 @@ describe('paymentService', () => {
       expect((err as Error).message).toBe('El monto máximo es 500 USD por recarga.');
     });
 
-    it('for a recharge left to cover: the amount for the screen to say before asking again (TG-493)', async () => {
-      const fetchMock = answer(409, { ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
+    it('for a recharge left to cover: what is owed and the rate, for the screen to say it before asking again (TG-493)', async () => {
+      const fetchMock = answer(409, { ok: false, error: 'recharge_shortfall', shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 }, exchange_rate: 500, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
       const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
-      expect(isRechargeShortfallNotShown(err) && err.shortfallCup).toBe(3000);
+      expect(isRechargeShortfallNotShown(err) && [err.owedCup, err.exchangeRate]).toEqual([3000, 500]);
       expect(isCardRegionRefusal(err)).toBe(false);
       const sent = () => JSON.parse(String((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body));
-      expect(sent()).not.toHaveProperty('shortfall_cup');
-      await paymentService.createRechargeIntent({ ...REQUEST, shortfallCup: 3000 }).catch(() => {});
-      expect(sent()).toMatchObject({ shortfall_cup: 3000 });
+      expect(sent()).not.toHaveProperty('shortfall');
+      await paymentService.createRechargeIntent({ ...REQUEST, shortfall: { owedCup: 3000, coversCup: 3000, arrivesCup: 7000 } }).catch(() => {});
+      expect(sent()).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 } });
     });
 
     it('isCardRegionRefusal reads only that code', () => {

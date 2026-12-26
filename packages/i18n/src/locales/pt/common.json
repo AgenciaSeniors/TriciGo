@@ -338,6 +338,7 @@
     "recharge_preview_charge": "Você paga US${{charge}} (inclui US${{fee}} de taxa)",
     "recharge_preview_credit": "Você recebe {{cup}} TriciCoin (≈ {{cup}} CUP no câmbio de hoje: {{rate}} CUP/USD)",
     "recharge_shortfall_owed": "Desta recarga serão descontados {{covers}} TriciCoin: uma recarga anterior foi devolvida ao cartão quando você já tinha usado esse saldo.",
+    "recharge_shortfall_unknown": "Faltam {{owed}} TriciCoin de uma recarga anterior que foi devolvida ao cartão quando você já tinha usado esse saldo. Antes de pagar, dizemos quanto será descontado desta.",
     "recharge_shortfall_arrives": "Você recebe {{arrives}} TriciCoin.",
     "recharge_shortfall_summary": "São descontados {{covers}} e você recebe {{arrives}} TriciCoin.",
     "recharge_shortfall_rest": "Restam {{rest}} TriciCoin para a próxima.",

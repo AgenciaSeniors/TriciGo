@@ -83,12 +83,13 @@ export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
 
 /**
  * Thrown by createRechargeIntent when the person owes something from a recharge that was returned after they
- * spent it, and the screen did not say that amount before paying (HTTP 409, TG-493). The screen shows
- * `shortfallCup` and lets them press again.
+ * spent it, and the screen did not say what comes out of this one, or the exchange rate changed since (HTTP 409,
+ * TG-493). The screen works it out again with `owedCup` and `exchangeRate`, and lets them press again.
  */
 export interface RechargeShortfallNotShown extends Error {
   code: 'recharge_shortfall';
-  shortfallCup: number;
+  owedCup: number;
+  exchangeRate: number;
 }
 
 export function isRechargeShortfallNotShown(err: unknown): err is RechargeShortfallNotShown {
@@ -286,7 +287,9 @@ export const paymentService = {
           billing_country: req.billingCountry,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
-          shortfall_cup: req.shortfallCup,
+          shortfall: req.shortfall && {
+            owed_cup: req.shortfall.owedCup, covers_cup: req.shortfall.coversCup, arrives_cup: req.shortfall.arrivesCup,
+          },
           device_fingerprint: req.deviceFingerprint,
           return_url_base: req.returnUrl,
           language: req.language,
@@ -304,10 +307,12 @@ export const paymentService = {
     }
     if (!res.ok || !json.ok) {
       const errorMsg = json.detail ?? json.error ?? 'Failed to create recharge intent';
-      if (json.error === 'recharge_shortfall' && typeof json.shortfall_cup === 'number') {
+      const owedCup = (json.shortfall as { owed_cup?: unknown } | undefined)?.owed_cup;
+      if (json.error === 'recharge_shortfall' && typeof owedCup === 'number' && typeof json.exchange_rate === 'number') {
         const notShown = new Error(errorMsg) as RechargeShortfallNotShown;
         notShown.code = 'recharge_shortfall';
-        notShown.shortfallCup = json.shortfall_cup;
+        notShown.owedCup = owedCup;
+        notShown.exchangeRate = json.exchange_rate;
         throw notShown;
       }
       logger.error('recharge_intent_failed', {

@@ -1,7 +1,7 @@
 // ============================================================
 // Before paying on tricigo.com/wallet, the form says what comes out of the recharge to cover an earlier one that was
 // returned after its balance was spent, and what arrives (TG-493). The server opens the payment only
-// when that amount was on screen.
+// when those numbers, at the exchange rate of the payment, were on screen.
 // ============================================================
 import { type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
 vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: null, isAuthenticated: false, isLoading: false }) }));
 
+import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -23,19 +24,32 @@ const OWED = /De esta recarga se descuentan/;
 
 let backend: FakeSupabase;
 let owed: () => Response;
+let rate: () => Response;
 const payments = () => backend.calls('create-netopia-payment-intent');
+// The server: it opens the payment only when the app said the numbers of this rate.
+const answers = (owedCup: number, rate: number) => backend.onFunction('create-netopia-payment-intent', (req) => {
+  const body = req.body as { amount_usd: number; shortfall?: unknown };
+  const credited = Math.round(body.amount_usd * rate);
+  const covers = Math.min(owedCup, credited);
+  const shortfall = { owed_cup: owedCup, covers_cup: covers, arrives_cup: credited - covers };
+  return JSON.stringify(body.shortfall) === JSON.stringify(shortfall)
+    ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
+    : json({ ok: false, error: 'recharge_shortfall', shortfall, exchange_rate: rate, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' }, { status: 409 });
+});
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   window.history.replaceState({}, '', '/wallet');
+  exchangeRateService.invalidateCache();
   owed = () => json(0);
+  rate = () => json([{ usd_cup_rate: 500, is_current: true }]);
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   const account = { id: '22222222-2222-4222-8222-222222222222', user_id: USER, account_type: 'customer_cash', balance: 0, held_balance: 0 };
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(account.id));
   backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => owed());
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
-  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
+  backend.onPath('/rest/v1/exchange_rates', async (req) => { const r = rate(); return r.ok ? restRowsResponse(req, await r.json()) : r; });
   backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
   await backend.signIn({ id: USER, phone: '+5350000001' });
 });
@@ -54,7 +68,7 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(screenText()).not.toMatch(/para la próxima|Si estás de acuerdo/);
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(1));
-    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, shortfall_cup: 3000 });
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 22000 } });
   });
 
   it('says what stays for the next one when the recharge does not cover it all', async () => {
@@ -67,9 +81,7 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
 
   it('says it when the server is the first to know, without paying, and pays when pressed again', async () => {
     owed = () => json({ message: 'timeout' }, { status: 503 });
-    backend.onFunction('create-netopia-payment-intent', (req) => (req.body as { shortfall_cup?: number }).shortfall_cup === 3000
-      ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
-      : json({ ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' }, { status: 409 }));
+    answers(3000, 500);
     await open();
     expect(screenText()).not.toMatch(OWED);
     await press(getButton('Continuar al pago'));
@@ -79,7 +91,41 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(payments()).toHaveLength(1);
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(2));
-    expect(payments()[1]!.body).toMatchObject({ shortfall_cup: 3000 });
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 22000 } });
+  });
+
+  it('asks again when the exchange rate changed since the page read it: more would come out than what it said', async () => {
+    owed = () => json(30000);
+    rate = () => json([{ usd_cup_rate: 490, is_current: true }]);
+    answers(30000, 500);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 24,500 TriciCoin'));
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 25,000 TriciCoin'));
+    expect(screenText()).toContain('Si estás de acuerdo, continúa con el pago.');
+    expect(payments().map((p) => p.body)).toMatchObject([{ shortfall: { covers_cup: 24500 } }]);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 30000, covers_cup: 25000, arrives_cup: 0 } });
+  });
+
+  it('without an exchange rate it does not make up the discount, and the first press only asks for it', async () => {
+    owed = () => json(30000);
+    rate = () => json({ message: 'timeout' }, { status: 503 });
+    answers(30000, 490);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('Faltan 30,000 TriciCoin de una recarga anterior que se devolvió a la tarjeta cuando ya habías usado ese saldo. Antes de pagar te decimos cuánto se descuenta de esta.'));
+    expect(screenText()).not.toMatch(/[Ss]e descuentan|Te llegan|para la próxima/);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(screenText()).toContain('De esta recarga se descuentan 24,500 TriciCoin'));
+    expect(screenText()).toContain('Te llegan 0 TriciCoin.');
+    expect(screenText()).toContain('Quedan 5,500 TriciCoin para la próxima.');
+    // The server did not open anything: it had not been told what the person would lose.
+    expect(payments()).toHaveLength(1);
+    expect(payments()[0]!.body).not.toHaveProperty('shortfall');
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 30000, covers_cup: 24500, arrives_cup: 0 } });
   });
 
   it('says nothing when nothing is owed', async () => {
@@ -87,7 +133,7 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(screenText()).not.toMatch(OWED);
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(1));
-    expect(payments()[0]!.body).not.toHaveProperty('shortfall_cup');
+    expect(payments()[0]!.body).not.toHaveProperty('shortfall');
   });
 
   it('is named in the history', async () => {

@@ -40,10 +40,15 @@ fi
 
 fresh
 if [ "$MIG" != none ]; then
-  # One returned before the migration, with a part that the wallet could not give back.
-  db -c "SELECT stub.owes('before', 'old before', 50, 5000)" >/dev/null || exit 2
+  # Before the migration: one returned untouched on a day the dollar went up (00639 wrote 400 as missing, and
+  # nobody had spent them), and one credited that will be returned after it.
+  db -c "SELECT stub.wallet('before'), stub.recharge('old before', 'before', 40), stub.paid('old before'), stub.wallet('late'), stub.recharge('old late', 'late', 40), stub.paid('old late')" \
+     -c "SET app.test_rate = 1010" -c "SELECT stub.returned('old before')" >/dev/null || exit 2
+  check "H0 what 00639 wrote" "$(value "SELECT metadata ->> 'refund_shortfall_cup' FROM public.ledger_transactions WHERE reference_id = stub.id('old before') AND type = 'refund'")" 400
   for pass in 1 2; do apply "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }; done
-  check "H1 one returned before the migration is owed too" "$(value "SELECT shortfall_cup FROM public.payment_intents WHERE id = stub.id('old before')")" 45000
+  check "H1 what 00639 wrote is not turned into a debt" "$(value "SELECT public._recharge_shortfall(stub.id('before'))")" 0
+  db -c "SELECT stub.spend('late', 10000), stub.returned('old late')" >/dev/null || exit 2
+  check "H2 one credited before the migration and returned after it owes what was spent" "$(value "SELECT stub.balance('late') || ' ' || public._recharge_shortfall(stub.id('late'))")" "0 10000"
   want=$(value "$BODIES") || exit 2
   while IFS='|' read -r type ref meta kind group; do
     case "$type" in ''|'#'*) continue;; esac
@@ -63,6 +68,21 @@ if [ "$MIG" != none ]; then
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; SELECT stub.paid('race 2');" >/dev/null 2>"$TMP/second" & second=$!
   wait "$first" && wait "$second" || { echo "FAIL C1 a session failed: $(cat "$TMP/first" "$TMP/second")"; FAILED=1; }
   check "C1 two recharges paid at once: it is taken once" "$(value "SELECT stub.balance('race') || ' ' || public._recharge_shortfall(stub.id('race')) || ' ' || (SELECT count(*) FROM public.rpc_attempt_log)")" "70000 0 0"
+  check "C2 and each movement says the balance it left" "$(value "SELECT string_agg(e.balance_after::text, ' ' ORDER BY e.balance_after) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
+    WHERE t.reference_id IN (stub.id('race 1'), stub.id('race 2'))")" "10000 60000 70000"
+
+  # Somebody else holds what is owed: the payment does not wait for ever, and is credited whole.
+  db -c "SELECT stub.owes('held', 'old held', 20), stub.recharge('new held', 'held', 30); UPDATE public.payment_intents SET recovers_cup = 20000 WHERE id = stub.id('new held')" >/dev/null || exit 2
+  PGAPPNAME=holder db -c "BEGIN; SELECT 1 FROM public.payment_intents WHERE id = stub.id('old held') FOR UPDATE;
+    DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'payer' AND state = 'idle in transaction');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; COMMIT;" >/dev/null 2>"$TMP/holder" & holder=$!
+  # The payer stays open until the holder is gone: it finished paying while the row was still held.
+  PGAPPNAME=payer db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder' AND state = 'active' AND wait_event = 'PgSleep');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "BEGIN" -c "SET LOCAL statement_timeout = '8s'" -c "SELECT stub.paid('new held')" -c "SELECT 1" -c "COMMIT" >/dev/null 2>"$TMP/payer" || { echo "FAIL C3 the payment failed: $(cat "$TMP/payer")"; FAILED=1; }
+  wait "$holder" || { echo "FAIL C3 the other session failed: $(cat "$TMP/holder")"; FAILED=1; }
+  check "C3 what is owed is locked by another session: credited whole, still owed, and written down" "$(value "SELECT stub.balance('held') || ' ' || public._recharge_shortfall(stub.id('held')) || ' ' || (SELECT string_agg(metadata ->> 'sqlstate', ' ') FROM public.rpc_attempt_log)")" "30000 20000 55P03"
   db -c "DELETE FROM stub.http_calls" >/dev/null
 fi
 

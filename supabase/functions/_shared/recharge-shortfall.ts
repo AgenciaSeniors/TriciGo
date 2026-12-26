@@ -41,15 +41,39 @@ export function recoveredNotice(cup: number | null | undefined, unit: 'CUP' | 'T
   return cup ? ` Se descontaron ${cup.toLocaleString('es-CU')} ${unit} de una recarga anterior que se devolvió.` : '';
 }
 
+/** What the person reads before paying, in TriciCoin. */
+export interface ShortfallShown {
+  /** All that is left to cover. */
+  owed_cup: number;
+  /** What comes out of this recharge. */
+  covers_cup: number;
+  /** What reaches the wallet. */
+  arrives_cup: number;
+}
+
+/** What this recharge does with what is owed, at the rate it is created with. The screens do the same (splitRechargeCup). */
+export function shortfallToShow(owedCup: number, creditedCup: number): ShortfallShown {
+  const covers = Math.min(owedCup, creditedCup);
+  return { owed_cup: owedCup, covers_cup: covers, arrives_cup: creditedCup - covers };
+}
+
+/** Whether the screen said exactly that. With another rate the numbers are others, and the person has not read them. */
+export function wasShown(shown: unknown, now: ShortfallShown): boolean {
+  if (typeof shown !== 'object' || shown === null) return false;
+  const said = shown as Record<keyof ShortfallShown, unknown>;
+  return said.owed_cup === now.owed_cup && said.covers_cup === now.covers_cup && said.arrives_cup === now.arrives_cup;
+}
+
 /**
- * The answer to an app that did not say `cup` before paying: it shows it and asks again. The `detail` is what
- * an app from before TG-493 puts on screen.
+ * The answer to an app that did not say `now` before paying: it shows it, with the rate it comes from, and asks
+ * again. The `detail` is what an app from before TG-493 puts on screen.
  */
-export function shortfallNotShown(cup: number) {
+export function shortfallNotShown(now: ShortfallShown, exchangeRate: number) {
   return {
     ok: false,
     error: 'recharge_shortfall',
-    shortfall_cup: cup,
+    shortfall: now,
+    exchange_rate: exchangeRate,
     detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.',
   };
 }

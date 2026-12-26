@@ -16,34 +16,49 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 | Where | What |
 |---|---|
 | `payment_intents` (00860) | `shortfall_cup` and `shortfall_recovered_cup` on the recharge that was returned; `recovers_cup` on the one that covers it |
-| `process_recharge_refund` | also writes `shortfall_cup`, and counts what is missing at the rate of now (rules 7 and 8) |
-| `process_recharge_payment` | credits the whole recharge, then `_recover_recharge_shortfall` takes the agreed part as a second movement |
-| `create-netopia-payment-intent`, `create-stripe-payment-intent` | read `_recharge_shortfall`. If the app did not send that same amount in `shortfall_cup`, they answer 409 `recharge_shortfall` with it and open nothing |
+| `process_recharge_refund` | also writes `shortfall_cup`, and counts what is missing in the dollars behind the wallet (rules 7 and 8) |
+| `process_recharge_payment` | writes how many dollars the recharge puts behind the wallet, credits it whole, then `_recover_recharge_shortfall` takes the agreed part as a second movement. It locks the wallet before reading its balance |
+| `create-netopia-payment-intent`, `create-stripe-payment-intent` | read `_recharge_shortfall`. If the app did not send the same numbers in `shortfall` (what is owed, what this recharge covers and what arrives, at the rate the payment is created with), they answer 409 `recharge_shortfall` with them and the rate, and open nothing |
 | `process-netopia-webhook`, `process-stripe-webhook` | the notice of the credit says what was deducted; the one of the refund, what is left |
 | Rider app and `/wallet` | say, before paying, what comes out of the recharge, what arrives and what stays for the next one |
 | History | "Descuento por una recarga devuelta", under Recargas |
 
 ## Rules
 
-1. **Nobody gives up a TriciCoin that was not said before paying.** The amount travels from the screen to the server
-   and back. An older app does not send it, so it gets the 409 and shows its text: update, or recharge on tricigo.com.
+1. **Nobody gives up a TriciCoin that was not said before paying.** What the screen said travels to the server: all that
+   is owed, what comes out of this recharge and what arrives. If the exchange rate changed in between, they are other
+   numbers and the payment does not open: the screen says the new ones, with the rate of the server, and asks again.
+   Without a rate the screen says only what is owed, sends no numbers, and the answer brings them. An older app does not
+   send them either, so it gets the 409 and shows its text: update, or recharge on tricigo.com.
 2. **The amount is fixed in TriciCoin.** The refund is computed at the rate of that day (00639); what is owed does not
    grow afterwards.
 3. **Only what the recharge brought.** Never more than its amount, so a gift or any balance that was there stays. The
    wallet's USD anchor goes down by what this recharge put in, not by the unbacked part (gifts and promotions).
 4. **A failure never holds the credit.** The card was already charged: the recharge is credited whole, the failure stays
-   in `rpc_attempt_log`, and it is owed for the next one.
+   in `rpc_attempt_log`, and it is owed for the next one. That includes running out of time: `query_canceled` is caught
+   by its name (`WHEN OTHERS` leaves it out), and it waits 2 s for a lock, not the whole call.
 5. **One at a time.** `_recover_recharge_shortfall` locks the wallet before reading what is owed. Two recharges
    credited at once cover it once.
 6. **If the covering recharge is returned too,** its own refund takes its whole amount back, so what it had covered is
    owed again, on that one, and not twice.
-7. **Somebody who spent nothing owes nothing.** The refund takes dollars at the rate of now, and the balance is revalued
-   once a night. On a day the dollar goes up, the wallet has fewer TriciCoin than the refund takes, with the same dollars
-   behind them. Until 00860 that difference was only a line in an e-mail; now it would have been charged. What is owed is
-   what the wallet is not worth at that rate.
+7. **Somebody who spent nothing owes nothing.** What is owed is counted in the dollars behind the wallet, never in its
+   balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
+   dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
+   be the ones of the card: a recharge asked at 1000 and paid at 1010 brings 40,000 TriciCoin for 40 dollars, which are
+   39.60. That difference is not something the person spent. It stays with TriciGo.
 8. **The dollars of a recharge that covered another one are not in the wallet any more.** If it is returned and there is a
    promotion in the balance, the refund takes it from there, and `unbacked_cup` goes down with it. Without that, the
-   revaluation of the night gave the promotion back and nobody owed anything.
+   revaluation of the night gave the promotion back and nobody owed anything. The refund writes what is left behind the
+   wallet itself, also when the balance was already 0: the trigger does not read a movement of 0.
+9. **What 00639 wrote before is not a debt.** Its `refund_shortfall_cup` counted the change of the rate as spent. 00860
+   does not turn it into one. There were none on 2026-12-26. Before applying it, look again:
+
+   ```sql
+   SELECT reference_id, created_by, created_at, metadata ->> 'refund_shortfall_cup' FROM ledger_transactions
+   WHERE (metadata ->> 'refund_shortfall_cup')::int > 0;
+   ```
+
+   If there is one, work out what that person really spent and write it in `shortfall_cup` of that recharge, or leave it.
 
 ## Out
 
@@ -61,7 +76,7 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 
 ## How someone would try to avoid it
 
-- Sending another amount, or none: 409, and no payment link.
+- Sending other numbers, or none: 409, and no payment link.
 - Calling the RPCs: a client can only run `get_my_recharge_shortfall()`, for itself. `payment_intents` has no writes
   for clients (00639, asserted again in 00860).
 - Paying two recharges at once: rule 5.
@@ -79,5 +94,9 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
 ## Proof
 
 - `supabase/tests/00860/run.sh none` fails; with the migration it passes, applied twice, pasted with CRLF, on an unknown
-  body (it stops) and with a race of two credits.
+  body (it stops), with a race of two credits and with what is owed held by another session. The cases of the first
+  round of Codex are there: another rate between the request and the payment, before and after the night, a refund that
+  takes 0 from the balance, and the time of the call running out.
+- 1,151 refunds in 700 random histories (recharges, rides, gifts, rates up and down, nights): the wallet and what is
+  owed always lose exactly what the recharge had put in, and nobody owes while something is left in the wallet.
 - Tests of the four functions, the service, the shared helpers and the two screens.

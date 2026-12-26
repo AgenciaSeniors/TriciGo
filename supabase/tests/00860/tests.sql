@@ -7,7 +7,7 @@ CREATE FUNCTION pg_temp.eq(p_name text, p_got anyelement, p_want anyelement) RET
    WHERE p_got IS DISTINCT FROM p_want $$;
 -- What a statement answers, or the class of its error.
 CREATE FUNCTION pg_temp.try(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v text; BEGIN EXECUTE p_sql INTO v; RETURN v; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; END $$;
+DECLARE v text; BEGIN EXECUTE p_sql INTO v; RETURN v; EXCEPTION WHEN query_canceled OR OTHERS THEN RETURN SQLSTATE; END $$;
 -- What a person owes; the class of the error without the migration.
 CREATE FUNCTION pg_temp.owed(p_user text) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.try(format('SELECT public._recharge_shortfall(%L)', stub.id(p_user))) $$;
 -- What create-netopia-payment-intent keeps when the person agreed.
@@ -57,6 +57,13 @@ SELECT pg_temp.eq('R11 the balance gives them, and what is behind it goes down b
   (SELECT balance || ' ' || unbacked_cup || ' ' || pg_temp.owed('wilma') FROM public.wallet_accounts WHERE user_id = stub.id('wilma')), '20000 20000 0');
 SELECT stub.wallet('xenia', 5000, 5000), stub.recharge('old xenia', 'xenia', 40), stub.paid('old xenia'), stub.spend('xenia', 10000), stub.returned('old xenia');
 SELECT pg_temp.eq('R12 it gives what it has, and only the rest is owed', stub.balance('xenia') || ' ' || pg_temp.owed('xenia'), '0 5000');
+
+-- A recharge that kept no dollars nor rate.
+SELECT stub.wallet('nadia'), stub.recharge('old nadia', 'nadia', 40), stub.paid('old nadia'), stub.spend('nadia', 10000);
+UPDATE public.payment_intents SET amount_usd = NULL, exchange_rate = NULL WHERE id = stub.id('old nadia');
+UPDATE public.ledger_transactions SET metadata = metadata - 'anchor_directives' WHERE reference_id = stub.id('old nadia');
+SELECT stub.returned('old nadia');
+SELECT pg_temp.eq('R13 without its dollars it is returned too', stub.balance('nadia') || ' ' || pg_temp.owed('nadia'), '0 10000');
 
 SELECT stub.wallet('diego', 0, 0, 'tricicoin'), stub.recharge('old diego', 'diego', 50, 'tricicoin'), stub.paid('old diego');
 UPDATE public.wallet_accounts SET balance = 0 WHERE user_id = stub.id('diego');
@@ -120,6 +127,54 @@ SELECT pg_temp.eq('G9 the recharge that covered it is returned and a promotion p
 SELECT stub.recharge('new diego', 'diego', 60, 'tricicoin'), pg_temp.agree('new diego', 10), stub.paid('new diego');
 SELECT pg_temp.eq('G8 nothing is taken from a driver''s recharge', (SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id('diego')), 10000);
 
+-- ── The rate changes ─────────────────────────────────────────
+-- 40 dollars asked at 1000 and paid when the dollar was already at 1010: 40,000 TriciCoin came in, which are
+-- 39.60 dollars. That difference is not something the person spent.
+SELECT stub.wallet('zoe'), stub.recharge('old zoe', 'zoe', 40), stub.wallet('zara', 7000, 7000), stub.recharge('old zara', 'zara', 40),
+  stub.owes('zulema', 'first zulema', 20), stub.recharge('old zulema', 'zulema', 40), pg_temp.agree('old zulema', 20000);
+SET app.test_rate = 1010;
+SELECT stub.paid('old zoe'), stub.paid('old zara'), stub.paid('old zulema');
+SELECT stub.returned('old zoe'), stub.returned('old zara'), stub.returned('old zulema');
+SELECT pg_temp.eq('T1 paid at another rate and returned untouched: nothing is owed', stub.balance('zoe') || ' ' || pg_temp.owed('zoe'), '0 0');
+SELECT pg_temp.eq('T2 and the promotion they had stays whole',
+  (SELECT balance || ' ' || unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('zara') FROM public.wallet_accounts WHERE user_id = stub.id('zara')), '7000 7000 0.00 0');
+SELECT pg_temp.eq('T3 the same with one that covered another: they owe what they owed', stub.balance('zulema') || ' ' || pg_temp.owed('zulema'), '0 20000');
+RESET app.test_rate;
+
+-- The balance is revalued once a night. What is owed cannot depend on whether it already was, up or down.
+CREATE FUNCTION pg_temp.returned_before_and_after(p_rate text, OUT before text, OUT after text) LANGUAGE plpgsql AS $$
+BEGIN
+  BEGIN
+    PERFORM stub.wallet('night'), stub.recharge('old night', 'night', 40), stub.paid('old night'), stub.spend('night', 10000);
+    PERFORM set_config('app.test_rate', p_rate, false);
+    BEGIN
+      PERFORM stub.returned('old night');
+      before := stub.balance('night') || ' ' || pg_temp.owed('night');
+      RAISE EXCEPTION USING ERRCODE = 'P0099';
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL; END;
+    PERFORM public.revalue_anchored_wallets(), stub.returned('old night');
+    after := stub.balance('night') || ' ' || pg_temp.owed('night');
+    RAISE EXCEPTION USING ERRCODE = 'P0099';
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); END;
+END $$;
+SELECT pg_temp.eq('T4 10 dollars spent and the dollar goes down: owed the same before and after the night', before || ' | ' || after, '0 9900 | 0 9900') FROM pg_temp.returned_before_and_after('990');
+SELECT pg_temp.eq('T5 and when it goes up', before || ' | ' || after, '0 10100 | 0 10100') FROM pg_temp.returned_before_and_after('1010');
+
+-- 500 dollars in, 500,000 spent when the dollar was at 1050: the balance is 0 and 23.81 dollars are still behind it.
+-- The 20 of the first recharge go back to the card, and only the rest comes back at night.
+CREATE FUNCTION pg_temp.night_after_an_empty_refund() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.wallet('yola'), stub.recharge('old yola', 'yola', 20), stub.paid('old yola'), stub.recharge('big yola', 'yola', 480), stub.paid('big yola');
+  PERFORM set_config('app.test_rate', '1050', false);
+  PERFORM stub.spend('yola', 500000), stub.returned('old yola');
+  v := stub.balance('yola') || ' ' || pg_temp.owed('yola');
+  PERFORM public.revalue_anchored_wallets();
+  v := v || ' then ' || stub.balance('yola');
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+SELECT pg_temp.eq('T6 a refund that takes nothing from the balance takes it from what is behind it', pg_temp.night_after_an_empty_refund(), '0 0 then 4000');
+
 -- ── If taking it fails ───────────────────────────────────────
 CREATE FUNCTION stub.boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the ledger is out'; END $$;
 CREATE TRIGGER boom BEFORE INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.reference_type = 'recharge_shortfall') EXECUTE FUNCTION stub.boom();
@@ -128,6 +183,17 @@ SELECT pg_temp.eq('F1 the recharge is credited whole, and it is still owed', stu
 SELECT pg_temp.eq('F2 it does not say that something was taken', (SELECT status || ' ' || COALESCE(pg_temp.col('new iris', 'recovers_cup')::text, 'NULL') FROM public.payment_intents WHERE id = stub.id('new iris')), 'completed 0');
 SELECT pg_temp.eq('F3 and it is written down', (SELECT outcome || ' ' || (metadata ->> 'error') FROM public.rpc_attempt_log WHERE target_id = stub.id('new iris')), 'failed the ledger is out');
 DROP TRIGGER boom ON public.ledger_transactions;
+-- The time of the whole call ends while it is being taken. WHEN OTHERS does not catch that one.
+CREATE FUNCTION stub.slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(5); RETURN NEW; END $$;
+CREATE TRIGGER slow BEFORE INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.reference_type = 'recharge_shortfall') EXECUTE FUNCTION stub.slow();
+SELECT stub.owes('irma', 'old irma', 20), stub.recharge('new irma', 'irma', 30), pg_temp.agree('new irma', 20000);
+SET statement_timeout = '500ms';
+SELECT pg_temp.try($$ SELECT stub.paid('new irma') $$);
+RESET statement_timeout;
+SELECT pg_temp.eq('F4 the time runs out while it is taken: the recharge is credited whole, and it is still owed',
+  (SELECT status || ' ' || stub.balance('irma') || ' ' || pg_temp.owed('irma') || ' ' || COALESCE(pg_temp.col('new irma', 'recovers_cup')::text, 'NULL') FROM public.payment_intents WHERE id = stub.id('new irma')), 'completed 30000 20000 0');
+SELECT pg_temp.eq('F5 and it is written down', (SELECT outcome || ' ' || (metadata ->> 'sqlstate') FROM public.rpc_attempt_log WHERE target_id = stub.id('new irma')), 'failed 57014');
+DROP TRIGGER slow ON public.ledger_transactions;
 
 -- ── Every wallet adds up ─────────────────────────────────────
 SELECT pg_temp.eq('L1 the movements of a recharge add up to its balance: the credit, minus what covered another',

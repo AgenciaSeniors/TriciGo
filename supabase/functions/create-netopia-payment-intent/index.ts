@@ -29,7 +29,7 @@ import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
-import { rechargeShortfall, shortfallNotShown } from '../_shared/recharge-shortfall.ts';
+import { rechargeShortfall, shortfallNotShown, shortfallToShow, wasShown } from '../_shared/recharge-shortfall.ts';
 import { confirmedPhone, type NetopiaBilling, netopiaBilling, netopiaRefusal, originHeaders, payerCountry } from '../_shared/netopia-billing.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -65,9 +65,9 @@ interface CreateIntentRequest {
   device_fingerprint?: string;
   /**
    * TG-493: what the app told the person that comes out of this recharge, to cover one that was
-   * returned after they spent it. The payment opens only when it is what is owed.
+   * returned after they spent it (ShortfallShown). The payment opens only when those are the numbers now.
    */
-  shortfall_cup?: number;
+  shortfall?: unknown;
   /**
    * Optional base URL the processor redirects to after settlement; the edge
    * function appends `?intent=<id>` server-side. Used by mobile apps so the
@@ -521,13 +521,14 @@ Deno.serve(async (req) => {
     // and any credit covers them, and what somebody else pays arrives whole.
     const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
     const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
-    if (shortfallCup > 0 && body.shortfall_cup !== shortfallCup) {
+    const shortfall = shortfallToShow(shortfallCup, amountCupCredited);
+    if (shortfallCup > 0 && !wasShown(body.shortfall, shortfall)) {
       return new Response(
-        JSON.stringify(shortfallNotShown(shortfallCup)),
+        JSON.stringify(shortfallNotShown(shortfall, exchangeRate)),
         { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }
-    const recoversCup = Math.min(shortfallCup, amountCupCredited);
+    const recoversCup = shortfall.covers_cup;
 
     const intentRow: Record<string, unknown> = {
       user_id,

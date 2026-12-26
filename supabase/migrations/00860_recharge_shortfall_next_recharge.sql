@@ -11,6 +11,8 @@
 --     TriciCoin that was not said before paying;
 --   * process_recharge_payment credits the whole recharge and then takes that part, as a movement of its
 --     own in the history. Never more than the recharge: a gift, or any balance that was there, is not touched;
+--   * what is owed is what the person spent, counted in the dollars behind the wallet, so it does not depend on
+--     how the exchange rate moved nor on whether the balance was already revalued that night;
 --   * a recharge paid by somebody else (tricigo.com/recargar) carries no recovers_cup, so it arrives whole.
 --
 -- Only riders: the wallets of drivers and companies go below zero (00639).
@@ -77,13 +79,9 @@ BEGIN
 END
 $constraints$;
 
--- One returned between 00639 and now. There were none on 2026-12-25.
-UPDATE public.payment_intents pi
-   SET shortfall_cup = (lt.metadata ->> 'refund_shortfall_cup')::integer
-  FROM public.ledger_transactions lt
- WHERE lt.idempotency_key = 'recharge_refund_' || pi.id
-   AND (lt.metadata ->> 'refund_shortfall_cup')::integer > 0
-   AND pi.shortfall_cup IS NULL;
+-- The refund_shortfall_cup that 00639 left in the ledger is NOT turned into a debt: it counts the change of the
+-- exchange rate as if the person had spent it. There were none on 2026-12-26. If there is one when this is applied,
+-- the team got its e-mail, and what is really owed is written by hand (docs/superpowers/plans/2026-12-25-tg493-*.md).
 
 -- ── B. How much a person owes ────────────────────────────────
 CREATE OR REPLACE FUNCTION public._recharge_shortfall(p_user_id uuid)
@@ -118,8 +116,10 @@ CREATE OR REPLACE FUNCTION public._recover_recharge_shortfall(p_payment_intent_i
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
+ SET lock_timeout TO '2s'
 AS $function$
--- 00860: only process_recharge_payment calls it, in the transaction that credits the recharge.
+-- 00860: only process_recharge_payment calls it, in the transaction that credits the recharge. It waits 2 s for a
+-- lock and no more: the credit cannot be held by it.
 DECLARE
   v_intent  record;
   v_wallet  record;
@@ -173,7 +173,33 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._recover_recharge_shortfall(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'b2fe996863e8f7cff3b43840eec4b613', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'd00bd9393d116be29c778d3badebb433', ARRAY[
+$p$  v_amount_delta NUMERIC;
+BEGIN
+$p$,
+$p$  v_amount_delta NUMERIC;
+  v_rate NUMERIC;  -- 00860
+BEGIN
+$p$,
+-- The wallet is locked before its balance is read: with two recharges at once, the second one wrote a
+-- balance_after that did not count the first.
+$p$WHERE user_id = v_account_user AND account_type = v_account_type::wallet_account_type;
+  IF v_account_id IS NULL THEN$p$,
+$p$WHERE user_id = v_account_user AND account_type = v_account_type::wallet_account_type FOR UPDATE;
+  IF v_account_id IS NULL THEN$p$,
+$p$  INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)$p$,
+$p$  -- 00860: a rider's recharge says how many dollars it puts behind the wallet, and the trigger takes them from here.
+  -- They are the ones the trigger already added, at the rate of now, which may not be the one of the intent. If the
+  -- recharge is returned, its refund takes back these, not the ones of the card.
+  v_rate := CASE WHEN v_account_type = 'customer_cash' THEN public.get_current_exchange_rate() END;
+
+  INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)$p$,
+$p$'webhook_currency', NULLIF(v_webhook_currency, '')),
+    v_intent.user_id$p$,
+$p$'webhook_currency', NULLIF(v_webhook_currency, ''))
+      || CASE WHEN v_rate > 0 THEN jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object(
+           'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100))) ELSE '{}'::jsonb END,  -- 00860
+    v_intent.user_id$p$,
 $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
 
   RETURN v_txn_id;
@@ -184,8 +210,10 @@ $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
   IF v_account_type = 'customer_cash' AND v_intent.recovers_cup > 0 THEN
     BEGIN
       PERFORM public._recover_recharge_shortfall(p_payment_intent_id);
-    EXCEPTION WHEN OTHERS THEN
+    EXCEPTION WHEN query_canceled OR OTHERS THEN
       -- The card was charged: the recharge stays credited, whole, and it is still owed for the next one.
+      -- query_canceled is the statement_timeout of the call, which OTHERS leaves out: without it, running out
+      -- of time here undid the credit.
       PERFORM public.log_rpc_attempt('_recover_recharge_shortfall', v_intent.user_id, p_payment_intent_id, 'failed',
         jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
       UPDATE payment_intents SET recovers_cup = 0 WHERE id = p_payment_intent_id;
@@ -196,38 +224,74 @@ $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
 $p$]);
 
 -- ── D. The refund writes what is left owing ──────────────────
--- Two things of 00639 change with it, because now somebody pays what it says is missing:
---   * the refund takes dollars at the rate of now, and the balance is revalued once a night. The difference is
---     not something the person spent;
---   * a recharge that covered another one no longer has its dollars in the wallet. If there is a promotion in the
---     balance, the refund took it from there but left it in unbacked_cup, and the night gave it back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'a0f77c5a3bebd63d95d2a3ec250d85d0', ARRAY[
+-- 00639 counted as missing whatever the balance did not have. Now somebody pays that number, and the balance says it
+-- wrong: it is revalued once a night, and the refund takes dollars at the rate of now. So for a rider it is counted
+-- in the dollars behind the wallet, which are always up to date:
+--   * the refund takes the dollars that the recharge put in (its own credit says how many; before 00860, the ones of
+--     the card: the 5 recharges of riders paid until 2026-12-26 were credited at the rate they were asked at);
+--   * if they are not all there, the rest comes out of the promotions and gifts of the balance (unbacked_cup), and what
+--     is still missing is owed;
+--   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
+--     read a movement of 0, and the revaluation of the night gave that money back.
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'e090eaef40ffdfcc6b6ab4261b14ca7a', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
 $p$  v_shortfall integer := 0;
-  v_anchor numeric;    -- 00860
-  v_unbacked integer;  -- 00860
+  v_anchor numeric;      -- 00860
+  v_unbacked integer;    -- 00860
+  v_missing_cup integer; -- 00860
 BEGIN
 $p$,
+$p$  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,$p$,
+$p$  v_orig_usd_cents := COALESCE(
+                               -- 00860: only the credit of a rider's recharge says it.
+                               (SELECT (metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric
+                                  FROM ledger_transactions WHERE id = v_intent.transaction_id),
+                               v_intent.amount_usd * 100,$p$,
 $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
     v_shortfall := v_debit_cup - GREATEST(v_bal_before, 0);
+    v_debit_cup := GREATEST(v_bal_before, 0);
+    v_metadata := v_metadata || jsonb_build_object(
+      'refund_debited_cup', v_debit_cup,
+      'refund_shortfall_cup', v_shortfall);
+  END IF;
 $p$,
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
     FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
-  -- 00860: the dollars of this recharge that are not in the wallet any more come out of the unbacked part of
-  -- the balance. The anchor stops at 0, and the revaluation of the night would give them back.
-  IF v_account_type = 'customer_cash' AND v_orig_usd_cents > v_anchor THEN
-    v_metadata := jsonb_set(v_metadata, '{anchor_directives,0,unbacked_cup_delta}',
-      to_jsonb(-ROUND((v_orig_usd_cents - v_anchor) / 100.0 * v_rate_today)::int));
+  IF v_account_type = 'customer_cash' THEN
+    -- 00860: a recharge that kept no dollars counts as the ones its TriciCoin are worth now.
+    v_rate_today := COALESCE(v_rate_today, public.get_current_exchange_rate());
+    v_orig_usd_cents := COALESCE(NULLIF(v_orig_usd_cents, 0), v_debit_cup / v_rate_today * 100);
+    -- What this recharge put in and is not behind the wallet any more, at the rate of now.
+    v_missing_cup := ROUND(GREATEST(v_orig_usd_cents - v_anchor, 0) / 100.0 * v_rate_today)::int;
+    v_shortfall := GREATEST(v_missing_cup - v_unbacked, 0);
+    IF v_shortfall = 1 THEN v_shortfall := 0; END IF;  -- a rounding
+    v_anchor := GREATEST(v_anchor - v_orig_usd_cents, 0);
+    v_unbacked := GREATEST(v_unbacked - v_missing_cup, 0);
+    -- Something is owed: the wallet gave all it had, whatever the balance said. If not, never more than the balance.
+    v_debit_cup := CASE WHEN v_shortfall > 0 THEN v_bal_before ELSE LEAST(v_debit_cup, v_bal_before) END;
+    v_metadata := jsonb_set(v_metadata || jsonb_build_object('refund_debited_cup', v_debit_cup),
+      '{anchor_directives,0,unbacked_cup_delta}', to_jsonb(-v_missing_cup));
+    IF v_shortfall > 0 THEN v_metadata := v_metadata || jsonb_build_object('refund_shortfall_cup', v_shortfall); END IF;
   END IF;
-  IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
-    -- 00860: what is missing is what the wallet is not worth at the rate of now, which is the one of the debit.
-    -- The balance is revalued once a night: somebody who spent nothing owes nothing. 1 is a rounding.
-    v_shortfall := v_debit_cup - GREATEST(v_bal_before, ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked, 0);
-    IF v_shortfall <= 1 THEN v_shortfall := 0; END IF;
 $p$,
+$p$  IF v_shortfall > 0 THEN
+    -- The wallet is empty now: nothing may stay behind to back it, or the
+    -- next FX revaluation would rebuild a balance from the leftover anchor.
+    UPDATE wallet_accounts
+       SET anchor_usd_cents = CASE WHEN anchor_usd_cents IS NULL THEN NULL ELSE 0 END,
+           unbacked_cup = 0,
+           updated_at = NOW()
+     WHERE id = v_account_id;
+    PERFORM$p$,
+$p$  IF v_account_type = 'customer_cash' THEN
+    -- 00860: the same that anchor_directives says, also when the movement is of 0 and the trigger does not read it.
+    UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
+  END IF;
+  IF v_shortfall > 0 THEN
+    PERFORM$p$,
 $p$      ELSE error_message END,
     updated_at = NOW() WHERE id = p_payment_intent_id;$p$,
 $p$      ELSE error_message END,

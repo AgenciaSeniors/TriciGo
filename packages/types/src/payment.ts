@@ -116,11 +116,12 @@ export interface RechargeIntentRequest {
   rechargeType?: 'customer' | 'driver_quota' | 'tricicoin';
   corporateAccountId?: string;
   /**
-   * TG-493: what the screen says comes out of this recharge, to cover one that was returned after its
-   * balance was spent (paymentService.getRechargeShortfall). The server opens the payment only when it is
-   * what is owed: nobody pays without having read it.
+   * TG-493: what the screen says of a recharge that was returned after its balance was spent
+   * (paymentService.getRechargeShortfall): all that is left to cover, what comes out of this recharge and what
+   * reaches the wallet, in TriciCoin. The server opens the payment only when they are the numbers of that
+   * moment: nobody pays without having read them. Left out while the screen cannot tell them.
    */
-  shortfallCup?: number;
+  shortfall?: { owedCup: number; coversCup: number; arrivesCup: number };
   /** Phase B6: basic device fingerprint of the payer's browser, for fraud analysis. */
   deviceFingerprint?: string;
   /**

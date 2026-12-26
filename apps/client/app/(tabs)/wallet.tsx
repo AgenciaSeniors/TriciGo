@@ -31,6 +31,7 @@ import {
   logger,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  splitRechargeCup,
   RECHARGE_LIMITS,
   translateNetopiaError,
   walletTxnIcon,
@@ -832,6 +833,8 @@ function NativeWalletScreen() {
   // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
   const [shortfall, setShortfall] = useState(0);
   const [shortfallAsked, setShortfallAsked] = useState(false);
+  // The rate of the last answer of the server, if the one read here was another or could not be read.
+  const [quotedRate, setQuotedRate] = useState<number | null>(null);
   // Full-screen "redirecting to secure payment" overlay shown during the gap
   // between tapping Pay and the payment surface appearing (createRechargeIntent
   // + proxy prewarm) — so the screen never goes blank. Hidden via present()'s
@@ -1135,6 +1138,7 @@ function NativeWalletScreen() {
     rechargeFormTop.current = 0;
     setRechargeFormLeftAt(0);
     setShortfallAsked(false);
+    setQuotedRate(null);
     void paymentService.getRechargeShortfall().then((cup) => { if (cup !== null) setShortfall(cup); });
     setRechargeSheetVisible(true);
   };
@@ -1162,6 +1166,13 @@ function NativeWalletScreen() {
       setOpeningReceipt(null);
     }
   }, [t]);
+
+  // What the amount written brings, and what an earlier recharge left to cover takes of it (TG-493).
+  // Null while the amount or the exchange rate is not known: then nothing is said, and the server does not open the payment.
+  const rechargeRate = quotedRate ?? exchangeRate;
+  const rechargeUsd = parseFloat(rechargeAmount);
+  const shortfallSplit = shortfall > 0 && rechargeUsd > 0 && isUsableUsdCupRate(rechargeRate)
+    ? splitRechargeCup(Math.round(rechargeUsd * rechargeRate), shortfall) : null;
 
   // Post-2026-05-20 cutover: mobile recharge opens the web wallet,
   // where NETOPIA's hosted payment page runs. The native Stripe
@@ -1205,7 +1216,7 @@ function NativeWalletScreen() {
           userId,
           amountUsd: usd,
           billingCountry: cardCountry,
-          shortfallCup: shortfall || undefined,
+          shortfall: shortfallSplit ? { owedCup: shortfall, coversCup: shortfallSplit.covers, arrivesCup: shortfallSplit.arrives } : undefined,
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
@@ -1321,7 +1332,8 @@ function NativeWalletScreen() {
     } catch (err) {
       // Something is owed that the sheet had not said (TG-493): it says it now, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
-        setShortfall(err.shortfallCup);
+        setShortfall(err.owedCup);
+        setQuotedRate(err.exchangeRate);
         setShortfallAsked(true);
         setRechargeFormLeftAt(0);
         // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
@@ -1341,11 +1353,8 @@ function NativeWalletScreen() {
       setRechargeSubmitting(false);
       setIsProcessing(false);
     }
-  }, [userId, rechargeAmount, cardCountry, shortfall, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeAmount, cardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
-  // What the amount written brings, before what an earlier recharge left to cover (TG-493).
-  const rechargeUsd = parseFloat(rechargeAmount);
-  const rechargeCreditCup = rechargeUsd > 0 && isUsableUsdCupRate(exchangeRate) ? Math.round(rechargeUsd * exchangeRate) : null;
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
   // spent: a shared or company ride counts whole. A ride with no stored fare leaves the total unknown.
@@ -1946,7 +1955,7 @@ function NativeWalletScreen() {
         onClose={() => (choosingCountry ? setChoosingCountry(false) : setRechargeSheetVisible(false))}
         footer={choosingCountry ? null : (
           <View className="px-4">
-            <RechargeShortfallSummary owedCup={shortfall} creditedCup={rechargeCreditCup} />
+            <RechargeShortfallSummary split={shortfallSplit} />
             <Button
               title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
               size="lg"
@@ -2032,7 +2041,7 @@ function NativeWalletScreen() {
             if (!Number.isFinite(usdNum) || usdNum <= 0) return null;
             const fee = computeRechargeFeeUsd(usdNum);
             const charge = computeRechargeChargeUsd(usdNum);
-            const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
+            const cupCredited = isUsableUsdCupRate(rechargeRate) ? Math.round(usdNum * rechargeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
               <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
@@ -2043,11 +2052,11 @@ function NativeWalletScreen() {
                     fee: fee.toFixed(2),
                   })}
                 </Text>
-                {cupCredited !== null && isUsableUsdCupRate(exchangeRate) && <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                {cupCredited !== null && isUsableUsdCupRate(rechargeRate) && <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
                   {t('wallet.recharge_preview_credit', {
                     defaultValue: 'Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)',
                     cup: cupCredited.toLocaleString(),
-                    rate: Math.round(exchangeRate).toLocaleString(),
+                    rate: Math.round(rechargeRate).toLocaleString(),
                   })}
                 </Text>}
                 {issue && (
@@ -2074,7 +2083,7 @@ function NativeWalletScreen() {
               // The server was the first to know: the sheet opens again at what it had not said.
               onLayout={shortfallAsked ? () => scrollToView(rechargeListRef.current, rechargeFormRef.current, shortfallRef.current) : undefined}
             >
-              <RechargeShortfallNotice owedCup={shortfall} creditedCup={rechargeCreditCup} asked={shortfallAsked} />
+              <RechargeShortfallNotice owedCup={shortfall} split={shortfallSplit} asked={shortfallAsked} />
             </View>
           ) : null}
           <View ref={cardCountryRef} testID="recharge-country" collapsable={false}>

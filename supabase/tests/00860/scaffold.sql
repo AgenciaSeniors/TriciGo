@@ -120,6 +120,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUN
 
 CREATE FUNCTION public.get_current_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE(nullif(current_setting('app.test_rate', true), '')::numeric, 1000) $$;
+CREATE FUNCTION public.get_fresh_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS $$ SELECT public.get_current_exchange_rate() $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'not-a-key'::text $$;
 CREATE TABLE stub.http_calls (jobname text, body jsonb);
 CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}'::jsonb, body jsonb DEFAULT '{}'::jsonb,
@@ -132,6 +133,7 @@ REVOKE ALL ON FUNCTION public.process_recharge_payment(uuid, jsonb), public.proc
 CREATE TRIGGER trg_ledger_maintain_usd_anchor AFTER INSERT ON public.ledger_entries
   FOR EACH ROW EXECUTE FUNCTION public.tg_ledger_maintain_usd_anchor();
 INSERT INTO public.platform_config VALUES ('business_notification_email', to_jsonb('ops@example.test'::text));
+INSERT INTO public.wallet_accounts (user_id, account_type) VALUES ('00000000-0000-0000-0000-000000000001', 'platform_fx_reserve');
 
 -- ── What the tests do ────────────────────────────────────────
 CREATE FUNCTION stub.id(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5(p)::uuid $$;
@@ -144,9 +146,15 @@ CREATE FUNCTION stub.recharge(p_name text, p_user text, p_usd integer, p_type te
   VALUES (stub.id(p_name), stub.id(p_user), p_usd, p_usd * 1000, 1000, 'pending', 'netopia', 'recharge', p_type, p_name, clock_timestamp()) $$;
 CREATE FUNCTION stub.paid(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELECT public.process_recharge_payment(stub.id(p_name), '{"amount": null}') $$;
 CREATE FUNCTION stub.returned(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELECT public.process_recharge_refund(stub.id(p_name), '{}') $$;
-CREATE FUNCTION stub.spend(p_user text, p_cup integer) RETURNS void LANGUAGE sql AS $$
-  UPDATE public.wallet_accounts SET balance = balance - p_cup, anchor_usd_cents = GREATEST(0, anchor_usd_cents - p_cup / 1000.0 * 100)
-   WHERE user_id = stub.id(p_user) AND account_type = 'customer_cash' $$;
+-- A ride paid from the balance: the trigger takes it from the promotions first, and the rest at the rate of now.
+CREATE FUNCTION stub.spend(p_user text, p_cup integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_txn uuid; v_wallet record;
+BEGIN
+  SELECT id, balance INTO STRICT v_wallet FROM public.wallet_accounts WHERE user_id = stub.id(p_user) AND account_type = 'customer_cash';
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_wallet.id, -p_cup, v_wallet.balance - p_cup);
+  UPDATE public.wallet_accounts SET balance = balance - p_cup WHERE id = v_wallet.id;
+END $$;
 CREATE FUNCTION stub.balance(p_user text) RETURNS integer LANGUAGE sql AS $$ SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id(p_user) AND account_type = 'customer_cash' $$;
 -- A person who recharged, spent all but p_left, and had that recharge returned.
 CREATE FUNCTION stub.owes(p_user text, p_name text, p_usd integer, p_left integer DEFAULT 0) RETURNS void LANGUAGE plpgsql AS $$
@@ -163,7 +171,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES ('process_recharge_payment', 'c90291275944a2e4305c8742b66a511a'), ('process_recharge_refund', 'f9a2baa4b88dd0d68c955725996c6f31'),
     ('tg_ledger_maintain_usd_anchor', '8456580fb85a99fbe8c523ed396ab37d'), ('_alert_recharge_refund_shortfall', '03ef5e2fe4d8d2d563ef762d86dfdaa2'),
     ('_wallet_movement_kind', 'fde67ea42fda08b51276f085a39e3f65'), ('_wallet_movement_group', '8f8e89492b08ce0087080b8267e7360e'),
-    ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0')) t(fn, md5) LOOP
+    ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0'), ('revalue_anchored_wallets', 'f93f5b317b3ed8de5a1d5cd0e6e9e38c')) t(fn, md5) LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn) IS DISTINCT FROM r.md5 THEN RAISE EXCEPTION '% is not the production body', r.fn; END IF;
   END LOOP;
 END

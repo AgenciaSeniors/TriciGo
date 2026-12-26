@@ -427,3 +427,85 @@ AS $function$
     ELSE NULL
   END
 $function$;
+
+-- As production had it on 2026-12-26.
+CREATE OR REPLACE FUNCTION public.revalue_anchored_wallets()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_rate       numeric;
+  v_fx_account uuid;
+  v_fx_balance integer;
+  r            RECORD;
+  v_bal        integer;
+  v_anchor     numeric;
+  v_unbacked   integer;
+  v_target     integer;
+  v_delta      integer;
+  v_txn_id     uuid;
+  v_key        text;
+  v_count      integer := 0;
+  v_platform   uuid := '00000000-0000-0000-0000-000000000001';
+  c_deadband   constant integer := 1;
+BEGIN
+  v_rate := public.get_fresh_exchange_rate();
+  IF v_rate IS NULL OR v_rate <= 0 THEN
+    RAISE WARNING 'revalue_anchored_wallets: no exchange rate; skipping';
+    RETURN 0;
+  END IF;
+
+  SELECT id, balance INTO v_fx_account, v_fx_balance
+    FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' LIMIT 1
+    FOR UPDATE;
+  IF v_fx_account IS NULL THEN
+    RAISE WARNING 'revalue_anchored_wallets: platform_fx_reserve missing; skipping';
+    RETURN 0;
+  END IF;
+
+  FOR r IN
+    SELECT id FROM public.wallet_accounts
+     WHERE account_type IN ('customer_cash', 'corporate_cash', 'tricicoin')
+       AND anchor_usd_cents IS NOT NULL
+     ORDER BY id
+  LOOP
+    SELECT balance, GREATEST(0, anchor_usd_cents), COALESCE(unbacked_cup, 0)
+      INTO v_bal, v_anchor, v_unbacked
+      FROM public.wallet_accounts WHERE id = r.id
+      FOR UPDATE;
+
+    v_target := ROUND(v_anchor / 100.0 * v_rate)::int + v_unbacked;
+    v_delta  := v_target - v_bal;
+    CONTINUE WHEN abs(v_delta) <= c_deadband;
+
+    v_key := 'fx_reval:' || r.id::text || ':' || to_char((now() AT TIME ZONE 'UTC'), 'YYYYMMDD');
+    IF EXISTS (SELECT 1 FROM public.ledger_transactions WHERE idempotency_key = v_key) THEN
+      CONTINUE;
+    END IF;
+
+    INSERT INTO public.ledger_transactions
+      (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)
+    VALUES
+      (v_key, 'fx_revaluation', 'posted', 'wallet_account', r.id,
+       'Ajuste por tipo de cambio (ancla USD)',
+       jsonb_build_object('rate', v_rate, 'anchor_usd_cents', v_anchor, 'unbacked_cup', v_unbacked, 'delta_cup', v_delta),
+       v_platform)
+    RETURNING id INTO v_txn_id;
+
+    INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+    VALUES (v_txn_id, r.id, v_delta, v_target);
+    UPDATE public.wallet_accounts SET balance = v_target, updated_at = now() WHERE id = r.id;
+
+    v_fx_balance := v_fx_balance - v_delta;
+    INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+    VALUES (v_txn_id, v_fx_account, -v_delta, v_fx_balance);
+    UPDATE public.wallet_accounts SET balance = v_fx_balance, updated_at = now() WHERE id = v_fx_account;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$function$;

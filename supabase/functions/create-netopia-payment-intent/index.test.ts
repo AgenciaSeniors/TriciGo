@@ -255,25 +255,37 @@ describe('create-netopia-payment-intent handler', () => {
     });
     const inserted = () => db.queries.find(q => q.table === 'payment_intents' && q.op === 'insert')?.values;
 
-    it.each([undefined, 0, 2999, 3001, '3000'])('does not open the payment when the app said %j: it answers with the amount', async shortfall_cup => {
-      const res = await call({ shortfall_cup });
+    const SAID = { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 };
+    it.each([
+      undefined, null, 3000, {}, { ...SAID, owed_cup: 2999 }, { ...SAID, covers_cup: 2999, arrives_cup: 7001 }, { ...SAID, arrives_cup: 6999 },
+      { ...SAID, owed_cup: '3000' },
+    ])('does not open the payment when the app said %j: it answers with the numbers', async shortfall => {
+      const res = await call({ shortfall });
       expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ ok: false, error: 'recharge_shortfall', shortfall_cup: 3000, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
+      expect(await res.json()).toEqual({ ok: false, error: 'recharge_shortfall', shortfall: SAID, exchange_rate: 400, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' });
       expect(inserted()).toBeUndefined();
       expect(net).not.toHaveBeenCalled();
       expect(db.rpc).toHaveBeenCalledWith('_recharge_shortfall', { p_user_id: USER });
     });
-    it('opens it when the app said that amount, and writes down what it covers', async () => {
-      const res = await call({ shortfall_cup: 3000 });
+    it('opens it when the app said them, and writes down what it covers', async () => {
+      const res = await call({ shortfall: SAID });
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ amountCupCredited: 10000, recoversCup: 3000 });
       expect(inserted()).toMatchObject({ amount_cup: 10000, recovers_cup: 3000 });
     });
     it('covers up to the whole recharge', async () => {
       owed = 25000;
-      const res = await call({ shortfall_cup: 25000 });
+      const res = await call({ shortfall: { owed_cup: 25000, covers_cup: 10000, arrives_cup: 0 } });
       expect(await res.json()).toMatchObject({ recoversCup: 10000 });
       expect(inserted()).toMatchObject({ recovers_cup: 10000 });
+    });
+    it('does not open it when the rate changed after the app said them: more would come out than what was read', async () => {
+      owed = 25000;
+      // What the screen said at 390. The payment is created at 400.
+      const res = await call({ shortfall: { owed_cup: 25000, covers_cup: 9750, arrives_cup: 0 } });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ shortfall: { owed_cup: 25000, covers_cup: 10000, arrives_cup: 0 }, exchange_rate: 400 });
+      expect(inserted()).toBeUndefined();
     });
     it.each([
       ['nothing is owed', () => { owed = 0; }],
@@ -281,7 +293,7 @@ describe('create-netopia-payment-intent handler', () => {
       ['it cannot be read', () => { failure = { code: '57014', message: 'timeout' }; }],
     ])('recharges as always when %s', async (_label, given) => {
       given();
-      const res = await call({ shortfall_cup: 3000 });
+      const res = await call({ shortfall: SAID });
       expect(res.status).toBe(200);
       expect(await res.json()).not.toHaveProperty('recoversCup');
       expect(inserted()).not.toHaveProperty('recovers_cup');

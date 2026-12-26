@@ -29,7 +29,7 @@ import { realEmail } from '../_shared/email-guard.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { corporateFundingVerdict, type CorporateFundingVerdict } from '../_shared/corporate-funding.ts';
-import { rechargeShortfall, shortfallNotShown } from '../_shared/recharge-shortfall.ts';
+import { rechargeShortfall, shortfallNotShown, shortfallToShow, wasShown } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -64,7 +64,7 @@ interface CreateIntentRequest {
   corporate_account_id?: string;
   device_fingerprint?: string;
   /** TG-493: see create-netopia-payment-intent. */
-  shortfall_cup?: number;
+  shortfall?: unknown;
   return_url_base?: string;
 }
 
@@ -223,8 +223,9 @@ Deno.serve(async (req) => {
     // and any credit covers them, and what somebody else pays arrives whole.
     const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
     const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
-    if (shortfallCup > 0 && body.shortfall_cup !== shortfallCup) return J(409, shortfallNotShown(shortfallCup));
-    const recoversCup = Math.min(shortfallCup, amountCupCredited);
+    const shortfall = shortfallToShow(shortfallCup, amountCupCredited);
+    if (shortfallCup > 0 && !wasShown(body.shortfall, shortfall)) return J(409, shortfallNotShown(shortfall, exchangeRate));
+    const recoversCup = shortfall.covers_cup;
 
     // payment_intents row: user_id = the authenticated caller.
     const intentRow: Record<string, unknown> = {
