@@ -21,7 +21,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, walletTxnIcon } from '@tricigo/utils';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
@@ -185,7 +185,8 @@ export function RecentActivitySection({
                   </View>
                   <Text
                     variant="bodySmall"
-                    style={{ color: txColor, fontWeight: '600' }}
+                    color="error"
+                    style={{ color: isCredit ? midnightEmber.state.success : colors.error.dark, fontWeight: '600' }}
                   >
                     {signedAmount}
                   </Text>
