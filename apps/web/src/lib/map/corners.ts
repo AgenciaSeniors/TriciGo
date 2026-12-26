@@ -15,6 +15,9 @@ const CORNER_PX = 34;
 /** Mapbox leaves this over each group of buttons. */
 const GROUP_MARGIN_PX = 10;
 
+/** Past the window on the sides where the map is not watched. */
+const FAR_PX = 100_000;
+
 /**
  * The buttons are over the "i": the zoom, and "Centrar" once the rider moves the map. In a short strip, in
  * this order: "Centrar" goes beside the zoom, the "i" beside the logo, and what still does not fit is hidden,
@@ -35,15 +38,38 @@ export function fitCorners(map: HTMLElement): void {
   map.toggleAttribute('data-no-recenter', room < recenter);
 }
 
+/**
+ * Calls back once the map is not at `top` any more, with no scroll and no size of its own that says it:
+ * what the page has over it came or went, as the invitation to share a ride. The browser is asked how much
+ * of the map is under a line inside its first two pixels: any move changes it. Good for one place.
+ */
+function onLeaving(map: HTMLElement, { top, height }: DOMRect, moved: () => void): () => void {
+  if (typeof IntersectionObserver === 'undefined' || height < CORNER_PX) return () => undefined;
+  const line = Math.floor(top) + 2;
+  const under = height - (line - top);
+  const place = new IntersectionObserver((seen) => {
+    // The first call comes always, and says where the map is by then.
+    if (Math.abs(seen[seen.length - 1]!.boundingClientRect.top - top) >= 0.5) moved();
+  }, {
+    rootMargin: `${-line}px ${FAR_PX}px ${FAR_PX}px`,
+    threshold: [(under - 0.5) / height, (under + 0.5) / height],
+  });
+  place.observe(map);
+  return () => place.disconnect();
+}
+
 /** Keeps the corners in the part of the map that shows. Returns how to stop. */
 export function followView(map: HTMLElement): () => void {
   let frame = 0;
+  let stopPlace = () => {};
   const place = () => {
     frame = 0;
-    const { bottom, height } = map.getBoundingClientRect();
-    const past = bottom - (window.innerHeight - coveredHeight('bottom'));
-    map.style.setProperty('--map-past-view', `${Math.round(Math.max(0, Math.min(past, height - CORNER_PX)))}px`);
+    const box = map.getBoundingClientRect();
+    const past = box.bottom - (window.innerHeight - coveredHeight('bottom'));
+    map.style.setProperty('--map-past-view', `${Math.round(Math.max(0, Math.min(past, box.height - CORNER_PX)))}px`);
     fitCorners(map);
+    stopPlace();
+    stopPlace = onLeaving(map, box, later);
   };
   const later = () => { frame ||= requestAnimationFrame(place); };
   place();
@@ -56,6 +82,7 @@ export function followView(map: HTMLElement): () => void {
   sizes?.observe(map);
   return () => {
     cancelAnimationFrame(frame);
+    stopPlace();
     window.removeEventListener('scroll', later, scroll);
     window.removeEventListener('resize', later);
     stopCovers();

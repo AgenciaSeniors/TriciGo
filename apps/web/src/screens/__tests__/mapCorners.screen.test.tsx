@@ -31,6 +31,26 @@ let boxes: Record<'map' | 'button', [top: number, height: number]>;
 let frames: FrameRequestCallback[];
 const nextFrame = () => act(async () => { for (const frame of frames.splice(0)) frame(0); });
 const canvas = () => theMap().getContainer();
+
+/** The browser's, for a window as wide as the map: when it looks, it calls if the share of the map in its area crossed one of the thresholds. */
+class Intersections {
+  static watching = new Set<Intersections>();
+  static look = () => act(async () => { for (const one of [...Intersections.watching]) one.look(); });
+  private map!: Element;
+  private crossed = -1;
+  constructor(private call: (entries: { boundingClientRect: DOMRect }[]) => void, private at: { rootMargin: string; threshold: number[] }) {}
+  observe(map: Element) { this.map = map; Intersections.watching.add(this); }
+  disconnect() { Intersections.watching.delete(this); }
+  private look() {
+    const [over = 0, , under = 0] = this.at.rootMargin.split(' ').map(parseFloat);
+    const box = this.map.getBoundingClientRect();
+    const share = (Math.min(box.bottom, innerHeight + under) - Math.max(box.top, -over)) / box.height;
+    const crossed = this.at.threshold.filter((threshold) => share >= threshold).length;
+    if (crossed === this.crossed) return;
+    this.crossed = crossed;
+    this.call([{ boundingClientRect: box }]);
+  }
+}
 const pastView = () => canvas().style.getPropertyValue('--map-past-view');
 
 beforeEach(() => {
@@ -40,6 +60,8 @@ beforeEach(() => {
   boxes = { map: [484, 420], button: [704, 96] };
   vi.stubGlobal('innerHeight', 800);
   vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+  Intersections.watching.clear();
+  vi.stubGlobal('IntersectionObserver', Intersections);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const [top, height] = this.matches('.the-button') ? boxes.button : this.matches('.header-glass') ? [0, 69] : boxes.map;
     return new DOMRect(0, top, 360, height);
@@ -86,6 +108,33 @@ describe('the map of the booking on a phone, longer than what shows of it', () =
     await act(async () => uncover());
     await nextFrame();
     expect(pastView()).toBe('104px');
+  });
+
+  // Codex, TG8-R1-01: the invitation to share a ride comes over the map, and nothing scrolls nor changes size.
+  it('follows the map when what is over it in the page comes or goes', async () => {
+    const button = document.body.appendChild(document.createElement('div'));
+    button.className = 'the-button';
+    coverEdge('bottom', button);
+    boxes.map = [484, 320];
+    await renderScreen(Booking);
+    await finishStyle();
+    await Intersections.look();
+    expect(frames).toHaveLength(0);
+    expect(pastView()).toBe('100px');
+
+    for (const [top, past] of [[564, 180], [484, 100], [485.5, 102], [300, 0], [564.25, 180]] as const) {
+      boxes.map = [top, 320];
+      await Intersections.look();
+      await nextFrame();
+      expect(pastView()).toBe(`${past}px`);
+      // In its place, it is not measured again in each frame.
+      await Intersections.look();
+      expect(frames).toHaveLength(0);
+    }
+    // One at a time, and none once the page is gone.
+    expect(Intersections.watching.size).toBe(1);
+    await cleanupScreens();
+    expect(Intersections.watching.size).toBe(0);
   });
 
   it('the page moves the corners, not only the variable', () => {
