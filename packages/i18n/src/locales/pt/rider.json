@@ -1236,6 +1236,7 @@
     "form_requires_invoice": "Preciso de fatura mensal",
     "form_comments_section": "Comentários",
     "form_comments_placeholder": "Qualquer detalhe adicional…",
+    "form_rides_too_many": "Digite um número de até {{max}} viagens por mês.",
     "form_comment_too_long": "O comentário pode ter até {{max}} caracteres.",
     "form_session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Abra esta tela de novo para começar de novo com sua conta atual.",
     "form_storage_failed": "Não conseguimos salvar sua solicitação neste dispositivo, então não a enviamos. Libere espaço e tente de novo.",

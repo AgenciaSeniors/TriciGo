@@ -808,6 +808,7 @@
   "errors": {
     "ride_too_far": "This trip is over {{km}} km, the longest we do. Change the pickup or the destination.",
     "ride_too_far_stops": "With its stops, this trip is over {{km}} km, the longest we do. Remove a stop or choose a closer one.",
+    "service_type_inactive": "This service is not available right now. Choose another one.",
     "upload_failed": "We couldn't upload the file. Check your connection and try again.",
     "upload_too_large": "The file is larger than {{mb}} MB. Choose a smaller one or take a new photo.",
     "upload_unsupported_type": "We can't upload that type of file. Choose a photo (JPG, PNG, WEBP or HEIC) or a PDF.",
