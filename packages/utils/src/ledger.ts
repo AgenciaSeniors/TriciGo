@@ -2,7 +2,7 @@
  * Ledger display helpers.
  */
 
-import type { WalletMovementKind, WalletMovementFilter } from '@tricigo/types';
+import type { WalletMovement, WalletMovementKind, WalletMovementFilter } from '@tricigo/types';
 
 export interface LedgerEntryAmount {
   account_id?: string | null;
@@ -228,6 +228,43 @@ export function walletMovementGroup(kind: WalletMovementKind): Exclude<WalletMov
 
 export function movementMatchesFilter(kind: WalletMovementKind, filter: WalletMovementFilter): boolean {
   return filter === 'all' || walletMovementGroup(kind) === filter;
+}
+
+/** A note of the history is cut at this many lines, on every screen. */
+export const MOVEMENT_NOTE_LINES = 3;
+
+/** The same words with the phone's large text: a line fits half as many letters at 200 %, the most the apps draw. */
+export const movementNoteLines = (fontScale: number) => Math.ceil(MOVEMENT_NOTE_LINES * Math.min(2, Math.max(1, fontScale || 1)));
+
+// Characters that show nothing: they turn the direction of a text around, or split a word unseen.
+const HIDDEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+// These join letters and emoji ("👨‍👩‍👧"), so they stay in a text, but alone they show nothing.
+const JOINERS = /[\u200c\u200d\ufe0e\ufe0f]/g;
+
+/** Only the words: lower case, no accents, no punctuation. */
+const onlyWords = (value: string) => normalizePersonName(value).replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The second line of a movement in the history, under its title: the note of a gift, or the text the
+ * server stores with the movement (00820; a gift from the team has only that one). Null when there is
+ * none, or when it only repeats `title`. The server sends only the texts written for the person: which
+ * ones is decided there (`_wallet_movement_text`), never here.
+ *
+ * People write some of these texts: show it as plain text (never as HTML, never as a link), cut at
+ * MOVEMENT_NOTE_LINES. It comes back in one line and without hidden characters: some turn the
+ * direction of the text around, which could move the amount next to it.
+ */
+export function movementNote(
+  movement: Pick<WalletMovement, 'kind' | 'gift_note' | 'description'>,
+  title: string,
+): string | null {
+  const stored = movement.gift_note ?? movement.description;
+  const note = (stored ?? '').replace(HIDDEN, '').replace(/\s+/g, ' ').trim();
+  if (!note.replace(JOINERS, '').trim()) return null;
+  if (movement.kind === 'gift') return note;
+  const words = onlyWords(note);
+  if (words && ` ${onlyWords(title)} `.includes(` ${words} `)) return null;
+  return note;
 }
 
 /** The sender name notifications fall back to (00468); it says nothing about who sent. */

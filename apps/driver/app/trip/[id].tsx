@@ -223,10 +223,11 @@ function TripDetail() {
   // A disputed ride was completed and paid, and is under review: its own pill,
   // not the red "Cancelado" one.
   const rowStatus = tripHistoryStatus(ride.status);
+  // The box is the same in both themes, so its ink is inline: as a class, the ink of <Text> won (TG-100).
   const statusPill = {
-    completed: { bg: 'bg-green-100', text: 'text-green-700', label: t('trips_history.completed') },
-    disputed: { bg: 'bg-amber-100', text: 'text-amber-800', label: t('trips_history.disputed', { defaultValue: 'En disputa' }) },
-    canceled: { bg: 'bg-red-100', text: 'text-red-700', label: t('trips_history.canceled') },
+    completed: { bg: 'bg-green-100', ink: colors.success.dark, label: t('trips_history.completed') },
+    disputed: { bg: 'bg-amber-100', ink: colors.warning.dark, label: t('trips_history.disputed', { defaultValue: 'En disputa' }) },
+    canceled: { bg: 'bg-red-100', ink: colors.error.dark, label: t('trips_history.canceled') },
   }[rowStatus];
   // TG-332, TG-36: the lines, the amounts and what the driver keeps come from driverFare, the same
   // as the PDF, the e-mail and the end of the trip. The commission is only the one a 'final'
@@ -293,7 +294,7 @@ function TripDetail() {
         <View className="flex-row items-center justify-between mb-4">
           <Text variant="h3" color="primary">{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
           <View className={`px-3 py-1 rounded-full ${statusPill.bg}`}>
-            <Text variant="caption" className={statusPill.text}>
+            <Text variant="caption" style={{ color: statusPill.ink }}>
               {statusPill.label}
             </Text>
           </View>

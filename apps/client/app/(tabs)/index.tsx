@@ -16,7 +16,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -245,7 +245,7 @@ function knownPoint(point: { latitude: number; longitude: number } | null | unde
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
   pickup, dropoff, pickupAddress, dropoffAddress,
-  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod,
+  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod, isSplit,
 }: {
   pickup: LocationPreset | null;
   dropoff: LocationPreset | null;
@@ -257,6 +257,7 @@ function WebSearchingState({
   onSwitchToMoto: () => void;
   font: { fontFamily: string };
   paymentMethod: string;
+  isSplit?: boolean;
 }) {
   const { t } = useTranslation('rider');
   const [searchPhase, setSearchPhase] = useState(0);
@@ -328,9 +329,8 @@ function WebSearchingState({
 
   const searchEntry = WEB_SEARCH_MESSAGES[searchPhase] ?? WEB_SEARCH_MESSAGES[0];
   const searchMessage = searchEntry ? t(searchEntry.msgKey, { defaultValue: searchEntry.defaultMsg }) : '';
-  const fmtCUP = (v: number) => `${Math.round(v).toLocaleString('es-CU')} CUP`;
-  const fmtPrice = (cupAmount: number, trcAmount?: number) =>
-    paymentMethod === 'tricicoin' ? formatTRC(trcAmount ?? cupAmount) : fmtCUP(cupAmount);
+  // The ride's own unit (TG-102).
+  const money = rideAmountFormatter({ payment_method: paymentMethod, is_split: isSplit });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'row', height: '100vh', ...font }}>
@@ -652,7 +652,7 @@ function WebSearchingState({
               )}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
-              {fmtPrice(selectedEstimate.estimated_fare_cup, selectedEstimate.estimated_fare_trc)}
+              {money(selectedEstimate.estimated_fare_cup)}
             </div>
           </div>
         )}
@@ -1667,6 +1667,7 @@ function WebHomeScreen() {
       onSwitchToMoto={handleSwitchToMoto}
       font={font}
       paymentMethod={displayedRide.payment_method}
+      isSplit={!!displayedRide.is_split}
     />;
   }
   if ((trackingSlots || guestRidesEnabled) ? flowStep === 'searching' : requestSuccess) {
@@ -2201,7 +2202,7 @@ function WebHomeScreen() {
                 )}
               </div>
               {promoResult && (
-                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? '#22c55e' : '#ef4444' }}>
+                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'onDark' : 'dark'] }}>
                   {promoResult.valid
                     ? t('home.web_promo_discount', {
                         defaultValue: 'Descuento: -{{amount}}',
@@ -3132,7 +3133,8 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
                   style={{
                     fontFamily: 'Inter',
                     fontSize: 13,
-                    color: tokens.ink.subtle,
+                    // TG-100: ink.subtle is 4.29:1 on the dark raised card; secondary is 10:1.
+                    color: mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle,
                     marginBottom: 2,
                   }}
                 >
@@ -5351,9 +5353,9 @@ function SelectingView({ openPicker, homePromoCode }: {
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
                   <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[500] }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );
@@ -6055,22 +6057,15 @@ function SearchingView() {
       {/* Interactive driver presence mini-card — now carries pickup/
            dropoff/fare so the rider has useful context while waiting. */}
       {!acceptedDriver && activeRide && (() => {
-        // BUG-293: replicate the showTrc/showCup fare display pattern from
-        // RideActiveView so the badge inside the card respects payment
-        // method (cash → CUP, tricicoin → TRC).
-        const showTrc = activeRide.payment_method === 'tricicoin';
+        // The ride's own unit, as every other screen of this ride (TG-102): a split one that
+        // goes back to the search stays in CUP.
+        const money = rideAmountFormatter(activeRide);
         // The fare the rider will pay, with the discount (promo, apology
         // coupon, shared ride) taken off, as the booking screen showed it.
         // The pre-discount fare goes struck through next to it.
-        const fareTrc = riderExpectedFareTrc(activeRide);
-        const fareDisplay =
-          showTrc && fareTrc != null
-            ? formatTRC(fareTrc)
-            : formatCUP(riderExpectedFareCup(activeRide));
+        const fareDisplay = money(riderExpectedFareCup(activeRide));
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
-          ? (showTrc && activeRide.estimated_fare_trc != null
-              ? formatTRC(activeRide.estimated_fare_trc)
-              : formatCUP(activeRide.estimated_fare_cup ?? 0))
+          ? money(activeRide.estimated_fare_cup ?? 0)
           : null;
         const serviceSlug = activeRide.service_type;
         const serviceTypeLabel = serviceSlug
@@ -6124,6 +6119,7 @@ function SearchingView() {
               <ServiceProposalCard
                 proposal={proposal}
                 paymentMethod={activeRide?.payment_method}
+                isSplit={!!activeRide?.is_split}
                 sharedRide={!!activeRide?.shared_ride}
                 justMoved={cardsJustMoved}
                 onDone={(accepted) => void onProposalDone(proposal.id, accepted)}

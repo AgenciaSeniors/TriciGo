@@ -115,6 +115,7 @@ Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample valu
 | 15 | ~~`notificationService.sendSMS`~~ | removed (TG-3) | — | — | — | Was dead: invoked `send-sms` with a user JWT, which answers 401 (service key only), and nothing called it. |
 | 16 | GoTrue phone provider (`external.phone`, Twilio) | Supabase Dashboard | — | not inspected | — | Not used by the apps (login goes through `send-sms-otp`). |
 | 17 | Ride for another person, when a driver accepts (`trg_notify_guest_ride_sms`; the option is closed today, TG-10) | SQL `notify_guest_ride_on_accept()` (00770), sent by `send-sms` from `guest_ride_sms_claims` | The passenger's phone, at most 3 a day per requester and 2 per number | `TriciGo: Te recoge {Nombre I.} en {marca modelo}, chapa {placa}. Sigue tu viaje: https://tricigo.com/track/share/{token}` | none (stripped on purpose) | **GSM-7**, cut to 160, 1 part |
+| 18 | rides → `canceled` because the company stopped paying: the person left it, or it was suspended (`company_no_longer_pays`, 00855, not applied yet) | SQL `notify_ride_status_sms()` with `_company_stopped_paying_text()`, instead of #7 and with its conditions | Rider | `TriciGo: Tu empresa ya no paga el viaje. Puedes pedirlo de nuevo y pagarlo por tu cuenta.` (`el envío` for a delivery; a scheduled ride adds `del 31/01 a las 10:05 p. m.`) | í | UCS-2, 89 or up to 116, 2 |
 
 ---
 
