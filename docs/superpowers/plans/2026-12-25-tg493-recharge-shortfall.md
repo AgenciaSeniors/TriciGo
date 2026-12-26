@@ -43,7 +43,9 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    credited at once cover it once.
 6. **If the covering recharge is returned too,** its own refund takes its whole amount back, so what it had covered is
    owed again, on that one, and not twice. It is the same TriciCoin at any rate, by rule 2; only what the recharge left
-   in the wallet is counted in dollars. It comes out of the wallet first, if there is something in it.
+   in the wallet is counted in dollars. A promotion of the balance pays it first. The dollars of another recharge do not:
+   changed for those pesos at the rate of that day, they were missing at another one when that other recharge was returned
+   too, and 30,000 owed became 28,000 or 32,000. So a person can owe and have dollars, as they had before it came.
 7. **Somebody who spent nothing owes nothing.** What is owed is counted in the dollars behind the wallet, never in its
    balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
    dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
@@ -114,9 +116,9 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
   rates with either one returned (48 cases, against a wallet that never had it), and a refund while the night runs. For a
   driver and a company, 36 cases of one that nobody touched: three rates to pay and three to return, with a night in
   between or not, and with a promotion or not; and 27 of a second one that comes back while they still owe the first.
-- 1,154 refunds in 700 random histories (recharges, rides, gifts, rates up and down, also in the middle of a credit, nights): the wallet and what is
-  owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and the
-  balance after a refund is what is behind the wallet, to the peso.
+- 3,536 refunds in 2,100 random histories (recharges, rides, gifts, rates up and down, also in the middle of a credit, nights): the wallet and what is
+  owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet (but what the
+  returned recharge had covered), and the balance after a refund is what is behind the wallet, to the peso.
 - Tests of the four functions, the service, the shared helpers and the two screens. In the app, also with another account
   that signs in while the form is open, while what is owed is being read, while the payment is created, open or being asked
   for, and while its receipt is; on the web, while it is created.

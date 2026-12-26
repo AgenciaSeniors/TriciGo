@@ -132,10 +132,20 @@ EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('G10 returned at %s with %s spent: what it covered is owed as it was', r, s), pg_temp.covered_and_returned(r, s), w)
   FROM (VALUES ('1050', 0, '0 50000 then 0'), ('950', 0, '0 50000 then 0'), ('1050', 4000, '0 54200 then 0'), ('950', 4000, '0 53800 then 0')) v(r, s, w);
 
--- It comes out of the wallet if there is something in it, also of another recharge. Nobody owes with money in the wallet.
+-- The dollars of another recharge stay: what it covered is owed again, as before it came. Changed for those pesos, they were missing at another
+-- rate when that other one was returned too, and the same debt grew or shrank with the dollar (G14).
 SELECT stub.owes('hebe', 'old hebe', 20), stub.recharge('new hebe', 'hebe', 20), pg_temp.agree('new hebe', 20000), stub.paid('new hebe'), stub.recharge('other hebe', 'hebe', 50), stub.paid('other hebe'), stub.returned('new hebe');
-SELECT pg_temp.eq('G12 with 50 dollars of another recharge in the wallet, what it covered comes out of them',
-  (SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('hebe') FROM public.wallet_accounts WHERE user_id = stub.id('hebe')), '30000 3000.00 0');
+SELECT pg_temp.eq('G12 with 50 dollars of another recharge in the wallet, they stay and what it covered is owed again',
+  (SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('hebe') FROM public.wallet_accounts WHERE user_id = stub.id('hebe')), '50000 5000.00 20000');
+CREATE FUNCTION pg_temp.both_returned(p_rate text, p_first text, p_second text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.owes('hera', 'old hera', 30), stub.recharge('new hera', 'hera', 50), pg_temp.agree('new hera', 30000), stub.paid('new hera'), stub.recharge('other hera', 'hera', 20), stub.paid('other hera');
+  PERFORM stub.returned(p_first || ' hera'); PERFORM stub.rate(p_rate::numeric); PERFORM public.revalue_anchored_wallets(); PERFORM stub.returned(p_second || ' hera');
+  v := stub.balance('hera') || ' ' || pg_temp.owed('hera'); RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
+SELECT pg_temp.eq(format('G14 both of them returned untouched, the %s one first and the other at %s: the debt of before', w[1], r), pg_temp.both_returned(r, w[1], w[2]), '0 30000')
+  FROM unnest(ARRAY['1000', '900', '1100']) r, (VALUES (ARRAY['new', 'other']), (ARRAY['other', 'new'])) v(w);
 
 SELECT stub.owes('tina', 'old tina', 20);
 UPDATE public.wallet_accounts SET balance = 25000, unbacked_cup = 25000 WHERE user_id = stub.id('tina');  -- a promotion

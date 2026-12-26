@@ -52,6 +52,10 @@ if [ "$MIG" != none ]; then
   check "W6 a gift while another session has the reserve" "$(beside "SELECT 1" "SELECT stub.gift('W6', 'W6 friend', 50000)") $(owes W6)" "second first -100 100"
   check "W7 and while the night has the wallets" "$(beside "SELECT stub.night()" "SELECT stub.gift('W7', 'W7 friend', 50000)") $(owes W7)" "first second -100 100"
   check "W8 one taken back waits for the reserve" "$(beside "SELECT 1" "SELECT stub.ungift(stub.gift('W8', 'W8 friend', 50000))") $(owes W8) $(value "SELECT stub.balance('W8')")" "first second 0 0 50000"
+  db -c "SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['W9', 'W9 friend']) w; SELECT stub.recharge('W9', 'W9 r', 50); CREATE TABLE stub.gift_9 AS SELECT stub.gift('W9', 'W9 friend', 30000) AS id" >/dev/null || exit 2
+  U="SELECT stub.ungift((SELECT id FROM stub.gift_9))"
+  beside "$U" "$U" >"$TMP/w9.txt" 2>&1
+  check "W9 two administrators take back the same one: once, and the other is told" "$(value "SELECT stub.balance('W9') || ' ' || stub.balance('W9 friend') || ' ' || (SELECT count(*) FROM public.wallet_transfers WHERE reversal_of = (SELECT id FROM stub.gift_9))") $(grep -c 'Gift already reversed' "$TMP/w9.txt" "$TMP"/*.err 2>/dev/null | head -n 1 | sed 's/.*://')" "50000 0 1 1"
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   check "W3 and the night leaves them so" "$(value "SELECT stub.balance('W1') || ' ' || stub.balance('W2')")" "10000 70000"
 fi
