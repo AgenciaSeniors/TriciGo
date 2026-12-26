@@ -209,7 +209,7 @@ export default function RechargeScreen() {
       //    through the VPS CONNECT proxy when enabled (else it falls back to
       //    WebBrowser — the exact pre-existing behavior). Resolves when NETOPIA
       //    redirects back to RETURN_URL_BASE (or the user closes the sheet).
-      await presentNetopiaCheckout({
+      const outcome = await presentNetopiaCheckout({
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
@@ -218,6 +218,9 @@ export default function RechargeScreen() {
         // checkout surface (WebView modal or browser fallback) appears.
         onOpen: () => setPreparingPayment(false),
       });
+      // Another account signed in: nothing of this payment is theirs. The server follows it on its own.
+      const isTheirs = () => useAuthStore.getState().user?.id !== user.id;
+      if (outcome === 'account_changed' || isTheirs()) return;
 
       // 3. ALWAYS poll the intent — the browser dismissal `type` is NOT
       //    a reliable success/cancel signal:
@@ -237,6 +240,7 @@ export default function RechargeScreen() {
       });
       // 30×2s ≈ 60s — covers a 3-D Secure OTP-by-SMS on a slow Cuban link.
       const final = await paymentService.pollIntentStatus(result.intentId, 30, 2000);
+      if (isTheirs()) return;
       if (final.status === 'completed') {
         void clearPendingRecharge();
         // RECARGA V2 PARITY: surface a success view with USD + TC and a
@@ -260,6 +264,7 @@ export default function RechargeScreen() {
             await new Promise((r) => setTimeout(r, 2000));
             try {
               const receipts = await walletService.getReceipts(user.id, 5);
+              if (isTheirs()) return;
               const found = receipts.find(
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );

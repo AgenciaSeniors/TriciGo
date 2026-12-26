@@ -436,12 +436,15 @@ export default function CorporateProfileScreen() {
 
       // 2. Open the hosted page in the in-app NETOPIA checkout WebView (VPS
       //    CONNECT proxy when enabled, else falls back to WebBrowser).
-      await presentNetopiaCheckout({
+      const outcome = await presentNetopiaCheckout({
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
         amountUsd,
       });
+      // Another account signed in: nothing of this payment is theirs. The server follows it on its own.
+      const isTheirs = () => useAuthStore.getState().user?.id !== userId;
+      if (outcome === 'account_changed' || isTheirs()) return;
 
       // 3. Always poll — browser dismissal type is not a reliable signal.
       Toast.show({
@@ -449,6 +452,7 @@ export default function CorporateProfileScreen() {
         text1: t('common:wallet.processing_recharge', { defaultValue: 'Verificando tu pago…' }),
       });
       const final = await paymentService.pollIntentStatus(result.intentId, 20, 2000);
+      if (isTheirs()) return;
 
       if (final.status === 'completed') {
         Toast.show({

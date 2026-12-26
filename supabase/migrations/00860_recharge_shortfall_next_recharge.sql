@@ -30,9 +30,11 @@
 --   * A movement that takes dollars the wallet does not have takes the rest from its pesos.
 --   * A bonus taken back above what is left of it stays forgiven, as decided in 00446.
 --   * A gift moves the same dollars out of one wallet and into the other, with their decimals. They were rounded to a
---     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets. And
---     never more than there are: the balance shows the rate of the last night, so if the dollar fell since then, a gift
---     of all of it made money. For the same reason it pays of a debt only what it brings.
+--     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets.
+--   * A gift is never more than what the wallet is worth at that moment. The balance shows the rate of the last night, so
+--     when the dollar fell since then, a gift of all of it made money. Now it is refused, as one above the balance is.
+--   * Taking a gift back takes the dollars and the pesos that it brought, at the rate of that day: neither of the two
+--     wallets wins or loses with the dollar, and what the other person had of their own stays whole.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- The account of a business of the pilot (00845) stops at zero, so it never owes.
 --
@@ -49,10 +51,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'corporate_account_id' AND NOT attisdropped) THEN
     RAISE EXCEPTION '00860: 00845 goes first';
   END IF;
-  -- The three that this file writes whole.
+  -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '582480c0311ec29500ace73cc9cb167b'),
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '8232d896edd2e561e8cae6d3d2b482ee'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '4e7fc1ca78c3cb6570438f177de729d9'),
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '4102f58117abf6ce7fc060ee881ab556'),
     ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '4c7b65f43946f771aa99df911519cb8c')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -365,7 +368,6 @@ DECLARE
   v_debt     integer;
   v_usd      numeric := 0;
   v_cup      integer := 0;
-  v_brings   numeric;
   v_paid     integer;
   v_left     numeric;
   v_balance  integer;
@@ -416,13 +418,10 @@ BEGIN
   END IF;
 
   IF NEW.amount > 0 THEN
-    -- What comes in pays the debt first; only the rest backs the wallet. A gift can bring less than it says, when the
-    -- dollar fell since the last night: it pays what it brings, to the nearest peso (1,000 can come in as 999.99...).
-    -- While something is still owed, nothing of it backs the wallet, not even a fraction.
+    -- What comes in pays the debt first; only the rest backs the wallet.
     IF v_debt > 0 THEN
-      v_brings := COALESCE((v_dir->>'brings_cup')::numeric, NEW.amount);
-      v_paid := LEAST(v_debt, ROUND(v_brings));
-      v_left := CASE WHEN v_paid < v_debt THEN 0 ELSE GREATEST(v_brings - v_paid, 0) / v_brings END;
+      v_paid := LEAST(v_debt, NEW.amount);
+      v_left := (NEW.amount - v_paid) / NEW.amount::numeric;
       v_usd := v_usd * v_left;
       v_cup := ROUND(v_cup * v_left);
       v_debt := v_debt - v_paid;
@@ -461,7 +460,7 @@ END;
 $function$;
 
 -- ── G. One wallet at the rate of now ─────────────────────────
--- What the night did in its loop, for one wallet: a refund and a gift need it too. Returns how much the balance moved.
+-- What the night did in its loop, for one wallet: a refund and a gift taken back need it too. Returns how much the balance moved.
 -- The reserve of the exchange rate is locked first and then the wallet, everywhere.
 CREATE OR REPLACE FUNCTION public._revalue_wallet(p_account_id uuid, p_rate numeric, p_key text, p_at timestamptz DEFAULT now(), p_deadband integer DEFAULT 0)
  RETURNS integer
@@ -543,56 +542,162 @@ END;
 $function$;
 
 -- ── H. A gift, and an administrator who takes it back ─────────
--- The dollars with their decimals, and no more than there are. When the dollar fell since the last night, what arrives says
--- more than it brings. If the wallet it goes to still owes after it, the difference is written at once: a driver who owes
--- and shows a balance above zero could pay a commission with it.
-CREATE OR REPLACE FUNCTION public._show_wallet_debt(p_account_id uuid, p_key text)
- RETURNS void
+-- The dollars with their decimals, and no more than there are. Between two nights the balance shows the rate of the last
+-- one: when the dollar fell since then, it says more than what is behind it, and a gift of all of it gave away something that
+-- nobody had. So a gift stops at what the wallet is worth now, and what arrives is always worth what it says. One peso
+-- more is allowed: the night leaves that rounding in the balance.
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'afa7e5c17dde125e49d01e260b0d7f42', ARRAY[
+$p$  v_metadata jsonb;
+BEGIN
+$p$,
+$p$  v_metadata jsonb;
+  v_worth integer;  -- 00860
+BEGIN
+$p$,
+$p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from_balance, p_amount;
+  END IF;
+$p$,
+$p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from_balance, p_amount;
+  END IF;
+  -- 00860: nor more than what is behind it at the rate of now.
+  v_rate := public.get_current_exchange_rate();
+  SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate)::int + v_from_unbacked INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
+  IF p_amount > v_worth + 1 THEN
+    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_worth, p_amount;
+  END IF;
+$p$,
+$p$  v_rate := public.get_current_exchange_rate();
+  v_unbacked_used := $p$,
+$p$  v_unbacked_used := $p$,
+$p$ROUND(v_backed_used / v_rate * 100)$p$,
+$p$LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))$p$]);
+
+-- Taking it back gave the pesos of that day at another rate: with the dollar lower, the other person paid the difference
+-- with dollars of their own, and then owed when their untouched recharge was returned; with the dollar higher, they kept it.
+CREATE OR REPLACE FUNCTION public.admin_reverse_gift(p_transfer_id uuid, p_admin_user_id uuid)
+ RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
+DECLARE
+  v_is_admin BOOLEAN;
+  v_orig RECORD;
+  v_recip_type wallet_account_type;
+  v_sender_type wallet_account_type;
+  v_recip_account_id UUID;
+  v_sender_account_id UUID;
+  v_recip_balance INTEGER;
+  v_sender_balance INTEGER;
+  v_recip_unbacked INTEGER;
+  v_txn_id UUID;
+  v_new_transfer_id UUID;
+  v_rate numeric;
+  v_unbacked_used INTEGER;
+  v_backed_usd_cents numeric;
+  v_metadata jsonb;
+  -- 00860
+  v_recip_anchor numeric;
+  v_given_usd numeric;   -- cents of a dollar that the gift put in the other wallet
+  v_given_cup integer;   -- and the pesos of promotions
+  v_amount integer;      -- all of it, at the rate of now
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM wallet_accounts WHERE id = p_account_id AND debt_cup > 0 AND balance > -debt_cup) THEN RETURN; END IF;
-  -- The wallet is already locked, and the reserve goes first: waiting for its lock here could stop the night. A refund or
-  -- a gift of somebody else has it for some milliseconds. The night, or a refund of this wallet, is waiting for this wallet,
-  -- and leaves it right when they get to it.
-  FOR i IN 1..10 LOOP
-    PERFORM 1 FROM wallet_accounts
-     WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE SKIP LOCKED;
-    IF FOUND THEN
-      -- Nothing backs a wallet that owes, so any rate leaves the same.
-      PERFORM _revalue_wallet(p_account_id, get_current_exchange_rate(), p_key, clock_timestamp());
-      RETURN;
-    END IF;
-    PERFORM pg_sleep(0.05);
-  END LOOP;
+  IF auth.uid() <> p_admin_user_id THEN
+    RAISE EXCEPTION 'Forbidden: p_admin_user_id must match caller';
+  END IF;
+  SELECT (role IN ('admin', 'super_admin')) INTO v_is_admin FROM users WHERE id = p_admin_user_id;
+  IF NOT COALESCE(v_is_admin, false) THEN
+    RAISE EXCEPTION 'Forbidden: admin role required';
+  END IF;
+
+  SELECT * INTO v_orig FROM wallet_transfers WHERE id = p_transfer_id;
+  IF v_orig.id IS NULL THEN
+    RAISE EXCEPTION 'Gift not found';
+  END IF;
+  IF v_orig.reversed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Gift already reversed';
+  END IF;
+  IF v_orig.from_user_id IS NULL THEN
+    RAISE EXCEPTION 'Cannot reverse a platform-originated gift; use admin_adjust_wallet instead';
+  END IF;
+
+  -- 00860: what comes out is what the gift brought, dollars and pesos, at the rate of now. The reserve of the exchange rate
+  -- is locked first and then the wallets, as the night does. A gift of before the dollars were written is worth its number.
+  PERFORM 1 FROM wallet_accounts
+   WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
+  v_rate := NULLIF(public.get_fresh_exchange_rate(), 0);
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'no_exchange_rate',
+      MESSAGE = 'No hay una tasa de cambio de hoy. Intenta de nuevo cuando se actualice.';
+  END IF;
+  SELECT (d ->> 'anchor_usd_cents_delta')::numeric, (d ->> 'unbacked_cup_delta')::integer INTO v_given_usd, v_given_cup
+    FROM ledger_transactions t
+    JOIN ledger_entries e ON e.transaction_id = t.id AND e.amount > 0
+    CROSS JOIN LATERAL jsonb_array_elements(t.metadata -> 'anchor_directives') d
+   WHERE t.id = v_orig.transaction_id AND (d ->> 'account_id')::uuid = e.account_id;
+  v_given_usd := COALESCE(v_given_usd, v_orig.amount / v_rate * 100);
+  v_given_cup := COALESCE(v_given_cup, 0);
+  v_amount := ROUND(v_given_usd / 100 * v_rate)::int + v_given_cup;
+
+  v_recip_type  := _gift_wallet_type(v_orig.to_user_id);
+  v_sender_type := _gift_wallet_type(v_orig.from_user_id);
+  PERFORM ensure_wallet_account(v_orig.to_user_id, v_recip_type);
+  PERFORM ensure_wallet_account(v_orig.from_user_id, v_sender_type);
+
+  SELECT id INTO v_recip_account_id FROM wallet_accounts WHERE user_id = v_orig.to_user_id AND account_type = v_recip_type;
+  PERFORM public._revalue_wallet(v_recip_account_id, v_rate, 'fx_reval_gift:' || p_transfer_id, now() - interval '1 millisecond');  -- before it in the history
+  SELECT balance, COALESCE(unbacked_cup, 0), COALESCE(anchor_usd_cents, 0) INTO v_recip_balance, v_recip_unbacked, v_recip_anchor
+    FROM wallet_accounts WHERE id = v_recip_account_id FOR UPDATE;
+  IF v_recip_balance < v_amount THEN
+    RAISE EXCEPTION 'Cannot reverse: recipient already spent the gift (balance %, gift %)',
+      v_recip_balance, v_amount;
+  END IF;
+
+  SELECT id, balance INTO v_sender_account_id, v_sender_balance FROM wallet_accounts
+    WHERE user_id = v_orig.from_user_id AND account_type = v_sender_type FOR UPDATE;
+
+  -- Dollars for dollars and pesos for pesos; if one of the two is not all there, the rest comes out of the other.
+  v_unbacked_used := LEAST(v_recip_unbacked, v_given_cup + GREATEST(ROUND((v_given_usd - v_recip_anchor) / 100 * v_rate), 0)::int);
+  v_backed_usd_cents := LEAST(v_recip_anchor, v_given_usd + (v_given_cup - v_unbacked_used) / v_rate * 100);
+  v_metadata := jsonb_build_object('kind', 'gift_reversal', 'reversal_of', p_transfer_id, 'anchor_directives', jsonb_build_array(
+    jsonb_build_object('account_id', v_recip_account_id,  'unbacked_cup_delta', -v_unbacked_used, 'anchor_usd_cents_delta', -v_backed_usd_cents),
+    jsonb_build_object('account_id', v_sender_account_id, 'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)
+  ));
+
+  INSERT INTO ledger_transactions (
+    idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by
+  )
+  VALUES (
+    'gift_reversal:' || p_transfer_id::TEXT, 'adjustment', 'posted', 'wallet_transfer',
+    p_transfer_id, 'Reversión de regalo',
+    v_metadata, p_admin_user_id
+  )
+  RETURNING id INTO v_txn_id;
+
+  INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
+    VALUES (v_txn_id, v_recip_account_id, -v_amount, v_recip_balance - v_amount);
+  UPDATE wallet_accounts SET balance = v_recip_balance - v_amount, updated_at = NOW()
+    WHERE id = v_recip_account_id;
+
+  INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
+    VALUES (v_txn_id, v_sender_account_id, v_amount, v_sender_balance + v_amount);
+  UPDATE wallet_accounts SET balance = v_sender_balance + v_amount, updated_at = NOW()
+    WHERE id = v_sender_account_id;
+
+  INSERT INTO wallet_transfers (from_user_id, to_user_id, amount, note, transaction_id, kind, reversal_of)
+    VALUES (v_orig.to_user_id, v_orig.from_user_id, v_amount,
+            'Reversión de regalo', v_txn_id, 'gift_reversal', p_transfer_id)
+  RETURNING id INTO v_new_transfer_id;
+
+  UPDATE wallet_transfers SET reversed_at = NOW(), reversed_by = p_admin_user_id
+    WHERE id = p_transfer_id;
+
+  INSERT INTO admin_actions (admin_id, action, target_type, target_id, reason)
+    VALUES (p_admin_user_id, 'reverse_gift', 'wallet_transfer', p_transfer_id::TEXT, 'Reversión de regalo');
+
+  RETURN v_new_transfer_id;
 END;
 $function$;
-REVOKE ALL ON FUNCTION public._show_wallet_debt(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
-
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '438e8d07c168990e16cdf0b6995a1388', ARRAY[
-$p$ROUND(v_backed_used / v_rate * 100)$p$,
-$p$LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))$p$,
-$p$  RETURNING id INTO v_transfer_id;
-$p$,
-$p$  RETURNING id INTO v_transfer_id;
-  PERFORM public._show_wallet_debt(v_to_account_id, 'fx_reval_gift:' || v_transfer_id);  -- 00860
-$p$,
-$p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
-$p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]);
-SELECT pg_temp.m00860_patch('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '48a37c2875ad7ffe140408ad3160015f', ARRAY[
-$p$ROUND(v_backed_used / v_rate * 100)$p$,
-$p$LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))$p$,
-$p$  RETURNING id INTO v_new_transfer_id;
-$p$,
-$p$  RETURNING id INTO v_new_transfer_id;
-  PERFORM public._show_wallet_debt(v_sender_account_id, 'fx_reval_gift:' || v_new_transfer_id);  -- 00860
-$p$,
-$p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
-$p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]);
 
 -- ── I. The refund writes what is left owing ──────────────────
 -- 00639 counted as missing whatever the balance did not have. Now somebody pays that number, and the balance says it
@@ -787,14 +892,14 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public._recharge_shortfall(uuid)', 'public.get_my_recharge_shortfall()',
                               'public._recover_recharge_shortfall(uuid)', 'public.tg_ledger_maintain_usd_anchor()',
                               'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'public.revalue_anchored_wallets()',
-                              'public._show_wallet_debt(uuid,text)', 'public.process_recharge_refund(uuid,jsonb)']::regprocedure[] LOOP
+                              'public.admin_reverse_gift(uuid,uuid)', 'public.process_recharge_refund(uuid,jsonb)']::regprocedure[] LOOP
     IF position(chr(13) IN pg_get_functiondef(v_fn)) > 0 THEN
       EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
     END IF;
   END LOOP;
 
   IF EXISTS (SELECT 1 FROM unnest(ARRAY['public.tg_ledger_maintain_usd_anchor()', 'public.revalue_anchored_wallets()',
-                                        'public.process_recharge_refund(uuid,jsonb)']::regprocedure[]) f JOIN pg_proc p ON p.oid = f WHERE NOT p.prosecdef) THEN
+                                        'public.admin_reverse_gift(uuid,uuid)', 'public.process_recharge_refund(uuid,jsonb)']::regprocedure[]) f JOIN pg_proc p ON p.oid = f WHERE NOT p.prosecdef) THEN
     RAISE EXCEPTION '00860: a function that writes the wallets runs as who calls it';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.ledger_entries'::regclass
@@ -809,8 +914,6 @@ BEGIN
      OR has_function_privilege('service_role', 'public._recover_recharge_shortfall(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._show_wallet_debt(uuid,text)', 'EXECUTE')
-     OR has_function_privilege('service_role', 'public._show_wallet_debt(uuid,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.revalue_anchored_wallets()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.revalue_anchored_wallets()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.process_recharge_payment(uuid,jsonb)', 'EXECUTE')

@@ -5,5 +5,6 @@ export const openAuthSessionAsync = vi.fn(async () => ({ type: 'cancel' as const
 export const openBrowserAsync = vi.fn(async () => ({ type: 'cancel' as const }));
 export const maybeCompleteAuthSession = vi.fn(() => ({ type: 'failed' as const }));
 export const dismissBrowser = vi.fn();
+export const dismissAuthSession = vi.fn();
 export const warmUpAsync = vi.fn(async () => undefined);
 export const coolDownAsync = vi.fn(async () => undefined);
