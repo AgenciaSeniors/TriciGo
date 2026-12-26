@@ -34,6 +34,9 @@ and what comes in afterwards pays it first. A balance below zero with no debt is
 the exchange rate of that day: the revaluation of the night corrects it. The
 wallet of a passenger stops at zero.
 
+When a gift that paid part of a debt is taken back, that part is owed again. It
+is the only case in which a wallet can owe and have dollars at the same time.
+
 ## The text of a movement
 
 Under its title, a movement shows the text stored with it (00820): the

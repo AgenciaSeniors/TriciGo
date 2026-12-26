@@ -92,7 +92,9 @@ export default function RechargeScreen() {
   // so tapping a preset fills the amount field (was two states — the preset
   // set `amount` but the input showed `customAmount`, leaving it blank).
   const [amount, setAmount] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  // Whose payment is on its way: somebody else who signs in meanwhile can pay (TG-493).
+  const [submittingFor, setSubmittingFor] = useState<string | null>(null);
+  const submitting = !!user?.id && submittingFor === user.id;
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
   const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, authService.getConfirmedPhone);
   const [choosingCountry, setChoosingCountry] = useState(false);
@@ -110,7 +112,8 @@ export default function RechargeScreen() {
   // Full-screen "redirecting to secure payment" overlay for the gap between
   // tapping Pay and the payment surface appearing (createRechargeIntent + proxy
   // prewarm) — so the form never just freezes. Hidden via present()'s onOpen.
-  const [preparingPayment, setPreparingPayment] = useState(false);
+  const [preparingFor, setPreparingFor] = useState<string | null>(null);
+  const preparingPayment = !!user?.id && preparingFor === user.id;
 
   // RECARGA V2 PARITY: success state. After NETOPIA returns and we've
   // polled the intent to `completed`, we stay on this screen and show
@@ -200,8 +203,9 @@ export default function RechargeScreen() {
 
     // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
     const isTheirs = () => useAuthStore.getState().user?.id !== user.id;
-    setSubmitting(true);
-    setPreparingPayment(true);
+    const done = (who: string | null) => (who === user.id ? null : who);
+    setSubmittingFor(user.id);
+    setPreparingFor(user.id);
     try {
       // 1. Create the intent — edge function returns NETOPIA hosted page URL.
       // RECARGA V2: send the NET USD; server adds the 3% min $0.50 fee
@@ -224,6 +228,7 @@ export default function RechargeScreen() {
         }),
         prewarmNetopiaProxy(),
       ]);
+      if (isTheirs()) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }));
       }
@@ -233,15 +238,16 @@ export default function RechargeScreen() {
       //    WebBrowser — the exact pre-existing behavior). Resolves when NETOPIA
       //    redirects back to RETURN_URL_BASE (or the user closes the sheet).
       const outcome = await presentNetopiaCheckout({
+        account: user.id,
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
         amountUsd: selectedAmount,
         // Drop the "redirecting to secure payment" overlay the instant the
         // checkout surface (WebView modal or browser fallback) appears.
-        onOpen: () => setPreparingPayment(false),
+        onOpen: () => setPreparingFor(done),
       });
-      if (outcome === 'account_changed' || isTheirs()) return;
+      if (outcome === 'abandoned' || isTheirs()) return;
 
       // 3. ALWAYS poll the intent — the browser dismissal `type` is NOT
       //    a reliable success/cancel signal:
@@ -337,8 +343,8 @@ export default function RechargeScreen() {
         Toast.show({ type: 'error', text1: getErrorMessage(err) });
       }
     } finally {
-      setPreparingPayment(false);
-      setSubmitting(false);
+      setPreparingFor(done);
+      setSubmittingFor(done);
     }
   }, [user?.id, selectedAmount, cardCountry, relativesCanTry, t]);
 

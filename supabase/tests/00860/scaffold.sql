@@ -114,7 +114,7 @@ CREATE TABLE public.payment_intents (
   CONSTRAINT payment_intents_tropipay_reference_key UNIQUE (tropipay_reference)
 );
 CREATE UNIQUE INDEX payment_intents_provider_txn_key ON public.payment_intents (stripe_payment_intent_id) WHERE stripe_payment_intent_id IS NOT NULL;
-CREATE TABLE public.wallet_transfers (id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, from_user_id uuid, to_user_id uuid, amount integer, note text,
+CREATE TABLE public.wallet_transfers (id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, from_user_id uuid, to_user_id uuid, amount integer NOT NULL CHECK (amount > 0), note text,
   transaction_id uuid, kind text, reversal_of uuid, reversed_at timestamptz, reversed_by uuid, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.rpc_attempt_log (id bigint GENERATED ALWAYS AS IDENTITY, rpc_name text NOT NULL, caller_uid uuid, target_id uuid,
   outcome text, metadata jsonb, created_at timestamptz NOT NULL DEFAULT now());

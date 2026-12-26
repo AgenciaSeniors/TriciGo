@@ -7,7 +7,8 @@ if [ "$MIG" != none ]; then
   # the first two; 10,000 in the others.
   fresh
   db -c "SELECT stub.open('L1'), stub.open('L2', 'corporate_cash'), stub.open('L3'), stub.open('L4', 'corporate_cash'), stub.rate(1010), stub.earlier()" \
-     -c "SELECT stub.recharge(w, w || ' r', 50, 1000) FROM unnest(ARRAY['L1','L2','L3','L4']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['L3','L4']) w" >/dev/null || exit 2
+     -c "SELECT stub.recharge(w, w || ' r', 50, 1000) FROM unnest(ARRAY['L1','L2','L3','L4']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['L3','L4']) w" \
+     -c "SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['L5','L6','L7','L8']) w; SELECT stub.move(w, 1000, 'recharge') FROM unnest(ARRAY['L5','L7']) w; SELECT stub.gift('L5', 'L6', 4); SELECT stub.gift('L7', 'L8', 900)" >/dev/null || exit 2
   # The first time from a copy with Windows line ends, as the SQL editor gets it from this PC.
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
   BODIES="SELECT string_agg(proname || ' ' || md5(prosrc), ', ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
@@ -15,6 +16,13 @@ if [ "$MIG" != none ]; then
   crlf=$(value "$BODIES") || exit 2
   apply "$MIG" >/dev/null || { echo "FAIL migration"; exit 1; }
   check "W2 both leave the same functions" "$crlf" "$(value "$BODIES")"
+  # Gifts of before. The one of 4 was rounded to no dollars at all, so only the numbers moved.
+  G="SELECT string_agg(balance || ' ' || round(anchor_usd_cents * 10.1), ', ' ORDER BY w) FROM unnest(ARRAY['L5','L6','L7','L8']) w, stub.wallet(w)"
+  check "L5 two gifts of before" "$(value "$G")" "996 1000, 4 0, 100 101, 900 899"
+  db -c "SELECT stub.ungift(id) FROM public.wallet_transfers" >/dev/null || { echo "FAIL L5 a gift of before cannot be taken back"; FAILED=1; }
+  # The 900 had been rounded too, to 89 cents: the night puts back the peso that is missing.
+  check "L5 and taken back" "$(value "$G")" "1000 1000, 0 0, 999 1000, 0 0"
+  db -c "SELECT stub.ungift(id) FROM public.wallet_transfers WHERE amount = 4" >/dev/null 2>&1 && { echo "FAIL L5 it was taken back twice"; FAILED=1; }
   L="SELECT string_agg(stub.balance(w) || '', ' ' ORDER BY w) FROM unnest(ARRAY['L1','L2','L3','L4']) w"
   db -c "SELECT stub.returned(w || ' r') FROM unnest(ARRAY['L1','L2','L3','L4']) w; SELECT stub.night()" >/dev/null || exit 2
   check "L1 a recharge of before, returned after: only what was spent is owed" "$(value "$L")" "0 0 -10000 -10000"

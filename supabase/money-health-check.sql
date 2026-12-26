@@ -168,8 +168,9 @@ HAVING COALESCE(SUM(le.amount), 0) <> 0;
 -- 11) FX ANCHOR SANITY (informational) — anchored wallets whose CUP balance can't be
 --     explained by the USD anchor + unbacked (gross breakage only: a negative anchor,
 --     or a positive balance with ZERO backing — e.g. the refund-residue class; since 00860
---     also a debt above what the balance shows, read so that it runs before 00860 too). Small
---     intra-day gaps from the daily revaluation lag are expected and NOT flagged.
+--     also a debt above what the balance shows with nothing behind the wallet, read so that it
+--     runs before 00860 too; a debt beside dollars is what is left when a gift that paid it is
+--     taken back). Small intra-day gaps from the daily revaluation lag are expected and NOT flagged.
 SELECT 'FX_ANCHOR_SANITY' AS check, wa.id::text AS account_id, wa.account_type::text AS account_type,
        wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup, to_jsonb(wa)->>'debt_cup' AS debt_cup
 FROM wallet_accounts wa
@@ -177,7 +178,7 @@ WHERE wa.account_type IN ('customer_cash', 'corporate_cash', 'tricicoin')
   AND (
     wa.anchor_usd_cents < 0
     OR (wa.balance > 50 AND COALESCE(wa.anchor_usd_cents, 0) = 0 AND COALESCE(wa.unbacked_cup, 0) = 0)
-    OR (to_jsonb(wa)->>'debt_cup')::int > GREATEST(0, -wa.balance)
+    OR ((to_jsonb(wa)->>'debt_cup')::int > GREATEST(0, -wa.balance) AND COALESCE(wa.anchor_usd_cents, 0) = 0 AND COALESCE(wa.unbacked_cup, 0) = 0)
   );
 
 -- 12) PLATFORM FX RESERVE (informational) — the treasury liability the platform mints

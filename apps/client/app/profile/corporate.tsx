@@ -185,7 +185,9 @@ export default function CorporateProfileScreen() {
 
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
-  const [recharging, setRecharging] = useState(false);
+  // Whose payment is on its way: somebody else who signs in meanwhile can pay (TG-493).
+  const [rechargingFor, setRechargingFor] = useState<string | null>(null);
+  const recharging = !!userId && rechargingFor === userId;
   // TG-491: the card of whoever pays for the company. Starts with the country of the phone they confirmed.
   const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
   const [choosingCountry, setChoosingCountry] = useState(false);
@@ -415,7 +417,7 @@ export default function CorporateProfileScreen() {
     }
     // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
     const isTheirs = () => useAuthStore.getState().user?.id !== userId;
-    setRecharging(true);
+    setRechargingFor(userId);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
       // PERF: mint the proxy creds in parallel with the intent creation.
@@ -430,6 +432,7 @@ export default function CorporateProfileScreen() {
         }),
         prewarmNetopiaProxy(),
       ]);
+      if (isTheirs()) return;
       if (!result.redirectUrl) {
         throw new Error(
           t('common:wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }),
@@ -439,12 +442,13 @@ export default function CorporateProfileScreen() {
       // 2. Open the hosted page in the in-app NETOPIA checkout WebView (VPS
       //    CONNECT proxy when enabled, else falls back to WebBrowser).
       const outcome = await presentNetopiaCheckout({
+        account: userId,
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
         amountUsd,
       });
-      if (outcome === 'account_changed' || isTheirs()) return;
+      if (outcome === 'abandoned' || isTheirs()) return;
 
       // 3. Always poll — browser dismissal type is not a reliable signal.
       Toast.show({
@@ -475,7 +479,7 @@ export default function CorporateProfileScreen() {
     } catch (err) {
       if (!isTheirs()) Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
-      setRecharging(false);
+      setRechargingFor((who) => (who === userId ? null : who));
     }
   };
 

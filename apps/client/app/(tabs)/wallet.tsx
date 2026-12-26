@@ -54,6 +54,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
+import { useDebouncePress } from '@tricigo/utils/useDebouncePress';
 import { colors, darkColors } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert, Keyboard } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -177,16 +178,6 @@ function RateSource({ color, style }: { color: string; style?: TextStyle }) {
       {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
     </Text>
   );
-}
-
-function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
-  const lastPress = useRef(0);
-  return useCallback((...args: unknown[]) => {
-    const now = Date.now();
-    if (now - lastPress.current < delayMs) return;
-    lastPress.current = now;
-    callback(...args);
-  }, [callback, delayMs]);
 }
 
 // Web wallet: full-featured wallet UI for Expo web
@@ -1290,6 +1281,7 @@ function NativeWalletScreen() {
       //    WebBrowser — the exact pre-existing behavior). Resolves when NETOPIA
       //    redirects back to RETURN_URL_BASE (or the user closes the sheet).
       await presentNetopiaCheckout({
+        account: userId,
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
@@ -1422,7 +1414,7 @@ function NativeWalletScreen() {
       }
     }
   }, [userId, rechargeAmount, cardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
-  const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
+  const debouncedSubmitRecharge = useDebouncePress(submitRecharge, undefined, userId);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
   // spent: a shared or company ride counts whole. A ride with no stored fare leaves the total unknown.
