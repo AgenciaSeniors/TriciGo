@@ -348,6 +348,8 @@ BEGIN
  PERFORM rehearsal.config('test_fx','1000'); promo:=gen_random_uuid();
  INSERT INTO public.promotions(id,type,discount_percent,is_active) VALUES(promo,'percentage_discount',50,false);
  id:=rehearsal.book(2000,1,now()+interval '10 minutes',promo);
+ -- As the reprice does, the base is stored before the flag lets the discounts be recomputed.
+ UPDATE public.ride_pricing_snapshots SET pre_waypoints_total=2000 WHERE ride_id=id AND snapshot_type='estimate';
  PERFORM set_config('app.scheduled_reprice',id::text,true); PERFORM set_config('app.force_discount_recompute','1',true);
  UPDATE public.rides SET promo_code_id=promo,discount_amount_cup=1000 WHERE rides.id=id;
  PERFORM set_config('app.scheduled_reprice','',true); PERFORM set_config('app.force_discount_recompute','',true);
@@ -476,5 +478,102 @@ BEGIN
   PERFORM rehearsal.t('P2-03 search after a refused offer reprices at clear weather / '||fault,
    (SELECT repriced_fare_cup=2000 AND NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id));
   UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+END $fn$;
+
+-- P1-01: every discount uses the direct-fare base, excluding stops and the rider's raise.
+DO $fn$
+#variable_conflict use_variable
+DECLARE c record; id uuid; rider uuid; promo uuid; partner uuid; answer jsonb;
+ old_fare integer; old_discount integer; old_pay integer; stop_charge integer;
+ new_base integer; expected_discount integer; expected_fare integer;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('test_fx','1000'); PERFORM rehearsal.config('weather_surge_enabled','true');
+ PERFORM rehearsal.config('commission_rate','0.15');
+ PERFORM rehearsal.config('shared_ride_seats','4'); PERFORM rehearsal.config('shared_ride_discount_per_seat_pct','7');
+ DELETE FROM public.platform_config WHERE key='weather_manual_surge_until';
+ -- The same tariff isolates the shared discount from service pricing differences.
+ INSERT INTO public.service_type_configs(slug,is_active,base_fare_cup,per_km_rate_cup,per_minute_rate_cup,min_fare_cup,max_passengers)
+  VALUES('triciclo_basico',true,300,120,10,580,4);
+ FOR c IN SELECT * FROM (VALUES
+  ('percentage near stop','percentage_discount','POINT(-82.40 23.16)',1::numeric,0),
+  ('partner near stop','partner','POINT(-82.40 23.16)',1::numeric,0),
+  ('shared near stop','shared','POINT(-82.40 23.16)',1::numeric,0),
+  ('percentage far stop','percentage_discount','POINT(-82.60 23.30)',1::numeric,0),
+  ('percentage rain stop','percentage_discount','POINT(-82.40 23.16)',1.7::numeric,0),
+  ('fixed capped stop','fixed_discount','POINT(-82.40 23.16)',1::numeric,0),
+  ('percentage raise stop','percentage_discount','POINT(-82.40 23.16)',1::numeric,400)
+ ) AS cases(label,kind,stop,weather,raise_cup) LOOP
+  rider:=gen_random_uuid(); promo:=NULL; partner:=NULL;
+  INSERT INTO public.users(id) VALUES(rider); INSERT INTO public.customer_profiles(user_id) VALUES(rider);
+  PERFORM rehearsal.config('weather_surge_multiplier','1');
+  IF c.kind IN ('percentage_discount','fixed_discount') THEN
+   promo:=gen_random_uuid();
+   INSERT INTO public.promotions(id,type,discount_percent,discount_fixed_cup) VALUES(promo,c.kind,50,3000);
+  ELSIF c.kind='partner' THEN
+   partner:=gen_random_uuid();
+   INSERT INTO public.partner_places VALUES(partner,15,true,NULL,'POINT(-82.3830 23.1415)',100);
+  END IF;
+  IF c.kind='shared' THEN
+   INSERT INTO public.rides(customer_id,service_type,pickup_location,dropoff_location,estimated_distance_m,estimated_duration_s,
+    estimated_fare_cup,estimated_fare_trc,surge_multiplier,is_scheduled,scheduled_at,exchange_rate_usd_cup,
+    shared_ride,shared_ride_seats_occupied)
+   VALUES(rider,'triciclo_basico','POINT(-82.3597 23.1352)','POINT(-82.3830 23.1415)',3200,700,
+    2000,2000,1,true,now()+interval '10 minutes',1000,true,1) RETURNING rides.id INTO id;
+  ELSE
+   id:=rehearsal.book(2000,1,now()+interval '10 minutes',promo,rider);
+  END IF;
+  INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(id,0,c.stop::geography);
+  IF c.raise_cup>0 THEN
+   -- The fare writes of 00708: the snapshot and fare grow; the stored base and discounts do not.
+   UPDATE public.ride_pricing_snapshots SET total=total+c.raise_cup,subtotal=subtotal+c.raise_cup
+    WHERE ride_id=id AND snapshot_type='estimate';
+   UPDATE public.rides SET estimated_fare_cup=estimated_fare_cup+c.raise_cup,
+    estimated_fare_trc=estimated_fare_trc+c.raise_cup,fare_raise_cup=c.raise_cup WHERE rides.id=id;
+  END IF;
+  SELECT estimated_fare_cup,discount_amount_cup INTO old_fare,old_discount FROM public.rides WHERE rides.id=id;
+  old_pay:=old_fare-old_discount;
+  expected_discount:=CASE c.kind WHEN 'partner' THEN 300 WHEN 'shared' THEN 420
+   WHEN 'fixed_discount' THEN 2000 ELSE 1000 END;
+  PERFORM rehearsal.t('P1-01 '||c.label||' booked discount excludes stops and raises',old_discount=expected_discount
+   AND (SELECT quoted_fare_cup=old_fare AND quoted_discount_cup=old_discount FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  IF c.label='percentage far stop' THEN
+   PERFORM rehearsal.t('P1-01 the far stop costs more than the direct fare',old_fare>4000);
+  END IF;
+  PERFORM rehearsal.config('weather_surge_multiplier',to_jsonb(c.weather));
+  PERFORM public.activate_scheduled_rides();
+  new_base:=round(2000*c.weather)::integer;
+  SELECT surcharge_cup INTO stop_charge FROM public._waypoint_pricing(id);
+  expected_fare:=new_base+stop_charge+c.raise_cup;
+  expected_discount:=CASE c.kind WHEN 'partner' THEN round(new_base*0.15)::integer
+   WHEN 'shared' THEN floor(new_base*0.21)::integer WHEN 'fixed_discount' THEN LEAST(3000,new_base)
+   ELSE round(new_base*0.5)::integer END;
+  PERFORM rehearsal.t('P1-01 '||c.label||' discounts only the new direct-fare base',
+   (SELECT estimated_fare_cup=expected_fare AND discount_amount_cup=expected_discount AND scheduled_notified
+    AND fare_raise_cup=c.raise_cup AND promo_code_id IS NOT DISTINCT FROM promo FROM public.rides WHERE rides.id=id)
+   AND (SELECT pre_waypoints_total=new_base AND total=expected_fare FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate')
+   AND (SELECT repriced_at IS NOT NULL AND repriced_discount_cup=expected_discount AND reason='weather_and_exchange_rate'
+    FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  IF c.kind='partner' THEN
+   PERFORM rehearsal.t('P1-01 partner discount remains 300 with stops',
+    (SELECT partner_place_id=partner AND partner_discount_cup=300 FROM public.rides WHERE rides.id=id));
+  ELSIF c.kind='shared' THEN
+   PERFORM rehearsal.t('P1-01 shared discount remains 420 with stops',
+    (SELECT shared_ride AND shared_ride_discount_cup=420 FROM public.rides WHERE rides.id=id));
+  END IF;
+  IF c.weather=1 THEN
+   PERFORM public._notify_scheduled_price_changes();
+   PERFORM rehearsal.t('P1-01 '||c.label||' keeps both amounts and sends no false notice',
+    (SELECT estimated_fare_cup=old_fare AND discount_amount_cup=old_discount
+     AND scheduled_quoted_fare_cup=old_pay AND scheduled_repriced_fare_cup=old_pay FROM public.rides WHERE rides.id=id)
+    AND (SELECT NOT notice_required AND NOT free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id)
+    AND NOT EXISTS(SELECT 1 FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed'));
+  END IF;
+  answer:=rehearsal.finish(id);
+  PERFORM rehearsal.t('P1-01 '||c.label||' real completion charges that payable quote',
+   (SELECT status='completed' AND final_fare_cup=expected_fare-expected_discount FROM public.rides WHERE rides.id=id)
+   AND (c.weather<>1 OR (SELECT final_fare_cup=old_pay FROM public.rides WHERE rides.id=id)),answer::text);
+  IF partner IS NOT NULL THEN DELETE FROM public.partner_places WHERE partner_places.id=partner; END IF;
  END LOOP;
 END $fn$;

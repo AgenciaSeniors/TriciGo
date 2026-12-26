@@ -9,7 +9,7 @@ The coordinator confirmed these live input bodies on 2026-12-26. No production c
 | admin_assign_ride_to_driver(uuid,uuid,text) | 350bdb450f679d0a55b9d0fd172f6e6d | 2b1508374c18d77b927ffcc4c2c0aaaf |
 | cancel_ride(uuid,text) | 8556a6474d9be344070b1ef4df06022d | 6ae1d33742d68692beb1b41468181be6 |
 | notify_scheduled_ride_riders() | 5bea9cbe662d1c7094ffdd5b3469e364 | 2a012e17d8642d6fed80745e6edcd0da |
-| tg_rides_validate_promo_discount() | 8c459d806f7778f67a785d77b0e717ac | 228846cc41a70e9115f241d1e88d404d |
+| tg_rides_validate_promo_discount() | 8c459d806f7778f67a785d77b0e717ac | 449441751d7953e869b771ca0129d334 |
 
 Unchanged dependencies, fenced by 00868:
 
@@ -37,7 +37,9 @@ The base is 00816's real payment and pricing scaffold, with that migration appli
 The promotion fixture reconstructs the 00674 body with the exact seat-cap change of 00861.
 The scaffold verifies its live input md5, `8c459d806f7778f67a785d77b0e717ac`, and 10,020 characters.
 00868 patches it in place, preserving an accepted promotion use only for the matching ride's reprice;
-percentage and fixed amounts still follow the new fare. The booked partner survives offer expiry.
+percentage and fixed amounts still follow the new fare. The booked partner survives offer expiry. During repricing, all three discounts and their caps use
+`pre_waypoints_total`, excluding stops and rider raises. Seven stop regressions cover percentage,
+partner, shared and fixed discounts, a far stop, real rain and a rider raise, including real completion.
 The real 00658 cancellation rollback returns both the use and its phone claim. Source attachment
 uses the real 00665/00674 triggers; phone identity storage and the source lookups are isolated probes.
 No phone identity algorithm or source-selection eligibility is tested here.
