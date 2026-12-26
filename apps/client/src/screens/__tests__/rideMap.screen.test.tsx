@@ -17,8 +17,10 @@ import { AccessibilityInfo, Animated } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { advance, getButton, press, renderScreen } from '@tricigo/screen-test/dom';
+import { colors, cubanDark } from '@tricigo/theme';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { POI_LAYER_ID } from '@tricigo/utils';
+import { parseColour } from './colour';
 import {
   annotations, camera, finishStyle, hasSource, layOut, mapStandIn, markerView, project, reduceMotion, resetMapStandIn, shapeOf, shownCamera, styleOf, touchMap,
 } from './mapStandIn';
@@ -30,6 +32,7 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { PlacesLayer } from '@/components/PlacesLayer';
 import { RideMapView } from '@/components/RideMapView';
 import { SearchingDriverMarkers } from '@/components/SearchingDriverMarkers';
+import { themeStore } from '@/stores/theme.store';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
@@ -310,6 +313,17 @@ describe('while a driver is looked for', () => {
     expect(camera().centerCoordinate).toBeUndefined();
     await press(getButton('Recentrar mapa'));
     expect(whole(metres(-900, 150), 14)).toBe(true);
+  });
+
+  it.each([['light', colors.brand.white], ['dark', cubanDark.bg.elev1]] as const)('"Recentrar" is a surface of the theme (%s)', async (scheme, surface) => {
+    try {
+      await act(async () => { themeStore.setState({ resolvedScheme: scheme }); });
+      await open({ nearbyVehicles: [vehicle('a', 700, 150)] });
+      await touchMap();
+      expect(parseColour(getComputedStyle(getButton('Recentrar mapa')).backgroundColor)).toEqual(parseColour(surface));
+    } finally {
+      await act(async () => { themeStore.setState({ resolvedScheme: 'light' }); });
+    }
   });
 
   it('the driver who accepted is what it shows next, on the way to the pickup', async () => {

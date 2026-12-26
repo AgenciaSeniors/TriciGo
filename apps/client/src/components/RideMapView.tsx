@@ -15,7 +15,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Platform, Text, TouchableOpacity, useWindowDimensions, View, type LayoutChangeEvent, type ViewProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
@@ -695,7 +695,7 @@ function Recentre({ onPress, bottom, theme, ink }: { onPress: () => void; bottom
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: theme === 'dark' ? darkColors.card : colors.brand.white,
+        backgroundColor: theme === 'dark' ? cubanDark.bg.elev1 : colors.brand.white,
         alignItems: 'center',
         justifyContent: 'center',
         shadowColor: '#000',

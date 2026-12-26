@@ -21,6 +21,9 @@ import {
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  movementNoteLines,
+  MOVEMENT_NOTE_LINES,
   triggerHaptic,
   triggerSelection,
   getErrorMessage,
@@ -62,7 +65,7 @@ import {
   withNextPage,
   type LoadedHistory,
 } from '@/lib/walletHistory';
-import { creditColor, ROW_AMOUNT, ROW_BODY, rowWords } from '@/lib/walletRow';
+import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WHOLE_LINE, rowWords } from '@/lib/walletRow';
 import { OpenedGift, useOpenedGift } from '@/components/OpenedGift';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -474,7 +477,7 @@ function WebWalletScreen() {
                   className={`px-4 py-2 rounded-full border ${
                     activeFilter === opt.key
                       ? 'bg-primary-500 border-primary-500'
-                      : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                      : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                   }`}
                   accessibilityRole="radio"
                   accessibilityLabel={opt.label}
@@ -542,10 +545,11 @@ function WebWalletScreen() {
                 const canDownload = !!receipt?.pdf_storage_path;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const paymentLabel = ridePaymentLabel(movement, ride, t);
-                const description = paymentLabel ?? movement.gift_note;
+                const title = movementTitle(movement, t);
+                const note = movementNote(movement, title);
                 const Row = ride ? Pressable : View;
                 return (
-                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
                     <Row
                       className="flex-row items-center"
                       {...(ride && {
@@ -561,11 +565,14 @@ function WebWalletScreen() {
                       />
                       <View className="flex-1">
                         <Text variant="bodySmall" numberOfLines={1}>
-                          {movementTitle(movement, t)}
+                          {title}
                         </Text>
-                        {description ? (
-                          <Text variant="caption" color="tertiary" >{description}</Text>
-                        ) : null}
+                        {note && (
+                          <Text variant="caption" color="tertiary" numberOfLines={movement.gift_note ? undefined : MOVEMENT_NOTE_LINES}>{note}</Text>
+                        )}
+                        {paymentLabel && (
+                          <Text variant="caption" color="tertiary">{paymentLabel}</Text>
+                        )}
                         <Text variant="caption" color="tertiary">{getRelativeDay(movement.created_at, t('today'), t('yesterday'))}</Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
@@ -631,7 +638,7 @@ function WebWalletScreen() {
           )}
 
           {/* ─── Recharge Section ─── */}
-          <View className="bg-neutral-50 dark:bg-neutral-900 rounded-2xl p-5 mb-6">
+          <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-2xl p-5 mb-6">
             <Text variant="h4" className="mb-1">
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
@@ -674,7 +681,8 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  const words = rowWords(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const words = rowWords(fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -1310,7 +1318,14 @@ function NativeWalletScreen() {
     const txColor = isCredit ? creditColor(isDark) : (isDark ? '#F87171' : '#DC2626');
     const ride = linkedRides?.get(walletRideId(item) ?? '');
     const paymentLabel = ridePaymentLabel(item, ride, t);
+    const title = movementTitle(item, t);
+    const note = movementNote(item, title);
     const Row = ride ? Pressable : View;
+    const day = (
+      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && ROW_WHOLE_LINE) }}>
+        {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
+      </Text>
+    );
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         {/* Elevated transaction card (driver parity): icon-box by type, amount
@@ -1322,10 +1337,11 @@ function NativeWalletScreen() {
             borderRadius: 14,
             ...CARD_SHADOW,
           }}
-          accessible={!ride}
         >
+          {/* The movement is one piece for a screen reader, and its receipt button is another. */}
           <Row
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+            accessible
             {...(ride && {
               accessibilityRole: 'link' as const,
               onPress: () => router.push(`/ride/${ride.id}`),
@@ -1349,16 +1365,9 @@ function NativeWalletScreen() {
                 <Text
                   style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
                 >
-                  {paymentLabel ?? movementTitle(item, t)}
+                  {paymentLabel ?? title}
                 </Text>
-                {item.gift_note && (
-                  <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                    {item.gift_note}
-                  </Text>
-                )}
-                <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                  {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
-                </Text>
+                {!note && day}
               </View>
               <View style={ROW_AMOUNT}>
                 <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
@@ -1377,6 +1386,12 @@ function NativeWalletScreen() {
                   )
                 )}
               </View>
+              {note && (
+                <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...ROW_WHOLE_LINE, color: tokens.ink.secondary, fontSize: 13 }}>
+                  {note}
+                </Text>
+              )}
+              {note && day}
             </View>
             {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
           </Row>
@@ -1894,7 +1909,7 @@ function NativeWalletScreen() {
                 className={`flex-1 mx-1 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
-                    : 'bg-neutral-100 dark:bg-neutral-800'
+                    : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text
@@ -1925,7 +1940,7 @@ function NativeWalletScreen() {
             const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
-              <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
                   {t('wallet.recharge_preview_charge', {
                     defaultValue: 'Pagas ${{charge}} USD (incluye ${{fee}} de comisión)',

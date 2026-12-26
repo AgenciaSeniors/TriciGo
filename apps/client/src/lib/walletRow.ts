@@ -8,6 +8,9 @@ export const ROW_BODY = { flex: 1, flexDirection: 'row', flexWrap: 'wrap', align
  */
 export const rowWords = (fontScale: number) => ({ flex: 1, minWidth: 100 * Math.min(Math.max(fontScale, 1), 2) });
 export const ROW_AMOUNT = { marginLeft: 'auto', maxWidth: '100%', alignItems: 'flex-end' } as const;
+// A row with a note: the note, and the day after it, go under both, as wide as the row. Beside the
+// amount a note was cut at some 45 letters.
+export const ROW_WHOLE_LINE = { width: '100%' } as const;
 
 /** The green of what came in: 5.02:1 on the white card (it was 3.30:1) and 10:1 on the dark one. */
 export const creditColor = (isDark: boolean) => (isDark ? '#4ADE80' : '#15803D');

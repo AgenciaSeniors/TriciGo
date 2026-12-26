@@ -108,6 +108,7 @@
     "greeting_evening": "Boa noite",
     "yesterday_recap": "Ontem você ganhou {{amount}} · {{trips}} viagens",
     "earnings_today_label": "HOJE",
+    "balance_last_known": "Último saldo TriciCoin",
     "compare_yesterday": "vs ontem",
     "trips_count_one": "{{count}} viagem",
     "trips_count_many": "{{count}} viagens",
@@ -155,6 +156,7 @@
     "from_wallet": "Do saldo TriciCoin do passageiro",
     "payment_corporate": "Corporativo",
     "today": "Hoje",
+    "last_ride_earning": "+{{amount}} na sua última corrida",
     "trips_label": "Viagens",
     "per_hour_label": "Por hora",
     "high_demand": "Alta demanda",
@@ -184,6 +186,7 @@
     "shared_ride_chip_other": "Compartilhada · {{count}} assentos",
     "reject_hint": "Rejeite esta viagem e aguarde a próxima",
     "reconnecting": "Sem conexão · tentando novamente",
+    "reconnecting_short": "Sem conexão",
     "accept_unconfirmed": "Não foi possível confirmar se você aceitou esta oferta.",
     "offer_renewed": "Você recebeu outra oferta para a mesma viagem."
   },
@@ -457,7 +460,6 @@
     "gps_unavailable": "Sem GPS · Reinicie a localização",
     "target_pickup": "passageiro",
     "target_dropoff": "destino",
-    "rider_card_a11y": "Passageiro {{name}}. Toque para abrir o chat.",
     "stops_count_one": "{{count}} parada",
     "stops_count_many": "{{count}} paradas",
     "stops_count_other": "{{count}} paradas",
@@ -615,7 +617,8 @@
     "load_error": "Não conseguimos carregar seu desempenho. Verifique sua conexão e tente de novo.",
     "retry": "Tentar de novo",
     "acceptance_label": "Aceitação",
-    "acceptance_hint": "Viagens oferecidas recentes",
+    "acceptance_hint": "Sem as viagens que outro motorista pegou",
+    "acceptance_hint_few": "Ainda não há dados suficientes",
     "cancellation_label": "Cancelamentos",
     "cancellation_hint": "Política: <15%",
     "completion_label": "Conclusão",
@@ -630,8 +633,8 @@
     "trend_unavailable": "Tendência diária ainda não disponível. Volte em alguns dias.",
     "alert_cancellation_title": "Você cancelou {{pct}}% — acima do limite de 15%",
     "alert_cancellation_body": "Cancelamentos repetidos afetam sua pontuação e as ofertas recebidas. Ignore se foi pontual.",
-    "alert_acceptance_title": "Sua aceitação caiu {{pct}}% esta semana",
-    "alert_acceptance_body": "Algo mudou? Aceitar mais viagens melhora sua posição no matching."
+    "alert_acceptance_title": "Sua aceitação caiu {{points}} pontos esta semana",
+    "alert_acceptance_body": "É a comparação com a semana anterior. As viagens que outro motorista pegou não contam."
   },
 
   "earnings": {
@@ -1361,6 +1364,7 @@
     "profile_tab": "Perfil",
     "earnings_tab": "Ganhos",
     "wallet_tab": "TriciCoin",
+    "trips_tab": "Viagens",
     "status_label": "Status",
     "map_unavailable": "Mapa não disponível",
     "my_location": "Minha localização",

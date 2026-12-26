@@ -78,7 +78,7 @@ beforeEach(() => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [MOTO]));
   useDriverRideStore.setState({ activeTrip: null });
-  useDriverStore.setState({ profile: { id: DRIVER_ID, status: 'approved' } as DriverProfile, isOnline: false });
+  useDriverStore.setState({ profile: { id: DRIVER_ID, user_id: DRIVER_ID, status: 'approved' } as DriverProfile, isOnline: false });
   useAuthStore.getState().setUser({ id: DRIVER_ID, phone: '+5355550100', role: 'customer' } as unknown as User);
   useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
   setSearchParams({});
