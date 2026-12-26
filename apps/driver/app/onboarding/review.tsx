@@ -10,7 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
 import { realEmail, formatPhoneForDisplay, vehicleNeedsPlate } from '@tricigo/utils';
 import { platePayload } from '@/lib/vehiclePlate';
@@ -414,12 +414,17 @@ export default function ReviewScreen() {
                   defaultValue: 'He leído y acepto los Términos y Condiciones de TriciGo.',
                 })}
               </Text>
-              <Pressable onPress={() => router.push('/profile/terms')} hitSlop={6}>
-                <Text variant="caption" style={{ color: midnightEmber.accent[500], marginTop: 4 }}>
-                  {t('onboarding.read_terms', { defaultValue: 'Leer los Términos y Condiciones' })}
-                </Text>
-              </Pressable>
             </View>
+          </Pressable>
+          {/* Out of the checkbox: inside it VoiceOver never reached the terms. Under its words: 22 of the box and 8 of gap. */}
+          <Pressable
+            onPress={() => router.push('/profile/terms')}
+            accessibilityRole="link"
+            style={{ marginLeft: 30, minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
+          >
+            <Text variant="caption" style={{ color: midnightEmber.accent[500] }}>
+              {t('onboarding.read_terms', { defaultValue: 'Leer los Términos y Condiciones' })}
+            </Text>
           </Pressable>
         </Card>
 
@@ -462,7 +467,7 @@ export default function ReviewScreen() {
         </Card>
 
         {error ? (
-          <Text variant="bodySmall" color="error" className="mb-4 text-center">{error}</Text>
+          <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-4 text-center">{error}</Text>
         ) : null}
 
         <Button

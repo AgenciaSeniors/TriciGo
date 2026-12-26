@@ -7,6 +7,7 @@
     "user_record": "Ver perfil do usuário"
   },
   "gifts": {
+    "note_hint": "A pessoa lê este texto com o presente dela: não escreva dados de outras pessoas nem notas internas.",
     "summary_all": "Todos os presentes"
   },
   "guest_ride": {
@@ -554,6 +555,7 @@
     "reject_reason_title": "Motivo da rejeição",
     "suspend_reason_title": "Motivo da suspensão",
     "explain_reason_placeholder": "Explique o motivo...",
+    "reason_read_by_driver": "O motorista lê este motivo no app e no e-mail dele.",
     "driver_not_found": "Motorista não encontrado",
     "doc_uploaded_at": "Enviado:",
     "actions_section": "Ações",
@@ -2432,7 +2434,14 @@
       "other": "Outro",
       "cash": "Dinheiro",
       "tricicoin": "TriciCoin",
-      "mixed": "Misto"
+      "mixed": "Misto",
+      "erase_hint": "Estes dados são apagados ao aprovar ou rejeitar a solicitação.",
+      "approved": "Aprovada em {{date}}.",
+      "approved_by": "Aprovada em {{date}} por {{name}}.",
+      "rejected": "Rejeitada em {{date}}.",
+      "rejected_by": "Rejeitada em {{date}} por {{name}}.",
+      "erased_form": "Os dados do formulário foram apagados ao resolvê-la. O telefone e o e-mail ficaram como contato da empresa.",
+      "erased_all": "Os dados do formulário, o telefone e o e-mail foram apagados ao resolvê-la. O nome e o NIT da empresa ficam."
     },
     "title": "Empresas aliadas",
     "filter_all": "Todas",
@@ -2457,6 +2466,15 @@
     "no_businesses": "Nenhuma conta corporativa",
     "reject_reason": "Motivo da rejeição",
     "suspend_reason": "Motivo da suspensão",
+    "suspend_cancels_one": "{{count}} viagem sem motorista é cancelada, e avisamos quem a pediu.",
+    "suspend_cancels_many": "{{count}} viagens sem motorista são canceladas, e avisamos quem as pediu.",
+    "suspend_cancels_other": "{{count}} viagens sem motorista são canceladas, e avisamos quem as pediu.",
+    "suspend_pays_one": "{{count}} viagem com motorista continua, e a empresa paga.",
+    "suspend_pays_many": "{{count}} viagens com motorista continuam, e a empresa paga.",
+    "suspend_pays_other": "{{count}} viagens com motorista continuam, e a empresa paga.",
+    "suspend_no_rides": "Não tem viagens em andamento nem agendadas.",
+    "suspend_rides_loading": "Contando as viagens…",
+    "suspend_rides_failed": "Não conseguimos contar as viagens. Se você suspender a empresa, as que não têm motorista são canceladas e a empresa paga as demais.",
     "not_found": "Empresa não encontrada",
     "pending_drivers_one": "{{count}} motorista para revisar",
     "pending_drivers_other": "{{count}} motoristas para revisar",
@@ -2470,7 +2488,13 @@
     "commission_reverted": "A comissão voltou à geral",
     "tax_id": "NIT (identificação fiscal): {{id}}",
     "current_commission": "Comissão atual: {{value}}%. A plataforma absorve a diferença de {{diff}} pontos.",
-    "commission_hint": "A comissão geral é 15%. Reduza-a só para acordos especiais: o passageiro paga menos e o motorista recebe o mesmo. Deixe vazio para usar a geral."
+    "commission_hint": "A comissão geral é 15%. Reduza-a só para acordos especiais: o passageiro paga menos e o motorista recebe o mesmo. Deixe vazio para usar a geral.",
+    "contact_erased": "Foi apagado ao resolver a solicitação.",
+    "contact_erased_short": "Apagado",
+    "reject_erases": "Ao rejeitar, os dados do formulário, o telefone e o e-mail da empresa são apagados. O nome e o NIT ficam. Não é possível desfazer.",
+    "reject_may_erase": "Ao rejeitar, os dados do formulário, o telefone e o e-mail da empresa podem ser apagados, sem como recuperá-los.",
+    "contact_none": "Sem telefone nem e-mail.",
+    "outdated": "Esta conta mudou e não conseguimos ler de novo. Os dados de antes já não valem."
   },
   "disputes": {
     "title": "Disputas de viagens",
@@ -3598,6 +3622,7 @@
     "done_release": "A corrida voltou a buscar motorista",
     "done_advance": "Corrida atualizada",
     "done_complete": "Corrida finalizada. Valor cobrado: {{total}}",
+    "error_company_stopped_paying": "A empresa não paga mais esta corrida, então ela não pode ser dada a outro motorista.",
     "error_ride_changed": "A corrida mudou enquanto você olhava. Confira e tente de novo.",
     "error_amount_changed": "O valor mudou enquanto você olhava. Confira e tente de novo.",
     "error_ride_not_releasable": "Esta corrida não pode mais voltar à busca.",
@@ -3764,6 +3789,7 @@
     "checking": "Verificando sua conta…"
   },
   "admin_ops": {
+    "reason_hint": "A pessoa lê este texto no histórico dela: não escreva dados de outras pessoas nem notas internas. Ele também fica na auditoria e é enviado ao e-mail da equipe.",
     "adjust_success": "Saldo ajustado. Novo saldo: {{balance}}",
     "adjust_wallet_btn": "Ajustar saldo TC"
   },
@@ -4022,6 +4048,7 @@
     "account_not_found": "Não encontramos esta conta.",
     "not_a_fleet": "Esta conta não é uma frota: quem a revisa é um administrador.",
     "account_changed": "A conta mudou enquanto você revisava. Recarregue a página e tente de novo.",
+    "CORPORATE_REQUEST_DECIDED": "Esta solicitação já foi resolvida. A página mostra a decisão.",
     "member_not_found": "Não encontramos este motorista da frota. Recarregue a página.",
     "ONBOARDING_UNAVAILABLE": "Esta ação ainda não está disponível no servidor. Avise a equipe técnica.",
     "invalid_status": "Esse status não existe.",

@@ -11,15 +11,15 @@ import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
 interface RideFinishConfirmCardProps {
   rideId: string;
   driverName: string;
-  /** The fare as the rider expects it (riderExpectedFareText); not final until the ride closes. */
-  fareText: string;
+  /** The fare as the rider expects it, in the ride's unit (formatRideAmount); not final until the ride closes. */
+  amount: string;
   /** finishCashFallbackApplies: without an answer the driver may collect it in cash (00697). */
   cashIfUnanswered: boolean;
   isDark: boolean;
   onAnswered: () => void;
 }
 
-export function RideFinishConfirmCard({ rideId, driverName, fareText, cashIfUnanswered, isDark, onAnswered }: RideFinishConfirmCardProps) {
+export function RideFinishConfirmCard({ rideId, driverName, amount, cashIfUnanswered, isDark, onAnswered }: RideFinishConfirmCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const submitting = useRef(false);
@@ -80,7 +80,7 @@ export function RideFinishConfirmCard({ rideId, driverName, fareText, cashIfUnan
         {t('ride.finish_body', {
           defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
           driverName,
-          amount: fareText,
+          amount,
         })}
       </Text>
       {cashIfUnanswered && (

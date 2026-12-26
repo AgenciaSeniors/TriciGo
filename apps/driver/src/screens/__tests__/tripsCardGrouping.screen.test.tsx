@@ -14,6 +14,7 @@ import { cubanDark, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { exchangeRateService } from '@tricigo/api';
 import { formatCUP } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
@@ -105,6 +106,9 @@ beforeEach(() => {
 });
 
 async function showCanceled(canceled: Record<string, unknown> & { pickup_address: string }): Promise<HTMLElement> {
+  // TG-102: the card converts at today's rate, read once for the whole list.
+  exchangeRateService.invalidateCache();
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 695 }]));
   backend.onPath('/rest/v1/rides', (req) => {
     const status = new URL(`http://x${req.path}`).searchParams.get('status');
     return restRowsResponse(req, status === 'in.(canceled)' ? [canceled] : []);
@@ -118,8 +122,8 @@ async function showCanceled(canceled: Record<string, unknown> & { pickup_address
 const NEVER_CHARGED = { ...TRIPS[0]!, status: 'canceled', completed_at: null, final_fare_cup: null };
 
 it('labels the dollar equivalent of the amount of a canceled trip', async () => {
-  const card = await showCanceled({ ...NEVER_CHARGED, cancellation_fee_cup: 1544 });
-  expect(card.textContent).toContain(`${tr('ride_charge.cancellation_fee', { ns: 'common' })}${formatCUP(1544)}`);
+  const card = await showCanceled({ ...NEVER_CHARGED, cancellation_fee_cup: 1540 });
+  expect(card.textContent).toContain(`${tr('ride_charge.cancellation_fee', { ns: 'common' })}: ${formatCUP(1540)}`);
   expect(card.textContent).toContain('≈ 2.22 USD');
   expect(card.textContent).not.toMatch(/[$↗]/);
 });

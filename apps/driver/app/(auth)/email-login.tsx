@@ -5,9 +5,10 @@
 // conductores no tuvieron NINGUNA forma de entrar: su cuenta cuelga del teléfono
 // y el botón de Google les crearía una cuenta nueva en vez de recuperar la suya.
 //
-// Requiere haber confirmado antes el correo desde Perfil → Editar perfil (ahí se
-// promueve a identidad real vía addBackupEmail). Si no lo hizo, esta pantalla
-// responde igual — la Edge Function no revela si la cuenta existe.
+// Requiere un correo probado: confirmado antes desde Perfil → Editar perfil (ahí se
+// promueve a identidad real vía addBackupEmail) o el de la cuenta de Google o Apple con
+// la que entra. Si no lo tiene, esta pantalla responde igual — la Edge Function no
+// revela si la cuenta existe.
 // ============================================================
 import React, { useState } from 'react';
 import { View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
@@ -54,7 +55,7 @@ export default function EmailLoginScreen() {
       setError(
         code === 'rate_limited'
           ? t('auth.email_link_rate_limited', {
-              defaultValue: 'Pediste varios enlaces seguidos. Espera una hora e intenta de nuevo.',
+              defaultValue: 'Se pidieron varios enlaces seguidos. Espera una hora e intenta de nuevo.',
             })
           : t('errors.generic'),
       );
@@ -93,7 +94,7 @@ export default function EmailLoginScreen() {
                 {t('auth.email_link_sent_body', {
                   email: email.trim(),
                   defaultValue:
-                    'Si {{email}} está registrado, te llegó un enlace para entrar. Vence en 1 hora y sirve una sola vez.',
+                    'Si {{email}} está confirmado en tu cuenta, te llega un enlace para entrar en unos minutos. Vence en 1 hora y sirve una sola vez. Si no llega, revisa el correo no deseado.',
                 })}
               </Text>
             </View>
@@ -109,7 +110,7 @@ export default function EmailLoginScreen() {
               >
                 {t('auth.email_login_description', {
                   defaultValue:
-                    'Te mandamos un enlace para entrar sin esperar el código por SMS. Funciona con el correo que confirmaste en tu perfil.',
+                    'Te mandamos un enlace para entrar sin esperar el código por SMS. Funciona con el correo que confirmaste en tu perfil o con el de tu cuenta de Google o Apple, si entras con ella.',
                 })}
               </Text>
 
@@ -126,7 +127,7 @@ export default function EmailLoginScreen() {
               />
 
               {error ? (
-                <Text variant="bodySmall" color="error" className="mt-2">
+                <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mt-2">
                   {error}
                 </Text>
               ) : null}

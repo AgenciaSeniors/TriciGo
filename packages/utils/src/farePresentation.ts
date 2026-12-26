@@ -11,7 +11,7 @@
 // without recomputing `final_fare_cup`).
 // ============================================================
 
-import { formatCUP, formatTRC, TRICICOIN_NAME } from './currency';
+import { TRICICOIN_NAME } from './currency';
 import { roundLikeServer } from './serverRounding';
 
 /**
@@ -73,20 +73,6 @@ export function riderExpectedFareTrc(ride: RiderExpectedFareTrcInput): number | 
   if (estimateCup <= 0) return Math.max(estimateTrc - discount, 0);
   const netCup = Math.max(estimateCup - discount, 0);
   return Math.round(estimateTrc * (netCup / estimateCup));
-}
-
-/**
- * `riderExpectedFareCup` as text, in the unit the ride is paid in: TriciCoin
- * for a TriciCoin ride, CUP otherwise. Before completion it is an estimate,
- * so a screen that shows it says "unos" or "~" next to it (TG-109).
- */
-export function riderExpectedFareText(
-  ride: RiderExpectedFareTrcInput & { payment_method?: string | null },
-): string {
-  const trc = riderExpectedFareTrc(ride);
-  return ride.payment_method === 'tricicoin' && trc != null
-    ? formatTRC(trc)
-    : formatCUP(riderExpectedFareCup(ride));
 }
 
 /**

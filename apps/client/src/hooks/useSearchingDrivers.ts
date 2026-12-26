@@ -73,6 +73,10 @@ export function useSearchingDrivers(rideId: string | null) {
       setAcceptedDriver(data);
       setAcceptAnimating(true);
 
+      // The clocks of an accept before this one are not this one's.
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+
       // End animation after duration
       timerRef.current = setTimeout(() => {
         setAcceptAnimating(false);

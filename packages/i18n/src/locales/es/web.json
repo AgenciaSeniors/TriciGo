@@ -1500,6 +1500,7 @@
     "draft_signed_out": "Tu sesión terminó y ocultamos lo que escribiste. Para recuperarlo, entra con la misma cuenta en otra pestaña, sin recargar esta.",
     "storage_failed": "No pudimos guardar tu solicitud en este navegador, así que no la enviamos. Revisa que el navegador permita guardar datos y vuelve a intentarlo.",
     "request_changed": "Ya recibimos esta solicitud con otros datos. Recarga la página para ver su estado.",
+    "rides_too_many": "Escribe un número de hasta {{max}} viajes por mes.",
     "comment_too_long": "El comentario puede tener hasta {{max}} caracteres.",
     "storage_corrupt": "No pudimos leer la solicitud guardada en este navegador, así que no enviamos nada para no duplicarla. Escríbenos a soporte para revisarla.",
     "lock_unavailable": "Este navegador no permite enviar la solicitud sin riesgo de duplicarla. Actualízalo o usa otro navegador.",
@@ -1542,6 +1543,13 @@
     "receipt_title": "Recibo"
   },
   "chat": {
+    "not_sent": "No se envió: «{{message}}»",
+    "not_sent_count_one": "No se envió {{count}} mensaje",
+    "not_sent_count_many": "No se enviaron {{count}} mensajes",
+    "not_sent_count_other": "No se enviaron {{count}} mensajes",
+    "not_sent_closed": "El chat ya se cerró.",
+    "not_sent_open": "Abrir el chat",
+    "not_sent_dismiss": "Cerrar",
     "quick_five_more_min": "5 minutos más",
     "quick_on_my_way": "Voy en camino",
     "quick_wait_please": "Espérame por favor",
@@ -1615,6 +1623,22 @@
   },
   "auth": {
     "authenticating": "Autenticando..."
+  },
+  "email_optout": {
+    "loading": "Un momento…",
+    "title": "¿Quieres dejar de recibir nuestros correos?",
+    "desc": "Si lo confirmas, dejamos de mandarte promociones y novedades. Los recibos y los avisos de tu cuenta te siguen llegando.",
+    "confirm": "Dejar de recibirlos",
+    "saving": "Guardando…",
+    "done_title": "Listo, no te vamos a mandar más",
+    "done_desc": "Si cambias de idea, activa «{{setting}}» en la Configuración de tu perfil.",
+    "bad_link_title": "Este enlace ya no funciona",
+    "bad_link_desc": "Puede estar incompleto o ser de un correo viejo. Escríbenos y te damos de baja, o comprueba que «{{setting}}» esté apagado en la Configuración de tu perfil:",
+    "failed_title": "No pudimos guardar tu elección",
+    "failed_desc": "Vuelve a intentarlo en unos minutos. Si sigue pasando, escríbenos y te damos de baja:",
+    "network_title": "No pudimos conectarnos",
+    "network_desc": "Revisa tu conexión a internet y vuelve a intentarlo.",
+    "retry": "Intentar de nuevo"
   },
   "email_confirmed": {
     "verifying": "Confirmando tu correo…",

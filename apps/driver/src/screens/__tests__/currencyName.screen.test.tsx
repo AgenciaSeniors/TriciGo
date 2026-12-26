@@ -138,6 +138,10 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
       document.querySelector('[data-testid="driver-payment-commission"]')?.textContent,
     ).toMatch(/300 TriciCoin$/));
     expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
+    // A TriciCoin trip writes its commission in TriciCoin alone (Eduardo, 23/12).
+    await waitFor(() => expect(screenText()).toContain('-300 TriciCoin'));
+    expect(screenText()).not.toContain('(= 300 TriciCoin)');
+    expect(screenText()).toContain('1 CUP = 1 TriciCoin');
     expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 

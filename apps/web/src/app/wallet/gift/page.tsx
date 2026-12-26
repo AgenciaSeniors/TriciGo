@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { GIFT_MAX_TRC, walletService, referralService } from '@tricigo/api';
+import { GIFT_MAX_TRC, serverRefused, walletService, referralService } from '@tricigo/api';
 import { formatTRC, getErrorMessage, isValidContactPhone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { QRCodeSVG } from 'qrcode.react';
@@ -20,7 +20,6 @@ import { redirectToLogin } from '@/lib/loginReturn';
 import { copyText, shareOrCopy } from '@/lib/rideShare';
 import { useShareAction, wasShared } from '@/lib/useShareAction';
 import { forgetGift, startGift } from '@/lib/giftAttempt';
-import { serverRefused } from '@/lib/serverVerdict';
 import { ChoiceMark } from '@/components/ui/ChoiceMark';
 import { FormButton, FormField, FormMessage } from '@/components/FormField';
 import { Button } from '@/components/ui/Button';
