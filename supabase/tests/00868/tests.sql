@@ -16,7 +16,7 @@ CREATE FUNCTION rehearsal.finish(id uuid) RETURNS jsonb LANGUAGE plpgsql AS $$ D
  PERFORM set_config('request.jwt.claim.sub','',true); RETURN j; END $$;
 DO $tests$
 #variable_conflict use_variable
-DECLARE id uuid; other uuid; answer jsonb; price integer; old_price integer; stop_charge integer; old_count integer; held integer;
+DECLARE id uuid; other uuid; answer jsonb; price integer; old_price integer; stop_charge integer; old_count integer; held integer; chosen text;
 BEGIN
  IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN
   PERFORM rehearsal.t('R0 migration is present',false); RETURN;
@@ -77,7 +77,8 @@ BEGIN
  id:=rehearsal.book(); PERFORM rehearsal.config('test_fx','1000000'); PERFORM public.activate_scheduled_rides();
  PERFORM rehearsal.t('F1 ceiling failure keeps the reservation and opens search',(SELECT estimated_fare_cup=2000 AND scheduled_notified FROM public.rides WHERE rides.id=id));
  PERFORM rehearsal.t('F2 failed reprice is recorded',EXISTS(SELECT 1 FROM public.rpc_attempt_log WHERE target_id=id AND rpc_name='_reprice_scheduled_ride' AND outcome='reprice_failed'));
- PERFORM rehearsal.t('F3 failure is terminal, and leaves the old snapshot',(SELECT repriced_at IS NOT NULL AND reason='reprice_failed' FROM public.scheduled_ride_quotes WHERE ride_id=id) AND (SELECT total=2000 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+ PERFORM rehearsal.t('F3 failure is terminal, and leaves the old snapshot',(SELECT repriced_at IS NOT NULL AND reason='reprice_failed' FROM public.scheduled_ride_quotes WHERE ride_id=id) AND (SELECT total=2000 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'),
+  (SELECT row_to_json(q)::text FROM public.scheduled_ride_quotes q WHERE q.ride_id=id)||' snapshot '||(SELECT total::text FROM public.ride_pricing_snapshots s WHERE s.ride_id=id AND s.snapshot_type='estimate'));
  UPDATE public.rides SET status='canceled' WHERE rides.id=id; PERFORM rehearsal.config('test_fx','1000');
  -- Company money: the real prepaid gate refuses a higher price that no longer fits.
  -- At 10 % the company pays the driver's part (85 %) plus its own commission: 2000 -> 1900, 3400 -> 3230.
@@ -160,6 +161,21 @@ BEGIN
  PERFORM rehearsal.t('K3 the rise exemption ends at pickup',EXISTS(SELECT 1 FROM public.cancellation_rating_events WHERE ride_id=id),answer::text);
  PERFORM set_config('request.jwt.claim.sub','',true);
 
+ -- Preserve the rider's chosen reason; only a missing reason gets the price-rise fallback.
+ PERFORM rehearsal.config('weather_surge_multiplier','1');
+ FOREACH chosen IN ARRAY ARRAY['driver_delay',NULL,'']::text[] LOOP
+  PERFORM rehearsal.config('test_fx','1000'); id:=rehearsal.book();
+  PERFORM rehearsal.config('test_fx','1100'); PERFORM public._reprice_scheduled_ride(id);
+  UPDATE public.rides SET status='accepted',driver_id='d0000000-0000-4000-8000-000000000001',accepted_at=now()-interval '10 minutes' WHERE rides.id=id;
+  PERFORM set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000002',true);
+  answer:=public.cancel_ride(id,chosen);
+  PERFORM rehearsal.t('K4 chosen cancellation reason survives a price-rise exemption: '||COALESCE(chosen,'NULL'),
+   (answer->>'success')::boolean
+   AND (SELECT cancellation_reason=COALESCE(NULLIF(btrim(chosen),''),'scheduled_price_rose') FROM public.rides WHERE rides.id=id)
+   AND NOT EXISTS(SELECT 1 FROM public.cancellation_rating_events WHERE ride_id=id),answer::text);
+  PERFORM set_config('request.jwt.claim.sub','',true);
+ END LOOP;
+
  -- A fare raise is an unscaled addition, as in 00708, not part of the weather base.
  PERFORM rehearsal.config('test_fx','1000'); PERFORM rehearsal.config('weather_surge_multiplier','1');
  id:=rehearsal.book(); UPDATE public.rides SET fare_raise_cup=400,estimated_fare_cup=2400,estimated_fare_trc=2400 WHERE rides.id=id;
@@ -210,3 +226,42 @@ BEGIN
  PERFORM rehearsal.t('A3 quote table is server only',NOT has_table_privilege('anon','public.scheduled_ride_quotes','SELECT') AND NOT has_table_privilege('authenticated','public.scheduled_ride_quotes','SELECT') AND has_table_privilege('service_role','public.scheduled_ride_quotes','INSERT'));
  PERFORM rehearsal.t('A4 the repricer is owner only',NOT has_function_privilege('authenticated','public._reprice_scheduled_ride(uuid)','EXECUTE') AND NOT has_function_privilege('service_role','public._reprice_scheduled_ride(uuid)','EXECUTE'));
 END $tests$;
+
+-- A fallback request adds stops after the booking transaction has committed.
+CREATE TEMP TABLE scheduled_quote_later_requests(kind text PRIMARY KEY,ride_id uuid);
+DO $book_later$
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); PERFORM rehearsal.config('test_fx','1000');
+ INSERT INTO scheduled_quote_later_requests VALUES('stops',rehearsal.book()),('support',rehearsal.book());
+END $book_later$;
+DO $later_requests$
+#variable_conflict use_variable
+DECLARE id uuid; price integer; r public.rides;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ SELECT ride_id INTO id FROM scheduled_quote_later_requests WHERE kind='stops';
+ PERFORM rehearsal.t('Q1 stop request is a later transaction',(SELECT created_at<now() FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(id,0,'POINT(-82.40 23.16)');
+ SELECT estimated_fare_cup INTO price FROM public.rides WHERE rides.id=id;
+ PERFORM rehearsal.t('Q2 later stops update the reserved fare',price>2000 AND
+  (SELECT quoted_fare_cup=price AND quoted_discount_cup=0 FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('Q3 unchanged weather with later stops has no false rise',
+  (SELECT repriced_fare_cup=quoted_fare_cup AND NOT notice_required AND NOT free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id)
+  AND (SELECT scheduled_quoted_fare_cup=price AND NOT scheduled_price_rose FROM public.rides WHERE rides.id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ SELECT ride_id INTO id FROM scheduled_quote_later_requests WHERE kind='support';
+ UPDATE public.rides SET estimated_fare_cup=2600,estimated_fare_trc=2600,discount_amount_cup=discount_amount_cup WHERE rides.id=id RETURNING * INTO r;
+ PERFORM public._write_ride_estimate_snapshot(r,true);
+ PERFORM rehearsal.t('Q4 support fare edits update the reserved fare',
+  (SELECT created_at<now() AND quoted_fare_cup=2600 AND quoted_discount_cup=COALESCE(r.discount_amount_cup,0) FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('Q5 unchanged weather with a support fare edit has no false rise',
+  (SELECT repriced_fare_cup=2600 AND NOT notice_required AND NOT free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id)
+  AND (SELECT scheduled_quoted_fare_cup=2600 AND NOT scheduled_price_rose FROM public.rides WHERE rides.id=id));
+ PERFORM public._notify_scheduled_price_changes();
+ PERFORM rehearsal.t('Q6 neither later request creates a price notice',NOT EXISTS(
+  SELECT 1 FROM public.scheduled_ride_notices n JOIN scheduled_quote_later_requests q ON q.ride_id=n.ride_id WHERE n.kind='price_changed'));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+END $later_requests$;

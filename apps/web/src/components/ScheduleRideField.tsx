@@ -57,7 +57,7 @@ export function ScheduleRideField({ scheduled, value, onChange, estimate, format
           <p id="schedule-ride-notes" role={problem ? 'alert' : undefined} className={problem ? 'part-error' : 'schedule-note'}>
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia.' })}
+              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.' })}
           </p>
           {!problem && forecast && <p className="schedule-note">{t(forecast.key, { ...forecast })}</p>}
         </>

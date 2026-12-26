@@ -2242,7 +2242,7 @@ function WebHomeScreen() {
                 />
               )}
               {isScheduled && <p style={{ fontSize: 12, color: c.text }}>
-                {t('common:schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia.' })}
+                {t('common:schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.' })}
                 {(() => { const message = scheduledForecastMessage(selectedEstimate, (cup) => formatFare(cup, cup));
                   return message ? <><br />{t('common:' + message.key, { ...message })}</> : null; })()}
               </p>}

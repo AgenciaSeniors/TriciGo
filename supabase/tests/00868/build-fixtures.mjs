@@ -72,7 +72,7 @@ const patches=[
  [targets[1],['  IF v_offer.id IS NULL THEN'],[supportBlock()+'\n  IF v_offer.id IS NULL THEN']],
  [targets[2],['  -- 00677: the company pays the commission on a company ride, not the driver.'],[supportBlock()+'\n  -- 00677: the company pays the commission on a company ride, not the driver.']],
  [targets[3],['  v_canceled_by := v_caller_uid;','  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt;'],[
- "  -- 00868: the right belongs to this ride and rider, independent of the supplied reason.\n  IF v_is_customer AND public._scheduled_price_cancel_free(v_ride) THEN\n    p_reason := 'scheduled_price_rose';\n  END IF;\n  v_canceled_by := v_caller_uid;",
+ "  -- 00868: the right belongs to this ride and rider, independent of the supplied reason.\n  IF v_is_customer AND public._scheduled_price_cancel_free(v_ride)\n     AND NULLIF(btrim(p_reason),'') IS NULL THEN\n    p_reason := 'scheduled_price_rose';\n  END IF;\n  v_canceled_by := v_caller_uid;",
  "  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt\n    AND NOT (v_is_customer AND public._scheduled_price_cancel_free(v_ride));  -- 00868"]],
  [targets[4],["  -- 1. The notice, in the rider's inbox.",priceSettledFrom],["  -- 00868: one inbox row; the existing push loop retries its delivery.\n  BEGIN\n    v_written := public._notify_scheduled_price_changes();\n  EXCEPTION WHEN OTHERS THEN\n    v_failed:=v_failed+1;\n    v_error:='price notice: '||SQLSTATE;\n  END;\n  -- 1. The notice, in the rider's inbox.",priceSettledTo]]
 ];

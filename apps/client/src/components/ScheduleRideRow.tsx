@@ -187,7 +187,7 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
           >
             {problem
               ? t(`schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })
-              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia.' })}
+              : t('schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia mucho.' })}
           </Text>
           {!problem && forecast && <Text variant="caption" color="secondary">{t(forecast.key, { ...forecast })}</Text>}
         </>

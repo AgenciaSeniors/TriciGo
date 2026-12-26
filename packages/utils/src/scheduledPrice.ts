@@ -12,7 +12,7 @@ export interface ScheduledPriceMessage {
 export function scheduledForecastMessage(fare: FareEstimate | null | undefined, format: (cup: number) => string): ScheduledPriceMessage | null {
   if (!fare?.is_forecast) return null;
   if (fare.forecast_source !== 'forecast' || fare.forecast_pop == null) {
-    return { key: 'schedule.forecast_none', defaultValue: 'Todavía no hay pronóstico para ese día' };
+    return { key: 'schedule.forecast_none', defaultValue: 'Todavía no hay pronóstico para esa hora. Este precio no incluye recargo por lluvia.' };
   }
   if (fare.surge_multiplier > 1 && fare.forecast_pop >= 0.5) {
     return { key: 'schedule.forecast_applied', pct: Math.round(fare.forecast_pop * 100),
@@ -35,7 +35,8 @@ export function canCancelScheduledPriceRise(ride: Partial<ScheduledPriceRide> | 
 
 export function scheduledRidePriceMessage(ride: Partial<ScheduledPriceRide>, format: (cup: number) => string): ScheduledPriceMessage | null {
   if (!ride.is_scheduled) return null;
-  const next = ride.scheduled_repriced_fare_cup;
+  const next = ride.scheduled_repriced_fare_cup == null ? null
+    : Math.max((ride.estimated_fare_cup ?? 0) - (ride.discount_amount_cup ?? 0), 0);
   const previous = ride.scheduled_quoted_fare_cup;
   if (next != null) {
     return previous != null && next !== previous

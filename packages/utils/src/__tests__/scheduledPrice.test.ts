@@ -19,9 +19,14 @@ describe('scheduled prices (TG-90)', () => {
  it('keeps the payable booking price and later shows the new and old prices', () => {
   expect(scheduledRidePriceMessage({ is_scheduled: true, estimated_fare_cup: 2000, discount_amount_cup: 200 }, format))
    .toMatchObject({ key: 'schedule.estimated_price', price: '1800 CUP' });
-  expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800, scheduled_repriced_fare_cup: 3060 }, format))
+  expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800, scheduled_repriced_fare_cup: 3060, estimated_fare_cup: 3400, discount_amount_cup: 340 }, format))
    .toMatchObject({ key: 'schedule.updated_price', price: '3060 CUP', previous: '1800 CUP' });
-  expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800, scheduled_repriced_fare_cup: 1800 }, format)?.key).toBe('schedule.final_price');
+  expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800, scheduled_repriced_fare_cup: 1800, estimated_fare_cup: 2000, discount_amount_cup: 200 }, format)?.key).toBe('schedule.final_price');
+ });
+ it('shows a later rider raise in the current payable price while preserving the booking price', () => {
+  expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800,
+   scheduled_repriced_fare_cup: 3060, estimated_fare_cup: 4000, discount_amount_cup: 400 }, format))
+   .toMatchObject({ key: 'schedule.updated_price', price: '3600 CUP', previous: '1800 CUP' });
  });
  it('only a server-confirmed rise before pickup establishes the cancellation right', () => {
   const ride = { is_scheduled: true, status: 'accepted' as const, scheduled_price_rose: true };

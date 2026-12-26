@@ -7,7 +7,7 @@ The coordinator confirmed these live input bodies on 2026-12-26. No production c
 | activate_scheduled_rides() | 0ff79fd76f372e4e333cf8e3e665368d | 34a8965310a0ff6a2c7648691b50935a |
 | admin_offer_ride_to_driver(uuid,uuid) | b4bbf3542f67842243038b95672f381f | bb3c4ba463ae1d2597d5739309b218db |
 | admin_assign_ride_to_driver(uuid,uuid,text) | 350bdb450f679d0a55b9d0fd172f6e6d | ff733c2c69ee95a431b869ff85384796 |
-| cancel_ride(uuid,text) | 8556a6474d9be344070b1ef4df06022d | c4746ac27fd803795162f1cdc26875c2 |
+| cancel_ride(uuid,text) | 8556a6474d9be344070b1ef4df06022d | 6ae1d33742d68692beb1b41468181be6 |
 | notify_scheduled_ride_riders() | 5bea9cbe662d1c7094ffdd5b3469e364 | 2a012e17d8642d6fed80745e6edcd0da |
 
 Unchanged dependencies, fenced by 00868:
@@ -60,13 +60,6 @@ Coordinate the legal wording with 00788: the proposal in
 exception. That separate legal proposal/migration was left untouched to avoid overlapping its PR.
 The approved rollout also calls for rotating the existing OpenWeather key before deploying its second
 consumer. No key was read or rotated here.
-
-A conservative limitation of the approved LEAST rule: an old app can quote current weather instead
-of the forecast. Any declared surcharge above the server forecast stays in the base. For example,
-1,000 at current weather 1.7 is booked at 1,700; with a clear booking forecast, the denominator is 1,
-so rain at opening 1.7 yields 2,890, not a reconstructed 1,700. The notice and free cancellation apply,
-but the rollout must not promise exact recovery of an old client's weather-free tariff. Reconstructing
-that full tariff remains outside this plan.
 
 ## Changed files
 

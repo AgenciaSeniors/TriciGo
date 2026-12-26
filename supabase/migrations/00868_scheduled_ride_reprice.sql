@@ -90,11 +90,11 @@ BEGIN
     LEAST(3,GREATEST(1,COALESCE(NEW.surge_multiplier,1))),COALESCE((f->>'multiplier')::numeric,1),
     (f->>'slot_start')::timestamptz,NEW.exchange_rate_usd_cup) ON CONFLICT DO NOTHING;
  ELSE
-  -- create_ride_with_stops inserts the ride BEFORE its stops. Keep their final shown price,
-  -- including discounts, within that booking transaction, without replacing its forecast.
+  -- 00868: track later stops and support fare edits until repricing, including discounts,
+  -- without replacing the forecast captured at booking.
   UPDATE public.scheduled_ride_quotes SET quoted_fare_cup=NEW.estimated_fare_cup,
     quoted_discount_cup=COALESCE(NEW.discount_amount_cup,0)
-   WHERE ride_id=NEW.id AND created_at=now() AND repriced_at IS NULL;
+   WHERE ride_id=NEW.id AND repriced_at IS NULL;
  END IF;
  PERFORM set_config('app.scheduled_reprice',NEW.id::text,true);
  UPDATE public.rides r SET scheduled_quoted_fare_cup=GREATEST(q.quoted_fare_cup-q.quoted_discount_cup,0)
@@ -343,11 +343,12 @@ SELECT pg_temp.tg90_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)','
 
   -- 00677: the company pays the commission on a company ride, not the driver.$new$]);
 
--- 00868: cancel_ride(uuid,text): 8556a6474d9be344070b1ef4df06022d -> c4746ac27fd803795162f1cdc26875c2
-SELECT pg_temp.tg90_patch('public.cancel_ride(uuid,text)','8556a6474d9be344070b1ef4df06022d','c4746ac27fd803795162f1cdc26875c2',
+-- 00868: cancel_ride(uuid,text): 8556a6474d9be344070b1ef4df06022d -> 6ae1d33742d68692beb1b41468181be6
+SELECT pg_temp.tg90_patch('public.cancel_ride(uuid,text)','8556a6474d9be344070b1ef4df06022d','6ae1d33742d68692beb1b41468181be6',
  ARRAY[$old$  v_canceled_by := v_caller_uid;$old$,$old$  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt;$old$],
  ARRAY[$new$  -- 00868: the right belongs to this ride and rider, independent of the supplied reason.
-  IF v_is_customer AND public._scheduled_price_cancel_free(v_ride) THEN
+  IF v_is_customer AND public._scheduled_price_cancel_free(v_ride)
+     AND NULLIF(btrim(p_reason),'') IS NULL THEN
     p_reason := 'scheduled_price_rose';
   END IF;
   v_canceled_by := v_caller_uid;$new$,$new$  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt
