@@ -93,12 +93,12 @@ export function BrandToast({
       </View>
       <View style={styles.content}>
         {(text1?.length ?? 0) > 0 && (
-          <Text style={[styles.text1, text1Style]} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={[styles.text1, text1Style]} numberOfLines={TOAST_LINES} ellipsizeMode="tail">
             {text1}
           </Text>
         )}
         {(text2?.length ?? 0) > 0 && (
-          <Text style={[styles.text2, text2Style]} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={[styles.text2, text2Style]} numberOfLines={TOAST_LINES} ellipsizeMode="tail">
             {text2}
           </Text>
         )}
@@ -116,18 +116,21 @@ export const brandToastConfig = {
 };
 
 // The library's BaseToast box (react-native-toast-message 2.3.3,
-// BaseToast.styles.js): 340 × 60, radius 6, 5 px leading bar, 25 px padding on
+// BaseToast.styles.js): 340 × 60 (here, at least 60), radius 6, 5 px leading bar, 25 px padding on
 // each side of the text. Here 12 + 18 (icon) + 8 replace the left 25, and a 1 px
 // border plus 11 px of padding replace the right 25, so the text is
 // 340 − 5 − 38 − 1 − 11 = 285 px wide, as it was. The 1 px border is the edge of
 // the other three sides on a dark screen.
 const ICON_SIZE = 18;
+/** In one line, «No se pudo marcar la llegada. Inténtalo de nuevo.» lost its end. The box grows with them. */
+const TOAST_LINES = 3;
 
 const styles = StyleSheet.create({
   base: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 60,
+    minHeight: 60,
+    paddingVertical: 10,
     width: 340,
     maxWidth: '100%', // Keep the leading accent inside a narrow window (TG-349).
     borderRadius: 6,

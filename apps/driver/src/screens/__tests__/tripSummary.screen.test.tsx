@@ -514,6 +514,33 @@ describe('a charged trip stays pending until its summary is closed (cross-review
     });
   }
 
+  // TG-447: the server ends the trip of a business parcel and starts its return at once, already on its way.
+  it('a parcel goes back to the business: the return is said for what it is, and each trip has its summary', async () => {
+    const cargo = { ride_mode: 'cargo', corporate_account_id: 'c1', payment_method: 'corporate' } as unknown as Partial<Ride>;
+    await openTrip(cargo);
+    const back = ride({ ...cargo, id: RIDE_B, version: 10 } as Partial<Ride>);
+    const rides = { a: ride({ ...cargo, ...CHARGED, payment_method: 'corporate', version: 9 } as Partial<Ride>), b: back };
+    serveRides(rides);
+    await advance(6_000);
+    await settle();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    expect(notices()).toContain(tr('parcel.in_hand_title', D));
+    expect(notices()).not.toContain(tr('trip.support_assigned_title', D));
+    expect(summaryOnScreen()).toBe(false);
+
+    rides.b = { ...back, status: 'completed', final_fare_cup: 1_900, completed_at: '2026-12-10T09:00:00Z', version: 12 } as Ride;
+    await advance(6_000);
+    await settle();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
+    expect(summaryOnScreen()).toBe(true);
+    await press(getButton(CLOSE));
+    await settle();
+    await advance(6_000);
+    await settle();
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_ID);
+    expect(summaryOnScreen()).toBe(true);
+  });
+
   it('F1: found out in the background and closed there, the summary shows when the app opens again, once', async () => {
     const first = await openTrip();
     await finishWithLostAnswer();
@@ -634,6 +661,24 @@ describe('a charged trip stays pending until its summary is closed (cross-review
     expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_B);
     told[0]!.onPress!();
     expect(router.push).toHaveBeenCalledWith(`/trip/${RIDE_ID}`);
+  });
+
+  // TG-102: nothing to collect, so the total is said in the ride's currency; what to collect is always CUP.
+  it.each([
+    ['tricicoin', 'Total: 2,974 TriciCoin.'],
+    ['corporate', 'Total: 2,974 TriciCoin.'],
+    ['cash', 'Cobra 2,974 CUP en efectivo.'],
+  ])('F2: the notice of the last ride, paid with %s', async (payment_method, said) => {
+    const first = await openTrip();
+    await finishWithLostAnswer({ ...CHARGED, payment_method } as Partial<Ride>);
+    offline = false;
+    serveRides({ a: server!, b: ride({ id: RIDE_B, status: 'in_progress', version: 20 } as Partial<Ride>) });
+    vi.mocked(Toast.show).mockClear();
+    await reopen(first);
+    await advance(30_000);
+    const told = vi.mocked(Toast.show).mock.calls.map(([o]) => o as { text1?: string; text2?: string })
+      .find((o) => o.text1 === tr('trip.previous_trip_title', D));
+    expect(told?.text2).toContain(said);
   });
 
   it('F2: support replaces the charged ride while the app is open: its summary comes after the next one', async () => {

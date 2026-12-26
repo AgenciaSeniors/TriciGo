@@ -21,6 +21,13 @@ export function getOfflineActionKey(action: string): { key: string; defaultLabel
   return entry ? { key: entry.key, defaultLabel: entry.es } : null;
 }
 
+/** The common-namespace key that says an action could not be sent (TG-334). */
+export function getOfflineUnsentKey(action: string): string {
+  if (action === 'review.submit') return 'offline_banner.unsent_review';
+  if (action === 'support.createTicket') return 'offline_banner.unsent_ticket';
+  return 'offline_banner.unsent_other';
+}
+
 /**
  * Get icon name for an offline queue action.
  */

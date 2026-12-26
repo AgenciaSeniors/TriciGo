@@ -218,9 +218,10 @@ describe('verify-otp daily budget of failed codes per number', () => {
     expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
-  it('gives it back on the 3-minute re-mint of a code that was already right', async () => {
+  // The last two: an older code of the number is still active, and the check compared with that one (TG-499).
+  it.each(['no_active_code', 'invalid_code', 'too_many_attempts'])('gives it back on the 3-minute re-mint of a code that was already right (%s)', async (reason) => {
     buckets();
-    db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
+    db.verify = { data: { ok: false, error: reason }, error: null };
     db.recentlyVerified = true;
     await verify();
     expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');

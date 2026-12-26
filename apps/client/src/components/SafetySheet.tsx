@@ -205,7 +205,7 @@ export function SafetySheet({
 
       {/* Share Trip */}
       <Pressable
-        className="flex-row items-center py-3 border-b border-neutral-100 dark:border-neutral-700"
+        className="flex-row items-center py-3 border-b border-neutral-100 dark:border-cuban-dark-border"
         onPress={handleShareTrip}
         disabled={sharing}
         accessibilityRole="button"

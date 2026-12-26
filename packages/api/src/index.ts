@@ -3,6 +3,9 @@ export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
+export { serverRefused } from './serverVerdict';
+export { checkTip, giveTip, type TipKeeper, type TipMark, type TipOutcome, type TipTurn } from './tip/giveTip';
+export { browserTipKeeper } from './tip/browserTipKeeper';
 export type { SupabaseClient } from './client';
 export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
@@ -25,7 +28,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -34,8 +37,9 @@ export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFa
 export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
+export { onAccountDeleted } from './accountDeletion';
 export { createChatQueue } from './chatQueue';
-export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, QueuedChatMessage } from './chatQueue';
+export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, ChatQueueWatcher, QueuedChatMessage } from './chatQueue';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
@@ -98,10 +102,12 @@ export type {
 export { supportContactService } from './services/support-contact.service';
 export { supportShiftService } from './services/support-shift.service';
 export type { SupportShiftStatus, SupportShiftChange } from './services/support-shift.service';
+export { parcelService, parcelRefusal, PARCEL_NOTE_MIN, PARCEL_NOTE_MAX } from './services/parcel.service';
+export type { DriverParcel, ParcelReason, ParcelRefusal, ParcelState } from './services/parcel.service';
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
 export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {
@@ -114,14 +120,20 @@ export {
   getPendingCount,
   getPendingMutations,
   getProcessingStatus,
+  getFailedMutations,
+  retryFailedMutation,
+  discardFailedMutation,
+  setOfflineQueueAccount,
   onQueueChange,
+  onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export { useKeptReview } from './hooks/useKeptReview';
 export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
@@ -190,11 +202,15 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  cubaMonthNow,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
+export { businessService, type BusinessInvitation, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export { businessDeliveryService, type BookedDelivery, type BusinessParcel, type BusinessQuote } from './services/business-delivery.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,

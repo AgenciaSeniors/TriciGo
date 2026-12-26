@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { readPushPermission } from '@/lib/pushPermission';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 // Let the home screen settle first, and stay clear of the push soft-ask
 // (1500ms) and the update sheet (2500ms) that share this layout.
@@ -87,6 +88,8 @@ export function MarketingConsentSheet() {
   const noTripInProgress = useDriverRideStore((s) => !isTripInProgress(s.activeTrip));
   const atRest = driverIdle && noTripInProgress;
   const [visible, setVisible] = useState(false);
+  // TG-110 m3 B5: a Modal over the home: the auto-navigation countdown waits under it.
+  useCoverHome('marketing-consent', visible);
   const [saving, setSaving] = useState<'yes' | 'no' | null>(null);
   const pushOwnsSessionRef = useRef<Promise<boolean> | null>(null);
 

@@ -1,23 +1,20 @@
 import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
-import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   FlatList,
-  Image,
-  Animated,
-  Dimensions,
+  AppState,
+  useWindowDimensions,
   StyleSheet,
   Platform,
-  AccessibilityInfo,
   Linking,
   Text as RNText,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
@@ -42,8 +39,17 @@ import { homeEarnings } from '@/utils/tripNetEarnings';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { StepEnter, usePressMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
-import { NotificationBell } from '@/components/NotificationBell';
+import { HomeHeader } from '@/components/HomeHeader';
+import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
+import { lastRideSeq, useLastRideStore } from '@/stores/lastRide.store';
+import { homeLastRideNet, reliableRideNet } from '@/utils/lastRideEarning';
+import { homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/homeSheet';
+import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
+import { latestRead } from '@/utils/latestRead';
+import { useCoverHome, useHomeCovered } from '@/stores/homeCover.store';
+import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { phoneSchemeStore } from '@/stores/theme.store';
@@ -79,13 +85,10 @@ import { useSelfieCheck } from '@/hooks/useSelfieCheck';
 import { useNotificationsBlocked } from '@/hooks/useNotificationsBlocked';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
-import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
@@ -195,6 +198,13 @@ function NativeDriverHomeScreen() {
   const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
+  // TG-110 m2 B1: the money on the home belongs to the account the session is on now. useAuth
+  // moves the session (sessionUserId) before the new account's user and profile load; until then
+  // the stores still hold the previous account, whose balance, earnings and last ride must not
+  // show. undefined: no session known yet (the stores are the source, as before the listener).
+  const sessionUserId = useAuthStore((s) => s.sessionUserId);
+  const homeUserId = user && (sessionUserId === undefined || sessionUserId === user.id) ? user.id : undefined;
+  const homeProfileId = profile && homeUserId && profile.user_id === homeUserId ? profile.id : undefined;
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const incomingRequests = useDriverRideStore((s) => s.incomingRequests);
   const removeRequest = useDriverRideStore((s) => s.removeRequest);
@@ -244,26 +254,44 @@ function NativeDriverHomeScreen() {
     }).catch(() => {});
   }, []);
 
-  // DT-2: Today's earnings state
-  // Null until the first answer; `amount` null when it could not be read. Neither is 0 CUP.
-  const [todayEarnings, setTodayEarnings] = useState<{ amount: number | null; trips: number | null } | null>(null);
+  // DT-2: Today's earnings state. m2 B1: each figure carries the driver it was read for, and is
+  // shown only for the profile the session owns now (a late answer of another account never is).
+  // m3 B3: with each ride's figure (by id) and the last-ride write it started after (lastRideSeq).
+  // The figure also carries the Havana day it was read for. null until a read of this driver and this
+  // day answers, and `amount` null when it could not be read (TG-36): neither is "0 CUP".
+  const [todayRead, setTodayEarnings] = useState<{
+    driverId: string; day: string; amount: number | null; trips: number | null; since: number; nets: Record<string, number | null>;
+  } | null>(null);
+  const [earningsDay, setEarningsDay] = useState(() => havanaMidnightUtc().toISOString());
+  const todayEarnings = useMemo(
+    () => (todayRead && todayRead.driverId === homeProfileId && todayRead.day === earningsDay
+      ? { amount: todayRead.amount, trips: todayRead.trips }
+      : null),
+    [todayRead, homeProfileId, earningsDay],
+  );
   const [earningsAttempt, setEarningsAttempt] = useState(0);
   const retryEarnings = useCallback(() => setEarningsAttempt((n) => n + 1), []);
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
-  const [yesterdayEarnings, setYesterdayEarnings] = useState<
-    { amount: number | null; trips: number } | null
+  const [yesterdayRead, setYesterdayEarnings] = useState<
+    { driverId: string; day: string; amount: number | null; trips: number } | null
   >(null);
+  const yesterdayEarnings = useMemo(
+    () => (yesterdayRead && yesterdayRead.driverId === homeProfileId && yesterdayRead.day === earningsDay
+      ? { amount: yesterdayRead.amount, trips: yesterdayRead.trips }
+      : null),
+    [yesterdayRead, homeProfileId, earningsDay],
+  );
 
-  // DT-2: Crossfade animation for trip transitions
-  const tripFadeAnim = useRef(new Animated.Value(1)).current;
-  const prevHadTrip = useRef(!!activeTrip);
+  // The home comes in after a trip, not on the first draw (TG-457).
+  const hadTripRef = useRef(false);
+  if (activeTrip) hadTripRef.current = true;
 
   // ── HomeBottomSheet animations ──
   // V2: ring1/2/3, radarSweep and searchPulse refs were dropped together with
   // the "Ignition Portal" CTA, the radar sweep gradient, and the address-bar
-  // pulse. The new HomeBottomSheet only needs ctaScaleAnim for press feedback.
-  const ctaScaleAnim = useRef(new Animated.Value(1)).current;
+  // pulse. The new HomeBottomSheet only needs the press feedback of its CTA.
+  const ctaPress = usePressMotion();
 
   // Map ref for imperative camera control
   const mapRef = useRef<RideMapViewRef>(null);
@@ -448,12 +476,26 @@ function NativeDriverHomeScreen() {
   // with formatToParts + a UTC-noon probe (more explicit), full DST tests
   // in `packages/utils/src/__tests__/date.test.ts`, and is reusable in the
   // client app + admin.
+  // m3 B2: one gate per figure (utils/latestRead): only the newest read of a running effect writes.
+  const todayGate = useRef(latestRead()).current;
+  const yesterdayGate = useRef(latestRead()).current;
   useEffect(() => {
-    if (!profile?.id) return;
-    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
-    let current = true;
-    const notRead = () => { if (current) setTodayEarnings((shown) => (shown?.amount == null ? { amount: null, trips: null } : shown)); };
+    const driverId = homeProfileId;
+    if (!driverId) return;
     const fetchEarnings = async () => {
+      const ticket = todayGate.begin();
+      const since = lastRideSeq();
+      const day = havanaMidnightUtc().toISOString();
+      // Before the read, not with its answer: past midnight, a read that fails must not leave the day before as "Hoy".
+      setEarningsDay(day);
+      // TG-36: a read that failed keeps what this driver's day already says; with nothing read yet it
+      // says so, and can be asked again. `since` -1: it never decides the last ride's figure.
+      const notRead = () => {
+        if (!todayGate.isCurrent(ticket)) return;
+        setTodayEarnings((shown) => (shown && shown.driverId === driverId && shown.day === day
+          ? shown
+          : { driverId, day, amount: null, trips: null, since: -1, nets: {} }));
+      };
       try {
         const supabase = getSupabaseClient();
         // The live rate is only the legacy fallback when a trip has no final snapshot.
@@ -463,15 +505,15 @@ function NativeDriverHomeScreen() {
           const parsed = parseFloat(String(val ?? '').replace(/"/g, ''));
           if (!isNaN(parsed) && parsed > 0 && parsed < 1) commissionRate = parsed;
         } catch { /* keep 0.15 */ }
-        const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
-          .eq('driver_id', profile.id)
+          .select('id, status, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
+          .eq('driver_id', driverId)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
           .in('status', [...PAID_TRIP_STATUSES])
-          .gte('completed_at', sinceUtc.toISOString());
+          .gte('completed_at', day);
+        if (!todayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings] query error', error.message);
           notRead();
@@ -480,22 +522,23 @@ function NativeDriverHomeScreen() {
         // Match Ganancias: choose the final snapshot, then sum each trip net of
         // commission. The tips go to the driver whole, on top of the net fares.
         const paid = await driverService.withPromoSubsidy(data ?? []);
-        if (!current) return;
-        const { amount, trips, gross } = homeEarnings(
-          paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
-            ...trip,
-            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
-          })),
-          commissionRate,
-        );
+        if (!todayGate.isCurrent(ticket)) return;
+        const rows = paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+          ...trip,
+          commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+        }));
+        const { amount, trips, gross } = homeEarnings(rows, commissionRate);
+        // m3 B3: each ride's figure as the server has it now, for the last ride's "+2.210 CUP".
+        const nets: Record<string, number | null> = {};
+        for (const row of rows) if (row.id) nets[row.id] = reliableRideNet(row);
         if (__DEV__) console.log('[home/earnings] fetched', {
-          driver_id: profile.id,
-          since_utc: sinceUtc.toISOString(),
+          driver_id: driverId,
+          since_utc: day,
           trips,
           gross,
           amount,
         });
-        setTodayEarnings({ amount, trips });
+        setTodayEarnings({ driverId, day, amount, trips, since, nets });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
         notRead();
@@ -504,8 +547,8 @@ function NativeDriverHomeScreen() {
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => { current = false; clearInterval(interval); };
-  }, [profile?.id, activeTrip?.id, earningsAttempt]);
+    return () => { clearInterval(interval); todayGate.end(); };
+  }, [homeProfileId, activeTrip?.id, todayGate, earningsAttempt]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -513,10 +556,11 @@ function NativeDriverHomeScreen() {
   // re-fetch when profile or app comes back to foreground so the day
   // boundary re-computes after midnight.
   useEffect(() => {
-    if (!profile?.id) return;
-    // An answer of an earlier run (another driver, a trip that ended since) is not shown.
-    let current = true;
+    const driverId = homeProfileId;
+    if (!driverId) return;
     const fetchYesterday = async () => {
+      const ticket = yesterdayGate.begin();
+      const day = havanaMidnightUtc().toISOString();
       try {
         const supabase = getSupabaseClient();
         // Same snapshot commission and legacy fallback as today's earnings.
@@ -550,16 +594,17 @@ function NativeDriverHomeScreen() {
         const { data, error } = await supabase
           .from('rides')
           .select('id, final_fare_cup, estimated_fare_cup, tip_amount, discount_amount_cup, shared_ride_discount_cup, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
-          .eq('driver_id', profile.id)
+          .eq('driver_id', driverId)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
+        if (!yesterdayGate.isCurrent(ticket)) return;
         if (error) {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
         const paid = await driverService.withPromoSubsidy(data ?? []);
-        if (!current) return;
+        if (!yesterdayGate.isCurrent(ticket)) return;
         const { amount, trips } = homeEarnings(
           paid.map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
             ...trip,
@@ -567,7 +612,7 @@ function NativeDriverHomeScreen() {
           })),
           commissionRate,
         );
-        setYesterdayEarnings({ amount, trips });
+        setYesterdayEarnings({ driverId, day, amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
       }
@@ -577,32 +622,14 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => { current = false; clearInterval(interval); };
-  }, [profile?.id]);
-
-  // DT-2: Crossfade animation when activeTrip changes
-  useEffect(() => {
-    const hasTrip = !!activeTrip;
-    if (hasTrip !== prevHadTrip.current) {
-      prevHadTrip.current = hasTrip;
-      Animated.timing(tripFadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }).start(() => {
-        Animated.timing(tripFadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }).start();
-      });
-    }
-  }, [activeTrip, tripFadeAnim]);
+    return () => { clearInterval(interval); yesterdayGate.end(); };
+    // earningsDay: at midnight "yesterday" is another day, read at once and not within the half hour.
+  }, [homeProfileId, yesterdayGate, earningsDay]);
 
   // V2: search pulse, ignition portal rings (3) and radar sweep effects
   // were removed together with the corresponding visuals in HomeBottomSheet.
-  // The motion vocabulary is now closed by `midnightEmber.motion` and these
+  // The motion vocabulary is now closed by `motion` in @tricigo/theme and these
   // patterns are explicitly out-of-system (theatrical, anti-Linear).
-
-  // ── HomeBottomSheet: CTA press spring ──
-  const onCtaPressIn = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 0.95, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
-  const onCtaPressOut = useCallback(() => {
-    Animated.spring(ctaScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }).start();
-  }, []);
 
   // DE-1.2: Auto-launch preferred navigation when ride is accepted
   useEffect(() => {
@@ -619,11 +646,9 @@ function NativeDriverHomeScreen() {
   // The 60s poll below only runs while ONLINE — and an ineligible driver can
   // never GET online, because `isIneligible` is exactly what disables the
   // CONECTARSE button. So for the one driver who needs this to refresh, it
-  // never did: they read "recarga tus créditos", went to the Wallet tab,
-  // recharged, came back, and the button was still grey. Tab screens stay
-  // mounted, so neither dep changes and the effect does not re-run — only a
-  // full app restart cleared it, while `check_driver_eligibility` had already
-  // flipped them back to eligible server-side the moment the balance cleared.
+  // never did. Tab screens stay mounted, so neither dep changes and the effect
+  // does not re-run — only a full app restart cleared it after the server had.
+  // Only an admin changes the mark now (00833).
   //
   // Refetching on focus closes it, same as `refetchOwnVehicleType` above.
   const refetchEligibility = useCallback(() => {
@@ -640,8 +665,24 @@ function NativeDriverHomeScreen() {
     return () => clearInterval(interval);
   }, [refetchEligibility, isOnline]);
 
-  // Coming back from the Wallet tab after recharging is the whole point.
+  // Coming back to this tab is when it matters.
   useRefreshOnFocus(refetchEligibility);
+
+  // ── The day's numbers and the sheet's height (TG-110) ──
+  const lastRide = useLastRideStore((st) => st.last);
+  // A closed trip took its commission out of the balance: read it again.
+  // m2 B1: only the account the session is on (homeUserId / homeProfileId, above).
+  const credit = useHomeCredit(homeUserId, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
+  // m3 B3: reconciled with the day's read (a tip left after the close), by ride id and owner.
+  const lastRideEarning = homeLastRideNet(lastRide, homeProfileId, todayRead);
+  // m3 round 2 B4: the window as it is now (not as it was when this module loaded), and the home's
+  // container until onLayout reports it: the window less the tab bar with the bottom safe area.
+  const { height: SCREEN_HEIGHT } = useWindowDimensions();
+  const [containerH, setContainerH] = useState(0);
+  const homeContainerH = containerH || Math.max(0, SCREEN_HEIGHT - homeTabBarHeight(insets.bottom));
+  const [homeSheetH, setHomeSheetH] = useState(0);
+  const [homeSheetLowestH, setHomeSheetLowestH] = useState(0);
+  const sheetTopInset = tripSheetTopInset(insets.top);
 
   useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
@@ -859,6 +900,26 @@ function NativeDriverHomeScreen() {
   // Gated to dev/demo builds — never shown to real drivers in production.
   const vehiclePreviewAvailable =
     __DEV__ || process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
+  // m3 round 2 B4: the right column fits in the room above the sheet's lowest snap; what does not
+  // fit is not drawn, least important first (utils/homeSheet homeMapControlsLayout).
+  const mapControls = homeMapControlsLayout({
+    safeTop: insets.top,
+    sheetTop: homeSheetLowestH > 0 ? homeContainerH - homeSheetLowestH : 0,
+    shown: {
+      popular: isOnline && hasPopularLocations,
+      simple: isOnline,
+      suggest: isOnline && !!driverLocation,
+      preview: vehiclePreviewAvailable,
+    },
+  });
+  const homeMap = homeMapInsets({
+    windowH: SCREEN_HEIGHT,
+    containerH: homeContainerH,
+    topInset: sheetTopInset,
+    sheetH: homeSheetH,
+    // m2 B6: the round buttons of the right column, so the recenter button never sits on them.
+    columnBottom: mapControls.bottom,
+  });
   const [vehiclePreview, setVehiclePreview] = useState(false);
   useEffect(() => {
     if (!vehiclePreviewAvailable) return;
@@ -918,26 +979,58 @@ function NativeDriverHomeScreen() {
   // OMEGA: Trigger auto-nav countdown when idle >= 10 min
   useEffect(() => {
     if (idleMinutes >= 10 && nearestHotZone && navCountdown === null && !navCancelledRef.current) {
-      setNavCountdown(10);
+      setNavCountdown(AUTO_NAV_SECONDS);
     }
   }, [idleMinutes, nearestHotZone]);
 
-  // OMEGA: Auto-nav countdown timer
+  // OMEGA: Auto-nav countdown timer. TG-110 B6: it only counts while the driver can press
+  // "Quedarme aquí": its notice is the one the sheet shows (the sheet then pins it in its footer,
+  // in view at every height and on any screen), the home tab is focused (tabs stay mounted) and the
+  // app is in the foreground. Otherwise it goes back to the full countdown and never opens the
+  // navigation app.
+  const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
+  const [homeFocused, setHomeFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setHomeFocused(true);
+      return () => setHomeFocused(false);
+    }, []),
+  );
+  const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
   useEffect(() => {
-    if (navCountdown === null || navCountdown <= 0) return;
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => sub.remove();
+  }, []);
+  // m2 round 1, B4: a surface over the whole home hides "Quedarme aquí" while the notice, the focus
+  // and the app state stay as they were: the suggest-a-place form and the location-permission
+  // sheet (both Modals) and an incoming ride's card over the map. While any is up, nothing counts.
+  // m3 B5: one shared state of the modal surfaces over the home (stores/homeCover): the home's own
+  // form and permission sheet, and the sheets the tab layout mounts over it (update, notifications,
+  // marketing consent). An incoming ride's card is not a modal; it still stops the countdown.
+  useCoverHome('suggest-place', submitPoiOpen);
+  useCoverHome('location-permission', showLocationSheet);
+  const modalOverHome = useHomeCovered();
+  const homeCovered = modalOverHome || incomingRequests.length > 0;
+  const autoNavShown = shownNotice === 'autoNav' && homeFocused && appActive && !homeCovered;
+  useEffect(() => {
+    if (navCountdown === null) return;
+    if (!autoNavShown) {
+      const { next } = autoNavStep(navCountdown, false);
+      if (next !== navCountdown) setNavCountdown(next);
+      return;
+    }
     const timer = setTimeout(() => {
       if (navCancelledRef.current) { setNavCountdown(null); return; }
-      if (navCountdown === 1) {
-        trackValidationEvent('driver_auto_nav_triggered', { zone_distance: nearestHotZone?.distance, idle_minutes: idleMinutes });
-        openNavigation(nearestHotZone!.lat, nearestHotZone!.lng);
-        setNavCountdown(null);
+      const step = autoNavStep(navCountdown, true);
+      if (step.fire && nearestHotZone) {
+        trackValidationEvent('driver_auto_nav_triggered', { zone_distance: nearestHotZone.distance, idle_minutes: idleMinutes });
+        openNavigation(nearestHotZone.lat, nearestHotZone.lng);
         setIdleSince(Date.now());
-      } else {
-        setNavCountdown(navCountdown - 1);
       }
+      setNavCountdown(step.next);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [navCountdown]);
+  }, [navCountdown, autoNavShown]);
 
   const cancelAutoNav = useCallback(() => {
     trackValidationEvent('driver_auto_nav_cancelled', { zone_distance: nearestHotZone?.distance, idle_minutes: idleMinutes });
@@ -1283,7 +1376,7 @@ function NativeDriverHomeScreen() {
   // ── Active trip — full-bleed map + DraggableSheet ────────────────────────
   if (activeTrip) {
     return (
-      <Animated.View style={[styles.container, { opacity: tripFadeAnim }]}>
+      <StepEnter key="trip" shift={0} style={styles.container}>
         {/* Layer 1: Full-screen map
             BUG-218: previously passed only `driverLocation` to RideMapView,
             so during an active trip the map showed neither pickup/dropoff
@@ -1307,7 +1400,7 @@ function NativeDriverHomeScreen() {
         <MapStatusBar theme={mapTheme} />
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
+          <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1315,7 +1408,7 @@ function NativeDriverHomeScreen() {
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
         <DriverTripView key={activeTrip.id} />
-      </Animated.View>
+      </StepEnter>
     );
   }
 
@@ -1323,7 +1416,8 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
 
   return (
-    <View style={styles.container}>
+    <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setContainerH(Math.round(e.nativeEvent.layout.height))}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1342,10 +1436,11 @@ function NativeDriverHomeScreen() {
           popularLocations={visiblePopularLocations}
           height={SCREEN_HEIGHT}
           onRecenter={handleRecenter}
-          // Float the recenter button bottom-right, above the sheet, so it
-          // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
-          // default snap ('45%'); +16 lifts it just above the sheet's edge.
-          recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          // Float the recenter button bottom-right, just above the sheet's real height, and keep
+          // the driver's own marker in the map the sheet leaves (TG-110: both assumed a 45 % sheet).
+          recenterBottom={homeMap.recenterBottom}
+          recenterSide={homeMap.recenterSide}
+          idleCameraPadding={homeSheetH > 0 ? { paddingTop: homeMap.paddingTop, paddingBottom: homeMap.paddingBottom } : undefined}
           onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
@@ -1361,7 +1456,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
+        <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
       </View>
 
       {/* N5 — popular pickup/dropoff clusters toggle. Floats on the
@@ -1372,9 +1467,9 @@ function NativeDriverHomeScreen() {
            actually has clusters nearby: offline the map overlay is hidden
            anyway, and with an empty aggregate the toggle would paint
            nothing — a dead switch that reads as a broken feature. */}
-      {isOnline && hasPopularLocations && (
+      {mapControls.tops.popular != null && (
         <MapRoundButton
-          top={insets.top + 64}
+          top={mapControls.tops.popular}
           theme={mapTheme}
           onPress={() => setPopularLocationsEnabled((p) => !p)}
           accessibilityRole="switch"
@@ -1392,9 +1487,9 @@ function NativeDriverHomeScreen() {
            top-of-screen banners are suppressed so the map reads as
            a calm navigation surface. Visual mirrors the popular zones
            toggle: filled icon when active, outline when off. */}
-      {isOnline && (
+      {mapControls.tops.simple != null && (
         <MapRoundButton
-          top={insets.top + 116}
+          top={mapControls.tops.simple}
           theme={mapTheme}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
@@ -1410,9 +1505,9 @@ function NativeDriverHomeScreen() {
            (never rendered in production). When ON, the map shows
            synthetic moving vehicles so the team can preview how peer
            markers render before real drivers are online. */}
-      {vehiclePreviewAvailable && (
+      {mapControls.tops.preview != null && (
         <MapRoundButton
-          top={insets.top + 220}
+          top={mapControls.tops.preview}
           theme={mapTheme}
           onPress={toggleVehiclePreview}
           accessibilityRole="switch"
@@ -1428,9 +1523,9 @@ function NativeDriverHomeScreen() {
            Lets the driver add a new POI from anywhere they are. Coords
            snapshot at the moment they tap so the form has stable input.
            Sits below the simple-map toggle on the right edge. */}
-      {isOnline && driverLocation && (
+      {mapControls.tops.suggest != null && driverLocation && (
         <MapRoundButton
-          top={insets.top + 168}
+          top={mapControls.tops.suggest}
           theme={mapTheme}
           onPress={() => {
             setSubmitPoiCoords({
@@ -1509,7 +1604,8 @@ function NativeDriverHomeScreen() {
           {offerFailure && offerFailure.driverId === profile?.id && (
             <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />
           )}
-          <TripActionFeedback surface="home" style={{ marginBottom: 10 }} />
+          {/* m3 R2: off shift, the line under "Conectarme" is the one connection notice. */}
+          <TripActionFeedback surface="home" connectionNotice={isOnline} style={{ marginBottom: 10 }} />
         </>}
         isOnline={isOnline}
         isOnBreak={isOnBreak}
@@ -1532,6 +1628,13 @@ function NativeDriverHomeScreen() {
         fatigueLevel={fatigueLevel}
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
+        credit={credit.amount}
+        creditStale={credit.stale}
+        lastRideEarning={lastRideEarning}
+        topInset={sheetTopInset}
+        containerHeight={homeContainerH || undefined}
+        onSheetHeight={setHomeSheetH}
+        onLowestHeight={setHomeSheetLowestH}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
         workVehicleLabel={workVehicleLabel}
         workVehicleType={ownVehicleType}
@@ -1546,6 +1649,7 @@ function NativeDriverHomeScreen() {
         onToggleBreak={handleToggleBreak}
         onSubmitSelfie={submitSelfie}
         onCancelAutoNav={cancelAutoNav}
+        onNoticeShown={setShownNotice}
         onGoToSuggestion={(lat, lng) => {
           trackValidationEvent('driver_suggestion_followed', {
             distance_km: nearestHotspot?.distance,
@@ -1563,9 +1667,9 @@ function NativeDriverHomeScreen() {
         onDismissWhatsapp={dismissWhatsappBanner}
         onResendEmailLink={resendEmailLink}
         onDismissEmailNotice={dismissEmailNotice}
-        ctaScaleAnim={ctaScaleAnim}
-        onCtaPressIn={onCtaPressIn}
-        onCtaPressOut={onCtaPressOut}
+        ctaScaleAnim={ctaPress.scale}
+        onCtaPressIn={ctaPress.onPressIn}
+        onCtaPressOut={ctaPress.onPressOut}
       />
 
       {/* Blocking location permission — resumes the toggle once granted */}
@@ -1602,69 +1706,7 @@ function NativeDriverHomeScreen() {
         </View>
       )}
     </View>
-  );
-}
-
-// ─── Floating Header ───────────────────────────────────────────────────────────
-interface FloatingHeaderProps {
-  isOnline: boolean;
-  notifEnabled: boolean;
-  t: (key: string, opts?: any) => string;
-}
-
-function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
-  const reachable = useOnlineStatus();
-  // Without signal, an icon: "Sin conexión · reintentando" ran off a 360 dp screen and pushed the
-  // language over the logo. The banner above and the sheet below say it in words.
-  const noSignal = isOnline && !reachable;
-  const connectionState = noSignal ? 'reconnecting' : isOnline ? 'online' : 'offline';
-  const connectionLabel = t(`home.${connectionState}`);
-  const previousConnectionState = useRef(connectionState);
-  useEffect(() => {
-    if (Platform.OS === 'ios' && previousConnectionState.current !== connectionState) {
-      AccessibilityInfo.announceForAccessibility(connectionLabel);
-    }
-    previousConnectionState.current = connectionState;
-  }, [connectionState, connectionLabel]);
-  return (
-    <View style={styles.floatingHeader} pointerEvents="box-none">
-      {/* Logo */}
-      <View style={[styles.logoCard, Platform.OS === 'web' && { backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' } as any]}>
-        <Image
-          source={require('../../assets/logo-wordmark-white.png')}
-          style={{ width: 76, height: 19 }}
-          resizeMode="contain"
-        />
-        <RNText numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
-      </View>
-
-      {/* Right actions */}
-      <View style={styles.headerActions}>
-        {/* Language Switcher */}
-        <LanguageSwitcher variant="round" />
-
-        {notifEnabled && (
-          <NotificationBell />
-        )}
-
-        {/* Online status pill. Off shift, only the dot: its words covered the end of the logo at
-            360 dp (TG-389). The screen reader still says them, and the sheet below shows them. */}
-        {noSignal ? (
-          <View key="reconnecting" accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, styles.statusPillOffline]}>
-            <Ionicons name="cloud-offline-outline" size={20} color={midnightEmber.state.warning} />
-          </View>
-        ) : (
-          <View key={isOnline ? 'online' : 'offline'} accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={connectionLabel} style={[styles.statusPill, isOnline ? styles.statusPillOnline : styles.statusPillOffline]}>
-            <View style={[styles.statusDot, !isOnline && styles.statusDotAlone, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-            {isOnline && (
-              <RNText numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.statusPillText, { color: '#4ade80' }]}>
-                {t('home.online')}
-              </RNText>
-            )}
-          </View>
-        )}
-      </View>
-    </View>
+    </StepEnter>
   );
 }
 
@@ -1687,101 +1729,6 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 16,
     zIndex: 10,
-  },
-  floatingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 5,
-    marginBottom: 8,
-  },
-  // The wordmark with the role under it: side by side, the bell and "Fuera de línea" left 60 of
-  // the 174 points they need on a phone of 360, and the language covered the logo.
-  logoCard: {
-    flexDirection: 'column',
-    flexShrink: 0,
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(17,23,42,0.92)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(244,240,234,0.08)',
-  },
-  logoTrici: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#fff',
-    fontFamily: 'Inter',
-    letterSpacing: -0.5,
-  },
-  logoGo: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.brand.orange,
-    fontFamily: 'Inter',
-    letterSpacing: -0.5,
-    marginRight: 6,
-  },
-  logoSub: {
-    fontSize: 11,
-    lineHeight: 13,
-    fontWeight: '500',
-    color: 'rgba(244,240,234,0.72)',
-    fontFamily: 'Inter',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    flexShrink: 1,
-    alignItems: 'center',
-    gap: 5,
-  },
-  // The only part of the header that gives way: with large text "En línea" goes in two lines on a narrow phone.
-  statusPill: {
-    flexDirection: 'row',
-    flexShrink: 1,
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 22,
-  },
-  statusPillOnline: {
-    // Solid: over the light map, the green text on a green tint was 1.6:1.
-    backgroundColor: '#0d0d1a',
-    borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.35)',
-    ...Platform.select({
-      web: { boxShadow: '0 0 8px rgba(34,197,94,0.4)' } as any,
-      default: { shadowColor: '#22c55e', shadowOpacity: 0.4, shadowRadius: 8, elevation: 4 },
-    }),
-  },
-  statusPillOffline: {
-    backgroundColor: 'rgba(14,14,26,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  // Off shift it is alone in the circle.
-  statusDotAlone: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  statusPillText: {
-    flexShrink: 1,
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: '600',
-    fontFamily: 'Inter',
   },
 
   // ── Heatmap badge ──

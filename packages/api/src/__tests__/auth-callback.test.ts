@@ -94,6 +94,15 @@ describe('completeAuthCallback', () => {
     expect(mockSetSession).not.toHaveBeenCalled();
   });
 
+  it('the link of a login replaced by another opens nothing and leaves the marker', async () => {
+    const h = hooks({ readPending: vi.fn(async () => serializePendingLogin('oauth', NOW - 1000, null, 'b2')) });
+    expect(await completeAuthCallback({ ...tokens, attempt: 'a1' }, h)).toBe('superseded');
+    expect(mockSetSession).not.toHaveBeenCalled();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.clearPending).not.toHaveBeenCalled();
+    expect(await completeAuthCallback({ ...tokens, attempt: 'b2' }, h)).toBe('signed_in');
+  });
+
   it('reports a session Supabase rejects', async () => {
     mockSetSession.mockResolvedValue({ data: {}, error: { message: 'Invalid Refresh Token' } });
     const h = hooks({ readPending: vi.fn(async () => serializePendingLogin('oauth', NOW - 5000)) });

@@ -194,7 +194,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
   );
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false}>
+    <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <Text variant="bodySmall" color="secondary" className="mb-3">
         {t('fleet.request_intro', {
           defaultValue:
