@@ -154,7 +154,7 @@ export function homeMapControlsBottom({
  *
  * TG-110 m2 B6: the recenter button shares the right edge with the round buttons of the right
  * column (`columnBottom`, homeMapControlsBottom). When the sheet rises so far that the button
- * would reach them, it moves to the left edge, where nothing else is touchable below the header.
+ * would reach them, it moves to the left, beside the Mapbox logo and its "i" (TG-8).
  */
 export function homeMapInsets({
   windowH,

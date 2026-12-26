@@ -20,11 +20,12 @@ import {
   Animated,
   Easing,
   StyleSheet,
-  useColorScheme,
 } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -50,7 +51,7 @@ import { tripNetEarnings } from '@/utils/tripNetEarnings';
 import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
 import { tripHistoryStatus, isPaidTrip, tripHistoryQueryStatuses, type TripHistoryStatus } from '@/utils/tripHistoryStatus';
 import type { Ride } from '@tricigo/types';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -96,8 +97,7 @@ function NativeTripsScreen() {
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = usePageScheme() === 'dark'; // the title's scheme too (TG-358)
   const palette = isDark ? cubanDark : cubanLight;
 
   const CARD_SHADOW = {
@@ -496,7 +496,7 @@ function NativeTripsScreen() {
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
-            marginHorizontal: 16,
+            marginHorizontal: SCREEN_GUTTER,
             marginBottom: 16,
             backgroundColor: palette.bg.elev1,
             borderRadius: 16,
@@ -712,8 +712,8 @@ function NativeTripsScreen() {
   });
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: 16 }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges} padded={false}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: SCREEN_HEADER_TOP }}>
         {/* Header — title + CSV export */}
         <Animated.View
           style={[
@@ -722,21 +722,13 @@ function NativeTripsScreen() {
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingHorizontal: 16,
+              paddingHorizontal: SCREEN_GUTTER,
               marginBottom: 12,
             },
           ]}
         >
-          <Text
-            style={{
-              color: palette.ink.primary,
-              fontSize: 28,
-              fontWeight: '800',
-              letterSpacing: -0.5,
-            }}
-          >
-            {t('trips_history.title', { defaultValue: 'Mis viajes' })}
-          </Text>
+          {/* It shrinks: with a larger system font it wraps instead of pushing the button out. */}
+          <ScreenTitle style={{ flexShrink: 1 }}>{t('trips_history.title', { defaultValue: 'Mis viajes' })}</ScreenTitle>
           {canExport && (
             <Pressable
               onPress={handleExportCSV}
@@ -766,7 +758,7 @@ function NativeTripsScreen() {
         </Animated.View>
 
         {/* HistoryFilters (shared) — intacto */}
-        <Animated.View style={[sectionStyle(1), { paddingHorizontal: 16 }]}>
+        <Animated.View style={[sectionStyle(1), { paddingHorizontal: SCREEN_GUTTER }]}>
           <HistoryFilters
             filters={filters}
             onFilterChange={handleFilterChange}
@@ -779,7 +771,7 @@ function NativeTripsScreen() {
         {/* List area */}
         <Animated.View style={[sectionStyle(2), { flex: 1, marginTop: 8 }]}>
           {error && !loading ? (
-            <View style={{ paddingHorizontal: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
               <ErrorState
                 title={t('trips_history.error_title', { defaultValue: 'Error al cargar viajes' })}
                 description={t(error)}
@@ -797,7 +789,7 @@ function NativeTripsScreen() {
               />
             </View>
           ) : loading || !isAcceptedSelection ? (
-            <View style={{ paddingHorizontal: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
               {Array.from({ length: 5 }).map((_, i) => (
                 <View
                   key={i}
@@ -832,13 +824,13 @@ function NativeTripsScreen() {
               }
               contentContainerStyle={{ paddingBottom: 24 }}
               ListHeaderComponent={unreadSubsidies.length > 0 ? (
-                <View style={{ paddingHorizontal: 16, marginBottom: 16 }}>
+                <View style={{ paddingHorizontal: SCREEN_GUTTER, marginBottom: 16 }}>
                   <SubsidyUnreadNotice color={palette.ink.secondary} retrying={readingSubsidies} onRetry={retrySubsidies} />
                 </View>
               ) : null}
               ListEmptyComponent={
                 Object.values(filters).some((v) => v !== undefined && v !== null && v !== '') ? (
-                  <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
+                  <View style={{ paddingHorizontal: SCREEN_GUTTER, marginTop: 24 }}>
                     <EmptyState
                       icon="filter-outline"
                       title={t('trips_history.no_results_title', { defaultValue: 'Sin resultados' })}
@@ -852,7 +844,7 @@ function NativeTripsScreen() {
                     />
                   </View>
                 ) : (
-                  <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
+                  <View style={{ paddingHorizontal: SCREEN_GUTTER, marginTop: 24 }}>
                     <EmptyState
                       icon="car-outline"
                       title={t('trips_history.no_trips_title', { defaultValue: 'Aún no has hecho viajes' })}
@@ -869,13 +861,15 @@ function NativeTripsScreen() {
               }
               ListFooterComponent={
                 moreError && !loadingMore ? (
-                  <ErrorState
-                    title={t('trips_history.error_title')}
-                    description={t(moreError)}
-                    onRetry={loadMore}
-                  />
+                  <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
+                    <ErrorState
+                      title={t('trips_history.error_title')}
+                      description={t(moreError)}
+                      onRetry={loadMore}
+                    />
+                  </View>
                 ) : hasMore && trips.length > 0 ? (
-                  <View style={{ paddingHorizontal: 16, marginTop: 8, marginBottom: 24 }}>
+                  <View style={{ paddingHorizontal: SCREEN_GUTTER, marginTop: 8, marginBottom: 24 }}>
                     <Button
                       title={t('trips_history.load_more')}
                       variant="outline"

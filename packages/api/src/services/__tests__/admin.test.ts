@@ -1276,6 +1276,20 @@ describe('adminService', () => {
       expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000, participants: [] }]);
     });
 
+    // The refund of a recharge (00467) writes one debit, which can be part of the amount (00639).
+    it.each([
+      ['a refund', 'refund', [-13600], -13600],
+      ['a partial refund', 'refund', [-350], -350],
+      ['several debits', 'adjustment', [-100, -20], -120],
+      ['debits and credits', 'ride_payment', [-115, 100, 15], 115],
+      ['no entries', 'adjustment', [], 0],
+    ])('the amount of %s', async (_what, type, legs, amount) => {
+      const ledger_entries = (legs as number[]).map((leg) => ({ amount: leg }));
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ id: 'lt-1', type, ledger_entries }], error: null }));
+      const [row] = await adminService.getAdminTransactions(0, 20);
+      expect(row!.amount).toBe(amount);
+    });
+
     it('keeps distinct account owners, including unreadable users, without changing the amount', async () => {
       const sender = { user_id: 'sender', owner: { full_name: 'Test Sender' } };
       const recipient = { user_id: 'recipient', owner: null };
@@ -1460,17 +1474,17 @@ describe('adminService', () => {
 
   // ==================== Pricing Rules ====================
   describe('getPricingRules', () => {
-    it('returns paginated pricing rules ordered by service_type', async () => {
+    it('returns the whole table, ordered by service', async () => {
       const rules = [{ id: 'pr-1', service_type: 'moto', base_fare_cup: 3000 }];
       const chain = createMockQueryChain({ data: rules, error: null });
       mockFrom.mockReturnValueOnce(chain);
 
-      const result = await adminService.getPricingRules(0, 20);
+      expect(await adminService.getPricingRules()).toEqual(rules);
 
       expect(mockFrom).toHaveBeenCalledWith('pricing_rules');
-      expect(chain.order).toHaveBeenCalledWith('service_type');
-      expect(chain.range).toHaveBeenCalledWith(0, 19);
-      expect(result).toEqual(rules);
+      expect(chain.order.mock.calls).toEqual([['service_type'], ['id']]);
+      expect(chain.range).not.toHaveBeenCalled();
+      expect(chain.eq).not.toHaveBeenCalled();
     });
 
     it('throws on supabase error', async () => {
@@ -1479,27 +1493,6 @@ describe('adminService', () => {
       mockFrom.mockReturnValueOnce(chain);
 
       await expect(adminService.getPricingRules()).rejects.toEqual(err);
-    });
-
-    it('breaks ties by id and filters one service before paginating', async () => {
-      const chain = createMockQueryChain({ data: [], error: null });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await adminService.getPricingRules(1, 20, 'moto_standard');
-
-      expect(chain.order).toHaveBeenNthCalledWith(1, 'service_type');
-      expect(chain.order).toHaveBeenNthCalledWith(2, 'id');
-      expect(chain.range).toHaveBeenCalledWith(20, 39);
-      expect(chain.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
-    });
-
-    it('does not filter by service when none is given', async () => {
-      const chain = createMockQueryChain({ data: [], error: null });
-      mockFrom.mockReturnValueOnce(chain);
-
-      await adminService.getPricingRules(0, 20);
-
-      expect(chain.eq).not.toHaveBeenCalled();
     });
   });
 

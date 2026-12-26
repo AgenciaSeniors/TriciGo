@@ -1,12 +1,12 @@
 import React from 'react';
 import { Pressable, View, type AccessibilityRole } from 'react-native';
 import { colors, cubanDark } from '@tricigo/theme';
-import type { MapThemeName } from '@tricigo/utils';
+import { MAP_ORNAMENT_ROW_WIDTH, type MapThemeName } from '@tricigo/utils';
 
 interface MapRoundButtonProps {
   /** Distance from the top of the screen; the buttons stack on the right edge. */
   top?: number;
-  /** The other edge, for the one that would sit on that column (TG-110). */
+  /** The other side, for the one that would sit on that column (TG-110): beside the Mapbox logo and its "i", in the corner (TG-8). */
   side?: 'left' | 'right';
   /** Distance from the bottom instead, for the one that floats over the sheet. */
   bottom?: number;
@@ -48,7 +48,7 @@ export function MapRoundButton({
       accessibilityRole={accessibilityRole}
       accessibilityState={checked === undefined ? undefined : { checked }}
       accessibilityLabel={accessibilityLabel}
-      style={{ position: 'absolute', top, bottom, ...(side === 'left' ? { left: MAP_EDGE } : { right: MAP_EDGE }), width: 44, height: 44 }}
+      style={{ position: 'absolute', top, bottom, ...(side === 'left' ? { left: MAP_ORNAMENT_ROW_WIDTH } : { right: MAP_EDGE }), width: 44, height: 44 }}
     >
       {({ pressed }) => (
         <View

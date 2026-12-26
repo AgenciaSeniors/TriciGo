@@ -19,18 +19,19 @@ import {
   Animated,
   Easing,
   StyleSheet,
-  useColorScheme,
   Linking,
 } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { usePageScheme } from '@/hooks/usePageScheme';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { UserLevel } from '@tricigo/types';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { authService, driverService, walletService } from '@tricigo/api';
@@ -141,8 +142,7 @@ function NativeDriverProfileScreen() {
   }, []);
 
   // Cuban palette
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = usePageScheme() === 'dark'; // the title's scheme too (TG-358)
   const tierPalette = TIER_PILL[isDark ? 'dark' : 'light'];
   const tier = tierPalette[user?.level ?? 'bronce'] ?? tierPalette.bronce;
   const palette = isDark ? cubanDark : cubanLight;
@@ -207,11 +207,9 @@ function NativeDriverProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
-          <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
-            {t('profile.title')}
-          </Text>
+      <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={screenEdges}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
+          <ScreenTitle style={{ marginBottom: 20 }}>{t('profile.title')}</ScreenTitle>
           <View style={{ height: 180, borderRadius: 24, backgroundColor: palette.bg.elev1, marginBottom: 16, ...CARD_SHADOW }} />
           <SkeletonCard lines={2} />
           <SkeletonCard lines={3} />
@@ -363,7 +361,7 @@ function NativeDriverProfileScreen() {
               <Ionicons name={item.icon} size={18} color={item.tint} />
             )}
           </View>
-          <Text numberOfLines={1} style={{ flex: 1, color: palette.ink.primary, fontSize: 15, fontWeight: '500' }}>
+          <Text style={{ flex: 1, color: palette.ink.primary, fontSize: 15, fontWeight: '500' }}>
             {item.label}
           </Text>
           <Ionicons name="chevron-forward" size={18} color={palette.ink.secondary} />
@@ -382,21 +380,11 @@ function NativeDriverProfileScreen() {
   const totalRides = String(driverProfile?.total_rides_completed ?? driverProfile?.total_rides ?? 0);
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={screenEdges}>
+      {/* TG-104: the cream page runs to the edges and carries the one 20 pt gutter. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}>
-          {/* Page title */}
-          <Text
-            style={{
-              color: palette.ink.primary,
-              fontSize: 28,
-              fontWeight: '800',
-              letterSpacing: -0.5,
-              marginBottom: 20,
-            }}
-          >
-            {t('profile.title')}
-          </Text>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 40 }}>
+          <ScreenTitle style={{ marginBottom: 20 }}>{t('profile.title')}</ScreenTitle>
 
           {/* ── Hero card — avatar + name + status pill ── */}
           <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
@@ -527,9 +515,10 @@ function NativeDriverProfileScreen() {
             </View>
           </Animated.View>
 
-          {/* ── 3-stat row ── */}
+          {/* ── 3-stat row ── The gap and the padding leave each label room for its longest
+              word down to 320 dp; two words wrap («Tu calificación» was cut, TG-104). */}
           {driverProfile && (
-            <Animated.View style={[sectionStyle(1), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>
+            <Animated.View style={[sectionStyle(1), { flexDirection: 'row', gap: 8, marginBottom: 24 }]}>
               {[
                 { icon: 'star' as const, value: rating, label: td('earnings.rating'), tint: '#FBBF24' },
                 { icon: 'checkmark-circle-outline' as const, value: acceptance, label: td('profile.acceptance_rate', { defaultValue: 'Aceptación' }), tint: '#22C55E' },
@@ -541,7 +530,7 @@ function NativeDriverProfileScreen() {
                     flex: 1,
                     backgroundColor: palette.bg.elev1,
                     borderRadius: 16,
-                    padding: 14,
+                    padding: 12,
                     ...CARD_SHADOW,
                   }}
                 >
@@ -571,7 +560,7 @@ function NativeDriverProfileScreen() {
                   >
                     {stat.value}
                   </Text>
-                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginTop: 3 }} numberOfLines={2}>
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, lineHeight: 14, marginTop: 3 }}>
                     {stat.label}
                   </Text>
                 </View>

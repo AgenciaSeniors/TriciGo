@@ -11,6 +11,7 @@ import {
   Platform,
   Linking,
   Text as RNText,
+  type LayoutChangeEvent,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
@@ -49,6 +50,7 @@ import { homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { latestRead } from '@/utils/latestRead';
 import { useCoverHome, useHomeCovered } from '@/stores/homeCover.store';
+import { useHomeSheetStore } from '@/stores/homeSheet.store';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -65,6 +67,7 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
 import { MapStatusBar } from '@/components/map/MapStatusBar';
+import { HomeMap } from '@/components/map/HomeMap';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -127,6 +130,7 @@ function ActiveTripMap({
   mapRef,
   driverLocation,
   onRecenter,
+  height,
   screenHeight,
   followMode,
   onUserInteraction,
@@ -135,7 +139,9 @@ function ActiveTripMap({
   mapRef: React.RefObject<RideMapViewRef | null>;
   driverLocation: { latitude: number; longitude: number } | null;
   onRecenter: () => void;
-  screenHeight: number;
+  /** The window's now: the map goes under the tab bar. */
+  height: number;
+  screenHeight: number | null;
   followMode: boolean;
   onUserInteraction: () => void;
   onTheme: (theme: MapThemeName) => void;
@@ -174,7 +180,8 @@ function ActiveTripMap({
       routeCoordinates={routeCoordinates}
       waypointLocations={waypointLocations}
       waypointStatuses={waypointStatuses}
-      height={screenHeight}
+      height={height}
+      screenHeight={screenHeight}
       onRecenter={onRecenter}
       vehicleType={vehicleType}
       followMode={followMode}
@@ -679,6 +686,12 @@ function NativeDriverHomeScreen() {
   // container until onLayout reports it: the window less the tab bar with the bottom safe area.
   const { height: SCREEN_HEIGHT } = useWindowDimensions();
   const [containerH, setContainerH] = useState(0);
+  const onContainerLayout = useCallback((e: LayoutChangeEvent) => setContainerH(Math.round(e.nativeEvent.layout.height)), []);
+  // What is over the map's top on the side of its Mapbox logo, measured (TG-8): the header and, on the
+  // home, the notice of high demand. Where the sheet is goes straight to the map (homeSheet.store).
+  const [headerBottom, setHeaderBottom] = useState(0);
+  const [demandBottom, setDemandBottom] = useState(0);
+  const onHeaderLayout = useCallback((e: LayoutChangeEvent) => setHeaderBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height), []);
   const homeContainerH = containerH || Math.max(0, SCREEN_HEIGHT - homeTabBarHeight(insets.bottom));
   const [homeSheetH, setHomeSheetH] = useState(0);
   const [homeSheetLowestH, setHomeSheetLowestH] = useState(0);
@@ -1385,12 +1398,13 @@ function NativeDriverHomeScreen() {
             existed and returns the correctly-shaped trip data (it's
             imported at the top of this file) — it was just never wired
             into the RideMapView props for the active-trip render path. */}
-        <View style={StyleSheet.absoluteFillObject}>
+        <View style={StyleSheet.absoluteFillObject} onLayout={onContainerLayout}>
           <ActiveTripMap
             mapRef={mapRef}
             driverLocation={driverLocation}
             onRecenter={handleRecenter}
-            screenHeight={SCREEN_HEIGHT}
+            height={SCREEN_HEIGHT}
+            screenHeight={containerH || null}
             followMode={followMode}
             onUserInteraction={handleUserMapInteraction}
             onTheme={setMapTheme}
@@ -1399,7 +1413,7 @@ function NativeDriverHomeScreen() {
 
         <MapStatusBar theme={mapTheme} />
         {/* Layer 2: Floating header */}
-        <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+        <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none" onLayout={onHeaderLayout}>
           <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
         </View>
 
@@ -1407,17 +1421,18 @@ function NativeDriverHomeScreen() {
             support assigns can replace the completed one TripCompleteView is
             showing (00628), and the new trip must not inherit its state
             (cargo photo flags, waypoints, open sheets). */}
-        <DriverTripView key={activeTrip.id} />
+        <DriverTripView key={activeTrip.id} webScreenHeight={containerH || null} webTopCover={headerBottom} />
       </StepEnter>
     );
   }
 
   // ── Idle / online / offline — Map + HomeBottomSheet ─────────────────────
   const firstRide = incomingRequests[0] ?? null;
+  const demandNoticeShown = isOnline && !simpleMapMode && demandHotspots.length > 0;
 
   return (
     <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
-    <View style={styles.container} onLayout={(e) => setContainerH(Math.round(e.nativeEvent.layout.height))}>
+    <View style={styles.container} onLayout={onContainerLayout}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1427,8 +1442,8 @@ function NativeDriverHomeScreen() {
            back to full mode is instant — only the visual layers are
            suppressed. */}
       <View style={StyleSheet.absoluteFillObject}>
-        <RideMapView
-          ref={mapRef}
+        <HomeMap
+          mapRef={mapRef}
           driverLocation={driverLocation}
           driverHeading={idleHeading}
           nearbyDrivers={vehiclePreview ? previewVehicles : (simpleMapMode ? [] : nearbyDrivers)}
@@ -1441,21 +1456,21 @@ function NativeDriverHomeScreen() {
           recenterBottom={homeMap.recenterBottom}
           recenterSide={homeMap.recenterSide}
           idleCameraPadding={homeSheetH > 0 ? { paddingTop: homeMap.paddingTop, paddingBottom: homeMap.paddingBottom } : undefined}
+          screenHeight={homeContainerH}
+          sheetHeight={homeSheetH}
+          topCover={Math.max(headerBottom, demandNoticeShown ? demandBottom : 0)}
+          // The state itself is said by the sheet and the header.
+          veil={isOnline ? null : mapLand}
           onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
-        {/* A veil of the map's own land when offline: calmer in both themes. The state itself is
-            said by the sheet and the header. */}
-        {!isOnline && (
-          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: mapLand, opacity: 0.35 }]} pointerEvents="none" />
-        )}
       </View>
 
       {/* ── Layer 1.5: the system clock over the map ── */}
       <MapStatusBar theme={mapTheme} />
 
       {/* ── Layer 2: Floating header + badges ── */}
-      <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+      <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none" onLayout={onHeaderLayout}>
         <HomeHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} />
       </View>
 
@@ -1560,8 +1575,9 @@ function NativeDriverHomeScreen() {
            to move. Still non-interactive (map gestures).
            V4 — hidden in simple map mode (the underlying layer is also
            suppressed, so the banner would be lying about what's on screen). */}
-      {isOnline && !simpleMapMode && demandHotspots.length > 0 && (
+      {demandNoticeShown && (
         <View
+          onLayout={(e) => setDemandBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
           style={{
             position: 'absolute',
             left: 16,
@@ -1600,6 +1616,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
+        onSheetCover={useHomeSheetStore.getState().setCover}
         tripFeedback={<>
           {offerFailure && offerFailure.driverId === profile?.id && (
             <TripNotice surface="home" tone="danger" alert text={offerFailure.message} style={{ marginBottom: 10 }} />

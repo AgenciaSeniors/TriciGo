@@ -27,7 +27,7 @@ import Toast from 'react-native-toast-message';
 // throws at runtime.
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -585,10 +585,12 @@ export default function CorporateProfileScreen() {
   return (
     <Screen bg="cuban" padded scroll>
       {netopiaCheckoutElement}
-      <ScreenHeader
-        title={t('corporate.title', { defaultValue: 'Cuenta Corporativa' })}
-        onBack={() => router.back()}
-      />
+      <View style={{ paddingTop: SCREEN_HEADER_TOP }}>
+        <ScreenHeader
+          title={t('corporate.title', { defaultValue: 'Cuenta Corporativa' })}
+          onBack={() => router.back()}
+        />
+      </View>
 
       {/* A fleet of drivers is separate from a company for rides, so this stays
           whatever the state of the request or the accounts below. */}

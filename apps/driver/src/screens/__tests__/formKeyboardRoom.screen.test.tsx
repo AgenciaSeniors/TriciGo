@@ -16,6 +16,7 @@ import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVI
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { User } from '@tricigo/types';
 
 vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
@@ -47,7 +48,6 @@ const ROOM = KEYBOARD_HEIGHT + 44;
 const LIST = { listTop: 80, listHeight: 720 };
 /** What of it is over the keyboard and the bar. */
 const FREE = LIST.listHeight - ROOM - NAVIGATION_BAR;
-const STATUS_BAR = 24;
 const AIR = 12;
 /** In the personal data, "Aplicar código" too: 13 + 16 + 8 + 40 points under the code, and air. */
 const APPLY = 90;
@@ -94,7 +94,7 @@ const gift = async () => {
 const PAGES = [
   { page: 'the personal data of the sign-up', file: 'app/onboarding/personal-info.tsx', open: personalInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: APPLY },
   { page: 'the vehicle of the sign-up', file: 'app/onboarding/vehicle-info.tsx', open: vehicleInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: AIR },
-  { page: '"Recargar"', file: 'app/wallet/recharge.tsx', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), start: STATUS_BAR + 8, end: 16 + NAVIGATION_BAR, under: AIR },
+  { page: '"Recargar"', file: 'app/wallet/recharge.tsx', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), start: SCREEN_HEADER_TOP, end: 16 + NAVIGATION_BAR, under: AIR },
   { page: '"Enviar regalo"', file: 'app/wallet/gift.tsx', open: gift, button: tr('gift.send'), start: 0, end: NAVIGATION_BAR, under: AIR },
 ];
 

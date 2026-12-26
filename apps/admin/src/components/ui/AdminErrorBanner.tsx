@@ -12,16 +12,18 @@ interface AdminErrorBannerProps {
   onDismiss?: () => void;
   /** At the top of a card (a table): a strip as wide as the card instead of a box of its own. */
   attached?: boolean;
+  /** False when the page already announces the same failure, so a screen reader hears it once (TG-155). */
+  announce?: boolean;
 }
 
 /** What could not be read or done, and the way to try again. The same on a page and in a table. */
-export function AdminErrorBanner({ message, title, retryLabel, onRetry, onDismiss, attached = false }: AdminErrorBannerProps) {
+export function AdminErrorBanner({ message, title, retryLabel, onRetry, onDismiss, attached = false, announce = true }: AdminErrorBannerProps) {
   const { t } = useTranslation('admin');
   const retryText = retryLabel ?? t('common.retry');
 
   return (
     <div
-      role="alert"
+      role={announce ? 'alert' : undefined}
       className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-red-200 bg-red-50 px-[12px] py-3 text-sm text-red-700 [overflow-wrap:anywhere] dark:border-red-900 dark:bg-red-950/60 dark:text-red-300 sm:px-[16px] ${attached ? 'border-b' : 'mb-4 rounded-lg border'}`}
     >
       <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2.5">

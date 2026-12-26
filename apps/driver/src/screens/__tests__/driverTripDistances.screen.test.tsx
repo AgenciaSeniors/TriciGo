@@ -161,7 +161,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-import { haversineDistance } from '@tricigo/utils';
+import { MAP_ORNAMENT_ROW_WIDTH, haversineDistance } from '@tricigo/utils';
 import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import Toast from 'react-native-toast-message';
 import { rideService } from '@tricigo/api';
@@ -423,7 +423,7 @@ beforeEach(() => {
   mapSignals.localizeLabels = undefined;
   sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
-  useTripSheetStore.setState({ rideId: null, height: 0 });
+  useTripSheetStore.setState({ rideId: null, place: null });
   routeRequests.length = 0;
   routesAnswer = true;
   backend = installFakeSupabase();
@@ -1090,10 +1090,10 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(recenterBottom()).toBeCloseTo(579.6 + 12), WAIT_MS);
     // Fully up (v3 R1), the summary still leaves the map band: the camera's center stays above it.
     await act(async () => { sheetSignals.move?.(0); });
-    await waitFor(() => expect(useTripSheetStore.getState().height).toBe(644), WAIT_MS);
+    await waitFor(() => expect(useTripSheetStore.getState().place).toEqual({ top: 800 - 644 }), WAIT_MS);
     const { paddingTop, paddingBottom } = padding();
     const cameraCenterY = (paddingTop + (800 - paddingBottom)) / 2;
-    expect(cameraCenterY).toBeLessThan(800 - useTripSheetStore.getState().height);
+    expect(cameraCenterY).toBeLessThan(800 - 644);
     expect(recenterBottom()).toBe(644 + 12);
   });
 });
@@ -1493,10 +1493,11 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
 });
 
 // TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
-// never sits on the right column of round buttons when the sheet rises.
+// never sits on the right column of round buttons when the sheet rises. On the left it goes after the
+// Mapbox logo and its "i" (TG-8).
 describe('driver home recenter button side (TG-110 m2 B6)', () => {
   const recenter = () => getButton(tr('map.recenter', D));
-  it.each([['left', '16px', ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
+  it.each([['left', `${MAP_ORNAMENT_ROW_WIDTH}px`, ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
     await renderScreen(() => (
       <RideMapView
         height={800}

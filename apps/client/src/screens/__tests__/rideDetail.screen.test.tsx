@@ -27,7 +27,9 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { formatTimestamp } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -144,6 +146,17 @@ async function openDetail() {
   // The review lookup is the last request the screen makes.
   await waitFor(() => expect(backend.requests.some((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/reviews'))).toBe(true));
 }
+
+// At 320 dp and 200 % text the badge left the title 131 pt for the 222 it needs (cross review of TG-104, round 4).
+it('puts the status beside the date, not beside the title', async () => {
+  await renderScreen(RideDetailScreen);
+  const badge = await waitFor(() => getByText(tr('ride.timestamp_completed', { ns: 'rider' })), 3000);
+  expect(readSharedHeader().title).toBe('Detalle del viaje');
+  expect(getButton('Volver').parentElement!.contains(badge)).toBe(false);
+  const row = getByText(formatTimestamp(RIDE.created_at, 'absolute')).parentElement!;
+  expect(row.contains(badge)).toBe(true);
+  expect(row.style.flexWrap).toBe('wrap');
+});
 
 describe('TG-102: a ride paid with TriciCoin', () => {
   // TG-102 R1-02: the app names a ride paid with TriciCoin in TriciCoin (booking, active ride,

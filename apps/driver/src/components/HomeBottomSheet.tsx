@@ -40,9 +40,10 @@ import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
+import { SheetTopReporter } from './SheetTopReporter';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { formatCUP, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, triggerHaptic, type HomeSheetPlace } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
@@ -175,6 +176,8 @@ export interface HomeBottomSheetProps {
   onSheetHeight?: (height: number) => void;
   /** m3 round 2 B4: the lowest snap's height, for the map's right column (utils/homeSheet homeMapControlsLayout). */
   onLowestHeight?: (height: number) => void;
+  /** Where the sheet is over the map, on mount and each time it moves, for the Mapbox logo and the "i" (TG-8). */
+  onSheetCover?: (cover: HomeSheetPlace) => void;
   /** The notice the sheet shows (utils/homeNotice), or null: the auto-navigation countdown runs only while it is 'autoNav'. */
   onNoticeShown?: (key: HomeNoticeKey | null) => void;
   /** For tests: the sheet's ref. */
@@ -295,6 +298,11 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   }, []);
 
 
+  const { onSheetCover } = props;
+  // The desktop sidebar covers nothing at the bottom of the map.
+  useEffect(() => {
+    if (isDesktop) onSheetCover?.({ px: 0 });
+  }, [isDesktop, onSheetCover]);
   const { onSheetHeight } = props;
   useEffect(() => {
     onSheetHeight?.(homeSheetHeightAt(points, index));
@@ -458,7 +466,13 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       scrollable
       onFooterHeight={onFooterHeight}
       footer={action}
+      // The web panel is as tall as its content: it stops where the sheet of a phone does.
+      style={Platform.OS === 'web' ? { maxHeight: points[1] } : undefined}
+      onWebHeight={(px) => onSheetCover?.({ px })}
     >
+      {Platform.OS !== 'web' && onSheetCover && (
+        <SheetTopReporter topInset={topInset} onTop={(top) => onSheetCover({ top: Math.round(top) })} />
+      )}
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
       </View>
@@ -607,16 +621,10 @@ function SheetContent({
           variant="danger"
           icon="warning-outline"
           message={t('home.ineligible_banner')}
-          // The message tells the driver to recharge; until now it gave them
-          // no way to get there, on the one screen where they are blocked
-          // from working. The eligibility check refetches on focus, so
-          // returning from the Wallet clears the banner on its own.
-          //
-          // `home.ineligible_recharge` already existed — written and
-          // translated into es/en/pt, and referenced by nothing. The label
-          // for this button was authored; the button was never built.
-          actionLabel={t('home.ineligible_recharge')}
-          onActionPress={() => router.push('/(tabs)/wallet')}
+          // Support, not a recharge: only an admin puts and takes away this mark (00833), and nothing here
+          // says why, so the text gives no reason (TG-120).
+          actionLabel={t('home.ineligible_support')}
+          onActionPress={() => router.push('/profile/help')}
           palette={palette}
         />
       ),
