@@ -300,7 +300,7 @@ export default function VehicleInfoScreen() {
           <View ref={contentRef} collapsable={false}>
           {/* Header gradient */}
           <LinearGradient
-            colors={['#1A1A1A', '#111111']}
+            colors={[midnightEmber.map.bg.surface, midnightEmber.map.bg.canvas]}
             style={{ paddingTop: 12, paddingBottom: 20, paddingHorizontal: 20 }}
           >
             <View style={!isPhone ? { maxWidth: 480, width: '100%', alignSelf: 'center' } : undefined}>
