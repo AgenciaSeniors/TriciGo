@@ -3712,6 +3712,9 @@ export const rideService = {
         if (error.details === 'waypoint_locked' && error.message) {
           throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
         }
+        // 00834: the company that pays the ride does not pay it with this stop.
+        const corporateRejection = corporateServerRejection(error);
+        if (corporateRejection) throw corporateRejection;
         throw error;
       }
       return data as Waypoint;

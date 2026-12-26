@@ -151,6 +151,20 @@ describe('app company request form', { timeout: 30_000 }, () => {
 //   is sent in E.164 (normalizeCubanPhone).
 // - It offered to pay with "Tarjeta". No company ride is paid by card: it is
 //   charged to the company's prepaid wallet (00625).
+it('says the limit of monthly rides instead of sending another number', async () => {
+  // Codex on #2032: a pasted 1000000 was sent as 100000.
+  const tooMany = tr('corporate.form_rides_too_many', { ns: 'rider', max: '999,999' });
+  await openFilledForm();
+  const rides = getField(tr('corporate.form_estimated_rides_placeholder', { ns: 'rider' })) as HTMLInputElement;
+  await typeInto(rides, '1000000');
+  expect(rides.value).toBe('1000000');
+  expect(screenText()).toContain(tooMany);
+  expect(isDisabled(getButton(SEND))).toBe(true);
+  await typeInto(rides, '999999');
+  expect(screenText()).not.toContain(tooMany);
+  expect(isDisabled(getButton(SEND))).toBe(false);
+}, 30_000);
+
 describe('app company request form, phone and payment (TG-134)', { timeout: 30_000 }, () => {
   const PHONE_INVALID = tr('corporate.request_phone_invalid', { ns: 'rider' });
 

@@ -15,7 +15,7 @@
 }
 ---
 
-1. In **Profile**, open **My performance**. **Acceptance** is the share of offers you accepted.
+1. In **Profile**, open **My performance**. **Acceptance** is the share of offers you accepted. It leaves out rides another driver took. You will see a dash (—) until you have accepted, declined or let expire 5 offers.
 2. Look at **Cancellations**. It leaves out rides the rider canceled and rides you canceled because of a breakdown, for safety, because of an emergency or because the rider did not show up.
 3. **Cancellation · 30 days** shows how that percentage changed from one day to the next.
 

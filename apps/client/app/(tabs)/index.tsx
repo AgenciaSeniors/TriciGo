@@ -2199,7 +2199,7 @@ function WebHomeScreen() {
                 )}
               </div>
               {promoResult && (
-                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? '#22c55e' : '#ef4444' }}>
+                <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? colors.success[isDark ? 'light' : 'dark'] : colors.error[isDark ? 'onDark' : 'dark'] }}>
                   {promoResult.valid
                     ? t('home.web_promo_discount', {
                         defaultValue: 'Descuento: -{{amount}}',
@@ -3182,7 +3182,8 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                   style={{
                     fontFamily: 'Inter',
                     fontSize: 13,
-                    color: tokens.ink.subtle,
+                    // TG-100: ink.subtle is 4.29:1 on the dark raised card; secondary is 10:1.
+                    color: mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle,
                     marginBottom: 2,
                   }}
                 >
@@ -5368,9 +5369,9 @@ function SelectingView({ openPicker }: {
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
                   <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[500] }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );
