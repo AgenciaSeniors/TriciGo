@@ -29,7 +29,7 @@ const answer = (vehicle_route?: object) => ({
 
 let root: Root;
 let nav: UseInAppNavigationReturn;
-let position = at(-82.38);
+let position: GeoPoint | null = at(-82.38);
 let voice = false;
 let service = 'triciclo_basico';
 function Harness() {
@@ -239,4 +239,61 @@ it('another vehicle asks again, and the old route is not called the one of now u
   h.ask.mockResolvedValue(answer(avoided));
   await pass(30_000);
   expect(nav).toMatchObject({ isStale: false, vehicleRoute: avoided });
+});
+
+// Codex on #2076, fifth round: with the new route lost, the voice kept turning into the old street,
+// announced the old arrival and closed the navigation with the stop still pending.
+describe('a stop added on the way, whose route does not come', () => {
+  const old = { ...answer(), steps: [step('depart', -82.38, 205), { ...step('turn', -82.378, 205), name: 'Calle Antigua', maneuver_modifier: 'left' }, step('arrive', -82.376, 0)] };
+  const said = () => h.speak.mock.calls.map((c) => c[0] as string);
+  const drive = async (lng: number) => { position = at(lng); await render(); };
+  const addStop = () => act(async () => { await nav.updateNavWaypoints([at(-82.377)]); });
+  const quiet = () => {
+    expect(said()).toEqual([]);
+    expect(nav).toMatchObject({ isNavigating: true, isStale: true, steps: [], currentStep: null, nextStep: null, nextManeuverDistance_m: null, progress: null });
+  };
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    voice = true;
+    service = 'auto_standard';
+    await render();
+    h.ask.mockResolvedValue(old);
+    await start();
+    h.speak.mockReset();
+    h.ask.mockResolvedValue(null);
+  });
+
+  it('says and shows nothing of the old one up to its end, does not close, and guides again with the new one', async () => {
+    await addStop();
+    for (const lng of [-82.3788, -82.3783, -82.3779, -82.377, -82.37605]) { await drive(lng); quiet(); }
+    await drive(-82.3795);
+    h.ask.mockClear();
+    h.ask.mockResolvedValue({ ...answer(), distance_m: 999 });
+    await pass(30_000);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.ask.mock.calls[0]![0]).toContainEqual({ lat: 23.13, lng: -82.377 });
+    expect(nav.isStale).toBe(false);
+    expect(nav.currentStep).not.toBeNull();
+    expect(said()[0]).toBe('Dirígete por Calle A');
+  });
+
+  it('drops the turn that was waiting its turn', async () => {
+    let ready!: () => void;
+    h.stop.mockReturnValue(new Promise<void>((done) => { ready = done; }));
+    await drive(-82.3783);
+    await addStop();
+    await act(async () => { ready(); });
+    quiet();
+  });
+
+  it('without a position it does not guide along the old one either, when the position is back', async () => {
+    position = null;
+    await render();
+    await addStop();
+    await drive(-82.3783);
+    quiet();
+    h.ask.mockResolvedValue(answer());
+    await pass(30_000);
+    expect(nav.isStale).toBe(false);
+  });
 });

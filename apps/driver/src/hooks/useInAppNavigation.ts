@@ -111,7 +111,7 @@ export interface InAppNavState {
   nextManeuverDistance_m: number | null;
   /** Full route coordinates for map rendering */
   routeCoordinates: [number, number][];
-  /** The route is still the one of the stops, or the vehicle, of before: the new one has not come. */
+  /** The route is still the one of the stops, or the vehicle, of before: it guides nothing until the new one comes. */
   isStale: boolean;
   /** Set when the ride's vehicle may not use all of the car's route (TG-89). */
   vehicleRoute: VehicleRouteNotice | null;
@@ -263,8 +263,9 @@ export function useInAppNavigation(
   }, [voiceEnabled]);
 
   // TG-89: a route through a stretch this vehicle may not use is followed for what is left of the
-  // trip, but none of its maneuvers is said or shown: they lead there.
-  const guides = mayGuide(route);
+  // trip, but none of its maneuvers is said or shown: they lead there. One of the stops, or the
+  // vehicle, of before does not guide either, nor measures, nor ends the navigation.
+  const guides = mayGuide(route) && !isStale;
   const steps = route?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
@@ -317,7 +318,7 @@ export function useInAppNavigation(
   const driverLat = driverLocation?.latitude;
   const driverLng = driverLocation?.longitude;
   const progress = useMemo<RouteLegMeasure | null>(() => {
-    if (!route || driverLat == null || driverLng == null) return null;
+    if (!route || isStale || driverLat == null || driverLng == null) return null;
     return measureLegAlongRoute(
       { latitude: driverLat, longitude: driverLng },
       route.coordinates,
@@ -327,7 +328,7 @@ export function useInAppNavigation(
       destination,
       waypointsRef.current.length === 0,
     );
-  }, [route, driverLat, driverLng, routeWindow, destination]);
+  }, [route, isStale, driverLat, driverLng, routeWindow, destination]);
   const remainingDistance_m = progress?.distanceM ?? 0;
   const remainingDuration_s = progress?.durationS ?? 0;
 
@@ -388,15 +389,19 @@ export function useInAppNavigation(
    * if the list is unchanged or navigation isn't running.
    */
   const updateNavWaypoints = useCallback(async (waypoints: GeoPoint[]) => {
-    if (!isNavigating || !destinationRef.current || !driverLocation) return;
+    if (!isNavigating || !destinationRef.current) return;
     const key = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
     if (key === navWpKeyRef.current && serviceRef.current === service) return;
     navWpKeyRef.current = key;
     serviceRef.current = service;
     waypointsRef.current = waypoints;
     const seq = ++requestSeqRef.current;
-    setIsRerouting(true);
     setIsStale(true);
+    // What it was saying, and what was waiting its turn, is of the route before.
+    speechEpochRef.current += 1;
+    Speech.stop().catch(() => {});
+    if (!driverLocation) return; // asked for in a while, from wherever the driver is then
+    setIsRerouting(true);
     try {
       const result = await fetchRoute(driverLocation, destinationRef.current);
       if (seq !== requestSeqRef.current) return;
@@ -578,7 +583,7 @@ export function useInAppNavigation(
     }
 
     // Mid-route: pre-announce + imminent + advance to next step.
-    if (currentStepIndex < steps.length - 1) {
+    if (!isStale && currentStepIndex < steps.length - 1) {
       const targetIdx = currentStepIndex + 1;
       const nextStep = steps[targetIdx];
       const targetAlongM = maneuverAlongM[targetIdx];
@@ -625,7 +630,8 @@ export function useInAppNavigation(
 
     // Last step → arrival. Prefer along-route distance; fall back to straight-
     // line so arrival still fires if GPS drifts off-route near the destination.
-    if (currentStepIndex === steps.length - 1) {
+    // Never on a route of before: its end is not the end while a stop is pending.
+    if (!isStale && currentStepIndex === steps.length - 1) {
       const lastStep = steps[steps.length - 1]!;
       const lastAlongM = maneuverAlongM[steps.length - 1] ?? 0;
       const alongToEnd = Math.max(0, lastAlongM - driverAlongM);
@@ -702,7 +708,7 @@ export function useInAppNavigation(
     nextManeuverDistance_m: guides ? nextManeuverDistance_m : null,
     routeCoordinates,
     isStale,
-    vehicleRoute: route?.vehicle_route ?? null,
+    vehicleRoute: isStale ? null : route?.vehicle_route ?? null,
     isLoading,
     requested,
     isRerouting,

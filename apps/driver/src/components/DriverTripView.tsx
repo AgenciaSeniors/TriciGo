@@ -273,7 +273,9 @@ export function useActiveTripMapData() {
   const liveLegRoute = useLiveDriverRoute(
     driverLocationMap,
     legTo,
-    !!legTo && !navRoute,
+    // Also while the navigation's line is the one drawn: turning it off and on asked for a route
+    // each time the driver entered and left the guide.
+    !!legTo,
     isOnTripPhase ? pendingMapWaypoints : undefined,
     activeTrip?.service_type,
   );
@@ -1347,6 +1349,7 @@ export function DriverTripView() {
           leg={inAppNav.leg}
           vehicleRoute={inAppNav.vehicleRoute}
           isRerouting={inAppNav.isRerouting}
+          isStale={inAppNav.isStale}
           onStop={inAppNav.stopNavigation}
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}

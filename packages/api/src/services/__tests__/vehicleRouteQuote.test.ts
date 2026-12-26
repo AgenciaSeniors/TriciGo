@@ -1,7 +1,7 @@
 // TG-89: what a rider is quoted for five real trips of Havana, with the switch off and on. The quote
 // runs for real; the double answers like PostgREST and like the router (with real routes).
 // Prices: the morning band of production on 2026-12-23.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { routeFixture, routePlace } from '../../../../utils/src/__tests__/fixtures/vehicleRoutes';
 
@@ -12,6 +12,8 @@ const MORNING: Record<string, [base: number, km: number, min: number, minimum: n
 };
 let switchOn = false;
 let roundIsDown = false;
+/** The router goes round by itself, without being asked for it. */
+let alreadyRound = false;
 let down: (points: string[]) => boolean = () => false;
 const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
 const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
@@ -26,7 +28,7 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
     routesAsked += 1;
     const points = url.pathname.split('/driving/')[1]!.split(';');
     const [from, to] = [points[0], points.at(-1)].map((p) => PLACES.find((id) => at(id) === p)!);
-    const round = points.some((p) => Number(p.split(',')[1]) < 23.121);
+    const round = alreadyRound || points.some((p) => Number(p.split(',')[1]) < 23.121);
     if ((round && roundIsDown) || down(points)) throw new TypeError('Network request failed');
     // La Punta is on the car's way from Habana Vieja to the tunnel.
     const route = routeFixture(from === 'la-punta' ? 'habana-vieja' : from!, to!, round ? 'allowed' : 'today');
@@ -68,6 +70,7 @@ const read = async (...trip: Parameters<typeof quote>) => {
 beforeEach(() => {
   switchOn = false;
   roundIsDown = false;
+  alreadyRound = false;
   down = () => false;
   vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'token');
   vi.stubGlobal('fetch', fakeFetch);
@@ -163,6 +166,36 @@ describe('the price and the note say the same', () => {
       expect(routeOfQuote(e, [morro!, home!], null, null)).toBeNull();
       expect(routeOfQuote(null, points, own, null)).toBe(own);
     }
+  });
+
+  // Codex on #2076, fifth round: the quote's own router had already gone round, so there was no note and
+  // the quote did not carry its route; the map's request came back by the tunnel.
+  it('a quote whose first route was already allowed is drawn with it too, not with the tunnel', async () => {
+    switchOn = true;
+    const points = [home!, morro!];
+    vi.useFakeTimers({ toFake: ['Date'], now: (clock += 6 * 60_000) }); // the quote keeps a route for a while
+    onTestFinished(() => { vi.useRealTimers(); });
+    alreadyRound = true;
+    const e = await quote('habana-vieja', 'morro', 'triciclo_basico');
+    expect([e.estimated_distance_m, e.vehicle_route]).toEqual([19412, undefined]);
+    const tunnel = routeFixture('habana-vieja', 'morro', 'today');
+    const drawn = routeOfQuote(e, points, { ...tunnel, vehicle_route: { status: 'unavoidable', place: 'x' } }, tunnel)!;
+    expect(drawn.distance_m).toBe(19412);
+    expect(drawn.coordinates.some(([lat]) => lat < 23.121)).toBe(true);
+  });
+
+  it('every quote carries its trip and its route, also with the switch off or for a car; without a route it says so', async () => {
+    for (const service of ['triciclo_basico', 'auto_standard'] as const) {
+      const e = await quote('habana-vieja', 'morro', service);
+      expect(e.quoted_route).toMatchObject({ trip: `${home!.lat},${home!.lng};${morro!.lat},${morro!.lng}`, route: { distance_m: e.estimated_distance_m } });
+    }
+    down = () => true;
+    clearRouteCache();
+    const e = await quote('morro', 'la-punta', 'triciclo_basico');
+    expect(e.quoted_route.route).toBeNull();
+    const car = routeFixture('habana-vieja', 'morro', 'today');
+    // Its straight line goes the car's way: the map does not draw a way round nobody priced.
+    expect(routeOfQuote(e, [morro!, stop!], routeFixture('habana-vieja', 'morro', 'allowed'), car)).toBe(car);
   });
 
   it('with no route at all, the straight line across the bay says it may be longer', async () => {

@@ -81,37 +81,40 @@ export async function quoteRoutes(
   direct: RouteResult | null,
   points: RoutePoint[],
   service: string | null | undefined,
-): Promise<{ route: RouteResult | null; directRoute: RouteResult | null; notice?: VehicleRouteNotice; quoted?: FareEstimate['quoted_route'] }> {
+): Promise<{ route: RouteResult | null; directRoute: RouteResult | null; notice?: VehicleRouteNotice; quoted: FareEstimate['quoted_route'] }> {
+  // Every answer carries the route it was made with: nobody has to guess it from a note that is not there.
+  const made = (route: RouteResult | null, directRoute: RouteResult | null, notice?: VehicleRouteNotice) => ({
+    route,
+    directRoute,
+    notice,
+    quoted: {
+      trip: tripOf(points),
+      route: route && route.coordinates?.length > 1
+        ? { coordinates: route.coordinates, distance_m: route.distance_m, duration_s: route.duration_s, ...(notice ? { vehicle_route: notice } : {}) }
+        : null,
+    },
+  });
   const ends = [points[0]!, points.at(-1)!];
   const asked = points.length > 2
     ? [{ base: through, points }, { base: direct, points: ends }]
     : [{ base: through, points }];
   const found = await Promise.all(asked.map((r) => avoid(r.base, r.points, service, (via) => fetchAround(via, service))));
   const lost = found.find((r) => r?.vehicle_route?.status === 'unavoidable')?.vehicle_route;
-  if (lost) return { route: through, directRoute: direct, notice: lost };
+  if (lost) return made(through, direct, lost);
   const unseen = asked.find((r) => checkRoute(r.base?.coordinates, service).status === 'unknown');
   const place = unseen ? tunnelBetween(unseen.points, service) : null;
   if (place && (await isVehicleRoutesOn())) {
-    return { route: through, directRoute: direct, notice: { status: 'unavoidable', place } };
+    return made(through, direct, { status: 'unavoidable', place });
   }
-  const route = found[0] ?? null;
-  const notice = found[0]?.vehicle_route ?? found[1]?.vehicle_route;
-  return {
-    route,
-    directRoute: found[1] ?? direct,
-    notice,
-    quoted: notice && route
-      ? { trip: tripOf(points), coordinates: route.coordinates, distance_m: route.distance_m, duration_s: route.duration_s }
-      : undefined,
-  };
+  return made(found[0] ?? null, found[1] ?? direct, found[0]?.vehicle_route ?? found[1]?.vehicle_route);
 }
 
 const tripOf = (points: RoutePoint[]) => points.map((p) => `${p.lat},${p.lng}`).join(';');
 
 /**
- * The line and the distance of a booking are those of its price. The quote decides once, with both of
- * its routes; the map asks for the car's (`car`) and may find a way round the quote did not (`own`),
- * so it draws that one only while there is no price.
+ * The line and the distance of a booking are those of its price: the route the quote was made with.
+ * What the map asks for (`own`) is drawn while there is no price for these points. A price made
+ * without a route is a straight line, which goes the car's way: with it, the car's route (`car`).
  */
 export function routeOfQuote(
   quote: Pick<FareEstimate, 'quoted_route'> | null | undefined,
@@ -119,9 +122,9 @@ export function routeOfQuote(
   own: RouteResult | null,
   car: RouteResult | null,
 ): RouteResult | null {
-  if (!quote) return own;
-  if (quote.quoted_route?.trip === tripOf(points)) return quote.quoted_route;
-  return own?.vehicle_route?.status === 'avoided' ? car : own;
+  // `?.`: a price kept by an older version has no route.
+  if (!quote || quote.quoted_route?.trip !== tripOf(points)) return own;
+  return quote.quoted_route.route ?? car;
 }
 
 async function avoid<R extends RouteResult>(

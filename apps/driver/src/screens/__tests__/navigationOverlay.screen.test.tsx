@@ -150,6 +150,15 @@ describe('navigation banner text', () => {
     getByText(/^Salir$/);
   });
 
+  it('while the route of a new stop is on its way: says so once, with the way out and no maneuver', async () => {
+    await renderScreen(NavigationOverlay, {
+      currentStep: null, nextStep: null, progress: null, nextManeuverDistance_m: null, leg: 'dropoff', vehicleRoute: null, isRerouting: true, isStale: true, onStop: () => undefined,
+    });
+    expect(document.body.textContent!.match(/Recalculando/g)).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/Gira|Luego|Calle/);
+    getByText(/^Salir$/);
+  });
+
   it('says nothing about it on any other route', async () => {
     const { nw } = await renderBanner();
     expect(nw).toBeTruthy();

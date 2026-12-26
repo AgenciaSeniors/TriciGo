@@ -3550,6 +3550,7 @@
     "change_price": "Precio nuevo: {{price}} (ahora: {{current}})",
     "change_goes_around": "{{place}}: este vehículo no puede pasar por ahí. El viaje da la vuelta y mide {{distance}}.",
     "change_may_be_longer": "{{place}}: este vehículo no puede pasar por ahí y no se pudo calcular la vuelta. El precio es el de la ruta de un auto.",
+    "change_other_distance": "El viaje guarda {{distance}} y con este vehículo mide {{quoted}}. El cambio no guarda la distancia nueva, así que no se puede proponer ni aplicar: el chofer vería otra. Pídele al pasajero que cancele y pida de nuevo.",
     "change_shared_lost": "El viaje era compartido: con otro tipo pierde el descuento por compartir.",
     "change_propose": "Proponer al pasajero",
     "change_apply": "Aplicar (conformidad por WhatsApp)",

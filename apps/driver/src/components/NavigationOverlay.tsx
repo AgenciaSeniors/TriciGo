@@ -24,6 +24,8 @@ interface NavigationOverlayProps {
   /** The ride's vehicle may not use all of the car's route (TG-89). */
   vehicleRoute?: VehicleRouteNotice | null;
   isRerouting: boolean;
+  /** The route is of the stops, or the vehicle, of before: the new one is on its way (TG-89). */
+  isStale?: boolean;
   onStop: () => void;
   /** TTS voice-guidance toggle state (N1 from ride-flow review). */
   voiceEnabled?: boolean;
@@ -56,6 +58,7 @@ function NavigationOverlayInner({
   leg,
   vehicleRoute,
   isRerouting,
+  isStale = false,
   onStop,
   voiceEnabled,
   onToggleVoice,
@@ -64,13 +67,14 @@ function NavigationOverlayInner({
 
   // TG-89: no maneuver to show, the warning says why. The bar stays, with what is left and the way out.
   const forbidden = vehicleRoute?.status === 'unavoidable';
-  if (!currentStep && !forbidden) return null;
+  if (!currentStep && !forbidden && !isStale) return null;
 
   const tt = t as (key: string, opts?: Record<string, unknown>) => string;
 
-  let icon = 'navigate-outline';
-  let label = currentStep?.name ?? '';
-  if (currentStep) {
+  const recalculating = t('nav.rerouting', { defaultValue: 'Recalculando...' });
+  let icon = isStale ? 'sync' : 'navigate-outline';
+  let label = isStale ? recalculating : currentStep?.name ?? '';
+  if (currentStep && !isStale) {
     try {
       icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? icon;
       label = getManeuverLabel(
@@ -88,7 +92,7 @@ function NavigationOverlayInner({
   // dominating the bottom sheet). Now ~80pt: line 1 = current maneuver +
   // distance + total km, line 2 = next step + voice + exit. Frees up
   // ~120pt for the map. Inspired by Waze/Google Maps in-app nav strip.
-  const nextStepLabel = nextStep && !forbidden
+  const nextStepLabel = nextStep && !forbidden && !isStale
     ? getManeuverLabel(
         nextStep.maneuver_type,
         nextStep.maneuver_modifier,
@@ -161,7 +165,7 @@ function NavigationOverlayInner({
         )}
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
-        {(nextStepLabel || isRerouting || onToggleVoice || forbidden) && (
+        {(nextStepLabel || isRerouting || onToggleVoice || forbidden || isStale) && (
           <View className="flex-row items-center px-3 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>
@@ -176,9 +180,9 @@ function NavigationOverlayInner({
                 </Text>
               </>
             )}
-            {isRerouting && (
+            {isRerouting && !isStale && (
               <Text className="text-xs flex-1" style={{ color: TEXT.rerouting }} numberOfLines={1}>
-                {t('nav.rerouting', { defaultValue: 'Recalculando...' })}
+                {recalculating}
               </Text>
             )}
             {onToggleVoice && (

@@ -95,7 +95,7 @@ export function useRoutePolyline(
       durationS: shown.duration_s,
       stops: through.slice(1, -1),
       // The line of other stops says nothing of whether this trip goes round.
-      goesAround: quoted || (mine!.trip === trip && route.vehicle_route?.status === 'avoided'),
+      goesAround: (quoted || mine!.trip === trip) && route.vehicle_route?.status === 'avoided',
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer, ends, trip, quote]);
