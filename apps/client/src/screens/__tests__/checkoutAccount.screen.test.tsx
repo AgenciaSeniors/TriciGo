@@ -127,6 +127,8 @@ describe('another account signs in with a payment open', { timeout: 30_000 }, ()
     await theirs();
     backend.onFunction('create-netopia-payment-intent', () => json({ ok: true, intentId: INTENT, redirectUrl: `${PAGE}/2`, amountCupCredited: 10000 }));
     await press(getButton('Recargar'));
+    // useDebouncePress takes one press a second.
+    await new Promise((done) => setTimeout(done, 1000));
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(pages()).toEqual([`${PAGE}/2`]));
   });
