@@ -13,7 +13,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authService, getSupabaseClient } from '@tricigo/api';
@@ -34,12 +34,22 @@ type BrowserResult = WebBrowser.WebBrowserAuthSessionResult;
 let backend: FakeSupabase;
 /** One per browser opened, in order: how each one ends. */
 let browsers: Array<{ close: (result: BrowserResult) => Promise<void>; fail: (err: Error) => Promise<void> }>;
+/** The return address each tap asked for, in order. GoTrue keeps its query in what it sends back. */
+let returns: string[];
 
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function sessionLink(email?: string): string {
+function accessToken({ sub = USER_ID, email, endsIn = 3600 }: { sub?: string; email?: string; endsIn?: number } = {}): string {
   const now = Math.floor(Date.now() / 1000);
-  const token = [part({ alg: 'none', typ: 'JWT' }), part({ sub: USER_ID, role: 'authenticated', aud: 'authenticated', session_id: 's1', email, iat: now, exp: now + 3600 }), 'screen-test'].join('.');
-  return `${AUTH_REDIRECT_URL}#access_token=${token}&refresh_token=r1&expires_in=3600&token_type=bearer`;
+  return [part({ alg: 'none', typ: 'JWT' }), part({ sub, role: 'authenticated', aud: 'authenticated', session_id: 's1', email, iat: now, exp: now + endsIn }), 'screen-test'].join('.');
+}
+/** What the provider sends back to the last tap, or to `to`. */
+const lastReturn = () => returns.at(-1) ?? AUTH_REDIRECT_URL;
+function sessionLink(token = accessToken(), to = lastReturn()): string {
+  return `${to}#access_token=${token}&refresh_token=r1&expires_in=3600&token_type=bearer`;
+}
+/** As GoTrue sends an error: in the query and in the fragment. */
+function errorLink(error: string, to = lastReturn()): string {
+  return `${to}${to.includes('?') ? '&' : '?'}${error}#${error}&sb=`;
 }
 
 const button = (text: string) => getByText(text).closest('[role="button"]') as HTMLElement;
@@ -55,8 +65,9 @@ beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/auth/v1/user', () => json({ id: USER_ID, aud: 'authenticated', role: 'authenticated', email: '', phone: '', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() }));
   // The real calls only build this URL.
-  vi.spyOn(authService, 'signInWithGoogle').mockResolvedValue({ provider: 'google', url: 'https://example.invalid/google' });
-  vi.spyOn(authService, 'signInWithApple').mockResolvedValue({ provider: 'apple', url: 'https://example.invalid/apple' });
+  returns = [];
+  vi.spyOn(authService, 'signInWithGoogle').mockImplementation(async (to) => { returns.push(to!); return { provider: 'google', url: 'https://example.invalid/google' }; });
+  vi.spyOn(authService, 'signInWithApple').mockImplementation(async (to) => { returns.push(to!); return { provider: 'apple', url: 'https://example.invalid/apple' }; });
   browsers = [];
   vi.mocked(WebBrowser.openAuthSessionAsync).mockImplementation(() => new Promise<BrowserResult>((resolve, reject) => {
     browsers.push({
@@ -96,14 +107,14 @@ describe('rider login: Google and Apple in the browser', () => {
 
   it('refusing on the provider\'s own page is a choice too; a refusal of ours is said', async () => {
     await renderScreen(LoginScreen);
-    await (await open(GOOGLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_description=The+user+denied` });
+    await (await open(GOOGLE)).close({ type: 'success', url: errorLink('error=access_denied&error_description=The+user+denied') });
     expectFree();
     // What Apple's page sends for its "Cancel".
-    await (await open(APPLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}?error=user_cancelled_authorize#error=user_cancelled_authorize` });
+    await (await open(APPLE)).close({ type: 'success', url: errorLink('error=user_cancelled_authorize') });
     expectFree();
     expect(errorToasts()).toHaveLength(0);
 
-    await (await open(GOOGLE)).close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_code=user_banned&error_description=User+is+banned` });
+    await (await open(GOOGLE)).close({ type: 'success', url: errorLink('error=access_denied&error_code=user_banned&error_description=User+is+banned') });
     expectFree();
     expect(errorToasts()).toHaveLength(1);
   });
@@ -173,9 +184,9 @@ describe('rider login: Google and Apple in the browser', () => {
     await renderScreen(LoginScreen);
     await (await open(GOOGLE)).close({ type: 'dismiss' } as BrowserResult);
     // The email login, which leaves this screen mounted underneath.
-    await markLoginStarted('email_link', 'ana@example.invalid');
+    await markLoginStarted('email_link', { expectedEmail: 'ana@example.invalid' });
     let outcome: Promise<unknown>;
-    await act(async () => { outcome = handleAuthLink(sessionLink('ana@example.invalid')); });
+    await act(async () => { outcome = handleAuthLink(sessionLink(accessToken({ email: 'ana@example.invalid' }), AUTH_REDIRECT_URL)); });
     await waitFor(() => expect(answer).toBeTypeOf('function'));
     expectFree();
     await act(async () => { answer(); await outcome; });
@@ -190,6 +201,119 @@ describe('rider login: Google and Apple in the browser', () => {
     await act(async () => { await i18n.changeLanguage('pt'); });
     expect(screenText()).toContain('Entrando com o Google…');
     await browser.close({ type: 'cancel' } as BrowserResult);
+  });
+});
+
+describe('rider login: what comes back answers the tap that asked for it', () => {
+  const OTHER_ID = '0b9c4c5e-91d5-4c2f-8a55-6a0f5b1f7d10';
+  const marker = () => AsyncStorage.getItem(PENDING_LOGIN_STORAGE_KEY);
+  const deliver = async (url: string) => { let outcome: unknown; await act(async () => { outcome = await handleAuthLink(url); }); return outcome; };
+
+  it.each([
+    { second: APPLE, busy: APPLE_BUSY },
+    { second: GOOGLE, busy: GOOGLE_BUSY },
+  ])('the account of a tap replaced by $second does not open, and the new one goes on', async ({ second, busy }) => {
+    const ask = vi.spyOn(Alert, 'alert');
+    await renderScreen(LoginScreen);
+    await (await open(GOOGLE)).close({ type: 'dismiss' } as BrowserResult);
+    const browser = await open(second);
+    const waiting = await marker();
+
+    expect(await deliver(sessionLink(accessToken({ sub: OTHER_ID }), returns[0]))).toBe('superseded');
+    expect(await signedInAs()).toBeNull();
+    expect(await marker()).toBe(waiting);
+    expect(isDisabled(button(busy))).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+
+    await browser.close({ type: 'success', url: sessionLink() });
+    expect(await signedInAs()).toBe(USER_ID);
+    expect(ask).not.toHaveBeenCalled();
+    expect(errorToasts()).toHaveLength(0);
+  });
+
+  it.each([
+    { error: 'error=access_denied&error_code=user_banned&error_description=User+is+banned', says: 'Tu cuenta está bloqueada' },
+    { error: 'error=server_error&error_code=unexpected_failure', says: 'Prueba de nuevo' },
+    { error: 'error=temporarily_unavailable', says: 'Prueba de nuevo' },
+  ])('the browser "closed" and then $error: it is said once', async ({ error, says }) => {
+    await renderScreen(LoginScreen);
+    await (await open(GOOGLE)).close({ type: 'dismiss' } as BrowserResult);
+    await deliver(errorLink(error));
+    await deliver(errorLink(error));
+    expect(errorToasts()).toHaveLength(1);
+    expect((errorToasts()[0]![0] as { text2: string }).text2).toContain(says);
+    expectFree();
+  });
+
+  it('the browser and the listener bring the same error: it is said once', async () => {
+    await renderScreen(LoginScreen);
+    const browser = await open(GOOGLE);
+    const url = errorLink('error=access_denied&error_code=user_banned');
+    await deliver(url);
+    await browser.close({ type: 'success', url });
+    expect(errorToasts()).toHaveLength(1);
+    expectFree();
+  });
+
+  it('nothing is said of a no on the provider\'s page, of the error of a replaced tap or of one nobody asked for', async () => {
+    await renderScreen(LoginScreen);
+    await (await open(GOOGLE)).close({ type: 'dismiss' } as BrowserResult);
+    expect(await deliver(errorLink('error=access_denied'))).toBe('refused');
+    await (await open(APPLE)).close({ type: 'dismiss' } as BrowserResult);
+    expect(await deliver(errorLink('error=user_cancelled_authorize'))).toBe('refused');
+    expect(await deliver(errorLink('error=access_denied&error_code=user_banned', returns[0]))).toBe('superseded');
+    expect(await deliver(errorLink('error=server_error', AUTH_REDIRECT_URL))).toBe('unrequested');
+    expect(errorToasts()).toHaveLength(0);
+  });
+
+  it('an email link that expired says to ask for another', async () => {
+    await markLoginStarted('email_link', { expectedEmail: 'ana@example.invalid' });
+    await deliver(errorLink('error=access_denied&error_code=otp_expired', AUTH_REDIRECT_URL));
+    expect((errorToasts()[0]![0] as { text2: string }).text2).toContain('Pide uno nuevo');
+  });
+
+  it('the browser "closes" while the session opens: the button works until it is open', async () => {
+    let answer!: () => void;
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => {
+      answer = () => resolve(json({ id: USER_ID, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() }));
+    }));
+    await renderScreen(LoginScreen);
+    const browser = await open(GOOGLE);
+    let outcome: Promise<unknown>;
+    await act(async () => { outcome = handleAuthLink(sessionLink()); });
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    await browser.close({ type: 'dismiss' } as BrowserResult);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    expect(isDisabled(button(APPLE))).toBe(true);
+    await act(async () => { answer(); await outcome; });
+    expect(await signedInAs()).toBe(USER_ID);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+  });
+
+  it.each([
+    { token: 'invalid', what: 'a token that cannot be read' },
+    { token: accessToken({ endsIn: -3 * 3600 }), what: 'one that ended hours ago' },
+  ])('$what: it is said once, no session opens and the buttons are free', async ({ token }) => {
+    await renderScreen(LoginScreen);
+    const browser = await open(GOOGLE);
+    const url = sessionLink(token);
+    expect(await deliver(url)).toBe('invalid_token');
+    await browser.close({ type: 'success', url });
+    expect(await signedInAs()).toBeNull();
+    expect(errorToasts()).toHaveLength(1);
+    expectFree();
+  });
+
+  // In Cuba many phones run an hour ahead: a session that lives an hour read as over when it began.
+  it('a phone an hour ahead signs in too', async () => {
+    backend.onPath('/auth/v1/token', () => json({
+      access_token: accessToken(), refresh_token: 'r2', expires_in: 3600, token_type: 'bearer',
+      user: { id: USER_ID, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() },
+    }));
+    await renderScreen(LoginScreen);
+    await (await open(GOOGLE)).close({ type: 'success', url: sessionLink(accessToken({ endsIn: -5 })) });
+    expect(await signedInAs()).toBe(USER_ID);
+    expect(errorToasts()).toHaveLength(0);
   });
 });
 
@@ -215,7 +339,7 @@ describe('rider login: each try owns the buttons', () => {
     await renderScreen(LoginScreen);
     await press(button(GOOGLE));
     await advance(45_000);
-    await browsers[0]!.close({ type: 'success', url: `${AUTH_REDIRECT_URL}#error=access_denied&error_code=user_banned` });
+    await browsers[0]!.close({ type: 'success', url: errorLink('error=access_denied&error_code=user_banned') });
     expectFree();
     expect(errorToasts()).toHaveLength(1);
   });

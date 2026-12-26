@@ -3,11 +3,15 @@ import {
   PENDING_LOGIN_TTL_MS,
   authAccountLabel,
   decideAuthCallback,
+  decideAuthCallbackError,
   decodeAuthTokenClaims,
+  newLoginAttempt,
+  parseAuthCallbackError,
   parseAuthCallbackUrl,
   parsePendingLogin,
   serializePendingLogin,
   shouldAcceptUrlSession,
+  withLoginAttempt,
 } from '../authCallback';
 
 const NOW = Date.UTC(2026, 9, 11, 12, 0, 0);
@@ -29,7 +33,7 @@ describe('parseAuthCallbackUrl', () => {
 
   it('reads the tokens of an exact <scheme>://auth/callback link', () => {
     expect(parseAuthCallbackUrl(`tricigo://auth/callback#access_token=${at}&refresh_token=rt1&type=magiclink`, ['tricigo']))
-      .toEqual({ accessToken: at, refreshToken: 'rt1' });
+      .toEqual({ accessToken: at, refreshToken: 'rt1', attempt: null });
   });
 
   it('accepts the driver scheme only when it is listed', () => {
@@ -58,7 +62,7 @@ describe('parseAuthCallbackUrl', () => {
 
   it('tolerates a query string before the fragment', () => {
     expect(parseAuthCallbackUrl(`tricigo://auth/callback?x=1#access_token=${at}&refresh_token=rt1`, ['tricigo']))
-      .toEqual({ accessToken: at, refreshToken: 'rt1' });
+      .toEqual({ accessToken: at, refreshToken: 'rt1', attempt: null });
   });
 });
 
@@ -98,11 +102,13 @@ describe('authAccountLabel', () => {
 
 describe('pending login marker', () => {
   it('round-trips', () => {
-    expect(parsePendingLogin(serializePendingLogin('oauth', NOW))).toEqual({ kind: 'oauth', startedAt: NOW, expectedEmail: null });
+    expect(parsePendingLogin(serializePendingLogin('oauth', NOW))).toEqual({ kind: 'oauth', startedAt: NOW, expectedEmail: null, attempt: null });
+    expect(parsePendingLogin(serializePendingLogin('oauth', NOW, null, 'a1'))?.attempt).toBe('a1');
     expect(parsePendingLogin(serializePendingLogin('email_link', NOW, '  Ana@Example.com '))).toEqual({
       kind: 'email_link',
       startedAt: NOW,
       expectedEmail: 'ana@example.com',
+      attempt: null,
     });
   });
 
@@ -115,7 +121,7 @@ describe('pending login marker', () => {
 
 describe('decideAuthCallback', () => {
   const attackerClaims = { sub: ATTACKER, email: 'phone_5399999999@tricigo.app', phone: '5399999999', exp: freshExp };
-  const oauth = { kind: 'oauth' as const, startedAt: NOW - 60_000, expectedEmail: null };
+  const oauth = { kind: 'oauth' as const, startedAt: NOW - 60_000, expectedEmail: null, attempt: null };
 
   it('never replaces a session of another account', () => {
     expect(decideAuthCallback({ claims: attackerClaims, currentUserId: VICTIM, pending: null, now: NOW }))
@@ -148,13 +154,13 @@ describe('decideAuthCallback', () => {
   });
 
   it('keeps an email link valid for its whole hour', () => {
-    const emailLink = { kind: 'email_link' as const, startedAt: NOW - 50 * 60_000, expectedEmail: 'ana@example.com' };
+    const emailLink = { kind: 'email_link' as const, startedAt: NOW - 50 * 60_000, expectedEmail: 'ana@example.com', attempt: null };
     const ana = { sub: VICTIM, email: 'ANA@example.com', phone: null, exp: freshExp };
     expect(decideAuthCallback({ claims: ana, currentUserId: null, pending: emailLink, now: NOW })).toEqual({ action: 'accept' });
   });
 
   it('asks when the email link opens a different account than the one requested', () => {
-    const emailLink = { kind: 'email_link' as const, startedAt: NOW - 60_000, expectedEmail: 'ana@example.com' };
+    const emailLink = { kind: 'email_link' as const, startedAt: NOW - 60_000, expectedEmail: 'ana@example.com', attempt: null };
     const other = { sub: ATTACKER, email: 'mallory@example.com', phone: null, exp: freshExp };
     expect(decideAuthCallback({ claims: other, currentUserId: null, pending: emailLink, now: NOW }))
       .toEqual({ action: 'confirm', accountLabel: 'mallory@example.com' });
@@ -163,9 +169,72 @@ describe('decideAuthCallback', () => {
   it('ignores missing or expired tokens', () => {
     expect(decideAuthCallback({ claims: null, currentUserId: null, pending: oauth, now: NOW }))
       .toEqual({ action: 'ignore', reason: 'invalid_token' });
-    const expired = { ...attackerClaims, exp: Math.floor(NOW / 1000) - 1 };
+    const expired = { ...attackerClaims, exp: Math.floor(NOW / 1000) - 2 * 3600 };
     expect(decideAuthCallback({ claims: expired, currentUserId: null, pending: oauth, now: NOW }))
       .toEqual({ action: 'ignore', reason: 'invalid_token' });
+  });
+
+  // The session lives an hour, and many phones in Cuba run an hour ahead.
+  it('leaves to Supabase a token that ended less than two hours ago by this phone', () => {
+    const justEnded = { ...attackerClaims, exp: Math.floor(NOW / 1000) - 5 };
+    expect(decideAuthCallback({ claims: justEnded, currentUserId: null, pending: oauth, now: NOW })).toEqual({ action: 'accept' });
+  });
+
+  it('a link that names its login opens only that one', () => {
+    const waiting = { ...oauth, attempt: 'b2' };
+    const decide = (attempt: string | null, pending: typeof waiting | null = waiting) =>
+      decideAuthCallback({ claims: attackerClaims, currentUserId: null, pending, attempt, now: NOW });
+    expect(decide('b2')).toEqual({ action: 'accept' });
+    expect(decide('a1')).toEqual({ action: 'ignore', reason: 'superseded' });
+    // One that names none is not the answer to a login whose link would: the person says.
+    expect(decide(null).action).toBe('confirm');
+    // Nothing waiting any more: the person says too.
+    expect(decide('a1', null).action).toBe('confirm');
+    expect(decide('a1', { ...waiting, startedAt: NOW - PENDING_LOGIN_TTL_MS.oauth - 1 }).action).toBe('confirm');
+    // Google, given up for an email link.
+    expect(decideAuthCallback({
+      claims: attackerClaims, currentUserId: null, attempt: 'a1', now: NOW,
+      pending: { kind: 'email_link', startedAt: NOW - 1000, expectedEmail: null, attempt: null },
+    })).toEqual({ action: 'ignore', reason: 'superseded' });
+  });
+});
+
+describe('a link that comes back with an error', () => {
+  const S = ['tricigo'];
+  const back = withLoginAttempt('tricigo://auth/callback', 'a1');
+  const waiting = (over: object = {}) => ({ kind: 'oauth' as const, startedAt: NOW - 1000, expectedEmail: null, attempt: 'a1', ...over });
+
+  it('is read from the fragment or the query, with the login it answers', () => {
+    // As GoTrue answers a refusal, taken from the real one on 2026-12-26.
+    expect(parseAuthCallbackError(`${back}&error=access_denied&error_description=prueba#error=access_denied&error_description=prueba&sb=`, S))
+      .toEqual({ error: 'access_denied', code: null, attempt: 'a1' });
+    expect(parseAuthCallbackError('tricigo://auth/callback?error=server_error&error_code=unexpected_failure', S))
+      .toEqual({ error: 'server_error', code: 'unexpected_failure', attempt: null });
+    expect(parseAuthCallbackError(`${back}#access_token=x&refresh_token=y`, S)).toBeNull();
+    expect(parseAuthCallbackError('tricigo://book?error=x', S)).toBeNull();
+  });
+
+  const decide = (error: string, code: string | null, attempt: string | null, pending: ReturnType<typeof waiting> | null, startedAttempt: string | null = null) =>
+    decideAuthCallbackError({ link: { error, code, attempt }, pending, startedAttempt, now: NOW });
+
+  it('says it only of the login this phone waits for, and never of a no', () => {
+    expect(decide('access_denied', 'user_banned', 'a1', waiting())).toBe('login_failed');
+    expect(decide('server_error', null, 'a1', waiting())).toBe('login_failed');
+    expect(decide('access_denied', null, 'a1', waiting())).toBe('refused');
+    expect(decide('user_cancelled_authorize', null, 'a1', waiting())).toBe('refused');
+    expect(decide('access_denied', 'user_banned', 'a1', waiting({ attempt: 'b2' }))).toBe('superseded');
+    // The marker lasts ten minutes, and the page can take longer.
+    expect(decide('server_error', null, 'a1', waiting({ startedAt: NOW - 11 * 60_000 }), 'a1')).toBe('login_failed');
+    expect(decide('server_error', null, 'a1', waiting(), 'b2')).toBe('superseded');
+    expect(decide('server_error', null, null, waiting())).toBe('unrequested');
+    expect(decide('server_error', null, null, null)).toBe('unrequested');
+    expect(decide('access_denied', 'otp_expired', null, waiting({ kind: 'email_link', attempt: null }))).toBe('login_failed');
+  });
+
+  it('two taps never share a name, and a name needs no escaping', () => {
+    const names = Array.from({ length: 200 }, () => newLoginAttempt());
+    expect(new Set(names).size).toBe(200);
+    for (const name of names) expect(name).toMatch(/^[a-z0-9]+$/);
   });
 });
 

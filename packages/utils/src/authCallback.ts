@@ -16,7 +16,9 @@
 //     minutes ago (the pending-login marker) and, for an email link, it opens
 //     the account whose email was typed;
 //   - anything else asks first, showing the account the link opens (native) or
-//     is refused (web, where the check has to be synchronous).
+//     is refused (web, where the check has to be synchronous);
+//   - in the apps, a Google or Apple link says which tap it answers (`?attempt=`):
+//     one from a tap the person replaced with another opens nothing.
 //
 // Pure functions only: the apps keep the marker in AsyncStorage and the web in
 // localStorage, both under PENDING_LOGIN_STORAGE_KEY.
@@ -27,6 +29,16 @@ import { realEmail } from './validation';
 export interface AuthCallbackTokens {
   accessToken: string;
   refreshToken: string;
+  /** The login the link answers (withLoginAttempt); null for an email link, or the web. */
+  attempt?: string | null;
+}
+
+/** A link that came back with an error in place of a session. */
+export interface AuthCallbackError {
+  error: string;
+  /** GoTrue's own refusals carry one (user_banned, otp_expired…). */
+  code: string | null;
+  attempt: string | null;
 }
 
 /** Claims read from an access token WITHOUT checking its signature: only used
@@ -48,6 +60,8 @@ export interface PendingLogin {
   startedAt: number;
   /** Lowercased email the user typed for an email link; null otherwise. */
   expectedEmail: string | null;
+  /** The tap that started it, when its link comes back saying so (withLoginAttempt). */
+  attempt: string | null;
 }
 
 export const PENDING_LOGIN_STORAGE_KEY = 'tricigo_pending_login';
@@ -62,29 +76,60 @@ export const PENDING_LOGIN_TTL_MS: Record<PendingLoginKind, number> = {
 /** A marker dated this far in the future still counts (clock adjustments). */
 const CLOCK_SKEW_MS = 60_000;
 
+/**
+ * How long after its end, by this phone's clock, a token is still handed to Supabase, which says for
+ * sure. In Cuba many phones run an hour ahead: the token of a login just finished lives one hour, so
+ * they read it as expired and the login ended in nothing.
+ */
+const EXPIRED_MARGIN_MS = 2 * 60 * 60_000;
+
+const ATTEMPT_PARAM = 'attempt';
+
+/** A name for one tap on Google or Apple. */
+export function newLoginAttempt(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The return address that brings the attempt back. GoTrue keeps its query, with a session and with an error. */
+export function withLoginAttempt(redirectUrl: string, attempt: string): string {
+  return `${redirectUrl}?${ATTEMPT_PARAM}=${attempt}`;
+}
+
 export type AuthCallbackDecision =
   | { action: 'accept' }
   | { action: 'confirm'; accountLabel: string | null }
-  | { action: 'ignore'; reason: 'invalid_token' | 'already_signed_in' | 'other_account_signed_in' };
+  | { action: 'ignore'; reason: 'invalid_token' | 'already_signed_in' | 'other_account_signed_in' | 'superseded' };
 
-/**
- * Tokens of an exact `<scheme>://auth/callback` link (optional query, tokens in
- * the fragment), or null. A URL that merely contains "auth/callback" somewhere
- * is not a sign-in link.
- */
-export function parseAuthCallbackUrl(url: string, schemes: readonly string[]): AuthCallbackTokens | null {
+/** Query and fragment of an exact `<scheme>://auth/callback` link, or null. A URL
+ *  that merely contains "auth/callback" somewhere is not a sign-in link. */
+function callbackParams(url: string, schemes: readonly string[]): { query: URLSearchParams; fragment: URLSearchParams } | null {
   const hashIdx = url.indexOf('#');
-  if (hashIdx < 0) return null;
-  const head = url.slice(0, hashIdx);
+  const head = hashIdx < 0 ? url : url.slice(0, hashIdx);
   const queryIdx = head.indexOf('?');
   const base = (queryIdx < 0 ? head : head.slice(0, queryIdx)).toLowerCase();
   if (!schemes.some((s) => base === `${s.toLowerCase()}://auth/callback`)) return null;
+  return {
+    query: new URLSearchParams(queryIdx < 0 ? '' : head.slice(queryIdx + 1)),
+    fragment: new URLSearchParams(hashIdx < 0 ? '' : url.slice(hashIdx + 1)),
+  };
+}
 
-  const params = new URLSearchParams(url.slice(hashIdx + 1));
-  const accessToken = params.get('access_token');
-  const refreshToken = params.get('refresh_token');
-  if (!accessToken || !refreshToken) return null;
-  return { accessToken, refreshToken };
+/** Tokens of a sign-in link (they come in the fragment), or null. */
+export function parseAuthCallbackUrl(url: string, schemes: readonly string[]): AuthCallbackTokens | null {
+  const params = callbackParams(url, schemes);
+  const accessToken = params?.fragment.get('access_token');
+  const refreshToken = params?.fragment.get('refresh_token');
+  if (!params || !accessToken || !refreshToken) return null;
+  return { accessToken, refreshToken, attempt: params.query.get(ATTEMPT_PARAM) || null };
+}
+
+/** The error a sign-in link came back with, or null. */
+export function parseAuthCallbackError(url: string, schemes: readonly string[]): AuthCallbackError | null {
+  const params = callbackParams(url, schemes);
+  if (!params) return null;
+  const read = (name: string) => params.fragment.get(name) || params.query.get(name) || null;
+  const error = read('error');
+  return error ? { error, code: read('error_code'), attempt: params.query.get(ATTEMPT_PARAM) || null } : null;
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -142,9 +187,14 @@ export function authAccountLabel(claims: AuthTokenClaims): string | null {
   return digits ? `+${digits}` : null;
 }
 
-export function serializePendingLogin(kind: PendingLoginKind, now: number, expectedEmail?: string | null): string {
+export function serializePendingLogin(
+  kind: PendingLoginKind,
+  now: number,
+  expectedEmail?: string | null,
+  attempt?: string | null,
+): string {
   const email = expectedEmail?.trim().toLowerCase() || null;
-  return JSON.stringify({ kind, startedAt: now, expectedEmail: email });
+  return JSON.stringify({ kind, startedAt: now, expectedEmail: email, attempt: attempt || null });
 }
 
 export function parsePendingLogin(raw: string | null | undefined): PendingLogin | null {
@@ -163,6 +213,7 @@ export function parsePendingLogin(raw: string | null | undefined): PendingLogin 
     kind: o.kind,
     startedAt: o.startedAt,
     expectedEmail: typeof o.expectedEmail === 'string' && o.expectedEmail !== '' ? o.expectedEmail.toLowerCase() : null,
+    attempt: typeof o.attempt === 'string' && o.attempt !== '' ? o.attempt : null,
   };
 }
 
@@ -176,10 +227,16 @@ export function decideAuthCallback(input: {
   claims: AuthTokenClaims | null;
   currentUserId: string | null;
   pending: PendingLogin | null;
+  /** The login the link says it answers. */
+  attempt?: string | null;
   now: number;
 }): AuthCallbackDecision {
-  const { claims, currentUserId, pending, now } = input;
-  if (!claims || (claims.exp !== null && claims.exp * 1000 <= now)) {
+  const { claims, currentUserId, pending, attempt = null, now } = input;
+  const waiting = pendingStillValid(pending, now) ? pending : null;
+  // The person started another login after the one this link answers: it opens nothing, and the marker
+  // stays for the link of the new one.
+  if (waiting && attempt !== null && attempt !== waiting.attempt) return { action: 'ignore', reason: 'superseded' };
+  if (!claims || (claims.exp !== null && claims.exp * 1000 + EXPIRED_MARGIN_MS <= now)) {
     return { action: 'ignore', reason: 'invalid_token' };
   }
   if (currentUserId) {
@@ -187,14 +244,46 @@ export function decideAuthCallback(input: {
       ? { action: 'ignore', reason: 'already_signed_in' }
       : { action: 'ignore', reason: 'other_account_signed_in' };
   }
-  if (pendingStillValid(pending, now)) {
+  // Here the two attempts are the same, or the link names none: that one is not the answer to a login
+  // whose link would.
+  if (waiting && attempt === waiting.attempt) {
     const emailMatches =
-      pending.kind !== 'email_link' ||
-      !pending.expectedEmail ||
-      claims.email?.trim().toLowerCase() === pending.expectedEmail;
+      waiting.kind !== 'email_link' ||
+      !waiting.expectedEmail ||
+      claims.email?.trim().toLowerCase() === waiting.expectedEmail;
     if (emailMatches) return { action: 'accept' };
   }
   return { action: 'confirm', accountLabel: authAccountLabel(claims) };
+}
+
+export type AuthCallbackErrorDecision =
+  /** The answer to a login the person replaced with another. */
+  | 'superseded'
+  /** Nothing this phone is waiting for. */
+  | 'unrequested'
+  /** The person said no on the provider's page. */
+  | 'refused'
+  /** It has to be said: a blocked account, a provider that failed, an email link that expired. */
+  | 'login_failed';
+
+/** `startedAttempt`: the last tap since the app opened. The marker says it after that, and only for its minutes. */
+export function decideAuthCallbackError(input: {
+  link: AuthCallbackError;
+  pending: PendingLogin | null;
+  startedAttempt: string | null;
+  now: number;
+}): AuthCallbackErrorDecision {
+  const { link, pending, startedAttempt, now } = input;
+  const waiting = pendingStillValid(pending, now) ? pending : null;
+  if (link.attempt !== null) {
+    if (link.attempt !== (startedAttempt ?? waiting?.attempt)) return 'superseded';
+  } else if (waiting?.kind !== 'email_link') {
+    return 'unrequested';
+  }
+  // GoTrue passes on the provider's error as it came: access_denied from Google,
+  // user_cancelled_authorize from Apple's page. Its own refusals carry a code, and those are not a choice.
+  const saidNo = link.error === 'access_denied' || link.error === 'user_cancelled_authorize';
+  return saidNo && link.code === null ? 'refused' : 'login_failed';
 }
 
 function storedSessionUserId(raw: string | null): string | null {
