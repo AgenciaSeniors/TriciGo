@@ -11,7 +11,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
-import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { TALLER_KEYBOARD, useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
 import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -41,7 +41,7 @@ import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { tipKeeper } from '@/lib/tipKeeper';
-import { RIDE_PANEL_END_MARGIN, rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
@@ -162,10 +162,11 @@ export function RideCompleteView() {
   // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
   // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
   // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
+  // The keyboard may grow without telling: that much stays free, or it covers part of "Omitir".
   const keyboard = useAndroidKeyboardInset(listContentRef);
   const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
   const endPadding = rideFlowContentEndPadding(insets.bottom);
-  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + RIDE_PANEL_END_MARGIN) : endPadding;
+  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + TALLER_KEYBOARD) : endPadding;
   const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
