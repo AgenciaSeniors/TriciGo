@@ -1,7 +1,8 @@
 // A ride has one currency wherever the driver reads it (TG-102): TriciCoin when it reaches the driver's
 // TriciCoin balance (paid with TriciCoin, split or not, or by a company), CUP in cash or mixed. The offer and the end of the trip said
 // TriciCoin while the trip, "Ya terminé el viaje", the detail and the list said CUP.
-// The offer has its own test, offerCardCurrency.screen.test.tsx, with the cases of its push.
+// The offer has its own test, offerCardCurrency.screen.test.tsx, with the cases of its push. So does the
+// assistant: its greeting in assistant.screen.test.tsx, its answers in facts.test.ts of its function.
 import type { ComponentType } from 'react';
 import type { Ride } from '@tricigo/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

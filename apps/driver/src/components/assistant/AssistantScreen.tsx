@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSupportPhones } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
-  ASSISTANT_CHARACTERS, assistantHeadline, formatTriciCoin, orderSupportPhones, primarySupportPhone, soundsLikeDanger, supportWhatsAppUrl, type AssistantHeadline,
+  ASSISTANT_CHARACTERS, assistantHeadline, driverRideAmount, formatTriciCoin, orderSupportPhones, primarySupportPhone, soundsLikeDanger, supportWhatsAppUrl, type AssistantHeadline,
 } from '@tricigo/utils';
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantProposalOutcome, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
@@ -257,7 +257,7 @@ function Greeting({ headline, firstName, helloKey, unreachable, registering, can
   const hello = !firstName ? t('assistant.hello_unnamed') : t(headline.mood === 'serious' ? 'assistant.hello_serious' : helloKey, { name: firstName });
   const said = t(HEADLINE_KEYS[headline.kind], {
     documents: headline.documents.map((document) => t(DOC_LABELS[document as DocumentType] ?? document)).join(', '),
-    amount: formatTriciCoin(headline.amount ?? 0),
+    amount: headline.kind === 'last_trip' ? driverRideAmount({ payment_method: headline.payment }, headline.amount ?? 0) : formatTriciCoin(headline.amount ?? 0),
     time: pauseDuration(headline.amount ?? 0, t),
   });
   const { action } = headline;

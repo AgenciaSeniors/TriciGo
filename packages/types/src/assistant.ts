@@ -78,6 +78,8 @@ export interface AssistantTrips {
   requestsLast24h: number | null;
   rides: Array<{
     id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null;
+    /** rides.payment_method: the currency its amounts are read in (driverRideUnit). */
+    payment: string | null;
     /** What it left the driver, as Ganancias says it; null when nobody knows. */
     netTriciCoin: number | null;
   }>;

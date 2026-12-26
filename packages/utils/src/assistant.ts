@@ -27,8 +27,10 @@ export interface AssistantHeadline {
   mood: AssistantMood;
   /** Document types to name, for the texts that need them. */
   documents: string[];
-  /** Numbers for the text: TriciCoin, minutes. */
+  /** Numbers for the text: TriciCoin, minutes, or what a trip left. */
   amount: number | null;
+  /** How that trip was paid: `amount` is read in its currency (driverRideAmount). */
+  payment: string | null;
   /** What the team wrote. */
   reason: string | null;
   /** The main button: a screen, the registration, a person, or a review. */
@@ -42,8 +44,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function assistantHeadline(facts: Partial<AssistantFacts>, now: number = Date.now()): AssistantHeadline {
   const { approval, balance, trips, reputation } = facts;
   const say = (kind: AssistantHeadlineKind, mood: AssistantMood, action: AssistantHeadline['action'], questions: AssistantQuestionKey[],
-    extra: Partial<Pick<AssistantHeadline, 'documents' | 'amount' | 'reason'>> = {}): AssistantHeadline =>
-    ({ kind, mood, action, questions, documents: [], amount: null, reason: null, ...extra });
+    extra: Partial<Pick<AssistantHeadline, 'documents' | 'amount' | 'payment' | 'reason'>> = {}): AssistantHeadline =>
+    ({ kind, mood, action, questions, documents: [], amount: null, payment: null, reason: null, ...extra });
 
   if (!approval) return say('unknown', 'normal', null, ['why_no_trips', 'how_recharge', 'how_commission']);
   const rejected = Object.keys(approval.rejected ?? {});
@@ -83,7 +85,7 @@ export function assistantHeadline(facts: Partial<AssistantFacts>, now: number = 
 
   const last = trips.rides?.[0];
   if (last?.status === 'completed' && typeof last.netTriciCoin === 'number' && now - Date.parse(last.at) < DAY_MS) {
-    return say('last_trip', 'glad', null, ['last_movement', 'why_no_trips', 'my_rating'], { amount: last.netTriciCoin });
+    return say('last_trip', 'glad', null, ['last_movement', 'why_no_trips', 'my_rating'], { amount: last.netTriciCoin, payment: last.payment });
   }
   return say('ready', 'glad', null, ['why_no_trips', 'last_movement', 'my_rating']);
 }

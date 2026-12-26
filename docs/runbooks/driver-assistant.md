@@ -127,9 +127,10 @@ SELECT ready_at, problem, refusals, reserve_micro_usd FROM assistant_provider;
 ## Data
 
 The text of a conversation is kept for 90 days (`prune-assistant-conversations`, every night) and is
-deleted with the account. The provider receives the question, the last turns, the published texts and
-the facts of the account that the answer needs: no name, phone, address, plate or document photo. A
-rejection reason goes as the team wrote it, so personal data does not belong in a reason.
+deleted with the account. The provider receives the question, the last turns, the published texts
+and the facts of the account that the answer needs: no name, phone, address, plate or document
+photo. Distances go, and where the driver is does not. A rejection reason goes as the team wrote it,
+so personal data does not belong in a reason.
 
 ## Changing the pictures
 

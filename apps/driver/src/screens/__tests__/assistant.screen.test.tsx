@@ -140,6 +140,16 @@ describe('the greeting', () => {
     expect(questions()).toEqual([]);
     expect(rpc('get_my_assistant')).toEqual([{ p_with_facts: true }]);
   });
+  it.each([['cash', '2,550 CUP'], ['mixed', '2,550 CUP'], ['tricicoin', '2,550 TriciCoin'], ['corporate', '2,550 TriciCoin']])(
+    'what a trip paid with %s left is in the currency of that trip (TG-102): %s', async (payment, amount) => {
+      const at = new Date(Date.now() - 3_600_000).toISOString();
+      facts = mine({
+        balance: { balanceTriciCoin: 5000, commissionPercent: 15, commissionTriciCoin: 117, sufficient: true, frozen: false },
+        trips: { online: true, requestsLast24h: 3, blockers: [], warnings: [], rides: [{ id: RIDE, status: 'completed', at, payment, fareTriciCoin: 3000, commissionTriciCoin: 450, netTriciCoin: 2550 }] },
+      });
+      await open();
+      expect(byId('assistant-greeting')!.textContent).toContain(`En tu último viaje te quedaron ${amount}. ¡Buen trabajo!`);
+    });
   it('names the document and the reason that the team wrote, and goes to where it is fixed', async () => {
     facts = mine({ approval: { ...APPROVED, status: 'under_review', rejected: { national_id: 'La foto salió borrosa' } } });
     await open({ registering: true });

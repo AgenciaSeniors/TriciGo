@@ -603,6 +603,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   billetera, y solo una persona del equipo puede revisarlo." · "Las notificaciones están apagadas en tu
   teléfono: puede llegar una oferta sin que te enteres."
 - Danger, in the app: "Lo primero es que te pongas a salvo. Si hay peligro, llama a la policía al 106."
+- The privacy text, three things that it did not name (`docs/privacy/driver-assistant.md`, added on 2026-12-26).
 
 ### Two computers, one branch (2026-12-26)
 
@@ -618,6 +619,7 @@ Both are in one branch now. Where they did the same thing in two ways:
 | A card that the driver confirmed | it stays until the server refuses it or the driver leaves it aside. What they had written stays too when an open card gives way to a ticket |
 | The provider | `refused`, its number and the word paid from the cap; and that word is asked for whenever the doors are closed, not only after a refusal |
 | The reason of a rejection | `get_my_driver_rejection_reason()`; 00801 refuses to be applied before 00822 too |
+| The amounts of a trip | neither knew the rule that `master` brought the day before (TG-102): they are in the currency of that trip. The greeting said that a trip paid in cash left TriciCoin |
 
 ### What the real model showed (2026-12-25)
 
