@@ -116,7 +116,7 @@ import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { decideDefaultService, defaultSelectionState, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, defaultSelectionState, isDefaultableService, type PriceMap } from '@/lib/defaultService';
 import { fitsPassengers, MAX_SEATS, maxSharedOccupied, noRoomReason, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
 import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayout, keyboardSheetMaxHeight, pickupPanelMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
@@ -2568,20 +2568,16 @@ function WebHomeScreen() {
   );
 }
 
-/** The store's error says there was no connection: the text of the quote, in the rider's language, or the one of the request. */
-const saysNoConnection = (error: string | null, t: (key: string, options?: Record<string, unknown>) => string) =>
-  error === getErrorMessage({ status: 0 }) || error === getErrorMessage({ status: 0 }, t);
-
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const online = useOnlineStatus();
   useEffect(() => {
     if (!online) return;
-    const { error, setError } = useRideStore.getState();
+    const { errorCode, setError } = useRideStore.getState();
     // The store can still hold a transport error from an attempt before NetInfo
     // detected the outage. Leave server rejections visible.
-    if (saysNoConnection(error, t)) setError(null);
+    if (errorCode === 'NETWORK') setError(null);
   }, [online, t]);
   const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
@@ -4001,6 +3997,8 @@ function SelectingView({ openPicker, homePromoCode }: {
     isLoading,
     pendingFares,
     error,
+    errorCode,
+    promoBooking,
     promoCode,
     setPromoCode,
     fareEstimate,
@@ -4403,25 +4401,40 @@ function SelectingView({ openPicker, homePromoCode }: {
   const fareRoute = fareRouteOf(draft);
   const defaultKey = `${fareRoute}|${draft.passengerCount || 1}`;
   const [defaultDecidedFor, setDefaultDecidedFor] = useState<string | null>(null);
+  // Once shown with a price in this booking, an automatic choice belongs to the rider too.
+  // A failed quote (including one after adding a stop) must not choose another vehicle for them.
+  const pricedSelection = useRef<{ booking: number; service: ServiceTypeSlug } | null>(null);
+  const keepPricedSelection = pricedSelection.current?.booking === promoBooking
+    && pricedSelection.current.service === draft.serviceType
+    && isDefaultableService(draft.serviceType)
+    && fitsPassengers(draft.serviceType, draft.passengerCount || 1)
+    && errorCode !== 'SERVICE_NOT_PRICED' && errorCode !== 'SERVICE_TYPE_INACTIVE';
   useEffect(() => {
     if (draft.serviceTypeChosen || defaultDecision === 'wait' || !allFareEstimates) return;
     if (defaultDecidedFor === defaultKey) return;
+    if (keepPricedSelection) { setDefaultDecidedFor(defaultKey); return; }
     if (defaultDecision) applyDefaultServiceType(defaultDecision);
     // Nothing that fits has a price and the selection has no room for everyone:
     // not a decision. The button offers to price the trip again.
     else if (!fitsPassengers(draft.serviceType, draft.passengerCount || 1)) return;
     setDefaultDecidedFor(defaultKey);
-  }, [draft.serviceTypeChosen, draft.serviceType, draft.passengerCount, defaultDecision, allFareEstimates, applyDefaultServiceType, defaultKey, defaultDecidedFor]);
+  }, [draft.serviceTypeChosen, draft.serviceType, draft.passengerCount, defaultDecision, allFareEstimates, applyDefaultServiceType, defaultKey, defaultDecidedFor, keepPricedSelection]);
   // While the default can still change the selection the button prices nothing
   // (a tap would request a vehicle the selection then leaves), and an automatic
   // selection with no room for everyone is never requestable.
   const defaultSelection = defaultSelectionState({
-    chosen: draft.serviceTypeChosen,
+    chosen: draft.serviceTypeChosen || keepPricedSelection,
     decision: defaultDecision,
     decided: defaultDecidedFor === defaultKey,
     selected: draft.serviceType,
     passengers: draft.passengerCount || 1,
   });
+  useEffect(() => {
+    if (!draft.pickup || !draft.dropoff) pricedSelection.current = null;
+    else if (defaultSelection === 'ready' && fareEstimate && !isFareEstimating) {
+      pricedSelection.current = { booking: promoBooking, service: draft.serviceType };
+    }
+  }, [draft.pickup, draft.dropoff, draft.serviceType, defaultSelection, fareEstimate, isFareEstimating, promoBooking]);
   useHomePromo({
     code: homePromoCode,
     readyToPrefill: !!draft.pickup && !!draft.dropoff,
@@ -4817,7 +4830,7 @@ function SelectingView({ openPicker, homePromoCode }: {
       notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
     })
     : null;
-  const noticeInList = sheetLayout?.noticeInList ?? false;
+  const noticeInList = fontScale > 1.3 || (sheetLayout?.noticeInList ?? false);
   // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
   // A notice that went into the list then does not come back with the connection: the list would jump each time.
   if (!walletShort) noticeMoved.current = false;
@@ -4830,8 +4843,14 @@ function SelectingView({ openPicker, homePromoCode }: {
       fixed: SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom + (walletShort && !noticeInList ? walletNoticeHeight : 0),
     })
     : null;
-  const sheetMaxHeight: number | `${number}%` =
+  const baseSheetMaxHeight: number | `${number}%` =
     raisedLayout?.maxHeight ?? (sheetBottom === 0 ? sheetLayout?.maxHeight : undefined) ?? '50%';
+  // Large text keeps at least a complete card above the fixed request button.
+  const sheetMaxHeight = fontScale > 1.3 && mapHeight !== null
+    ? Math.min(mapHeight - topInset - sheetBottom, Math.max(
+      typeof baseSheetMaxHeight === 'number' ? baseSheetMaxHeight : mapHeight / 2,
+      SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom + 144,
+    )) : baseSheetMaxHeight;
   // The notice comes in at the start of the list, and the ways to pay are further down: it is brought
   // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
   const onKeyboard = sheetBottom > 0;
@@ -5316,7 +5335,7 @@ function SelectingView({ openPicker, homePromoCode }: {
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. With the notice in it
               the list may show nothing else, so its bar stays and says that there is more. */}
-          <ScrollView ref={sheetListRef} testID="booking-sheet-list" onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          <ScrollView ref={sheetListRef} testID="booking-sheet-list" style={fontScale > 1.3 ? { minHeight: 144 } : undefined} onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {noticeInList && walletNotice}
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
@@ -5837,16 +5856,6 @@ function SelectingView({ openPicker, homePromoCode }: {
                 )}
               </KeptRoom>
             )}
-          </ScrollView>
-          {/* TG-106: the list fades out above the button instead of being cut by it. */}
-          <View pointerEvents="none" style={{ height: 0 }}>
-            <LinearGradient
-              colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
-            />
-          </View>
-          {!noticeInList && walletNotice}
-          <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
           {walletShort && (
             <View
               testID="booking-offline-line"
@@ -5919,7 +5928,17 @@ function SelectingView({ openPicker, homePromoCode }: {
           {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
               where the sign-up code does not apply: «Aplicar» is off there. */}
           {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
-          {/* TG-106: the label on the left and the price on the right, each in one line.
+          </ScrollView>
+          {/* TG-106: the list fades out above the button instead of being cut by it. */}
+          <View pointerEvents="none" style={{ height: 0 }}>
+            <LinearGradient
+              colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
+            />
+          </View>
+          {!noticeInList && walletNotice}
+          <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {/* The name and price wrap onto separate lines when the text needs room.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
           <BookingRequestButton
@@ -6004,7 +6023,7 @@ function SearchingView() {
   // TG-91: offline, "Ampliando la búsqueda" read as if all was well.
   const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
-  const { isLoading, error, activeRide } = useRideStore();
+  const { isLoading, error, errorCode, activeRide } = useRideStore();
   const { cancelRide, cancelRideWithOutcome } = useRideActions();
   const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
   const [cancelSearchTried, setCancelSearchTried] = useState(false);
@@ -6560,7 +6579,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (online || !saysNoConnection(error, t)) && (
+          {error && (online || errorCode !== 'NETWORK') && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>

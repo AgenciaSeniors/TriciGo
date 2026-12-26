@@ -42,10 +42,10 @@ const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
 ];
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> = {
-  open: { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' },
-  in_progress: { bg: `${midnightEmber.state.info}1F`, text: midnightEmber.state.info, key: 'profile.help_status_in_progress' },
-  waiting_user: { bg: `${midnightEmber.accent[500]}1F`, text: midnightEmber.accent[600], key: 'profile.help_status_waiting_response' },
-  resolved: { bg: `${midnightEmber.state.success}1F`, text: midnightEmber.state.success, key: 'profile.help_status_resolved' },
+  open: { bg: colors.warning.light, text: colors.warning.dark, key: 'profile.help_status_open' },
+  in_progress: { bg: colors.info.light, text: colors.info.dark, key: 'profile.help_status_in_progress' },
+  waiting_user: { bg: colors.primary[50], text: colors.link.onLight, key: 'profile.help_status_waiting_response' },
+  resolved: { bg: colors.success.light, text: colors.success.dark, key: 'profile.help_status_resolved' },
   closed: { bg: midnightEmber.screen.bg.sunken, text: midnightEmber.screen.text.secondary, key: 'profile.help_status_closed' },
 };
 
@@ -152,7 +152,7 @@ export default function DriverHelpScreen() {
   };
 
   const renderTicket = ({ item }: { item: SupportTicket }) => {
-    const status = STATUS_COLORS[item.status] ?? { bg: `${midnightEmber.state.warning}1F`, text: midnightEmber.state.warning, key: 'profile.help_status_open' };
+    const status = STATUS_COLORS[item.status] ?? STATUS_COLORS.open!;
     return (
       <Pressable onPress={() => router.push(`/profile/ticket-detail?ticketId=${item.id}`)}>
         <Card variant="outlined" padding="md" className="mb-2">

@@ -4148,7 +4148,7 @@ Para que un agente pruebe las dos apps sin teléfono, contra prod. Se apoya en 0
 |---|---|---|
 | María Pérez, +5355550100 | `f2b1564e-c0b3-44e5-86e7-7b2c5a0ff7ad` | Pasajera demo de las tiendas. Su sesión está guardada en el emulador. |
 | Carlos Hernández, +5355550101 | `feccfe1f-…` / `70fda82e-3fe3-4129-99fe-c6f5042e4f70` | Conductor demo de las tiendas, triciclo. |
-| QA Pasajero, +12025550140 | `ebdf285e-5016-4a86-9d52-013da2eadb25` | Pasajero que se maneja por SQL. |
+| QA Pasajero, +12025550140 | `ebdf285e-5016-4a86-9d52-013da2eadb25` | Ana Suárez desde el 26/12/2026. Pasajero que se maneja por SQL. |
 | QA Moto («Jorge Valdés»), +12025550141 | `defc7431-e647-4f66-972d-468416624750` / `2cde9fb0-8d2c-4a4d-9d3f-5310a3771a3f` | Moto `QA-0141`. |
 | QA Auto («Luis Herrera»), +12025550142 | `49d106b1-a128-4a3f-821d-7017a8d93e80` / `2d148ee0-9080-4df2-a45e-d8938ef070c8` | Auto `QA-0142`. |
 | QA Confort («Miguel Torres»), +12025550143 | `c657f1d9-40a6-4560-8b70-2cce4c1b8bf6` / `ac85d5e2-a073-477e-99cb-ed6a167892c4` | Confort `QA-0143`. |

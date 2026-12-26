@@ -203,6 +203,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const [walletBalanceKnown, setWalletBalanceKnown] = useState(false);
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
+  const [fareFailures, setFareFailures] = useState<{ route: string; generation: number; errors: Record<string, unknown> } | null>(null);
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
   const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
@@ -1027,6 +1028,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     if (!pickup || !dropoff || estimateLoading) return;
     setEstimateLoading(true);
     setAllEstimates({});
+    setFareFailures(null);
     // B09: prices for a route the rider has since changed are dropped.
     const route = routeKey(pickup, dropoff, waypoints);
     const gen = scheduleGenRef.current;
@@ -1052,9 +1054,11 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       );
 
       const estimates: Record<string, FareEstimate | null> = {};
+      const errors: Record<string, unknown> = {};
       serviceTypes.forEach((st, i) => {
         const r = results[i];
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
+        if (r.status === 'rejected') errors[st] = r.reason;
       });
       if (route !== routeKeyRef.current) return;
       // Another hour was chosen meanwhile: these are the prices of the old one, and
@@ -1066,6 +1070,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
       setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
+      setFareFailures({ route, generation: gen, errors });
       fareEstimatedAtRef.current = Date.now();
     } catch {
       // Silently fail — user can retry
@@ -1100,6 +1105,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   // card said "—" and the request button stayed off without a reason or a way to try again. A Moto
   // Deportiva that is busy has its price and says its own reason.
   const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && !motoChosenLocked && !priceNotAsked && Object.keys(allEstimates).length > 0;
+  const selectedFareError = fareFailures?.route === routeKeyRef.current && fareFailures.generation === scheduleGenRef.current
+    ? fareFailures.errors[routeService] : null;
+  const stopPriceUnavailable = (selectedFareError as { code?: string } | null)?.code === 'STOPS_PRICE_UNAVAILABLE';
   useEffect(() => {
     if (!faresFailed) return;
     const retry = () => { void handleEstimateAll(); };
@@ -1651,7 +1659,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       {error && error !== tooFarText && <FormMessage tone="error">{error}</FormMessage>}
       {faresFailed && !tooFarText && (
         <div>
-          <FormMessage tone="error">{t('book.error_estimate')}</FormMessage>
+          <FormMessage tone="error">{stopPriceUnavailable ? t('common:errors.stops_price_unavailable') : t('book.error_estimate')}</FormMessage>
           <button type="button" className="book-secondary" style={{ marginTop: '0.5rem' }} onClick={() => { void handleEstimateAll(); }}>
             {t('common:retry', { defaultValue: 'Reintentar' })}
           </button>

@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getButton, getByText, isDisabled, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import en from '@tricigo/i18n/locales/en/rider.json';
 import es from '@tricigo/i18n/locales/es/rider.json';
@@ -17,6 +17,8 @@ import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+const online = vi.hoisted(() => ({ value: true }));
+vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => online.value }));
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
@@ -35,6 +37,7 @@ const LETTER = 7.7;
 let moto: { status: string; waiting: boolean } | null;
 
 beforeEach(async () => {
+  online.value = true;
   moto = null;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -63,8 +66,8 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 /** The booking sheet with the prices, on a phone 360 points wide with this font size setting. */
-async function openSheet(fontScale: number) {
-  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale });
+async function openSheet(fontScale: number, width = 360) {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale });
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('¿A dónde vamos hoy?'));
   await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
@@ -73,6 +76,41 @@ async function openSheet(fontScale: number) {
   await waitFor(() => getByText('Según vehículo'));
   await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
 }
+
+it('at 320 points and 200 percent text puts the request name above its price without shrinking', async () => {
+  await openSheet(2, 320);
+  const fill = document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!;
+  expect(fill.style.flexDirection).toBe('column');
+  for (const id of ['booking-request-label', 'booking-request-price']) {
+    const text = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    expect(text).not.toBeNull();
+    expect(parseFloat(getComputedStyle(text).fontSize)).toBeGreaterThanOrEqual(12);
+    expect(getComputedStyle(text).whiteSpace).not.toBe('nowrap');
+    expect(getComputedStyle(text).textOverflow).not.toBe('ellipsis');
+  }
+}, 30_000);
+
+it('at 360 points with normal text the name and the price of the request stay in one line', async () => {
+  await openSheet(1);
+  expect(document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!.style.flexDirection).toBe('row');
+}, 30_000);
+
+it('scrolls the offline notice and promo code with the cards, keeping room for a whole card', async () => {
+  online.value = false;
+  await openSheet(2, 320);
+  await press(getByText(es.ride.promo_code));
+  const field = getField(es.ride.enter_code);
+  await typeInto(field, 'TESTCODE');
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const offline = getByText(es.ride.request_offline);
+  expect(list.contains(field)).toBe(true);
+  expect(list.contains(offline)).toBe(true);
+  expect(footer.contains(offline)).toBe(false);
+  expect(parseFloat(list.style.minHeight)).toBeGreaterThanOrEqual(144);
+  expect(footer.contains(document.querySelector('[data-testid="booking-request-button"]'))).toBe(true);
+  expect(isDisabled(document.querySelector('[data-testid="booking-request-button"]')!.closest('[role="button"]') as HTMLElement)).toBe(true);
+}, 30_000);
 
 /** The row of a vehicle, and the part of it that holds the name. */
 function rowOf(vehicle: string) {

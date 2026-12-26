@@ -13,6 +13,7 @@
 // ============================================================
 
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import {
@@ -43,6 +44,15 @@ let backend: FakeSupabase;
 
 beforeEach(() => {
   backend = installFakeSupabase();
+});
+
+it('uses the short local phone example with large text at 320 points', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await renderScreen(LoginScreen);
+    expect(getField('5XXXXXXX').getAttribute('placeholder')).toBe('5XXXXXXX');
+    expect(document.querySelector('[placeholder="5XXXXXXX o 6XXXXXXX"]')).toBeNull();
+  } finally { dimensions.mockRestore(); }
 });
 
 async function sendCodeFor(phone: string) {

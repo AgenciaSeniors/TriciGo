@@ -8,7 +8,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { routeFixture } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
@@ -28,6 +28,11 @@ vi.mock('next/dynamic', () => ({
     if ('routeCoords' in props) h.lines.push(props.routeCoords ?? null);
     return null;
   },
+}));
+vi.mock('@/components/AddressAutocomplete', () => ({
+  AddressAutocomplete: ({ placeholder, onSelect }: { placeholder?: string; onSelect: (result: { address: string; latitude: number; longitude: number }) => void }) => (
+    <button type="button" aria-label={placeholder} onClick={() => onSelect({ address: 'El Morro', latitude: 23.15072, longitude: -82.35621 })}>Choose stop</button>
+  ),
 }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
@@ -49,6 +54,7 @@ const card = () => document.querySelector('.booking-estimate-card')!.textContent
 let backend: FakeSupabase;
 
 beforeEach(async () => {
+  h.roundIsDown = false;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -70,6 +76,31 @@ beforeEach(async () => {
   }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 });
+
+it('keeps the selected vehicle and its stop-price error while another vehicle has a price, then retries', async () => {
+  await renderScreen(BookPage);
+  await press(await waitFor(() => getButton(/^Moto.*CUP/), WAIT));
+  let unavailable = true;
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', (req) =>
+    unavailable && (req.body as { p_service_type: string }).p_service_type === 'moto_standard'
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json(164));
+  await press(getButton(/Agregar parada/));
+  await press(getButton('Dirección de la parada'));
+  const reason = tr('errors.stops_price_unavailable');
+  await waitFor(() => expect(screenText()).toContain(reason), WAIT);
+  expect(screenText()).not.toContain(tr('book.error_estimate', { ns: 'web' }));
+  expect(isDisabled(getButton(/^Solicitar/))).toBe(true);
+  await press(getButton(/^Auto.*CUP/));
+  expect(screenText()).not.toContain(reason);
+  expect(isDisabled(getButton(/^Solicitar/))).toBe(false);
+  await press(getButton(/^Moto/));
+  expect(screenText()).toContain(reason);
+  unavailable = false;
+  await press(getButton('Reintentar'));
+  await waitFor(() => expect(isDisabled(getButton(/^Solicitar/))).toBe(false), WAIT);
+  expect(screenText()).not.toContain(reason);
+  expect(backend.requests.some((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toBe(false);
+}, 40_000);
 
 afterEach(() => {
   sessionStorage.clear();

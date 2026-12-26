@@ -14,8 +14,10 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { lastServiceKey } from '@/services/lastService';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -95,6 +97,39 @@ beforeEach(async () => {
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
+
+it.each([true, false])('keeps automatically priced Moto when a stop quote fails (last used: %s)', async (lastUsed) => {
+  if (lastUsed) await AsyncStorage.setItem(lastServiceKey(RIDER.id), 'moto_standard');
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.(\w+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{
+      ...TRICICLO_CONFIG, id: slug, slug,
+      min_fare_cup: slug === 'moto_standard' ? 1000 : 2500,
+    }] : []);
+  });
+  await renderScreen(HomeScreen);
+  await press(await waitFor(() => getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement));
+  await press(await waitFor(() => getByText('Hotel Nacional')));
+  await waitFor(() => getButton(/^Solicitar viaje Moto ·/));
+  expect(useRideStore.getState().draft.serviceTypeChosen).toBe(false);
+  expect(useRideStore.getState().fareEstimate).not.toBeNull();
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', (req) =>
+    JSON.stringify(req.body).includes('moto_standard')
+      ? json({ message: 'Unavailable' }, { status: 503 }) : json(STOP_SURCHARGE_CUP));
+  await act(async () => {
+    const store = useRideStore.getState();
+    store.addWaypoint();
+    store.updateWaypoint(0, 'El Morro', { latitude: 23.15072, longitude: -82.35621 });
+  });
+  await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+  await waitFor(() => getByText('No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.'));
+  const state = useRideStore.getState();
+  expect(state.draft.serviceType).toBe('moto_standard');
+  expect(state.fareEstimate).toBeNull();
+  expect(state.allFareEstimates?.auto_standard).toBeTruthy();
+  expect(document.querySelector('[aria-label^="Solicitar viaje"]')).toBeNull();
+  expect(posts('/rest/v1/rpc/create_ride_with_stops')).toHaveLength(0);
+}, 30_000);
 
 /** Home → search → "Hotel Nacional" (a popular place) → the direct price. */
 async function tripToHotelNacional() {
