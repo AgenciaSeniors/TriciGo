@@ -52,13 +52,13 @@
 
 - `supabase/tests/00857/run.sh`: the answer in each state, two answers at once from two sessions, who reads and writes the notes, the whole row still readable by the parties, and the two-year retention. It runs the live bodies that 00857 patches; the migration checks their md5.
 
-- `supabase/tests/00856/run.sh none` fails; with the migration, applied twice and from a CRLF copy, it passes. It loads the live bodies that 00732 rehearses, and 00732 itself. A second session holds the limiter, and then the limiter and the log: the dispute is created both times.
+- `supabase/tests/00865/run.sh none` fails; with the migration, applied twice and from a CRLF copy, it passes. It loads the live bodies that 00732 rehearses, and 00732 itself. A second session holds the limiter, and then the limiter and the log: the dispute is created both times.
 - Screen tests: the push and the saved notice in the driver and rider apps and the web; the answer screen; the count, the dash and the link in the panel.
 
 ## Order
 
-1. Apply 00856 and 00857. 00857 goes before the panel that reads the notes: that panel would say they could not be read.
+1. Apply 00865 and 00857. 00857 goes before the panel that reads the notes: that panel would say they could not be read.
 2. Until the merge, a panel already open saves notes and does not show them back. No dispute exists yet.
-3. About 00856: Installed apps ignore a tap on the new push (it opens the app), and nothing else changes for them.
+3. About 00865: Installed apps ignore a tap on the new push (it opens the app), and nothing else changes for them.
 4. Merge: the web and the panel deploy. Before it, the team's link opens `/disputes` without selecting the dispute.
 5. The apps carry it from 2.0.0.

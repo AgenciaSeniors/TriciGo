@@ -4,7 +4,7 @@
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
 
@@ -30,6 +30,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT_MS = 8000;
@@ -96,7 +97,7 @@ const checkbox = () => waitFor(() => {
   return label!.querySelector('input')!;
 }, WAIT_MS);
 const bookButton = () => waitFor(() => {
-  const button = getButton(/^Programar viaje$/);
+  const button = getRequestButton();
   expect(isDisabled(button)).toBe(false);
   return button;
 }, WAIT_MS);
@@ -105,11 +106,12 @@ const CHANGED = 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.';
 describe('web /book, the schedule changes while GoTrue is asked (TG-90 v6 B1)', () => {
   beforeEach(async () => {
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
       dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
     }));
     await renderScreen(BookPage);
-    await waitFor(() => expect(isDisabled(getButton('Solicitar viaje ahora'))).toBe(false), WAIT_MS);
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
     await press(await checkbox());
     await typeInto(field()!, `${DAY}T03:30`);
     await waitFor(() => expect(screenText()).toContain('2,000'), WAIT_MS);

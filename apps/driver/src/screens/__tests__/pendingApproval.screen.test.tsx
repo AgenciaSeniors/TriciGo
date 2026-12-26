@@ -175,3 +175,56 @@ it('pauses the interval in the background and reads on return', async () => {
   await flush();
   expect(count()).toBe(2);
 });
+
+// TG-3: the screen looked for the reason in admin_actions, which only admins can read, so no
+// rejected applicant ever saw it. It asks for the reason of its own application now (00822).
+describe('a rejected application says why (TG-3)', () => {
+  const rejected = { ...waiting, status: 'rejected' } as const;
+  const asked = () => backend.requests.filter((req) => req.path === '/rest/v1/rpc/get_my_driver_rejection_reason');
+  const answer = (respond: () => Response) => backend.onPath('/rest/v1/rpc/get_my_driver_rejection_reason', respond);
+  const show = async () => {
+    backend.onPath(profiles, (req) => restRowsResponse(req, [rejected]));
+    await renderScreen(PendingScreen);
+    await flush();
+    expect(screenText()).toContain(tr('onboarding.rejected_title', { ns: 'driver' }));
+  };
+
+  it('shows the reason the panel wrote, and never reads the actions of the admins', async () => {
+    answer(() => json('La licencia está vencida'));
+    await show();
+    expect(screenText()).toContain('La licencia está vencida');
+    expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/admin_actions'))).toBe(false);
+  });
+
+  it('keeps the reason on screen while it asks again, and when a later read fails', async () => {
+    answer(() => json('La licencia está vencida'));
+    await show();
+    answer(() => json({ message: 'timeout' }, { status: 500 }));
+    await advance(15_000);
+    expect(asked().length).toBeGreaterThan(1);
+    expect(screenText()).toContain('La licencia está vencida');
+  });
+
+  it.each([
+    ['a rejection without a reason', () => json(null)],
+    ['a server without 00822', () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 })],
+  ])('shows the screen without a reason: %s', async (_, respond) => {
+    answer(respond);
+    await show();
+    expect(screenText()).toContain(tr('onboarding.resubmit_docs', { ns: 'driver' }));
+    expect(screenText()).not.toMatch(/null|no function/);
+  });
+
+  it('drops the reason when the application goes back to review', async () => {
+    answer(() => json('La licencia está vencida'));
+    await show();
+    backend.onPath(profiles, (req) => restRowsResponse(req, [waiting]));
+    await advance(15_000);
+    expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+    backend.onPath(profiles, (req) => restRowsResponse(req, [rejected]));
+    answer(() => json(null));
+    await advance(15_000);
+    expect(screenText()).toContain(tr('onboarding.rejected_title', { ns: 'driver' }));
+    expect(screenText()).not.toContain('La licencia está vencida');
+  });
+});

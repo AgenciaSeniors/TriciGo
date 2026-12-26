@@ -1,0 +1,115 @@
+// P35, from the Android emulator with text at 200 %: on the home the balance came
+// out tiny beside its own unit, the weather chip sat on top of the theme button and
+// the bell's count was cut; in the search the categories read «Hospit…», «Farmac…».
+// jsdom does not lay out, so this checks the styles that decide it, on the real
+// screens; the room itself was measured in Chromium (the images of the pull request).
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Dimensions } from 'react-native';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { BalanceHeroCard } from '@tricigo/ui';
+import { AddressSearchInput } from '@/components/AddressSearchInput';
+import { useAuthStore } from '@/stores/auth.store';
+import { useNotificationStore } from '@/stores/notification.store';
+import { useRideStore } from '@/stores/ride.store';
+import HomeScreen from '../../../app/(tabs)/index';
+import { contrast } from './colour';
+
+vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+vi.mock('@/hooks/useWeather', () => ({
+  useWeather: () => ({ data: { tempC: 31, conditionCode: 800, city: 'Centro Habana', fetchedAt: 0 } }),
+}));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
+  role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null,
+} as const;
+
+/** The person's font size setting. */
+function fontScale(scale: number) {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: scale });
+}
+
+const byTestId = (id: string) => {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  if (!el) throw new Error(`missing ${id}`);
+  return el;
+};
+const px = (value: string) => parseFloat(value);
+
+async function openHome() {
+  await renderScreen(HomeScreen);
+  await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  await waitFor(() => expect(byTestId('home-unread-badge').textContent).toBe('99+'));
+}
+
+beforeEach(async () => {
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', req => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/feature_flags', req =>
+    restRowsResponse(req, req.path.includes('notification_center_enabled') ? [{ value: true }] : []));
+  backend.onPath('/rest/v1/notifications', req =>
+    req.method === 'HEAD'
+      ? new Response(null, { status: 200, headers: { 'Content-Range': '*/130' } })
+      : emptyRestResponse(req));
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  useRideStore.getState().resetAll();
+  useNotificationStore.getState().reset();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+afterEach(() => vi.restoreAllMocks());
+
+it('at 200 % the unit and the dollars go under the amount, which keeps its size', async () => {
+  fontScale(2);
+  await openHome();
+  const row = byTestId('balance-row');
+  expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  const amount = row.firstElementChild as HTMLElement;
+  expect(getComputedStyle(amount).flexWrap).toBe('wrap');
+  // Under the amount, the unit starts at its left edge.
+  const unit = amount.lastElementChild as HTMLElement;
+  expect(unit.textContent).toBe('TriciCoin');
+  expect(px(getComputedStyle(unit).marginLeft)).toBe(0);
+}, 30_000);
+
+it('at 200 % the weather chip shows the temperature alone, and still says the city', async () => {
+  fontScale(2);
+  await openHome();
+  const chip = document.querySelector<HTMLElement>('[aria-label*="Centro Habana"]');
+  expect(chip?.textContent).toContain('31°');
+  expect(chip?.textContent).not.toContain('Centro Habana');
+}, 30_000);
+
+it('at 200 % the badge of the bell grows as much as its count', async () => {
+  fontScale(2);
+  await openHome();
+  const badge = getComputedStyle(byTestId('home-unread-badge'));
+  // The count grows up to 1.3 times: a 12 px line is 15.6 and «99+» goes from 24 to 31 px wide.
+  expect(px(badge.height)).toBeGreaterThanOrEqual(12 * 1.3);
+  expect(px(badge.maxWidth)).toBeGreaterThanOrEqual(24 * 1.3);
+}, 30_000);
+
+it('at the normal size the home is as it was', async () => {
+  fontScale(1);
+  await openHome();
+  expect(getComputedStyle(byTestId('balance-row')).flexWrap).not.toBe('wrap');
+  expect(getByText('Centro Habana')).toBeTruthy();
+  expect(px(getComputedStyle(byTestId('home-unread-badge')).height)).toBe(18);
+}, 30_000);
+
+it.each([['light', cubanLight.bg.elev1], ['dark', cubanDark.bg.elev1]] as const)('the label of the balance reads on its card in %s', async (mode, card) => {
+  await renderScreen(BalanceHeroCard, { balanceTc: 12500, balanceUsd: 12.76, mode, label: 'Saldo' });
+  expect(contrast(getComputedStyle(getByText('SALDO')).color, card)).toBeGreaterThanOrEqual(4.5);
+});
+
+it.each([[1, '25%'], [1.15, '25%'], [1.2, '50%'], [2, '50%']])('with text at %s the categories take %s of the row each', async (scale, width) => {
+  fontScale(scale);
+  await renderScreen(AddressSearchInput, { onSelect: vi.fn(), autoExpand: true });
+  const tile = await waitFor(() => getButton('Hospitales'));
+  expect(tile.style.width || getComputedStyle(tile).width).toBe(width);
+}, 30_000);

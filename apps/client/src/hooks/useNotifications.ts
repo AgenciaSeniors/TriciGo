@@ -277,7 +277,7 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     router.push(ticketRoute);
     return;
   }
-  // Somebody opened a dispute over the person's ride (00856): open the ride, which shows it.
+  // Somebody opened a dispute over the person's ride (00865): open the ride, which shows it.
   const disputeRoute = riderDisputeRoute(data);
   if (disputeRoute) {
     router.push(disputeRoute);

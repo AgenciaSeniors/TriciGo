@@ -3,7 +3,7 @@ import { driverDisputeRoute, openedDispute, riderDisputeRoute } from '../dispute
 
 const DISPUTE = 'd8560000-0000-4000-8000-000000000001';
 const RIDE = 'e8560000-0000-4000-8000-000000000002';
-/** What _ride_dispute_opened sends (00856), as send-push stores it. */
+/** What _ride_dispute_opened sends (00865), as send-push stores it. */
 const data = (respondent: string, over: object = {}) => ({
   type: 'dispute_update', event: 'dispute_opened', dispute_id: DISPUTE, ride_id: RIDE, respondent, ...over,
 });

@@ -22,7 +22,7 @@
 
 ## On the website
 
-Sign in and select **Rides** in the menu. Under **+ More filters**, open **Service**. You can also set the dates. If you need older rides, select **Load more rides** before exporting.
+Sign in and select **Rides** in the menu. Under **More filters**, open **Service**. You can also set the dates. If you need older rides, select **Load more rides** before exporting.
 
 Besides the filters in the app, you will see **Triciclo Premium** and **Triciclo Cargo**. Both look for passenger rides. Seeing a vehicle in your history does not mean you can request it today.
 

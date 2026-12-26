@@ -31,10 +31,17 @@ export function useRideGuestLabel(ride: Ride | null, userId: string | null | und
   useEffect(() => {
     if (!rideId || !userId) return;
     let current = true;
-    void rideService.getRideGuestDetails(rideId).then((details) => {
-      if (current) setGuest(details ? { rideId, userId, name: details.passenger_display_name } : null);
-    }).catch(() => { if (current) setGuest(null); });
-    return () => { current = false; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A read that did not get through is tried again: 5 s, then doubling up to a minute.
+    const read = (failures: number) => {
+      void rideService.getRideGuestDetails(rideId).then((details) => {
+        if (current) setGuest(details ? { rideId, userId, name: details.passenger_display_name } : null);
+      }).catch(() => {
+        if (current) timer = setTimeout(() => read(failures + 1), Math.min(5_000 * 2 ** failures, 60_000));
+      });
+    };
+    read(0);
+    return () => { current = false; clearTimeout(timer); };
   }, [rideId, userId]);
   return {
     isGuest: !!rideId,

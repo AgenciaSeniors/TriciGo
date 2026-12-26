@@ -2,8 +2,9 @@
 // TriciGo — confirm-email
 //
 // Canjea el token de verificación de correo emitido por
-// add-email-with-verification y estampa public.users.email_verified_at —
-// el flag del que gatean send-login-email-link y request-password-reset.
+// add-email-with-verification y estampa public.users.email_verified_at, una de
+// las pruebas de mailable_user_emails (00635), la regla de los correos a una
+// cuenta y de send-login-email-link. request-password-reset mira solo este flag.
 //
 // Es la pieza que faltaba desde siempre: el comment de la EF emisora prometía
 // un "callback que marca email_verified_at" que nunca se construyó, así que el

@@ -106,7 +106,7 @@ describe('adminService', () => {
         Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
       openDisputes({ count: 2, error: null });
     }
-    // The third one: the open disputes, a count on the view every role of the page reads (00856).
+    // The third one: the open disputes, a count on the view every role of the page reads (00865).
     function openDisputes(answer: { count: number | null; error: unknown }) {
       const eq = vi.fn(() => Promise.resolve(answer));
       const select = vi.fn(() => ({ eq }));

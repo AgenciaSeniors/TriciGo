@@ -9,7 +9,7 @@
  * The new-ticket alert (`_support_ticket_staff_alert`, 00732) carries the support page with the
  * ticket open instead: `https://admin.tricigo.com/support?ticket=<uuid>`.
  *
- * The new-dispute alert (`_ride_dispute_opened`, 00856) carries the disputes page with the dispute
+ * The new-dispute alert (`_ride_dispute_opened`, 00865) carries the disputes page with the dispute
  * open: `https://admin.tricigo.com/disputes?dispute=<uuid>`.
  *
  * Only those three pages are accepted, matched as whole strings: an `https://admin.tricigo.com` URL

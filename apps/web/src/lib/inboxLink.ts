@@ -19,7 +19,7 @@ export function notificationHref(notification: AppNotification): string {
   const type: string = notification.type;
   const ticketId = supportTicketId(notification.data);
   if (ticketId) return `/support/${ticketId}`;
-  // A dispute over the person's ride (00856): the ride shows it. A driver answers in his app.
+  // A dispute over the person's ride (00865): the ride shows it. A driver answers in his app.
   const dispute = openedDispute(notification.data);
   if (dispute) return dispute.respondent === 'rider' ? `/rides/${dispute.rideId}` : '/';
   const rideId = textOf(notification, 'ride_id');

@@ -30,6 +30,8 @@ export interface FareRideRow {
   final_fare_cup: number | null;
   final_fare_trc: number | null;
   discount_amount_cup: number;
+  promo_code_id: string | null;
+  partner_discount_cup: number;
   shared_ride_discount_cup: number;
   fare_raise_cup: number;
   fare_raise_pct: number;
@@ -126,6 +128,9 @@ function ride(over: Partial<FareRideRow> & Pick<FareRideRow, 'estimated_fare_cup
     scheduled_notified: false,
     estimated_fare_trc: over.estimated_fare_cup,
     discount_amount_cup: 0,
+    // A discount that is not the shared-ride one comes from a promotion.
+    promo_code_id: (over.discount_amount_cup ?? 0) > (over.shared_ride_discount_cup ?? 0) ? 'a1000000-0000-0000-0000-000000000001' : null,
+    partner_discount_cup: 0,
     shared_ride_discount_cup: 0,
     fare_raise_cup: 0,
     fare_raise_pct: 0,

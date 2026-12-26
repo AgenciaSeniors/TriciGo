@@ -498,7 +498,7 @@ describe('where a notification opens', () => {
     ['ride', { ride_id: 'r-1' }, '/track/r-1', 'car'],
     ['chat', { ride_id: 'r-1' }, '/chat/r-1', 'chat'],
     ['system', { type: 'support_ticket', ticket_id: ticket }, `/support/${ticket}`, 'ticket'],
-    // Somebody opened a dispute over the person's ride (00856). A driver answers in his app.
+    // Somebody opened a dispute over the person's ride (00865). A driver answers in his app.
     ['dispute_update', { event: 'dispute_opened', dispute_id: ticket, ride_id: ticket, respondent: 'rider' }, `/rides/${ticket}`, 'warning'],
     ['dispute_update', { event: 'dispute_opened', dispute_id: ticket, ride_id: ticket, respondent: 'driver' }, '/', 'warning'],
     ['wallet_recharge', null, '/wallet', 'wallet'],

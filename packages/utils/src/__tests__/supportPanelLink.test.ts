@@ -29,7 +29,7 @@ describe('supportPanelLink', () => {
     expect(supportPanelLink({ type: 'system', event: 'support_ride_update', url: URL })).toBe(URL);
   });
 
-  // The data _ride_dispute_opened sends to the team (00856).
+  // The data _ride_dispute_opened sends to the team (00865).
   it('opens the dispute of a new-dispute alert, and no other address of that page', () => {
     const page = `https://admin.tricigo.com/disputes?dispute=${RIDE}`;
     const link = (url: string) => supportPanelLink({ type: 'system', event: 'support_dispute_staff', dispute_id: RIDE, url });

@@ -1,7 +1,7 @@
 /**
  * Where the push about a dispute somebody opened over the person's ride goes.
  *
- * `_ride_dispute_opened` (00856) tells the other party with category `dispute_update` and
+ * `_ride_dispute_opened` (00865) tells the other party with category `dispute_update` and
  * `data = { event: 'dispute_opened', dispute_id, ride_id, respondent: 'driver' | 'rider' }`. A
  * person's phones are not told apart by app (user_devices), so a driver who also has the rider app
  * gets it on both: only the app of the side that has to answer opens the ride, the other its home.

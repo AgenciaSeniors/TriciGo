@@ -246,7 +246,7 @@ export default function NotificationsScreen() {
       router.push(ticketRoute);
       return;
     }
-    // Somebody opened a dispute over the person's ride (00856): open the screen to answer.
+    // Somebody opened a dispute over the person's ride (00865): open the screen to answer.
     const disputeRoute = driverDisputeRoute(data);
     if (disputeRoute) {
       router.push(disputeRoute);

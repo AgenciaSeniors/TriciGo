@@ -235,7 +235,7 @@ export default function DisputesPage() {
     setFormErrors({});
   };
 
-  // The new-dispute push opens /disputes?dispute=<id> (00856): show that dispute, whatever the tab.
+  // The new-dispute push opens /disputes?dispute=<id> (00865): show that dispute, whatever the tab.
   // Read from window.location, like the ticket of /support. The staff only: the push goes to them,
   // and marketing cannot read the table.
   const openLinked = useRef(handleSelect);

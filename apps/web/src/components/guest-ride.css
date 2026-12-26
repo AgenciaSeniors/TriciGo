@@ -1,56 +1,98 @@
-.guest-ride-form,
-.guest-ride-form label {
+.guest-ride-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm);
+  gap: var(--space-md);
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.guest-ride-form {
   margin-block: var(--space-md);
   border: 0;
+  overflow-wrap: break-word;
+}
+
+/* A legend is not a grid item: it takes its own space below. */
+.guest-ride-form legend {
+  margin-bottom: var(--space-sm);
+}
+
+.guest-ride-form legend,
+.guest-ride-question {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .guest-ride-form input {
   min-width: 0;
+  min-height: 44px;
+  padding: 0.75rem min(1rem, 4vw);
 }
 
+/* The longer option takes more of the line; with large text each one takes its own. */
 .guest-ride-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm);
 }
 
+.guest-ride-options button:first-child {
+  flex: 2 1 6.5rem;
+}
+
+.guest-ride-options button:last-child {
+  flex: 3 1 10.5rem;
+}
+
+/* The look of the other choices of the booking (payment, vehicle): the solid
+   orange stays for the request button. */
 .guest-ride-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
   min-width: 0;
   min-height: 44px;
-  padding-inline: var(--space-sm);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
 }
 
-.guest-ride-options svg {
-  flex-shrink: 0;
+.guest-ride-options button[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+  font-weight: 700;
 }
 
-.guest-ride-options button:focus-visible {
-  outline-color: var(--text-primary);
+.guest-ride-note {
+  padding: 0.75rem;
+  border: 1px solid var(--warning-border);
+  border-radius: 0.5rem;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: var(--text-base);
+  line-height: 1.45;
 }
 
-/* Match the mobile request bar breakpoint. Leave space for the header above
-   and for the request button, validation notice and focus outline below. */
-@media (max-width: 768px) {
-  /* A second Tab can otherwise interrupt the pending smooth scroll. */
-  html:has(.guest-ride-form :focus-visible) {
-    scroll-behavior: auto;
-  }
+.guest-ride-note button {
+  min-height: 44px;
+  margin-top: var(--space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
-  .guest-ride-form button {
-    scroll-margin-block: 6rem 12rem;
-  }
-
-  /* With enlarged text, leave more of the viewport below the fields
-     for the validation notice that can appear on submission. */
-  .guest-ride-form input {
-    scroll-margin-block: 4.5rem 12rem;
-  }
+.guest-ride-payer {
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  line-height: 1.45;
 }
