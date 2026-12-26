@@ -838,6 +838,8 @@
     "step_at_destination": "No destino",
     "pickup_point": "Ponto de embarque",
     "dropoff_point": "Ponto de destino",
+    "sent_by": "Enviado por",
+    "sent_by_business": "um negócio",
     "recipient": "Destinatário",
     "package": "Pacote",
     "delivery_photo_alt": "Foto da entrega",

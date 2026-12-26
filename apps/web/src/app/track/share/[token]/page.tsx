@@ -10,7 +10,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, deliveryService, getSupabaseClient } from '@tricigo/api';
-import type { PublicDeliveryView } from '@tricigo/api';
+import type { DeliveryBusiness, PublicDeliveryView } from '@tricigo/api';
 import type { SharedRideView } from '@tricigo/types';
 import { rideDriverMarkerType, serviceMarkerType } from '@tricigo/utils';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
@@ -83,9 +83,13 @@ function SharedTrip({ token }: { token: string }) {
   const { shownAddress } = useShownAddress();
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
+  // The last read of the package failed: it is asked for again until it answers.
+  const [packageFailed, setPackageFailed] = useState(false);
   // The delivery as read AFTER this page knew the ride was completed, the only read that
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
+  // The shop that sends it, when the delivery is a shipment of a business (00844).
+  const [business, setBusiness] = useState<DeliveryBusiness | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   // The server said that this link leads nowhere: it was revoked, or it expired. A token never
@@ -141,7 +145,9 @@ function SharedTrip({ token }: { token: string }) {
       setRide((prev) => keepEnded(prev, late && !ended && prev ? { ...rideData, ...liveFields(prev) } : rideData));
       setFailed(false);
       void packageRead.then((data) => {
-        if (data !== undefined && !linkDeadRef.current && order === shownRef.current.order) setDelivery(data);
+        if (linkDeadRef.current || order !== shownRef.current.order) return;
+        setPackageFailed(data === undefined);
+        if (data !== undefined) setDelivery(data);
       });
     } catch {
       if (!linkDeadRef.current) setFailed(true);
@@ -190,11 +196,11 @@ function SharedTrip({ token }: { token: string }) {
   // canonical post-BUG-277 pattern. One small request returns ride
   // status (drives the stepper) + the latest driver GPS sample. Stops
   // once the ride reaches a terminal state, whoever saw it: the poll or fetchRide,
-  // which runs again on a language change. While the photo of a delivery is on screen it goes on,
-  // more slowly: it is the only thing left that a dead link has to take away.
+  // which runs again on a language change. While the photo of a delivery or the shop that sent it is
+  // on screen it goes on, more slowly: they are all that is left for a dead link to take away.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
   const deliveryPhoto = ride?.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
-  const pollMs = !ride || linkDead ? null : !rideEnded ? POLL_MS : deliveryPhoto ? PHOTO_CHECK_MS : null;
+  const pollMs = !ride || linkDead ? null : !rideEnded ? POLL_MS : deliveryPhoto || business ? PHOTO_CHECK_MS : null;
   useEffect(() => {
     if (pollMs === null) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
@@ -284,24 +290,68 @@ function SharedTrip({ token }: { token: string }) {
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be
   // from before the photo even when its ride is already completed. So the photo comes
-  // only from a read that starts once the ride is known to be completed, repeated
-  // every 3s while it fails.
-  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined && !linkDead;
+  // only from a read that starts once the ride is known to be completed. That one, and the package
+  // that fetchRide could not read, are asked for every 3s until they answer, and then no more.
+  const completed = ride?.status === 'completed';
+  const needsPackage = !linkDead && (completed ? finalDelivery === undefined : packageFailed);
   useEffect(() => {
-    if (!needsFinalDelivery) return;
+    if (!needsPackage) return;
     let cancelled = false;
     const read = async () => {
       try {
         const data = await deliveryService.getPublicDeliveryByToken(token);
-        if (!cancelled) setFinalDelivery(data);
+        if (cancelled) return;
+        setDelivery(data);
+        setPackageFailed(false);
+        if (completed) setFinalDelivery(data);
       } catch {
         /* best-effort: the next tick tries again */
       }
     };
-    read();
-    const interval = setInterval(read, 3000);
+    if (completed) read();
+    const interval = setInterval(read, POLL_MS);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [needsFinalDelivery, token]);
+  }, [needsPackage, completed, token]);
+
+  // Only a delivery can be of a business, so a passenger ride never asks. TriciGo staff can correct the
+  // name of the shop, or take it out, with the page open: it is read again when the delivery moves on and
+  // when the person comes back to the page. A read that fails is tried again, and leaves the name there.
+  const asksShop = !!(finalDelivery ?? delivery) && !linkDead;
+  const rideStatus = ride?.status;
+  useEffect(() => {
+    if (!asksShop) return;
+    let cancelled = false;
+    let started = 0;
+    let answered = 0;
+    let wanted = 1;
+    const read = async () => {
+      const mine = ++started;
+      try {
+        const found = await deliveryService.getDeliveryBusinessByToken(token);
+        if (cancelled || mine < answered) return;
+        answered = mine;
+        setBusiness(found);
+      } catch {
+        /* best-effort: the next tick tries again */
+      }
+    };
+    const readAgain = () => {
+      wanted = started + 1;
+      read();
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') readAgain(); };
+    read();
+    const interval = setInterval(() => { if (answered < wanted) read(); }, POLL_MS);
+    window.addEventListener('focus', readAgain);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', readAgain);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [asksShop, rideStatus, token]);
+  const shopName = business && (business.name ?? t('track.sent_by_business'));
 
   if (loading && !linkDead) return <TrackLoading>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</TrackLoading>;
 
@@ -332,6 +382,7 @@ function SharedTrip({ token }: { token: string }) {
       <main className="track-page track-state">
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
         {detail && <p>{detail}</p>}
+        {shopName && <p>{t('track.sent_by')} <strong>{shopName}</strong></p>}
         {deliveryPhoto && <img data-photo src={deliveryPhoto} alt={t('track.delivery_photo_alt')} />}
         <Link href="/" className="track-back-link">{t('track.go_tricigo')}</Link>
       </main>
@@ -410,6 +461,7 @@ function SharedTrip({ token }: { token: string }) {
             <section className="track-card">
               <h2 className="track-card-title">{t('book.delivery_title', { defaultValue: 'Detalles del envío' })}</h2>
               <div className="track-package">
+                {shopName && <p className="track-row"><span>{t('track.sent_by')}</span><strong>{shopName}</strong></p>}
                 {delivery.recipient_first_name && (
                   <p className="track-row"><span>{t('track.recipient', { defaultValue: 'Destinatario' })}</span><strong>{delivery.recipient_first_name}</strong></p>
                 )}
