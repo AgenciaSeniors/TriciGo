@@ -330,7 +330,19 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     await expectInView(next);
   });
 
-  // On a phone of 569 the list over the keyboard shows one of the two at a time.
+  it('on a 569 point phone, where the list over the keyboard shows one field at a time, each one is whole when it is tapped', async () => {
+    phone = 569;
+    await openDelivery();
+    const [first, next] = [getField(DELIVERY_FIELDS[0]!), getField(DELIVERY_FIELDS[1]!)];
+    await focus(next);
+    await keyboard('keyboardDidShow');
+    for (const field of [next, first, next, first]) {
+      await focus(field);
+      await expectInView(field);
+    }
+  });
+
+  // On a phone where both fit.
   it.each([PHONE, 620])('reveals just the hidden top when switching back on a %i point phone', async height => {
     phone = height;
     await openDelivery();
