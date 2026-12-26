@@ -1,5 +1,4 @@
 import {
-  bayDetourM,
   checkRoute,
   dropSilentStops,
   fetchMultiStopRoute,
@@ -123,16 +122,6 @@ export function routeOfQuote(
   if (!quote) return own;
   if (quote.quoted_route?.trip === tripOf(points)) return quote.quoted_route;
   return own?.vehicle_route?.status === 'avoided' ? car : own;
-}
-
-/**
- * What the way round adds to the detour of the stops, in metres in a straight line: for the price
- * on the device when the server's (00829) does not come.
- */
-export async function stopsDetourM(points: RoutePoint[], service: string | null | undefined): Promise<number> {
-  // Below zero when the stops go round the bay already: the direct trip has the way round too, and it is not paid twice.
-  const more = bayDetourM(points, service) - bayDetourM([points[0]!, points.at(-1)!], service);
-  return more !== 0 && (await isVehicleRoutesOn()) ? more : 0;
 }
 
 async function avoid<R extends RouteResult>(

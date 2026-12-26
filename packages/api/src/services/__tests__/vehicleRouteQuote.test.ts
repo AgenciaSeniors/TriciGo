@@ -12,7 +12,6 @@ const MORNING: Record<string, [base: number, km: number, min: number, minimum: n
 };
 let switchOn = false;
 let roundIsDown = false;
-let riding = 'triciclo_basico'; // the service of the ride under way
 let down: (points: string[]) => boolean = () => false;
 const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
 const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
@@ -20,8 +19,6 @@ const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'gua
 let routesAsked = 0;
 let clock = Date.now();
 let flagFault: 'error' | 'no network' | 'timeout' | null = null;
-/** Where the ride in progress goes. */
-let rideTo: { lat: number; lng: number } = routePlace('habana-vieja');
 const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   const url = new URL(String(input));
   const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -37,17 +34,12 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   }
   if (url.hostname !== 'fake.invalid') throw new TypeError('Network request failed');
   const table = url.pathname.split('/').pop()!;
-  if (/surcharge/.test(table)) return new Response('{"code":"57014","message":"timeout"}', { status: 500 });
   if (table === 'get_weather_surge') return reply(1);
   if (table === 'feature_flags') {
     if (flagFault === 'error') return new Response('{"message":"down"}', { status: 500, headers: { 'content-type': 'application/json' } });
     if (flagFault === 'no network') throw new TypeError('Network request failed');
     if (flagFault === 'timeout') return new Promise<Response>(() => {});
     return reply([{ value: switchOn }]);
-  }
-  if (table === 'rides') {
-    const [from, to] = [routePlace('vedado'), rideTo];
-    return reply([{ service_type: riding, pickup_lat: from.lat, pickup_lng: from.lng, dropoff_lat: to.lat, dropoff_lng: to.lng }]);
   }
   if (table !== 'service_type_configs' && table !== 'pricing_rules') return reply([]);
   const slug = (url.searchParams.get('slug') ?? url.searchParams.get('service_type'))!.slice(3);
@@ -188,73 +180,29 @@ describe('the price and the note say the same', () => {
 
 // The double refuses preview_stops_surcharge and estimate_waypoint_surcharge_preview: the price of the
 // stop is the device's. Vedado, El Morro, Habana Vieja: 26 km more by the bay, there and back.
-describe('a stop across the bay, when the server does not price it', () => {
-  const [from, to, morro] = ['vedado', 'habana-vieja', 'morro'].map(routePlace);
-  const surcharge = async (service_type: 'triciclo_basico' | 'auto_standard') => (await rideService.getLocalFareEstimate({
-    service_type, pickup_lat: from!.lat, pickup_lng: from!.lng, dropoff_lat: to!.lat, dropoff_lng: to!.lng, waypoints: [morro!],
-  })).stops_surcharge_cup!;
-  const added = async (service: string) => {
-    riding = service;
-    return (await rideService.estimateWaypointAddition('r-1', morro!.lat, morro!.lng)).extraFareCup;
+
+// Codex on #2076: with the switch turned off and the read failing, the price kept the way round.
+it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a switch that cannot be read (%s) is off for the price too', async (fault) => {
+  // The whole quote (distance, price, note) and how many routes it asks for.
+  const trip = async () => {
+    clearRouteCache();
+    vi.setSystemTime(clock += 6 * 60_000); // the quote keeps a route for a while
+    routesAsked = 0;
+    return [await quote('habana-vieja', 'morro', 'triciclo_basico'), routesAsked];
   };
-
-  it('counts the way round, in the quote and during the ride; a car pays the same', async () => {
-    down = () => true;
-    const [quoted, car, during, carDuring] = [
-      await surcharge('triciclo_basico'), await surcharge('auto_standard'), await added('triciclo_basico'), await added('auto_standard')];
+  vi.useFakeTimers();
+  try {
+    const off = await trip();
+    expect(off[1]).toBe(1);
     switchOn = true;
     resetVehicleRoutes();
-    for (const more of [(await surcharge('triciclo_basico')) - quoted, (await added('triciclo_basico')) - during]) {
-      expect(more / 572 / 1.3).toBeGreaterThan(24);
-      expect(more / 572 / 1.3).toBeLessThan(28);
-    }
-    expect([await surcharge('auto_standard'), await added('auto_standard')]).toEqual([car, carDuring]);
-  });
-
-  // Codex on #2076: with the switch turned off and the read failing, the price kept the way round.
-  it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a switch that cannot be read (%s) is off for the price too', async (fault) => {
-    // The whole quote (distance, price, note), what the stop adds in it and during the ride, and how many routes it asks for.
-    const both = async () => {
-      down = () => false;
-      clearRouteCache();
-      vi.setSystemTime(clock += 6 * 60_000); // the quote keeps a route for a while
-      routesAsked = 0;
-      const trip = [await quote('habana-vieja', 'morro', 'triciclo_basico'), routesAsked];
-      down = () => true;
-      return [...trip, await surcharge('triciclo_basico'), await added('triciclo_basico')];
-    };
-    vi.useFakeTimers();
-    try {
-      const off = await both();
-      expect(off[1]).toBe(1);
-      switchOn = true;
-      resetVehicleRoutes();
-      expect(await both()).not.toEqual(off);
-      flagFault = fault;
-      const late = both();
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(await late).toEqual(off);
-    } finally {
-      flagFault = null;
-      vi.useRealTimers();
-    }
-  });
-
-  // The direct trip has the way round in its price, as on the server (00829): a stop south of the bay is on that way.
-  it('a stop that is on the way round adds nothing', async () => {
-    const south = { lat: 23.1, lng: -82.33 };
-    down = () => true;
-    switchOn = true;
-    resetVehicleRoutes();
-    expect((await rideService.getLocalFareEstimate({
-      service_type: 'triciclo_basico', pickup_lat: from!.lat, pickup_lng: from!.lng, dropoff_lat: morro!.lat, dropoff_lng: morro!.lng, waypoints: [south],
-    })).stops_surcharge_cup).toBe(0);
-    riding = 'triciclo_basico';
-    rideTo = morro!;
-    try {
-      expect((await rideService.estimateWaypointAddition('r-1', south.lat, south.lng)).extraFareCup).toBe(0);
-    } finally {
-      rideTo = to!;
-    }
-  });
+    expect(await trip()).not.toEqual(off);
+    flagFault = fault;
+    const late = trip();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await late).toEqual(off);
+  } finally {
+    flagFault = null;
+    vi.useRealTimers();
+  }
 });
