@@ -27,6 +27,7 @@ import { themeStore } from '@/stores/theme.store';
 import { promoResultOf, useRideStore } from '@/stores/ride.store';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useRideActions } from '@/hooks/useRide';
+import { noteUnaskedFix } from '@/lib/latestPosition';
 import HomeScreen from '../../../app/(tabs)/index';
 
 type Point = { latitude: number; longitude: number };
@@ -1653,6 +1654,22 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     await act(async () => { first!(fix(MIRAMAR, 1000)); });
     await request();
     await expectRequested();
+  });
+
+  // Codex, 14th review. The position of the ride being shared arrives with a question on its way.
+  it('an answer measured before the shared ride said the rider moved does not bring back where they were', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    const answers: Array<(pos: Fix) => void> = [];
+    phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+    await book();
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(2));
+    const [first, second] = answers;
+    await act(async () => { second!(fix(CAPITOLIO)); });
+    await sleep(5);
+    await act(async () => { noteUnaskedFix(fix({ ...CAPITOLIO, latitude: CAPITOLIO.latitude + 0.002 }) as never); });
+    await act(async () => { first!(fix(CAPITOLIO)); });
+    await request();
+    await expectQuestion();
   });
 
   it('reads it again when the app comes back to the front, and never asks for permission then', async () => {

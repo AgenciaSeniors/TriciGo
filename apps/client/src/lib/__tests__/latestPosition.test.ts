@@ -401,4 +401,55 @@ describe('a position that arrives without asking, from the ride being shared', (
     expect(store.noteLatestPosition).not.toHaveBeenCalled();
     expect(phone.current).not.toHaveBeenCalled();
   });
+
+  // Codex, 14th review: the answer on its way said again that they were at the pickup of before.
+  describe('an answer to a question of before it', () => {
+    const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const measuredAt = (metres: number) => ({ ...(at(metres) as object), timestamp: Date.now() + (measured += 1) / 1_000 }) as never;
+
+    it.each([['with a known position', true], ['with none known yet', false]])('away from there it does not count, %s', async (_, known) => {
+      if (!known) store.latestPosition = null;
+      phone.current.mockReturnValue(new Promise(() => undefined));
+      const question = await askNow();
+      await later();
+      noteUnaskedFix(at(222));
+      store.latestPosition = null; // the one it knew has gone
+      noteNewFix(measuredAt(0), question);
+      expect(store.noteLatestPosition).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(phone.current).toHaveBeenCalled());
+    });
+
+    it('there, it counts', async () => {
+      store.latestPosition = null;
+      const question = await askNow();
+      await later();
+      noteUnaskedFix(at(222));
+      noteNewFix(measuredAt(230), question);
+      expect(noted()).toHaveLength(1);
+    });
+
+    it('asked after it, it counts wherever it is', async () => {
+      store.latestPosition = null;
+      noteUnaskedFix(at(222));
+      await later();
+      noteNewFix(measuredAt(0), await askNow());
+      expect(noted()).toHaveLength(1);
+    });
+
+    it('an iPhone that repeats that measurement is not asked for it over and over', async () => {
+      phone.os = 'ios';
+      hasOneStored();
+      store.latestPosition = null;
+      const question = await askNow();
+      const before = measuredAt(0);
+      await later();
+      noteUnaskedFix(at(222));
+      phone.current.mockResolvedValue(before);
+      noteNewFix(before, question);
+      await vi.waitFor(() => expect(phone.current).toHaveBeenCalledTimes(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(phone.current).toHaveBeenCalledTimes(1);
+      expect(store.noteLatestPosition).not.toHaveBeenCalled();
+    });
+  });
 });
