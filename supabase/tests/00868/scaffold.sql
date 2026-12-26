@@ -66,10 +66,10 @@ CREATE TABLE public.scheduled_ride_notices(ride_id uuid,kind text CHECK(kind IN 
 ALTER TABLE public.scheduled_ride_notices ENABLE ROW LEVEL SECURITY;
 CREATE TABLE public.notifications(user_id uuid,type text,title text,body text,data jsonb);
 CREATE OR REPLACE FUNCTION public._zone_fare_minimum(p_service text,p_mode text,p_pickup geography,p_dropoff geography)
- RETURNS TABLE(min_fare_cup integer,zone_id uuid) LANGUAGE sql STABLE AS $
- SELECT (value #>> '{}')::integer,NULL::uuid FROM public.platform_config WHERE key='test_zone_min' $;
-CREATE FUNCTION public.test_inbox_failure() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN
- IF current_setting('rehearsal.inbox_down',true)='1' THEN RAISE EXCEPTION 'inbox unavailable'; END IF; RETURN NEW; END $;
+ RETURNS TABLE(min_fare_cup integer,zone_id uuid) LANGUAGE sql STABLE AS $$
+ SELECT (value #>> '{}')::integer,NULL::uuid FROM public.platform_config WHERE key='test_zone_min' $$;
+CREATE FUNCTION public.test_inbox_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF current_setting('rehearsal.inbox_down',true)='1' THEN RAISE EXCEPTION 'inbox unavailable'; END IF; RETURN NEW; END $$;
 CREATE TRIGGER test_inbox_failure BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.test_inbox_failure();
 \ir live-bodies.sql
 \ir dependencies.sql

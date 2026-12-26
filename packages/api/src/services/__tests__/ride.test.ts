@@ -5249,7 +5249,11 @@ describe('the arrival columns come back in the same session once 00783 is applie
 describe('scheduled forecast quotes (TG-90)', () => {
   const trip = { service_type: 'triciclo_basico' as const, pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
   const at = '2026-12-29T12:30:00Z';
+  // The weather is shared between quotes for 20 seconds: a minute per test.
+  let minute = 0;
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 28, 12, ++minute) });
     vi.clearAllMocks(); mockRpc.mockReset();
     const chain = createMockQueryChain({ data: [], error: null });
     chain.single.mockResolvedValue({ data: { ...TRICICLO_CONFIG, base_fare_cup: 0, per_km_rate_cup: 0, per_minute_rate_cup: 0 }, error: null });
