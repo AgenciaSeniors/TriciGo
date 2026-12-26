@@ -265,6 +265,12 @@ export function fireRideStatusEffects(
         title: i18next.t('rider:ride.trip_interrupted_title', { defaultValue: 'Viaje interrumpido' }),
         body: i18next.t('rider:ride.trip_interrupted_msg', { defaultValue: 'El viaje fue interrumpido. Contacta a soporte si necesitas ayuda.' }),
       };
+    } else if (ride.cancellation_reason === 'company_no_longer_pays') {
+      // 00855: the person left the company, or it was suspended. Nobody canceled the ride (TG-492).
+      notice = {
+        title: i18next.t('rider:ride.driver_canceled_title', { defaultValue: 'Viaje cancelado' }),
+        body: i18next.t('rider:ride.company_stopped_paying_msg'),
+      };
     } else if (!ride.driver_id) {
       // No driver was ever assigned, so blaming one would be a lie. This is
       // the admin/dispatcher cancel path. Now that these toasts actually

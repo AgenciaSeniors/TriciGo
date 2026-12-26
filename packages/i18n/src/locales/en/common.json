@@ -61,6 +61,16 @@
     "wait_rule_open": "Waiting: {{free}} min free; then {{rate}} per minute",
     "wait_scheduled": "On a scheduled ride, waiting counts from the agreed time"
   },
+  "company_rides": {
+    "canceled_one": "They have {{count}} ride without a driver: it is canceled, and we tell them they can request it on their own.",
+    "canceled_many": "They have {{count}} rides without a driver: they are canceled, and we tell them they can request them on their own.",
+    "canceled_other": "They have {{count}} rides without a driver: they are canceled, and we tell them they can request them on their own.",
+    "paid_one": "They have {{count}} ride with a driver: it goes on, and the company pays for it.",
+    "paid_many": "They have {{count}} rides with a driver: they go on, and the company pays for them.",
+    "paid_other": "They have {{count}} rides with a driver: they go on, and the company pays for them.",
+    "none": "They have no rides under way or scheduled with the company.",
+    "changed": "Their rides changed while you were deciding. This is how it is now:"
+  },
   "cancel_reason": {
     "changed_plans": "Change of plans",
     "driver_delay": "The driver was running late",
@@ -86,6 +96,7 @@
     "search_timeout": "No driver took the ride",
     "auto_canceled_no_drivers_after_5min": "No driver took the ride",
     "admin_cancel": "Canceled by the TriciGo team",
+    "company_no_longer_pays": "The company stopped paying for the ride",
     "rider_canceled": "Canceled by the passenger",
     "moto_deportiva_fallback": "Switched to Moto",
     "delivery_details_failed": "The delivery details could not be saved",
