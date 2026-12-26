@@ -80,6 +80,7 @@ BEGIN
  PERFORM rehearsal.t('F3 failure is terminal, and leaves the old snapshot',(SELECT repriced_at IS NOT NULL AND reason='reprice_failed' FROM public.scheduled_ride_quotes WHERE ride_id=id) AND (SELECT total=2000 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
  UPDATE public.rides SET status='canceled' WHERE rides.id=id; PERFORM rehearsal.config('test_fx','1000');
  -- Company money: the real prepaid gate refuses a higher price that no longer fits.
+ -- At 10 % the company pays the driver's part (85 %) plus its own commission: 2000 -> 1900, 3400 -> 3230.
  INSERT INTO public.corporate_accounts(id,created_by,commission_percent,allowed_service_types) VALUES('c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000009',10,ARRAY['moto_standard']);
  INSERT INTO public.corporate_employees VALUES('c0000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000002',true);
  INSERT INTO public.wallet_accounts(user_id,account_type,balance) VALUES('a0000000-0000-4000-8000-000000000009','corporate_cash',2100);
@@ -87,13 +88,13 @@ BEGIN
  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
  PERFORM rehearsal.t('C1 corporate shortfall retains the old fare and still dispatches',(SELECT estimated_fare_cup=2000 AND scheduled_notified FROM public.rides WHERE rides.id=id));
  answer:=rehearsal.finish(id);
- PERFORM rehearsal.t('C2 the real company charge uses the retained fare',(SELECT final_fare_cup=2000 FROM public.rides WHERE rides.id=id) AND (SELECT balance=100 FROM public.wallet_accounts WHERE user_id='a0000000-0000-4000-8000-000000000009' AND account_type='corporate_cash'),answer::text);
+ PERFORM rehearsal.t('C2 the real company charge uses the retained fare',(SELECT final_fare_cup=1900 FROM public.rides WHERE rides.id=id) AND (SELECT balance=200 FROM public.wallet_accounts WHERE user_id='a0000000-0000-4000-8000-000000000009' AND account_type='corporate_cash'),answer::text);
  UPDATE public.wallet_accounts SET balance=10000 WHERE user_id='a0000000-0000-4000-8000-000000000009' AND account_type='corporate_cash';
  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book();
  UPDATE public.rides SET corporate_account_id='c0000000-0000-4000-8000-000000000001',payment_method='corporate' WHERE rides.id=id;
  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
  answer:=rehearsal.finish(id);
- PERFORM rehearsal.t('C3 a funded company pays the repriced 3400',(SELECT final_fare_cup=3400 FROM public.rides WHERE rides.id=id) AND (SELECT balance=6600 FROM public.wallet_accounts WHERE user_id='a0000000-0000-4000-8000-000000000009' AND account_type='corporate_cash'),answer::text);
+ PERFORM rehearsal.t('C3 a funded company pays the repriced 3400',(SELECT final_fare_cup=3230 FROM public.rides WHERE rides.id=id) AND (SELECT balance=6770 FROM public.wallet_accounts WHERE user_id='a0000000-0000-4000-8000-000000000009' AND account_type='corporate_cash'),answer::text);
  -- Support acts early; both offer and assignment paths re-read the same locked fare.
  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2000,1,now()+interval '1 hour');
  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000009',true);

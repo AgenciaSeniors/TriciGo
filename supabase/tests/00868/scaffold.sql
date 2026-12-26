@@ -73,6 +73,10 @@ CREATE FUNCTION public.test_inbox_failure() RETURNS trigger LANGUAGE plpgsql AS 
 CREATE TRIGGER test_inbox_failure BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.test_inbox_failure();
 \ir live-bodies.sql
 \ir dependencies.sql
+-- The grants of production, which 00821 checks.
+REVOKE ALL ON FUNCTION public.notify_driver_new_offer() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) TO authenticated,service_role;
 \ir ../../migrations/00821_offer_push_discounted_fare.sql
 \ir ../../migrations/00867_scheduled_weather_forecast.sql
 -- Complete through 00831, without altering that production function in 00868 itself.
@@ -83,6 +87,7 @@ END $p$;
 ALTER TABLE public.corporate_accounts ADD COLUMN allowed_service_types text[] DEFAULT '{}';
 ALTER TABLE public.rides ADD COLUMN shared_ride boolean DEFAULT false,ADD COLUMN shared_ride_seats_occupied integer,ADD COLUMN partner_place_id uuid;
 CREATE TABLE public.partner_places(id uuid,discount_percent numeric,is_active boolean,valid_until timestamptz,location geography,radius_m numeric);
+CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 \ir promo.sql
 CREATE TRIGGER rides_validate_promo_discount BEFORE INSERT OR UPDATE OF discount_amount_cup,shared_ride,corporate_account_id ON public.rides
  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_promo_discount();
