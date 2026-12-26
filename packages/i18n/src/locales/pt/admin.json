@@ -7,6 +7,7 @@
     "user_record": "Ver perfil do usuário"
   },
   "gifts": {
+    "note_hint": "A pessoa lê este texto com o presente dela: não escreva dados de outras pessoas nem notas internas.",
     "summary_all": "Todos os presentes"
   },
   "guest_ride": {
@@ -3788,6 +3789,7 @@
     "checking": "Verificando sua conta…"
   },
   "admin_ops": {
+    "reason_hint": "A pessoa lê este texto no histórico dela: não escreva dados de outras pessoas nem notas internas. Ele também fica na auditoria e é enviado ao e-mail da equipe.",
     "adjust_success": "Saldo ajustado. Novo saldo: {{balance}}",
     "adjust_wallet_btn": "Ajustar saldo TC"
   },

@@ -7,6 +7,7 @@
     "user_record": "View user profile"
   },
   "gifts": {
+    "note_hint": "The person reads this text with their gift: do not write other people's data or internal notes.",
     "summary_all": "All gifts"
   },
   "guest_ride": {
@@ -3788,6 +3789,7 @@
     "checking": "Checking your account…"
   },
   "admin_ops": {
+    "reason_hint": "The person reads this text in their history: do not write other people's data or internal notes. It also stays in the audit log and is sent to the team's e-mail.",
     "adjust_success": "Balance adjusted. New balance: {{balance}}",
     "adjust_wallet_btn": "Adjust TC balance"
   },
