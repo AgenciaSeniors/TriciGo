@@ -210,3 +210,22 @@ describe('driverPaymentView — nothing to say', () => {
     expect(driverPaymentView({ status: 'in_progress', payment_method: 'cash', estimated_fare_cup: null }, 0.15)).toBeNull();
   });
 });
+
+describe('a shipment of the business pilot keeps its own commission (TG-447)', () => {
+  const shipment = { status: 'accepted', payment_method: 'corporate', corporate_account_id: 'c1', estimated_fare_cup: 2500 };
+
+  it('says what the server says stays, not the general commission', () => {
+    expect(driverPaymentView({ ...shipment, driver_share_cup: 1700 }, 0.15))
+      .toMatchObject({ cashCup: 0, commissionCup: null, subsidyCup: 0, netCup: 1700 });
+  });
+
+  it.each([[null], [undefined]])('with %s it is any other company ride', (driver_share_cup) => {
+    expect(driverPaymentView({ ...shipment, driver_share_cup }, 0.15)?.netCup).toBe(2125);
+  });
+
+  it('once charged, what was charged is what counts', () => {
+    const view = driverPaymentView({ ...shipment, status: 'completed', completed_at: '2026-12-26T12:00:00Z', final_fare_cup: 2500, driver_share_cup: 1700 }, 0.15,
+      { commissionCup: 750, commissionRate: 0.3, subsidyCup: 0 });
+    expect(view?.netCup).toBe(1750);
+  });
+});

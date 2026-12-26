@@ -70,6 +70,9 @@ import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { DriverPaymentLine } from './trip/DriverPaymentLine';
 import { CancelTripSheet } from './trip/CancelTripSheet';
+import { ParcelCard } from './trip/ParcelCard';
+import { ParcelReportSheet } from './trip/ParcelReportSheet';
+import { useParcel } from '@/hooks/useParcel';
 import { NO_SHOW_WAIT_MINUTES, noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
@@ -851,6 +854,15 @@ export function DriverTripView() {
   // The reason the sheet opens on: null for the list, 'no_show' from the no-show button.
   const [cancelInitialReason, setCancelInitialReason] = useState<CancellationReasonCode | null>(null);
 
+  // TG-447: a parcel of the business pilot. Null for every other ride, and while the server does not have
+  // the pilot. Once the driver has it nobody cancels: what goes wrong is reported and the shop decides.
+  const parcelCase = useParcel(activeTrip);
+  const parcel = parcelCase.parcel;
+  const hasParcel = !!parcel && parcel.state !== 'to_pickup'
+    && (activeTrip?.status === 'in_progress' || activeTrip?.status === 'arrived_at_destination');
+  const [parcelReportVisible, setParcelReportVisible] = useState(false);
+  const closeParcelReport = useCallback(() => setParcelReportVisible(false), []);
+
   // The far-pin sheet (00537) answers a «Llegué al destino» the server rejected
   // far from the pin. It closes by itself once that no longer holds: the driver
   // is within the server's arrival radius of the pin, so the next tap goes
@@ -905,6 +917,8 @@ export function DriverTripView() {
 
   // TG-36: what the passenger pays, with the discount taken off.
   const expectedFareCup = driverExpectedFare(activeTrip, commissionRate).fareCup;
+  // TG-447: a shipment of the pilot keeps its own commission, so the server says what stays.
+  const moneyRide = { ...activeTrip, driver_share_cup: parcel?.driver_share_cup };
 
   // Completed state
   if (activeTrip.status === 'completed') {
@@ -918,11 +932,12 @@ export function DriverTripView() {
     );
   }
 
-  const canCancel =
+  const canCancel = !hasParcel && (
     activeTrip.status === 'accepted' ||
     activeTrip.status === 'driver_en_route' ||
     activeTrip.status === 'arrived_at_pickup' ||
-    activeTrip.status === 'in_progress';
+    activeTrip.status === 'in_progress');
+  const canReportParcel = hasParcel && activeTrip.status === 'in_progress' && parcel.state !== 'support' && parcel.state !== 'held';
 
   const actionLabel = ACTION_LABELS[activeTrip.status];
 
@@ -1028,6 +1043,8 @@ export function DriverTripView() {
   ) => {
     const outcome = await cancelTrip(code, note, expected);
     if (outcome !== 'verdict_changed') setCancelReasonVisible(false);
+    // TG-447: refused because the parcel is on board, and this phone had not heard so: ask again now.
+    if (outcome === 'failed') void parcelCase.refresh();
     return outcome;
   };
 
@@ -1289,7 +1306,7 @@ export function DriverTripView() {
   // comes after both: it is pinned only in what they leave (fitsPinnedMoney).
   const pinnedStep = stepAction ? <View onLayout={(e) => setStepActionH(e.nativeEvent.layout.height)}>{stepAction}</View> : null;
   const hasPinnedStep = !!(arrivalPanel || pinnedStep);
-  const hasMoney = driverPaymentView(activeTrip, commissionRate) != null;
+  const hasMoney = driverPaymentView(moneyRide, commissionRate) != null;
   const moneyHeight = (part: PinnedMoneyPart) =>
     moneyHeights.key === moneyKey || mountedMoneyPart.current === part ? moneyHeights[part] ?? 0 : 0;
   const pinnedPart = hasMoney
@@ -1311,7 +1328,7 @@ export function DriverTripView() {
             setMoneyHeights((was) => ({ ...(was.key === moneyKey ? was : null), key: moneyKey, [pinnedPart]: height }));
           }}
         >
-          <DriverPaymentLine ride={activeTrip} commissionRate={commissionRate} lead={moneyLead} part={pinnedPart} />
+          <DriverPaymentLine ride={moneyRide} commissionRate={commissionRate} lead={moneyLead} part={pinnedPart} />
         </View>
       )}
       {hasPinnedStep && (
@@ -1518,6 +1535,21 @@ export function DriverTripView() {
         else if (marker.path === 'gps') finishRide.open();
       }} />
 
+      {/* TG-447: nobody receives the parcel of a business, or it goes back to it. */}
+      {hasParcel && activeTrip.status === 'in_progress' && (
+        <ParcelCard
+          parcel={parcel}
+          readAt={parcelCase.readAt}
+          busy={parcelCase.busy}
+          recipientName={deliveryDetails?.recipient_name}
+          recipientPhone={deliveryDetails?.recipient_phone}
+          shortCode={activeTrip.id.slice(0, 8)}
+          onFailedContact={parcelCase.logFailedContact}
+          onNotDelivered={() => parcelCase.report('nobody_there', null, driverLocation)}
+          onTimeUp={parcelCase.refresh}
+        />
+      )}
+
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
       {guestContact && (
@@ -1591,7 +1623,7 @@ export function DriverTripView() {
       )}
 
       {/* Delivery photo required before completing a cargo ride */}
-      {needsDeliveryPhoto && !nextWaypoint && (
+      {needsDeliveryPhoto && !nextWaypoint && parcel?.state !== 'held' && (
         <DeliveryPhotoSheet
           rideId={activeTrip.id}
           phase="delivery"
@@ -1614,7 +1646,7 @@ export function DriverTripView() {
       {/* Not a card: it keeps the inset of the cards' own text, away from the edge of the sheet. */}
       <View style={{ paddingHorizontal: 14 }}>
         <DriverPaymentLine
-          ride={activeTrip}
+          ride={moneyRide}
           commissionRate={commissionRate}
           lead={moneyLead}
           notes={atDestination}
@@ -1632,6 +1664,19 @@ export function DriverTripView() {
           fullWidth
           forceDark
           onPress={handleCancel}
+          className="mb-2 opacity-80"
+        />
+      )}
+
+      {canReportParcel && (
+        <Button
+          title={t('parcel.report')}
+          variant="outline"
+          size="md"
+          fullWidth
+          forceDark
+          disabled={parcelCase.busy || isAdvancing}
+          onPress={() => { triggerHaptic('warning'); setParcelReportVisible(true); }}
           className="mb-2 opacity-80"
         />
       )}
@@ -1840,6 +1885,20 @@ export function DriverTripView() {
         onClose={() => setCancelReasonVisible(false)}
         onConfirm={submitCancel}
       />
+
+      {hasParcel && (
+        <ParcelReportSheet
+          visible={parcelReportVisible && canReportParcel}
+          busy={parcelCase.busy}
+          near={!driverLocation || withinArrivalRadius}
+          kind={parcel.kind}
+          state={parcel.state}
+          onNobodyThere={() => parcelCase.startAbsence(driverLocation)}
+          onRefused={() => parcelCase.report('refused', null, driverLocation)}
+          onCannotContinue={(note) => parcelCase.report('cannot_continue', note, driverLocation)}
+          onClose={closeParcelReport}
+        />
+      )}
 
       <FinishRideSheet
         visible={finishRide.visible}

@@ -72,6 +72,8 @@ export interface DriverPaymentInput {
   partner_discount_cup?: number | null;
   /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
   corporate_account_id?: string | null;
+  /** What stays with the driver, said by the server: a shipment of the business pilot keeps its own commission (TG-447). */
+  driver_share_cup?: number | null;
   wallet_ratio?: number | null;
   wallet_amount_cup?: number | null;
   cash_amount_cup?: number | null;
@@ -184,6 +186,8 @@ export function driverPaymentView(
       ? { commissionCup: null, subsidyCup: null, netCup: null }
       // A company with its own rate pays a lower commission and a lower fare (the server does not say
       // which before the charge); what the driver keeps is the same at either rate.
-      : { commissionCup: kind === 'corporate' ? null : commissionCup, subsidyCup, netCup: keepsCup }),
+      : ride.driver_share_cup != null
+        ? { commissionCup: null, subsidyCup: 0, netCup: whole(ride.driver_share_cup) }
+        : { commissionCup: kind === 'corporate' ? null : commissionCup, subsidyCup, netCup: keepsCup }),
   };
 }
