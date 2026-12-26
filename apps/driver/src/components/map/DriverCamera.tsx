@@ -122,7 +122,15 @@ export function useCameraStop(
     const view = viewOf(next);
     seen.current = { view: { ...seen.current?.view, ...view }, told: JSON.stringify(view) };
   }, [seen]);
-  useEffect(() => { if (order) keep(order); }, [order, keep]);
+  // Once per order. A position of the driver makes it again with the same content: kept again it would
+  // cover what a finger did since, with a place the map already left.
+  const given = useRef<string | null>(null);
+  useEffect(() => {
+    const told = order && JSON.stringify(viewOf(order));
+    if (told === given.current) return;
+    given.current = told;
+    if (order) keep(order);
+  }, [order, keep]);
 
   /** The order that takes the camera to a place, or null during a trip: there it already goes to the vehicle. */
   const goTo = useCallback((place: GeoPoint, zoomLevel = HOME_ZOOM): CameraStop | null => {

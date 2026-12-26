@@ -894,6 +894,23 @@ describe('the home map with its sheet', () => {
     for (const key of ['centerCoordinate', 'zoomLevel']) expect(fakeMap.camera()).not.toHaveProperty(key);
   });
 
+  // Found by the cross-review: the order that the sheet repeated kept the place of a journey already over,
+  // and each position of the driver wrote it over what a finger did after it.
+  it('another theme opens where a finger left the map, not on the last journey', async () => {
+    const map = createRef<RideMapViewRef>();
+    await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', ref: map, ...covered(314) });
+    await fakeMap.loads();
+    await act(async () => map.current!.flyTo(PICKUP.latitude, PICKUP.longitude, 15));
+    await advance(200);
+    await setProps(covered(380));
+    await advance(1400);
+    await fakeMap.drags(LOOKED);
+    await setProps({ driverLocation: at(40, 0), ...covered(380) });
+    await act(async () => phoneSchemeStore.setState({ scheme: 'dark' }));
+    expect(fakeMap.starts, 'another map').toBe(2);
+    expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingBottom: 380 } });
+  });
+
   it('a sheet of the same height gives no order: a finger keeps the map', async () => {
     await renderMap({ driverLocation: at(0, 0), vehicleType: 'moto', ...covered(314) });
     await fakeMap.loads();
