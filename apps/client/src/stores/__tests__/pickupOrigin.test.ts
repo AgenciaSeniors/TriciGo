@@ -89,41 +89,17 @@ describe('a choice is good for one booking', () => {
     expect(chosen()).toBe(true);
   });
 
-  it('a definitive rejection restores both choices, even after swapping them', () => {
+  // Codex, twelfth review: the refusal of the first request changed the booking of the second one, already chosen.
+  it('two requests on their way each spend their own choice, and nothing gives one back', () => {
     choose();
-    store().setDropoff('Hotel Nacional', HOTEL_NACIONAL);
-    const original = store().draft.bookingId;
-    const spent = store().spendBooking();
-    store().swapPickupDropoff();
-    store().restoreBooking(spent, original);
-    expect(chosen()).toBe(true);
-    store().swapPickupDropoff();
-    expect(chosen()).toBe(true);
-  });
-
-  it('a late rejection never restores a different booking', () => {
+    const first = store().draft.bookingId;
+    store().spendBooking(first);
     choose();
-    const original = store().draft.bookingId;
-    const spent = store().spendBooking();
-    store().resetDraft();
-    const next = store().draft.bookingId;
-    expect(next).not.toBe(original);
-    expect(next).not.toBe(spent);
-    store().restoreBooking(spent, original);
-    expect(store().draft.bookingId).toBe(next);
-  });
-
-  it('a definitive rejection keeps a choice made while the request was in flight too', () => {
-    choose();
-    const original = store().draft.bookingId;
-    const spent = store().spendBooking();
-    store().setPickup('Hotel Nacional', HOTEL_NACIONAL);
-    store().setDropoff('Prado', CAPITOLIO);
-    store().restoreBooking(spent, original);
-    expect(pickup()?.location).toEqual(HOTEL_NACIONAL);
+    const second = store().draft.bookingId;
     expect(chosen()).toBe(true);
-    store().swapPickupDropoff();
-    expect(chosen()).toBe(true);
+    store().spendBooking(second);
+    expect(chosen()).toBe(false);
+    expect(new Set([first, second, store().draft.bookingId]).size).toBe(3);
   });
 
   it('a booking on hold keeps its own while other rides come and go', () => {
@@ -169,25 +145,23 @@ describe('a choice is good for one booking', () => {
     expect(chosen()).toBe(false);
   });
 
-  it.each([false, true])('a paused booking carries its id and can receive its own rejection: %s', (refused) => {
+  it('a paused booking carries its id, spent', () => {
     useRideStore.setState({ trackingRideSlots: true });
     store().setFlowStep('selecting');
     choose();
-    const original = store().draft.bookingId;
     const spent = store().spendBooking();
     store().startMotoReplacement({ ...ride('deportiva'), pickup_address: 'Neptuno' }, [], true);
     const replacement = store().draft.bookingId;
     expect(replacement).not.toBe(spent);
-    if (refused) store().restoreBooking(spent, original);
-    expect(store().motoReplacement?.pausedBooking?.draft.bookingId).toBe(refused ? original : spent);
+    expect(store().motoReplacement?.pausedBooking?.draft.bookingId).toBe(spent);
     store().replaceActiveRides({ r1: ride('r1') });
     expect(pickup()).toMatchObject({ address: 'Neptuno' });
     expect(store().draft.bookingId).toBe(replacement);
     expect(chosen()).toBe(true);
     store().finishMotoReplacement();
     expect(pickup()).toMatchObject({ address: 'Prado' });
-    expect(store().draft.bookingId).toBe(refused ? original : spent);
-    expect(chosen()).toBe(refused);
+    expect(store().draft.bookingId).toBe(spent);
+    expect(chosen()).toBe(false);
   });
 });
 

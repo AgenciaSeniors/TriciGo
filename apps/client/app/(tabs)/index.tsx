@@ -4443,7 +4443,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
     if (draft.paymentMethod !== prevPaymentRef.current) {
       prevPaymentRef.current = draft.paymentMethod;
       const store = useRideStore.getState();
-      store.dropPromoDiscount();
+      store.dropPromoDiscount(true);
       const fe = store.fareEstimate;
       if (fe) requestEstimate();
     }
@@ -4462,7 +4462,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
   useEffect(() => {
     if (promoFareKey !== prevServiceRef.current) {
       prevServiceRef.current = promoFareKey;
-      useRideStore.getState().dropPromoDiscount();
+      useRideStore.getState().dropPromoDiscount(true);
     }
   }, [promoFareKey]);
 

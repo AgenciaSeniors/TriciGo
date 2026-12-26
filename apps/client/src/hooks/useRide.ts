@@ -853,7 +853,7 @@ export function useRideActions() {
       if (bookingChanged()) return;
 
       let keptEarlierBooking = false;
-      let spentBookingId: number | null = null;
+      let spent = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: effectiveServiceType,
@@ -949,12 +949,12 @@ export function useRideActions() {
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
         stillConfirmed: () => !bookingChanged(),
         onSend: (rideId) => {
-          if (spentBookingId !== null) return;
+          if (spent) return;
+          spent = true;
           if (d.pickup?.chosenFor !== undefined && d.pickup.chosenFor === d.bookingId) noteChosenPickupRide(rideId);
-          spentBookingId = useRideStore.getState().spendBooking(d.bookingId);
-        },
-        onRejected: () => {
-          if (spentBookingId !== null) useRideStore.getState().restoreBooking(spentBookingId, d.bookingId);
+          // Good for one request, also when it is refused: only asking again is safe. An answer can be of
+          // another copy, or arrive when the rider is already asking for something else.
+          useRideStore.getState().spendBooking(d.bookingId);
         },
         onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });

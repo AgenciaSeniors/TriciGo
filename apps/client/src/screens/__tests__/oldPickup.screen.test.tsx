@@ -268,32 +268,32 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
     await expectRequested({ latitude: 23.1390, longitude: -82.36 });
   });
 
-  it.each(['search', 'map'] as const)('a definitive rejection keeps the pickup chosen through %s for the retry', async (choice) => {
+  // Codex, twelfth review: giving the choice back after a refusal gave it back too when an earlier copy had been
+  // saved (401, 408, 429), or when the refusal was of the request before. It is good for one request.
+  it.each<[string, () => Response]>([
+    ['the server', () => json({ code: 'P0001', message: 'city_not_active' }, { status: 400 })],
+    ['something on the way, without saying why', () => json({ message: 'Too Many Requests' }, { status: 429 })],
+  ])('refused by %s, the next tap asks about the pickup once more, and then it goes', async (_who, refusal) => {
     phone.last = fix(CAPITOLIO, HOUR);
     await book();
-    if (choice === 'search') await typePickup();
-    else {
-      await request();
-      await expectQuestion();
-      await confirmOnMap();
-    }
-    const bookingId = draft().bookingId;
-    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
-      ? json({ code: 'P0001', message: 'city_not_active' }, { status: 400 })
-      : emptyRestResponse(req));
+    await typePickup();
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST' ? refusal() : emptyRestResponse(req));
     await request();
     await waitFor(() => expect(inserts()).toHaveLength(1));
     await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false));
-    expect(draft().bookingId).toBe(bookingId);
-    expect(pickupChosen()).toBe(true);
+    expect(pickupChosen()).toBe(false);
 
     backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
       ? json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 })
       : emptyRestResponse(req));
     await sleep(1_200); // the button ignores a second tap for a second
     await request();
+    await waitFor(() => expect(screenText()).toContain(QUESTION));
+    expect(inserts()).toHaveLength(1);
+    await confirmOnMap();
+    await sleep(1_200);
+    await request();
     await waitFor(() => expect(inserts()).toHaveLength(2));
-    expect(mapIsOpen()).toBe(false);
   });
 
   it('"Usar mi ubicación" is where the phone was: still there it is not asked about, somewhere else it is', async () => {
@@ -1124,6 +1124,41 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await waitFor(() => expect(inserts()).toHaveLength(1));
     expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: second, discount_amount_cup: Math.floor(second * 0.1) });
     expect(checks).toEqual([second]);
+  });
+
+  // TG-106: another vehicle's fare waits for a tap, also while the map's own check is on its way.
+  it('another vehicle chosen while the code is checked after the map waits for a tap', async () => {
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{
+        id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1,
+        min_fare_cup: slug === 'moto_standard' ? 2500 : 1250, max_passengers: 4,
+      }] : []);
+    });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(discount()).toBeGreaterThan(0));
+    let checks = 0;
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', async (req) => {
+      const { p_fare_amount } = req.body as { p_fare_amount: number };
+      checks += 1;
+      await answered;
+      return json({ valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', code: 'AMIGO10', type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
+    });
+    await openMapOfPickup();
+    await waitFor(() => expect(mapIsOpen()).toBe(true));
+    await closeMap();
+    await waitFor(() => expect(checks).toBe(1));
+    await act(async () => { useRideStore.getState().setServiceType('moto_standard'); });
+    await act(async () => { answer(); });
+    await sleep(300);
+    expect(checks).toBe(1);
+    expect(promoResultOf(useRideStore.getState())?.valid ? 'applied by itself' : 'waits').toBe('waits');
   });
 
   // 10 % of 1,250 are 125. On a fare of 500 the screen showed −125 and 375 while the code was checked.

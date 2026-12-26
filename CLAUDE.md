@@ -1795,7 +1795,7 @@ is at most two minutes old. Nothing moves the pickup by itself. The clock rules 
 
 `onSend` renews the draft's id before writing the ride (or recovering the same confirmation), spending both endpoint choices together,
 and records a chosen pickup in `chosenPickupRides.ts` with the ride id for "Cambiar a Moto".
-Only the API client's definitive `onRejected` restores the old id; a lost response leaves it spent.
+Nothing restores it, not even a refusal: asking once more is safe, and a refusal can be about another copy or request.
 The id travels with a paused draft, and `chosenFor` travels with a swapped point. Recovery, cancellation,
 closure and rating do not change either endpoint's proof. There is no negative origin mark or list
 of requests on the point. The picker remounts its MapView for every `map.load`, preserving the last

@@ -431,7 +431,6 @@ interface RideState {
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
   setAutomaticPickup: (address: string, location: GeoPoint) => void;
   spendBooking: (bookingId?: number) => number;
-  restoreBooking: (spentId: number, originalId: number) => void;
   noteLatestPosition: (reading: PositionReading | null) => void;
   /** Its age cannot be told any more (latestPosition.ts). */
   forgetLatestPosition: () => void;
@@ -478,7 +477,8 @@ interface RideState {
   /** A check nobody tapped for got no answer: no discount, no more checks by itself, and the sheet says so (TG-467). */
   failPromoAutoCheck: (entryId: number) => void;
   /** A change of vehicle, payment or route: a discount goes (it was for another fare), a refusal stays. */
-  dropPromoDiscount: () => void;
+  /** `forGood`: a vehicle or payment change. What the code took off before the map does not come back by itself. */
+  dropPromoDiscount: (forGood?: boolean) => void;
   setHomeHistory: (userId: string | null, proof: FirstBookingProof) => void;
   setPromoResult: (result: PromoResult | null) => void;
   /** The map closes over the booking sheet: see promoToCheckAgain. */
@@ -784,12 +784,6 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => updateBooking(s, originalId, (draft) => ({ ...draft, bookingId })));
     return bookingId;
   },
-  restoreBooking: (spentId, originalId) => set((s) => updateBooking(s, spentId, (draft) => {
-    const restoreChoice = (point: LocationDraft | null) => point?.chosenFor === spentId ? { ...point, chosenFor: originalId } : point;
-    return {
-      ...draft, bookingId: originalId, pickup: restoreChoice(draft.pickup), dropoff: restoreChoice(draft.dropoff),
-    };
-  })),
 
   noteLatestPosition: (reading) =>
     set((s) => ({ latestPosition: newerReading(s.latestPosition, reading) })),
@@ -1115,8 +1109,11 @@ export const useRideStore = create<RideState>((set, get) => {
   failPromoAutoCheck: (entryId) =>
     set((s) => (s.promoEntry.id === entryId
       ? { promoResult: null, promoEntry: { ...s.promoEntry, autoCheck: false, checkFailed: true } } : s)),
-  dropPromoDiscount: () =>
-    set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
+  dropPromoDiscount: (forGood = false) =>
+    set((s) => ({
+      ...(s.promoResult && !isLastingPromoRefusal(s.promoResult) && { promoResult: null }),
+      ...(forGood && s.promoEntry.beforeMap > 0 && { promoEntry: { ...s.promoEntry, beforeMap: 0 } }),
+    })),
   setHomeHistory: (userId, proof) => set((s) => withHomeHistory(s, userId, proof)),
   // An answer about the code in the field ends what a failed check said about it (TG-467).
   setPromoResult: (promoResult) =>

@@ -47,6 +47,16 @@ describe('a code that has to be checked again', () => {
     expect(again()).toBe(false);
   });
 
+  it('is not one that another vehicle or another payment took away: it waits for a tap', () => {
+    price(2000);
+    answer(2000);
+    closeMap();
+    store().dropPromoDiscount(true);
+    expect(again()).toBe(false);
+    price(2400);
+    expect(again()).toBe(false);
+  });
+
   it('waits for the price of the new point', () => {
     price(2000);
     answer(2000);

@@ -84,7 +84,7 @@ import { validate, createRideSchema, uuidSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError, isServerUnavailable } from '../errors';
+import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
@@ -1343,8 +1343,6 @@ export const rideService = {
      * Told before each write, or when an earlier write is recovered, with the ride id (TG-355).
      */
     onSend?: (rideId: string) => void;
-    /** The write was definitively refused, after checking whether an earlier copy saved this id. */
-    onRejected?: () => void;
     /**
      * An earlier request of this same scheduled ride was saved, with another promotion than the one
      * sent now: the ride returned is that one, as it was confirmed the first time (TG-84).
@@ -1564,7 +1562,6 @@ export const rideService = {
     else if (!draftChanged) options?.onSend?.(bookingId);
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
-    let writeStatus = 0;
     let deliverySaved = false;
     let insertedAtomically = false;
     if (recovered && deliveryParams) {
@@ -1601,7 +1598,6 @@ export const rideService = {
           insertedAtomically = true;
           if (booking) booking.atomic = true;
           error = res.error;
-          writeStatus = res.status;
           data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
           deliverySaved = !res.error;
           if (!error && !data) {
@@ -1627,7 +1623,6 @@ export const rideService = {
         } else {
           insertedAtomically = true;
           error = res.error;
-          writeStatus = res.status;
           data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
           if (!error && !data) {
             throw new Error('createRide failed: create_ride_with_stops returned no ride');
@@ -1640,12 +1635,12 @@ export const rideService = {
           supabase.from('rides').insert(row).select(projection).single();
         // After a missing RPC above nothing was saved, and the draft may have changed meanwhile.
         confirmBeforeWrite();
-        ({ data, error, status: writeStatus } = await insertRideRow(rideRow));
+        ({ data, error } = await insertRideRow(rideRow));
         if (error && isMissingNotesColumn(error)) {
           console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
           confirmBeforeWrite();
           const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
-          ({ data, error, status: writeStatus } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
+          ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
       }
       if (error) {
@@ -1670,9 +1665,6 @@ export const rideService = {
           const unknown = existing === undefined && (taken || error.message === 'ride_rate_limited');
           if (unknown || (taken && error.message.includes('"rides_pkey"'))) throw new NetworkError();
           if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
-          const refused = writeStatus >= 400 && !isServerUnavailable(error, writeStatus)
-            && (writeStatus < 500 || /^[0-9A-Z]{5}$/.test(error.code ?? ''));
-          if (existing !== undefined && refused) options?.onRejected?.();
         }
       }
     }

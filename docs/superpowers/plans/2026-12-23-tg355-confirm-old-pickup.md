@@ -41,10 +41,9 @@ before the ride reappears. Repeated `onSend` calls for schema fallbacks consume 
 A recovered write of the same confirmation also calls `onSend`, so another confirmation cannot survive that ride;
 the caller consumes only the draft that was submitted, also while paused, never a different one opened
 while it awaited recovery. Recovering a different earlier pickup never gives it the current pickup's proof.
-The API client's `onRejected` callback restores the previous id only after a definitive rejection;
-an uncertain response never restores it. Restoration finds the same draft even while it is paused,
-and never replaces the id of another booking. Choices made while the rejected request was pending
-also remain chosen after restoration. There is no endpoint request list or cleanup when a ride
+Nothing gives a spent choice back, not even a refusal: the next "Solicitar" asks once more. Giving it back was
+tried and removed (Codex, twelfth review): a refusal without a reason (401, 408, 429) can hide an earlier copy
+that was saved, and a late refusal belonged to another request. There is no endpoint request list or cleanup when a ride
 appears, closes, is canceled or is rated. Every position the app asks for is still noted separately in
 `latestPosition`, which keeps the moment of the question.
 
