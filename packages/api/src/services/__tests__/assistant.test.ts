@@ -82,6 +82,27 @@ describe('assistantService: what the driver says and asks for', () => {
   });
 });
 
+describe('assistantService: what the driver confirmed in a card', () => {
+  it('goes to the function that writes it once, and gives the id of the one that is there', async () => {
+    rpc.mockResolvedValueOnce(ok('k-1')).mockResolvedValueOnce(ok('i-1'));
+    expect(await assistantService.sendTicket({ id: 'a', category: 'payment_issue', subject: 'Un cobro', text: 'Me quitaron 450' })).toBe('k-1');
+    expect(await assistantService.sendReport({ id: 'b', rideId: 'r-1', type: 'payment_dispute', text: 'No pagó' })).toBe('i-1');
+    expect(rpc.mock.calls).toEqual([
+      ['send_assistant_ticket', { p_id: 'a', p_category: 'payment_issue', p_subject: 'Un cobro', p_text: 'Me quitaron 450' }],
+      ['send_assistant_report', { p_id: 'b', p_ride_id: 'r-1', p_type: 'payment_dispute', p_text: 'No pagó' }],
+    ]);
+    expect(from).not.toHaveBeenCalled();
+  });
+  it('one that did not go is an error, never a yes', async () => {
+    rpc.mockResolvedValueOnce(OFFLINE).mockResolvedValueOnce(MISSING).mockResolvedValueOnce(failed({ code: 'P0001', details: 'incident_not_your_ride', message: 'x' })).mockResolvedValueOnce(ok(null));
+    const report = { id: 'b', rideId: 'r-1', type: 'payment_dispute', text: 'x' } as const;
+    expect(await refusal(assistantService.sendReport(report))).toBeInstanceOf(NetworkError);
+    expect((await refusal(assistantService.sendReport(report)))?.code).toBe(ASSISTANT_UNAVAILABLE);
+    expect((await refusal(assistantService.sendReport(report)))?.code).toBe('P0001');
+    expect((await refusal(assistantService.sendReport(report)))?.code).toBe(ASSISTANT_UNAVAILABLE);
+  });
+});
+
 describe('assistantService: the panel', () => {
   it('pages the conversations and counts them all', async () => {
     rpc.mockResolvedValueOnce(ok([{ conversation_id: 'c-1', total_count: 41 }])).mockResolvedValueOnce(ok([]));

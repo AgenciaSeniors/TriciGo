@@ -97,18 +97,27 @@ const STATUS: Record<string, Text> = {
   rejected: text('Rechazada', 'Rejected', 'Recusada'),
   suspended: text('Cuenta suspendida', 'Account suspended', 'Conta suspensa'),
 };
-const MOVEMENTS: Record<string, Text> = {
+/** What each movement is (_wallet_movement_kind, 00778). Where it matters which way it went, coming in and going out: the
+ *  history of the wallet names them like that too. */
+const MOVEMENTS: Record<string, Text | readonly [Text, Text]> = {
   recharge: text('Recarga', 'Top-up', 'Recarga'),
   commission: text('Comisión de un viaje', 'Trip commission', 'Comissão de uma viagem'),
-  ride_payment: text('Viaje pagado con TriciCoin', 'Trip paid with TriciCoin', 'Viagem paga com TriciCoin'),
-  transfer_in: text('Regalo recibido', 'Gift received', 'Presente recebido'),
-  transfer_out: text('Regalo enviado', 'Gift sent', 'Presente enviado'),
-  promo_credit: text('Bonificación', 'Bonus', 'Bônus'),
+  ride: [text('Viaje pagado con TriciCoin', 'Trip paid with TriciCoin', 'Viagem paga com TriciCoin'), text('Pago de viaje', 'Ride payment', 'Pagamento de viagem')],
+  gift: [text('Regalo recibido', 'Gift received', 'Presente recebido'), text('Regalo enviado', 'Gift sent', 'Presente enviado')],
+  gift_reversal: text('Regalo revertido', 'Gift reversed', 'Presente revertido'),
+  tip: [text('Propina recibida', 'Tip received', 'Gorjeta recebida'), text('Propina enviada', 'Tip sent', 'Gorjeta enviada')],
+  transfer: [text('Transferencia recibida', 'Transfer received', 'Transferência recebida'), text('Transferencia enviada', 'Transfer sent', 'Transferência enviada')],
+  penalty: text('Penalización por cancelación', 'Cancellation penalty', 'Penalidade por cancelamento'),
+  bonus: text('Bonificación', 'Bonus', 'Bônus'),
   refund: text('Reembolso', 'Refund', 'Reembolso'),
-  fx_revaluation: text('Ajuste por tipo de cambio', 'Exchange-rate adjustment', 'Ajuste de câmbio'),
+  fx: text('Ajuste por tipo de cambio', 'Exchange-rate adjustment', 'Ajuste de câmbio'),
   adjustment: text('Ajuste', 'Adjustment', 'Ajuste'),
-  insurance_premium: text('Seguro de viaje', 'Trip insurance', 'Seguro de viagem'),
+  insurance: text('Seguro de viaje', 'Trip insurance', 'Seguro de viagem'),
 };
+function movementName(kind: unknown, amount: number): Text {
+  const names = MOVEMENTS[String(kind)] ?? text('Movimiento', 'Movement', 'Movimento');
+  return 'es' in names ? names : names[amount > 0 ? 0 : 1];
+}
 const RIDES: Record<string, Text> = {
   completed: text('Terminado', 'Completed', 'Concluída'),
   canceled: text('Cancelado', 'Canceled', 'Cancelada'),
@@ -124,7 +133,8 @@ const OFFERS: Record<string, Text> = {
   accepted: text('Aceptada', 'Accepted', 'Aceita'),
   rejected: text('Rechazada', 'Declined', 'Recusada'),
   expired: text('Venció', 'Expired', 'Expirou'),
-  superseded: text('La tomó otro conductor', 'Another driver took it', 'Outro motorista aceitou'),
+  // Somebody else took it, or the passenger canceled (00753): this does not say which.
+  superseded: text('Ya no estaba disponible', 'No longer available', 'Não estava mais disponível'),
 };
 
 class Builder implements Reading {
@@ -202,16 +212,21 @@ function approval(data: Data, locale: Locale): Reading {
     else out.say(text('El equipo no escribió el motivo.', 'The team did not write the reason.', 'A equipe não escreveu o motivo.'));
     out.notes.push('Ofrece un ticket.');
   }
-  if (missing.length) out.say(text('Te faltan documentos por subir: abajo ves cuáles.', 'You still have documents to upload: see below which ones.', 'Faltam documentos para enviar: veja abaixo quais.'), 'faltan');
-  if (rejected.length) {
+  // Whoever is suspended corrects nothing: a person has to look at it first.
+  const suspended = status === 'suspended';
+  if (missing.length && !suspended) out.say(text('Te faltan documentos por subir: abajo ves cuáles.', 'You still have documents to upload: see below which ones.', 'Faltam documentos para enviar: veja abaixo quais.'), 'faltan');
+  if (rejected.length && !suspended) {
     out.say(text('Tienes documentos rechazados: corrige lo que dice el motivo y vuelve a subirlos.', 'You have rejected documents: correct what the reason says and upload them again.',
       'Você tem documentos recusados: corrija o que diz o motivo e envie de novo.'), ...rejected.map((_, index) => `rechazado_${index + 1}`));
   }
-  if (!waiting && inReview.length) out.say(text('El equipo todavía está revisando algunos de tus documentos.', 'The team is still reviewing some of your documents.', 'A equipe ainda está analisando alguns dos seus documentos.'), 'por_revisar');
-  if (vehicleName && vehicle.review === 'pending') out.say(text('Tu vehículo está en revisión.', 'Your vehicle is under review.', 'Seu veículo está em análise.'), 'vehiculo');
-  if (vehicleName && vehicle.review === 'rejected') {
-    out.say(text('Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.', 'Your vehicle was rejected: open My vehicles and correct what the reason says.',
-      'Seu veículo foi recusado: abra Meus veículos e corrija o que diz o motivo.'), 'vehiculo');
+  if (!waiting && !suspended && inReview.length) out.say(text('El equipo todavía está revisando algunos de tus documentos.', 'The team is still reviewing some of your documents.', 'A equipe ainda está analisando alguns dos seus documentos.'), 'por_revisar');
+  if (vehicleName && !suspended && vehicle.review === 'pending') out.say(text('Tu vehículo está en revisión.', 'Your vehicle is under review.', 'Seu veículo está em análise.'), 'vehiculo');
+  if (vehicleName && !suspended && vehicle.review === 'rejected') {
+    out.say(status === 'approved'
+      ? text('Tu vehículo fue rechazado: abre Mis vehículos y corrige lo que dice el motivo.', 'Your vehicle was rejected: open My vehicles and correct what the reason says.',
+        'Seu veículo foi recusado: abra Meus veículos e corrija o que diz o motivo.')
+      : text('Tu vehículo fue rechazado: corrige lo que dice el motivo.', 'Your vehicle was rejected: correct what the reason says.',
+        'Seu veículo foi recusado: corrija o que diz o motivo.'), 'vehiculo');
   }
   if (waiting && complete) {
     out.canRequestReview = canRequest;
@@ -231,7 +246,13 @@ function approval(data: Data, locale: Locale): Reading {
   return out;
 }
 
-function balance(data: Data, locale: Locale): Reading {
+/** accept_ride_v2 asks for the commission, except in the trips that a company pays (00677). */
+const SHORT = text('Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una empresa.',
+  'Your balance does not cover the commission of any trip: you can only accept those that a company pays for.',
+  'Seu saldo não cobre a comissão de nenhuma viagem: você só pode aceitar as que uma empresa paga.');
+const SHORT_OUTSIDE = text('Tu saldo no alcanza para la comisión de ningún viaje.', 'Your balance does not cover the commission of any trip.', 'Seu saldo não cobre a comissão de nenhuma viagem.');
+
+function balance(data: Data, locale: Locale, approved: boolean): Reading {
   const out = new Builder(locale);
   const amount = number(data.balanceTriciCoin);
   const commission = number(data.commissionTriciCoin);
@@ -250,7 +271,7 @@ function balance(data: Data, locale: Locale): Reading {
   movements.forEach((movement, index) => {
     const value = number(movement.amountTriciCoin);
     if (value === null) return;
-    const kind = MOVEMENTS[String(movement.type)] ?? text('Movimiento', 'Movement', 'Movimento');
+    const kind = movementName(movement.kind, value);
     const date = when(movement.at, locale);
     const label = date ? text(`${kind.es} · ${date}`, `${kind.en} · ${date}`, `${kind.pt} · ${date}`) : kind;
     out.add(`M${index + 1}`, label, `${value > 0 ? '+' : ''}${triciCoin(value)}`);
@@ -261,9 +282,8 @@ function balance(data: Data, locale: Locale): Reading {
       'Seu saldo cobre a comissão da viagem mais barata do seu veículo.'), 'saldo', 'comision_minima');
   }
   if (enough === false) {
-    out.say(text('Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas.', 'Your balance does not cover the commission of any trip, so you cannot accept offers.',
-      'Seu saldo não cobre a comissão de nenhuma viagem, e por isso você não pode aceitar ofertas.'), 'saldo', 'comision_minima', 'falta');
-    out.say(text('Se resuelve recargando.', 'Topping up solves it.', 'Uma recarga resolve.'), 'falta');
+    out.say(approved ? SHORT : SHORT_OUTSIDE, 'saldo', 'comision_minima', 'falta');
+    if (approved) out.say(text('Se resuelve recargando.', 'Topping up solves it.', 'Uma recarga resolve.'), 'falta');
   }
   if (data.frozen === true) {
     out.say(text('El equipo congeló tu billetera, y solo una persona del equipo puede revisarlo.', 'The team froze your wallet, and only a person on the team can review it.',
@@ -282,6 +302,7 @@ function balance(data: Data, locale: Locale): Reading {
   return out;
 }
 
+/** Each one alone is enough for no offer to come. What only gets in the way is a warning. */
 const BLOCKERS: Record<string, Text> = {
   not_approved: text('tu cuenta no está aprobada', 'your account is not approved', 'sua conta não está aprovada'),
   vehicle: text('no tienes elegido un vehículo aprobado', 'you have not chosen an approved vehicle', 'você não escolheu um veículo aprovado'),
@@ -289,12 +310,13 @@ const BLOCKERS: Record<string, Text> = {
   no_signal: text('la app no manda señal desde hace unos minutos', 'the app has not sent a signal for some minutes', 'o app não envia sinal há alguns minutos'),
   break: text('estás en descanso', 'you are on a break', 'você está em descanso'),
   location: text('la app no tiene tu ubicación', 'the app does not have your location', 'o app não tem a sua localização'),
+  abroad: text('tu ubicación está fuera de Cuba', 'your location is outside Cuba', 'sua localização está fora de Cuba'),
   paused: text('tienes una pausa de ofertas por cancelaciones', 'you have an offer pause for cancellations', 'você tem uma pausa de ofertas por cancelamentos'),
-  balance: text('tu saldo no alcanza para la comisión de ningún viaje', 'your balance does not cover the commission of any trip', 'seu saldo não cobre a comissão de nenhuma viagem'),
   on_trip: text('tienes un viaje en curso', 'you have a trip in progress', 'você tem uma viagem em andamento'),
+  team: text('tu cuenta la tiene que revisar el equipo', 'the team has to look at your account', 'a equipe precisa revisar a sua conta'),
 };
 
-function trips(data: Data, locale: Locale): Reading {
+function trips(data: Data, locale: Locale, approved: boolean): Reading {
   const out = new Builder(locale);
   const online = typeof data.online === 'boolean' ? data.online : null;
   const signal = number(data.lastSignalMinutesAgo);
@@ -307,7 +329,9 @@ function trips(data: Data, locale: Locale): Reading {
     const day = object(data[key]);
     const minutes = number(day.onlineMinutes);
     const offers = number(day.offers);
-    if (minutes !== null) out.add(`${id}_en_linea`, text(`${name.es}, en línea`, `${name.en}, online`, `${name.pt}, online`), duration(minutes, locale));
+    // With offers they were online: a zero there is a hole in the record of the signal, not a day without working.
+    if (minutes !== null && (minutes > 0 || !offers)) out.add(`${id}_en_linea`, text(`${name.es}, en línea`, `${name.en}, online`, `${name.pt}, online`),
+      minutes === 0 && id === 'ayer' ? text('Sin registro', 'No record', 'Sem registro') : duration(minutes, locale));
     if (offers !== null) out.add(`${id}_ofertas`, text(`${name.es}, ofertas`, `${name.en}, offers`, `${name.pt}, ofertas`), formatNumber(offers), id === 'hoy');
   }
   const week = number(data.offersLastSevenDays);
@@ -318,9 +342,9 @@ function trips(data: Data, locale: Locale): Reading {
   const request = object(data.lastRequest);
   const km = number(request.distanceKm);
   if (km !== null) {
-    out.add('ultimo_pedido', text('El último pedido', 'The last request', 'O último pedido'), request.outsideRadius === true
-      ? text(`A unos ${formatNumber(km)} km de ti, fuera de tu alcance`, `About ${formatNumber(km)} km from you, out of reach`, `A cerca de ${formatNumber(km)} km de você, fora do alcance`)
-      : text(`A unos ${formatNumber(km)} km de ti`, `About ${formatNumber(km)} km from you`, `A cerca de ${formatNumber(km)} km de você`));
+    // From where they are now. Where they were when it was made, nobody knows, so it is not the reason of anything.
+    out.add('ultimo_pedido', text('El último pedido', 'The last request', 'O último pedido'),
+      text(`A unos ${formatNumber(km)} km de donde estás ahora`, `About ${formatNumber(km)} km from where you are now`, `A cerca de ${formatNumber(km)} km de onde você está agora`));
   }
   list(data.rides).map(object).slice(0, 5).forEach((ride, index) => {
     const id = `V${index + 1}`;
@@ -347,16 +371,36 @@ function trips(data: Data, locale: Locale): Reading {
       && { es: `recogida a ${formatNumber(pickup)} km`, en: `pickup ${formatNumber(pickup)} km away`, pt: `embarque a ${formatNumber(pickup)} km` }[locale]].filter(Boolean).join(' · '));
   });
 
+  const warned = (key: string): boolean => list(data.warnings).includes(key);
+  const limits = object(data.limits);
+  const farthest = number(limits.maxDistanceKm);
+  if (farthest !== null) out.add('distancia_maxima', text('Tu distancia máxima', 'Your maximum distance', 'Sua distância máxima'), `${formatNumber(farthest)} km`);
+  // What the driver turned on or off, with the names it has on the screen.
+  const chosen: Array<[Text, ...string[]]> = [
+    ...(limits.cargoOnly === true ? [[text('Tienes activado «Solo mensajería»: te llegan envíos y no viajes de pasajeros.', 'You have “Deliveries only” on: you get deliveries and no passenger trips.',
+      'Você ativou “Só entregas”: chegam entregas e nenhuma viagem de passageiros.')] as [Text]] : []),
+    ...(farthest !== null ? [[text('En Configuración limitaste la distancia máxima: no te llegan pedidos con la recogida más lejos.', 'In Settings you set a maximum distance: you do not get requests with a pickup farther than that.',
+      'Em Configurações você limitou a distância máxima: não chegam pedidos com o embarque mais longe.'), 'distancia_maxima'] as [Text, string]] : []),
+    ...(limits.noLongTrips === true ? [[text('En Configuración apagaste «Aceptar viajes largos»: esos no te llegan.', 'In Settings you turned off “Accept long trips”: you do not get those.',
+      'Em Configurações você desativou “Aceitar viagens longas”: essas não chegam.')] as [Text]] : []),
+  ];
   const blockers = list(data.blockers).map((key) => BLOCKERS[String(key)]?.[locale]).filter((reason): reason is string => reason !== undefined);
   if (blockers.length) {
     const all = new Intl.ListFormat(LANGUAGE[locale], { type: 'conjunction' }).format(blockers);
     out.say(text(`Ahora mismo no recibes ofertas porque ${all}.`, `Right now you do not get offers because ${all}.`, `Agora você não recebe ofertas porque ${all}.`), 'conectado');
-  } else if (Array.isArray(data.blockers)) {
+    if (list(data.blockers).includes('team')) out.notes.push('Ofrece un ticket.');
+  } else if (Array.isArray(data.blockers) && !warned('balance') && !warned('no_signal') && !chosen.length) {
     out.say(text('Nada de tu cuenta te impide recibir ofertas: dependen de los pedidos que haya y de lo cerca que estés de la recogida.',
       'Nothing in your account stops you from getting offers: they depend on the requests there are and on how close you are to the pickup.',
       'Nada na sua conta impede que você receba ofertas: elas dependem dos pedidos que houver e da distância até o embarque.'), 'conectado', 'pedidos');
   }
-  if (list(data.blockers).includes('alerts')) {
+  if (warned('balance')) out.say(approved ? SHORT : SHORT_OUTSIDE);
+  if (warned('no_signal')) {
+    out.say(text('La app no manda señal desde hace unos minutos: las ofertas pueden no llegarte.', 'The app has not sent a signal for some minutes: offers may not reach you.',
+      'O app não envia sinal há alguns minutos: as ofertas podem não chegar até você.'), 'conectado');
+  }
+  for (const [sentence, ...facts] of chosen) out.say(sentence, ...facts);
+  if (warned('alerts')) {
     out.say(text('Las notificaciones están apagadas en tu teléfono: puede llegar una oferta sin que te enteres.', 'Notifications are off on your phone: an offer can arrive without you noticing.',
       'As notificações estão desativadas no seu telefone: uma oferta pode chegar sem você perceber.'));
   }
@@ -364,10 +408,11 @@ function trips(data: Data, locale: Locale): Reading {
     out.say(text('Hubo pocos pedidos para tu vehículo en el último día.', 'There were few requests for your vehicle in the last day.', 'Houve poucos pedidos para o seu veículo no último dia.'), 'pedidos');
   }
   if (request.outsideRadius === true) {
-    out.say(text('El último pedido quedaba demasiado lejos para que te llegara.', 'The last request was too far away to reach you.', 'O último pedido estava longe demais para chegar até você.'), 'ultimo_pedido');
+    out.say(text('El último pedido quedaba lejos de donde estás ahora.', 'The last request was far from where you are now.', 'O último pedido estava longe de onde você está agora.'), 'ultimo_pedido');
   }
-  if (number(object(data.yesterday).onlineMinutes) === 0) {
-    out.say(text('Ayer no estuviste en línea en ningún momento.', 'You were not online at any time yesterday.', 'Ontem você não ficou online em nenhum momento.'), 'ayer_en_linea');
+  const yesterday = object(data.yesterday);
+  if (number(yesterday.onlineMinutes) === 0 && number(yesterday.offers) === 0) {
+    out.say(text('No hay registro de que ayer estuvieras en línea.', 'There is no record of you being online yesterday.', 'Não há registro de que você tenha ficado online ontem.'), 'ayer_en_linea');
   }
   if (Object.keys(out.rides).length) {
     out.say(text('Abajo está tu último viaje.', 'Your last trip is below.', 'Abaixo está a sua última viagem.'), 'V1');
@@ -407,12 +452,12 @@ function reputation(data: Data, locale: Locale): Reading {
   return out;
 }
 
-const READERS: Record<AccountTool, (data: Data, locale: Locale) => Reading> = {
+const READERS: Record<AccountTool, (data: Data, locale: Locale, approved: boolean) => Reading> = {
   mi_aprobacion: approval, mi_saldo: balance, mis_viajes_y_ofertas: trips, mi_reputacion: reputation,
 };
 
 /** null when there is nothing to read: the function failed, or it answered with an error. */
-export function readAccount(tool: AccountTool, data: unknown, locale: Locale): Reading | null {
+export function readAccount(tool: AccountTool, data: unknown, locale: Locale, approved: boolean): Reading | null {
   if (!isObject(data) || 'error' in data) return null;
-  return READERS[tool](data, locale);
+  return READERS[tool](data, locale, approved);
 }

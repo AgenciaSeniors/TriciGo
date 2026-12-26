@@ -10,8 +10,10 @@ import { useEffect, type ReactNode } from 'react';
 import { useColorScheme } from 'nativewind';
 import { StyleSheet } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { i18n } from '@tricigo/i18n';
 import { flush, getByText, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor } from './support/nativewindColors';
@@ -67,10 +69,11 @@ function questionStates() {
     .slice(-3);
 }
 
+let backend: FakeSupabase;
 beforeEach(async () => {
   drawn.pressables.length = 0;
   drawn.cards.length = 0;
-  const backend = installFakeSupabase();
+  backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/support_faqs', () => json(FAQS));
@@ -127,4 +130,31 @@ it('a question is a 44 dp button that says if it is open', async () => {
   await press(getByText(FAQS[2]!.question_es));
   expect(states()).toEqual([false, false, true]);
   expect(queryAllByText(answer)).toHaveLength(0);
+});
+
+it('the questions follow the language of the app, and a late answer in the other one is not drawn', async () => {
+  const waiting: Record<string, (response: Response) => void> = {};
+  const rows = {
+    es: [{ topic: 'pricing', question_es: question, answer_es: answer }],
+    en: [{ topic: 'pricing', question_en: 'What does the fare depend on?', answer_en: 'The vehicle, the distance and the hour.' }],
+  };
+  backend.onPath('/rest/v1/support_faqs', (request) => new Promise<Response>((resolve) => { waiting[request.path.includes('question_en') ? 'en' : 'es'] = resolve; }));
+  try {
+    await renderScreen(helpIn('light'));
+    await waitFor(() => expect(waiting.es).toBeDefined());
+    await act(async () => { await i18n.changeLanguage('en'); });
+    await waitFor(() => expect(waiting.en).toBeDefined());
+    await act(async () => { waiting.en!(json(rows.en)); });
+    await waitFor(() => getByText('What does the fare depend on?'));
+    await act(async () => { waiting.es!(json(rows.es)); });
+    await flush();
+    expect(queryAllByText(question)).toHaveLength(0);
+    // Back in Spanish without a network, the English ones do not stay under a Spanish title.
+    backend.onPath('/rest/v1/support_faqs', () => { throw new TypeError('Network request failed'); });
+    await act(async () => { await i18n.changeLanguage('es'); });
+    await waitFor(() => getByText(tr('assistant.faqs_failed', { ns: 'driver' })));
+    expect(queryAllByText('What does the fare depend on?')).toHaveLength(0);
+  } finally {
+    await i18n.changeLanguage('es');
+  }
 });

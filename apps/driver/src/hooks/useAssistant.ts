@@ -100,7 +100,9 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
   const keep = useCallback(() => {
     const done = current.current;
     if (done?.status === 'answered' && done.answer) {
-      setEarlier((turns) => (turns.some((turn) => turn.id === done.turnId) ? turns : [...turns, { id: done.turnId!, question: done.question, text: done.answer!.text }]));
+      const { question, answer } = done;
+      const id = done.turnId ?? done.id;
+      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, { id, question, text: answer.text }]));
     }
   }, []);
 
@@ -119,6 +121,11 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
       waiting.current = false;
       setExchange({ id, question, ...next });
     };
+    /** It would say the same to anybody. What was asked before does not open it again. */
+    const close = () => {
+      loads.current++;
+      setAccess('closed');
+    };
     assistantService.ask({ character, locale, text: question, conversationId: conversation.current, clientMessageId: id })
       .then((reply) => {
         if (turn !== asking.current) return;
@@ -127,6 +134,7 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
             conversation.current = reply.conversationId;
             if (reply.remaining !== null) setRemaining(reply.remaining);
             settle({ status: 'answered', turnId: reply.turnId, answer: reply.answer });
+            if (reply.closed) close();
             break;
           case 'daily_limit':
             setRemaining(0);
@@ -134,7 +142,7 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
             break;
           case 'off':
             settle({ status: 'failed' });
-            setAccess('closed');
+            close();
             break;
           default:
             settle({ status: reply.status === 'busy' ? 'busy' : 'failed' });

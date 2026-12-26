@@ -92,8 +92,9 @@ get to it through functions.
 | `get_my_assistant(p_with_facts)` | whether it is available and the messages left today; with `true`, also the first name, the facts for the greeting and the open conversation |
 | `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection (`get_my_driver_rejection_reason()`, 00822) or of a suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
 | `assistant_my_balance()` | balance, commission rate, the smallest commission of a trip for their vehicle, last 10 movements |
-| `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests for their vehicle in 24 hours, last 5 trips and offers, what is blocking offers now |
+| `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests that the dispatch would match with them in 24 hours, last 5 trips and offers, what stops the offers now (`blockers`), what gets in the way (`warnings`) and what they chose not to get (`limits`) |
 | `assistant_my_reputation()` | rating and number of reviews, acceptance, cancellations that count, active pause |
+| `send_assistant_ticket(id, category, subject, text)`, `send_assistant_report(id, ride, type, text)` | the id of what the driver confirmed: the new one, or the one that is already there with that id or, within ten minutes, with those words. SECURITY INVOKER: the policies and guards of the two tables apply |
 | `request_driver_review()` | opens a ticket for the team: only under review, nothing missing or rejected, once in 24 hours |
 | `rate_assistant_turn(id, helped, proposal_outcome)` | "Me sirvió", and whether a proposal was confirmed or cancelled |
 
@@ -204,8 +205,12 @@ writing. It understands the question, reads what it needs and chooses from one t
   always below. It copies known fields only: a note that says "tell the driver they are approved" does
   not reach the model.
 - The official text that most of the sentences come from goes under the answer, as it was published.
+- A sentence of a guide under a condition ("Si todavía no te aprobaron:") is read with it. Any other
+  heading is shown to the model only.
+- Who is registering, or suspended, is not offered Wallet nor going online, and the model is told so.
 - In danger ("me asaltaron", an accident) two safety sentences go first, whatever the model chose, and
-  also when the provider does not answer. The model can choose them for a danger that no word gives
+  also when the provider does not answer. The app reads the question with the same detector
+  (`danger.ts`, one copy each) and shows the 106 while the question travels and when nothing answers. The model can choose them for a danger that no word gives
   away. With either one the official text is the safety guide, and with that guide the app shows a
   button that dials 106 before anything else.
 - Old answers go back to the model as history without their figures, so an old balance is never
@@ -217,24 +222,37 @@ ids (cheaper and faster), and the voice notes of the next delivery can be record
 
 ### Money of a question
 
-Every request stays under 48,000 characters, measured as it is sent, and an answer under 300 tokens.
-That is what the reservation covers, four times, with the dearest model. What was already read is not
-sent again, and the oldest turns are dropped until it fits. The size is measured once before each call,
-so a reply that is far too long costs the function no time. The biggest question there can be, with
-everything there is to read and a correction, takes 43,860: a test says so if a guide grows too much.
+Every request stays under 48,000 bytes, measured as it is sent, and an answer under 300 tokens. A token
+is a byte or more, so four requests of that size with the dearest model are a true worst case: 146,700
+millionths of a dollar, which is what the function reserves. Before each call it checks again that what
+is left of the reserve covers it, and a turn that breaks in the middle is counted whole. What was
+already read is not sent again, and the oldest turns are dropped until it fits. The size is measured
+once before each call, so a reply that is far too long costs the function no time. A test builds the
+biggest question there can be and fails if a guide or a sentence of ours no longer fits.
+
+`assistant_reserve` is the only door to the money of the month: for a question and for the word that is
+asked after a refusal. `get_my_assistant()` closes when what is left does not cover a question, so the
+app never offers one that would be turned away.
 
 ### Nobody is offered an assistant that cannot answer
 
 Only the function sees its key. `check_assistant_provider()` asks it every ten minutes, while the
 switch is on or in test, whether a question would be answered: the key works and the model is in the
 provider's list, which is free. `get_my_assistant()` says `provider` until it answers yes, and also
-half an hour after the last yes. A key that is refused in the middle of a question closes every door at
-once. A no is an HTTP 503, so `check_cron_http_failures` tells the team.
+half an hour after the last yes. A question that the provider refuses (401, 402, 403 or 423) closes every
+door at once, as `refused`. Each refusal has a number (`refusals`), and a check that began before the last
+one writes nothing. A no is an HTTP 503, so `check_cron_http_failures` tells the team.
 
-The list is not enough to open the doors. The first try with a real key (2026-12-24) read it, and every
-question was a 423, `model_locked`: the account had no card. It is the same with a card that expires. So
-a 423 closes the doors as a refused key does, and while they are closed the check also puts one small
-question of its own (under 0.001 USD, outside the cap): they open with an answer.
+The list is not enough to open the doors, because it also answers for an account that cannot ask anything:
+the first try with a real key (2026-12-24) read it, and every question was a 423, `model_locked`, because
+the account had no card. So while the doors are closed, the first time too, the check also asks the model
+for one word, paid from the cap (`assistant_reserve`), and they open when one comes (an empty answer is
+not one).
+
+What will say the same to everybody (switched off, no money left, a provider that does not answer) is
+the status `off`, and the app closes the assistant without taking away what is being read. An answer after
+which the next question would be turned away says it too (`closed`, from `_assistant_open()`). What can be
+tried again is `unavailable`.
 
 Any failure closes the turn as `failed` and answers `unavailable`: the app says so in one sentence
 and offers the ticket. With the switch off the provider is never called. Nothing that the driver or
@@ -254,13 +272,16 @@ model.
   speaking and blinking pictures; their words below. "Reduce motion" keeps still pictures.
 - The greeting costs nothing: `get_my_assistant()` gives the facts, `assistantHeadline()`
   (`@tricigo/utils`) picks one in this order and the text is a translation: suspended or rejected,
-  registration not sent, document rejected, document missing, under review, vehicle rejected,
-  balance that covers no trip, pause, disconnected, last trip, nothing special.
+  registration not sent, document rejected, document missing, under review, vehicle rejected, vehicle
+  under review, wallet frozen, balance that covers no trip, pause, disconnected, notifications off, last
+  trip, nothing special. Good news only when nothing stops the offers or gets in the way.
 - Help shows the published questions and a card to La Piquera. Without the table (`PGRST205`) or
   without connection it says so and keeps the contacts and the tickets.
 - An answer shows the sentence, the facts, at most one card with an action and the official text it
   used (closed, one tap to read it). "It didn't help" changes the card for a ticket, unless the driver
-  already sent something to the team.
+  already sent something to the team. A card that is left while it is being sent tells how it ended in a
+  notice, and the same words within ten minutes are one ticket: the server knows it (`send_assistant_ticket`).
+  Without a connection a ticket waits on the phone and goes later, once (`sendCardTicketOrQueue`, TG-334).
 - Entry points, only when the assistant is available and never during a trip: Help, home (a button
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
@@ -274,7 +295,8 @@ model.
 
 - `/content/driver-faqs` (admin, operator, marketing; `help.write`): list, three languages side by
   side, publish or withdraw, "somebody else changed it" with what they saved, and the earlier texts
-  with who wrote each one and "Volver a este texto", which fills the form.
+  with who wrote each one and "Volver a este texto", which fills the form. After a conflict, only what
+  was changed here goes over what they saved.
 - `/assistant` "Asistente" (admin, operator, marketing): month spend against the cap, questions
   answered, handed to a person, not useful, not known; list with filters and search; the
   conversation as the driver saw it, with the facts, the source, the functions used and the
@@ -421,3 +443,182 @@ commit of the first round and pass on this one. R1 was fixed too, and that round
 answer had been redesigned since round 1, and three things changed after round 2. The size of a request
 is measured once per call (it was once per reading: a reply without limit took 78 seconds in CI); an
 answer about danger dials 106; what a sentence says is below is always below.
+
+### What this review changed (2026-12-24, on the reviewers' computer)
+
+Read whole before the round of Codex, with the screens rendered and the database rehearsed. Each fix has
+its test, and each test fails without its fix.
+
+| What was wrong | Now |
+| --- | --- |
+| "No recibes ofertas porque tu saldo no alcanza": the dispatch never looks at the balance. `accept_ride_v2` does, except in the trips that a company pays (00677) | three lists: what stops the offers, what gets in the way, what the driver chose |
+| It said that nothing was in the way with «Solo mensajería», a maximum distance or long trips off | it names them |
+| Requests of deliveries counted for who does not carry, and zero for who had no vehicle yet | the rule of `find_best_drivers`; no number when it is not known |
+| A trip canceled by the system was "canceled by the team" | "Cancelado" |
+| The smallest commission was rounded down, and accepting asks for it rounded up | rounded up |
+| Who is registering, or suspended, was sent to Wallet, to go online or to their profile | not offered |
+| "Si todavía no te aprobaron" got lost: the sentence under it was read by who is approved | it goes with it |
+| "Me están asaltando", "they are following me" were not danger; without a network nobody in danger got the 106 | one detector for both, tested with 175 phrases, and the button in every state |
+| A card left on its way said nothing, and the same words were a second ticket | a notice, and the same id |
+| "Everything is in order" with a frozen wallet, a vehicle under review or no signal | what it is |
+| An account locked by the provider (423) was still offered to everybody | `refused` |
+| In the panel, "save mine" undid what the other person had changed | three-way |
+
+**The review by Codex of all that (2026-12-24): BLOQUEADO**, eleven blockers, all of them true, and
+four reservations. What changed:
+
+| What it found | Now |
+| --- | --- |
+| F01 the reserve counted three characters for a token, so a turn could cost more than what was set aside | bytes, checked again before each call |
+| F02 an answer of the model that was not text broke the turn after it was paid, and it was closed as free | what is not text names nothing, and a turn that breaks is counted whole |
+| F03 the word that is asked after a refusal was paid outside the cap | `assistant_reserve`, the same admission as a question |
+| F04 "me están golpeando" and other violence in progress did not show the police | more words in the three languages, and the number is always on the screen, whatever they write |
+| F05 "te quedaron" left out the tip and what TriciGo pays for a discount | the rule of Ganancias, or nothing |
+| F06 a refusal, or a month without money, kept offering new questions | status `off`: the app closes and what was said stays |
+| F07 the assistant was offered when the month could not pay for a question | `get_my_assistant()` asks for room for one |
+| F08 a check that began before a refusal opened the doors again when it came back | each refusal has a number, and only an answer undoes one |
+| F09 who is registering or suspended was sent to screens that are closed for them | only the steps and the figures they can use reach the model and the answer |
+| F10 a driver without a signal yet was told that no offers would come | the same rule as `find_best_drivers` |
+| F11 closing the app and sending the same words again wrote them twice | the id comes from the words, and the server remembers which ones it has |
+| R01 "too far" for a request that was inside the radius, because the distance shown is rounded | only when it is, whatever the rounding hides |
+| R02 the other ways to ask a question (`alternates`) never reached the model | they do |
+| R03 the ticket of an answer that did not help was recorded as what the answer offered | only the original offer is |
+| R04 the questions left on the screen were not the ones that were admitted | one function for both |
+
+**Second round (2026-12-24): FIX_NAO_CONFIRMADO.** Six confirmed (F02, F03, F04, F05, F07, F10), and a case of each of
+the other five that could still be reproduced. They are fixed too, each with its test, and nobody has reviewed that:
+
+| What was left | Now |
+| --- | --- |
+| F01 the size of a request did not count the name of the model nor the settings: some 130 bytes, one ten-thousandth of a dollar | the size of what is sent, all of it |
+| F06 somebody in danger is answered also when the key is refused, and the app did not know that it was the last answer | `closed` in the answer, also when it is asked for again |
+| F08 an empty answer counted as one, and of two checks at the same time the older one could open the doors | there has to be a message in it, and a check that is refused is one more refusal |
+| F09 a published question can be edited, and "Abre la pantalla de recarga" named no screen of the list | of what the team writes, who is not approved reads what explains and the steps of the registration, nothing else (that was still a list of words: see below) |
+| F11 with the disk of the phone broken, the same words went twice | nothing is kept on the phone |
+
+Read again before a third review (2026-12-24), two of those five were still open:
+
+- F08: `"message": null` counted as an answer, because `typeof null` is `'object'`.
+- F09: with 31 sentences written for it, the list of words let 17 through ("En ganancias puedes ver…").
+  No list knows what a text that changes without a deploy says, so the team says it: each question has
+  a mark in the panel, "También para quien no está aprobado" (`support_faqs.before_approval`, 00800), and
+  `assistant_begin_turn` only sends the marked ones to who is not. A new one is not. Of the twelve,
+  eight are: approval, documents, notifications, topup, payment, pricing, vehicles and coverage. The
+  words stay as a net under it, for the sentence of a marked question that sends to a closed screen.
+
+And the first questions to the real model (10, 0.0104 USD): seven good, one wrong and two "no lo sé". In
+those three nobody had written the answer. `evaluation.test.ts` now checks that each of the 60 questions
+about rules has a sentence of ours to answer it with, and seventeen were missing.
+
+**The third review (`tg38-piquera-v3`, 2026-12-24, on `685ad24a3`): BLOQUEADO**, eight blockers, all of them true,
+and a reservation. Six are about sentences that said more than what is known:
+
+| What it found | Now |
+| --- | --- |
+| F01 a gift received was "Regalo enviado", and a tip or a penalty "Ajuste": the ledger's type is not what the movement is | what the history of the wallet says (`_wallet_movement_kind`, 00778), its net and which way it went |
+| F02 the last question that the month could pay left the field open for one that would be turned away | `closed` in that answer, worked out after giving back what it did not spend |
+| F03 `{}`, `[]` or an empty text counted as the word that opens the doors after a refusal | a letter or a number that is not a thought; it is asked like a question and with room to answer |
+| F04 after thirty tickets with the same words, a lost answer wrote the next one twice | the server decides what is the same, under a lock of the driver |
+| F05 with the clock of the phone wrong, the same words within ten minutes were two, or two days were one | the server's clock |
+| F06 "La tomó otro conductor" when the passenger had canceled (00753) | "Ya no estaba disponible" |
+| F07 an offer that was taken back when they turned on «Solo mensajería» counted as received | it does not (00781), as in the acceptance rate |
+| F08 "demasiado lejos para que te llegara": worked out from where the driver is now, not from where they were | how far it is from where they are now, and no cause |
+| F09 (reservation) "ayer no estuviste en línea" on a day with offers | only without offers, and as what it is: there is no record |
+
+Found while fixing them: an offer whose time was over was still "Esperando tu respuesta" until the cron wrote it down; a
+zero of minutes online next to an offer of the same day is not shown; and 00801 refuses to be applied before 00726, 00745,
+00778, 00781 or 00800, which it reads.
+
+**Second round (2026-12-24, on `6b60ed34d`): FIX_NAO_CONFIRMADO.** Six of the eight confirmed (F01, F03, F05 to F08), and in the
+other two a case that needs two lost answers in a row. Both are fixed, with their tests, and nobody has reviewed that:
+
+| What was left | Now |
+| --- | --- |
+| F02 a question that was paid and failed, whose first word of the database was lost, with no money left: "try again" | a turn that already ended says `closed` too, when it is finished again and when it is asked again |
+| F04 a second card that found the first one by its words forgot it: trying again when the ten minutes were over wrote another | each card keeps the one it ended up in (`assistant_sent_cards`, only its driver reads and adds) |
+
+Before asking for the fourth review, everything else that is written was read again for the same kind of case, an answer that is
+lost, and the branch was joined with master (`1776e0ec6`):
+
+- Asking for the review of the application twice in ten minutes, because the first answer was lost, is the same request.
+- An answer whose first and second "it was stored" were lost: the app asks again with the same id, and is not charged for another.
+- A question of Help that was saved and whose answer was lost: Save again finds it done, and does not say that somebody else changed it.
+- A card that failed does not say that it was not sent, because nobody knows.
+- master hides the documents of a vehicle that was deleted: the card of the assistant goes next to the first rejected one that shows.
+
+**New or changed sentences, for Eduardo to approve** (Spanish; the other two languages are next to them):
+
+- A card that failed, before the fourth review: "No pudimos confirmar que llegó. Revisa la conexión y prueba otra vez: no se envía
+  dos veces." (it said "No se envió…").
+- `facts.ts`, after the third review:
+  - The last request: "A unos 62 km de donde estás ahora" and "El último pedido quedaba lejos de donde estás ahora."
+  - "No hay registro de que ayer estuvieras en línea." and, as its figure, "Ayer, en línea: Sin registro".
+  - An offer that ended without them: "Ya no estaba disponible".
+  - The names of the movements, those of the history of the wallet: "Regalo revertido", "Propina recibida", "Propina
+    enviada", "Transferencia recibida", "Transferencia enviada", "Penalización por cancelación", "Pago de viaje".
+
+- `phrases.ts`, of the second pass:
+  - "Esa parte de la app se abre cuando tu cuenta esté aprobada."
+  - "Las ofertas llegan solo mientras estás en línea."
+  - "Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda,
+    cuando las hay."
+  - "Un viaje puede pagarse una parte en efectivo y otra en TriciCoin: al terminar, la app te dice cuánto
+    cobrar en efectivo."
+  - "No tienes que estar mirando la app: si estás en línea y permitiste los avisos, la oferta te llega al
+    teléfono."
+  - "Cada pedido se ofrece primero a los conductores que están más cerca de la recogida."
+  - "Si no respondes a tiempo, la oferta vence y puede tomarla otro conductor."
+  - "El saldo TriciCoin no se puede retirar en efectivo."
+  - "Si hay un bono por la aprobación, aparece en tu saldo TriciCoin cuando aprueban tu cuenta."
+  - "El código de referido sirve para invitar a otro conductor, no para calificarlo."
+  - "Cuando aprueben tu cuenta te llega un aviso al teléfono, si los permitiste, y al abrir la app ya puedes
+    conectarte."
+  - "Cierra la app por completo y ábrela otra vez con internet: así se actualiza."
+  - "La revisión no se paga, y nadie puede adelantarla a cambio de dinero."
+  - "Una bicimoto se registra como moto."
+  - "Si un aviso llega sin sonido, revisa en el teléfono el volumen, el modo silencio y el sonido de los avisos
+    de TriciGo Conductor."
+  - "El ahorro de batería puede retrasar o cortar los avisos: quítale las restricciones a TriciGo Conductor en
+    los ajustes del teléfono."
+  - "En los ajustes del teléfono, en TriciGo Conductor, se ve si permitiste los avisos. Sin ese permiso no
+    llegan ni suenan."
+- The safety text for who is not approved: "Si hay peligro, pide ayuda de inmediato. Si conduces, detente en
+  un lugar seguro antes de usar el teléfono." and "En Cuba, marca 106 para la policía, 104 para una ambulancia
+  o 105 para los bomberos."
+- Always on the screen, in small letters: "¿Hay peligro? Llama al 106".
+- In the panel, the mark of a question: "También para quien no está aprobado" · "El asistente se la lee a
+  quien se está registrando o está suspendido, que no puede abrir Perfil, Ayuda ni Billetera. Márcala si lo
+  que explica también le sirve."
+
+- `phrases.ts`, of the first pass: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
+  corresponde una devolución." · for who is not approved, "Si hay peligro, llama a la policía al 106."
+- `facts.ts`: "Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una
+  empresa." (without the second half for who is not approved) · "La app no manda señal desde hace unos
+  minutos: las ofertas pueden no llegarte." · "Tienes activado «Solo mensajería»: te llegan envíos y no
+  viajes de pasajeros." · "En Configuración limitaste la distancia máxima: no te llegan pedidos con la
+  recogida más lejos." · "En Configuración apagaste «Aceptar viajes largos»: esos no te llegan." · "Tu
+  vehículo fue rechazado: corrige lo que dice el motivo." · and as reasons, "tu ubicación está fuera de
+  Cuba" and "tu cuenta la tiene que revisar el equipo".
+- Greeting: "Tu vehículo está en revisión. Cuando lo aprueben te podrás conectar." · "El equipo congeló tu
+  billetera, y solo una persona del equipo puede revisarlo." · "Las notificaciones están apagadas en tu
+  teléfono: puede llegar una oferta sin que te enteres."
+- Danger, in the app: "Lo primero es que te pongas a salvo. Si hay peligro, llama a la policía al 106."
+
+### Two computers, one branch (2026-12-26)
+
+What this review changed was in a branch of the reviewers' computer, and the pull request had moved on
+without it: `master` had brought the queue of the phones (TG-334), the movement level (TG-457) and the reason
+of a rejection (00822), and two findings of a review of the pull request had been fixed on their own (a
+confirmed card was replaced by another; the questions of Help stayed in the language they were opened in).
+Both are in one branch now. Where they did the same thing in two ways:
+
+| What | How it is |
+| --- | --- |
+| A ticket of a card | it goes through the queue of the phone, and the queue calls `send_assistant_ticket`: without a connection it waits, and the same words from another card are still one |
+| A card that the driver confirmed | it stays until the server refuses it or the driver leaves it aside. What they had written stays too when an open card gives way to a ticket |
+| The provider | `refused`, its number and the word paid from the cap; and that word is asked for whenever the doors are closed, not only after a refusal |
+| The reason of a rejection | `get_my_driver_rejection_reason()`; 00801 refuses to be applied before 00822 too |
+
+**Not fixed, because they need a phone:** whether the keyboard of an iPhone covers the field of a card,
+whether TalkBack reads an answer twice, and the title at 360 px. In the panel, a link of the menu still
+leaves the form without asking.

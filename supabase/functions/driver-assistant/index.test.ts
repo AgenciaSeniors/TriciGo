@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ONE_WORD_MICRO_USD, RESERVE_MICRO_USD } from './provider.ts';
 
 const URL_ = 'https://project.example';
 const DRIVER = '11111111-1111-4111-8111-111111111111';
@@ -16,13 +17,17 @@ type Reply = { data?: unknown; error?: { code?: string; message?: string } | nul
 const db = vi.hoisted(() => ({
   user: null as { id: string } | null,
   authError: null as { status?: number } | null,
+  authFetch: null as typeof fetch | null,
   calls: [] as Array<{ as: string; name: string; args: Row }>,
   replies: {} as Record<string, unknown>,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
-  createClient: (_url: string, key: string, options: { global?: { headers?: Record<string, string> } }) => ({
-    auth: { getUser: async () => ({ data: { user: db.user }, error: db.authError }) },
+  createClient: (_url: string, key: string, options: { global?: { headers?: Record<string, string>; fetch?: typeof fetch } }) => ({
+    auth: { getUser: async () => {
+      db.authFetch = options.global?.fetch ?? null;
+      return { data: { user: db.user }, error: db.authError };
+    } },
     rpc: (name: string, args: Row) => ({
       abortSignal: async (signal: AbortSignal) => {
         expect(signal).toBeInstanceOf(AbortSignal);
@@ -45,14 +50,14 @@ const completion = (name: string, args: unknown) => new Response(JSON.stringify(
 }));
 const MODEL = 'mistral-small-3.2-24b-instruct-2506';
 const BEGUN = {
-  status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, model: MODEL, history: [],
+  status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, model: MODEL, history: [], approved: true,
   faqs: [{ topic: 'saldo', question: '¿Para qué es mi saldo?', answer: 'Paga la comisión.' }],
 };
 
 beforeEach(async () => {
   vi.resetModules();
   Object.assign(db, { user: { id: DRIVER }, authError: null, calls: [], replies: {
-    assistant_begin_turn: { data: BEGUN }, assistant_finish_turn: { data: { status: 'ok' } },
+    assistant_begin_turn: { data: BEGUN }, assistant_finish_turn: { data: { status: 'ok', closed: false } },
     assistant_my_balance: { data: { balanceTriciCoin: 8, commissionTriciCoin: 12, sufficient: false, movements: [] } },
     assistant_set_provider: { data: true },
   } });
@@ -88,14 +93,14 @@ describe('a question', () => {
     const { status, body: reply } = await ask();
     expect(status).toBe(200);
     expect(reply).toEqual({ status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: 19, answer: {
-      text: 'Tu saldo no alcanza para la comisión de ningún viaje, y por eso no puedes aceptar ofertas. Paga la comisión.', mood: 'serious',
+      text: 'Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una empresa. Paga la comisión.', mood: 'serious',
       facts: [{ id: 'saldo', label: 'Tu saldo', value: '8 TriciCoin' }, { id: 'comision_minima', label: 'Comisión del viaje más barato', value: '12 TriciCoin' }, { id: 'falta', label: 'Te falta', value: '4 TriciCoin' }],
       source: { id: 'faq/saldo', title: '¿Para qué es mi saldo?', text: 'Paga la comisión.' }, action: { type: 'navigate', screen: 'recharge' },
     } });
     expect(db.calls.map((call) => [call.as, call.name])).toEqual([
       ['service', 'assistant_begin_turn'], [`Bearer ${TOKEN}`, 'assistant_my_balance'], ['service', 'assistant_finish_turn'],
     ]);
-    expect(db.calls[0].args).toEqual({ p_user_id: DRIVER, p_client_message_id: MESSAGE, p_character: 'pancho', p_locale: 'es', p_question: QUESTION, p_conversation_id: null, p_reserve_micro_usd: 50_700 });
+    expect(db.calls[0].args).toEqual({ p_user_id: DRIVER, p_client_message_id: MESSAGE, p_character: 'pancho', p_locale: 'es', p_question: QUESTION, p_conversation_id: null, p_reserve_micro_usd: RESERVE_MICRO_USD });
     expect(finished()).toEqual({ p_turn_id: TURN, p_outcome: 'ok', p_answer: reply.answer, p_used_tools: ['mi_saldo'], p_model: BEGUN.model, p_input_tokens: 4000, p_output_tokens: 200, p_cost_micro_usd: 838 });
   });
   it('that was already answered comes back as it was stored, and costs nothing', async () => {
@@ -118,6 +123,15 @@ describe('who can ask', () => {
     Object.assign(db, { user: null, authError: { status: 503 } });
     expect(await ask()).toMatchObject({ status: 200, body: { status: 'unavailable' } });
   });
+  it('nor waits for ever for the one that checks it', async () => {
+    await ask();
+    model.mockReset().mockResolvedValue(new Response('{}'));
+    await db.authFetch!('https://project.example/auth/v1/user', { headers: { a: 'b' } });
+    expect(model.mock.calls[0]![1]).toMatchObject({ headers: { a: 'b' }, signal: expect.any(AbortSignal) });
+    const own = new AbortController().signal;
+    await db.authFetch!('https://project.example/rest/v1/rpc/x', { signal: own });
+    expect(model.mock.calls[1]![1].signal).toBe(own);
+  });
   it('a passenger gets a 403', async () => {
     db.replies.assistant_begin_turn = { data: { status: 'not_driver' } };
     expect(await ask()).toMatchObject({ status: 403, body: { error: 'not_driver' } });
@@ -134,6 +148,14 @@ describe('who can ask', () => {
     expect((await preflight('https://tricigo.com')).headers.get('Access-Control-Allow-Origin')).toBe('https://tricigo.com');
     expect((await preflight('https://evil.example')).headers.get('Access-Control-Allow-Origin')).toBe('');
     expect((await ask(undefined, { method: 'GET', body: undefined })).status).toBe(405);
+  });
+});
+
+describe('a driver who is registering, or suspended', () => {
+  it('is not sent to a screen they cannot open', async () => {
+    db.replies.assistant_begin_turn = { data: { ...BEGUN, approved: false } };
+    const { body: reply } = await ask();
+    expect(reply.answer).toMatchObject({ text: 'Tu saldo no alcanza para la comisión de ningún viaje. Paga la comisión.', action: null });
   });
 });
 
@@ -158,8 +180,10 @@ describe('what a question can be', () => {
 describe('when it does not answer', () => {
   it.each([
     ['off', { status: 'off' }, { status: 'off' }], ['the question number 21', { status: 'daily_limit', limit: 20 }, { status: 'daily_limit', limit: 20 }],
-    ['another question in progress', { status: 'busy' }, { status: 'busy' }], ['the cap of the month', { status: 'month_cap' }, { status: 'unavailable' }],
-    ['a question that failed before', { status: 'closed' }, { status: 'unavailable' }],
+    ['another question in progress', { status: 'busy' }, { status: 'busy' }],
+    // It will say the same to everybody until somebody looks at it, or until next month: the app closes, and offers no other try.
+    ['the cap of the month', { status: 'month_cap' }, { status: 'off' }], ['a provider that turned somebody away', { status: 'provider' }, { status: 'off' }],
+    ['a question that failed before', { status: 'closed', closed: false }, { status: 'unavailable' }],
   ])('%s: the provider is never called', async (_name, begun, reply) => {
     db.replies.assistant_begin_turn = { data: begun };
     expect(await ask()).toMatchObject({ status: 200, body: reply });
@@ -173,35 +197,86 @@ describe('when it does not answer', () => {
   });
   it('without the key of the provider it does not even begin', async () => {
     delete env.SCALEWAY_API_KEY;
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(names()).toEqual(['assistant_set_provider']);
     expect(db.calls[0]).toMatchObject({ as: 'service', args: { p_problem: 'no_key' } });
   });
-  it.each([[401, ['bad_key']], [403, ['bad_key']], [423, ['locked']], [400, []], [500, []]])('a key that is refused or an account that is locked in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
+  it.each([[401, ['refused']], [402, ['refused']], [403, ['refused']], [423, ['refused']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
     model.mockReset().mockImplementation(async () => new Response('{}', { status }));
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: reported.length ? 'off' : 'unavailable' });
+    // A refusal is always written down: it does not say which one it is looking at.
+    for (const call of db.calls.filter((one) => one.name === 'assistant_set_provider')) expect(call.args.p_refusals).toBeNull();
     expect(db.calls.filter((call) => call.name === 'assistant_set_provider').map((call) => call.args.p_problem)).toEqual(reported);
   });
   it('a model that is not in the list is closed as failed, and nobody is called', async () => {
     db.replies.assistant_begin_turn = { data: { ...BEGUN, model: 'https://evil.example/v1' } };
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(model).not.toHaveBeenCalled();
     expect(finished()).toMatchObject({ p_outcome: 'unknown_model', p_answer: null, p_cost_micro_usd: 0 });
-    expect(db.calls.find((call) => call.name === 'assistant_set_provider')?.args).toEqual({ p_problem: 'no_model' });
+    expect(db.calls.find((call) => call.name === 'assistant_set_provider')?.args).toMatchObject({ p_problem: 'no_model' });
+  });
+  it('somebody in danger is answered even when the key is refused', async () => {
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 423 }));
+    const { body: reply } = await ask(body({ text: 'Me están golpeando' }));
+    expect(reply).toMatchObject({ status: 'ok', answer: { text: expect.stringContaining('106') } });
+  });
+  it('and also when the answer was lost on the way and is asked for again', async () => {
+    const again = { status: 'replay', turnId: TURN, conversationId: CONVERSATION, answer: { text: 'Antes' } };
+    db.replies.assistant_begin_turn = { data: { ...again, closed: true } };
+    expect((await ask()).body).toEqual({ status: 'ok', turnId: TURN, conversationId: CONVERSATION, remaining: null, answer: { text: 'Antes' }, closed: true });
+    db.replies.assistant_begin_turn = { data: { ...again, closed: false } };
+    expect((await ask()).body).not.toHaveProperty('closed');
+  });
+  it.each([401, 402, 403, 423])('and is told that it is the last answer, as anybody else would be (%i)', async (status) => {
+    model.mockReset().mockImplementation(async () => new Response('{}', { status }));
+    expect((await ask(body({ text: 'Me van a disparar' }))).body).toMatchObject({ status: 'ok', closed: true });
+    // One that failed and can be tried again does not close anything.
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask(body({ text: 'Me van a disparar' }))).body).not.toHaveProperty('closed');
+  });
+  it('the last question that the money of the month pays for is answered, and closes it', async () => {
+    db.replies.assistant_finish_turn = { data: { status: 'ok', closed: true } };
+    expect((await ask()).body).toMatchObject({ status: 'ok', closed: true, answer: { facts: expect.any(Array) } });
+    // Also when the first word of the database about it was lost.
+    db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'ok', closed: true } }];
+    model.mockImplementation(async () => completion('responder', { frases: ['no_se'], accion: 'ninguna' }));
+    expect((await ask()).body).toMatchObject({ status: 'ok', closed: true });
+    // And one that failed offers no other try: there is nothing left to pay it with.
+    db.replies.assistant_finish_turn = { data: { status: 'ok', closed: true } };
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask()).body).toEqual({ status: 'off' });
+    // Also when the database had already closed it, and its first word was lost.
+    db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'late', closed: true } }];
+    expect((await ask()).body).toEqual({ status: 'off' });
+    model.mockClear();
+    db.replies.assistant_begin_turn = { data: { status: 'closed', closed: true } };
+    expect((await ask()).body).toEqual({ status: 'off' });
+    expect(model).not.toHaveBeenCalled();
+  });
+  it('a turn that broke and does not know what it spent keeps what was reserved', async () => {
+    vi.doMock('./engine.ts', () => ({ runTurn: async () => { throw new TypeError('ours'); } }));
+    vi.resetModules();
+    await import('./index.ts');
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect(finished()).toMatchObject({ p_outcome: 'internal', p_answer: null, p_cost_micro_usd: db.calls[0]!.args.p_reserve_micro_usd });
+    vi.doUnmock('./engine.ts');
   });
   it('a provider that fails closes the turn with what was spent', async () => {
     model.mockReset().mockImplementationOnce(async () => completion('mi_saldo', {})).mockResolvedValue(new Response(QUESTION, { status: 401 }));
-    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    expect((await ask()).body).toEqual({ status: 'off' });
     expect(finished()).toMatchObject({ p_outcome: 'provider_http', p_answer: null, p_used_tools: ['mi_saldo'], p_input_tokens: 2000 });
   });
   it('a driver never reads an answer that was not stored', async () => {
     db.replies.assistant_finish_turn = [{ error: { code: '08006' } }, { data: { status: 'ok' } }];
     expect((await ask()).body.status).toBe('ok');
     model.mockImplementation(async () => completion('responder', { frases: ['no_se'], accion: 'ninguna' }));
-    for (const reply of [{ error: { code: '08006' } }, { data: { status: 'late' } }]) {
-      db.replies.assistant_finish_turn = reply;
-      expect((await ask()).body).toEqual({ status: 'unavailable' });
-    }
+    db.replies.assistant_finish_turn = { data: { status: 'late' } };
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
+    // Nobody knows whether this one was: the app asks again with the same id, and is not charged for another.
+    db.replies.assistant_finish_turn = { error: { code: '08006' } };
+    expect((await ask()).body).toEqual({ status: 'busy' });
+    model.mockReset().mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect((await ask()).body).toEqual({ status: 'unavailable' });
   });
 });
 
@@ -229,7 +304,7 @@ describe('a driver who tries', () => {
 });
 
 describe('whether a question would be answered', () => {
-  const check = (asked: unknown = { model: MODEL }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
+  const check = (asked: unknown = { model: MODEL, ask: false, refusals: 3 }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
   const listed = (reply: () => Response) => model.mockReset().mockImplementation(async () => reply());
   const report = () => db.calls.map((call) => [call.as, call.name, call.args.p_problem]);
 
@@ -237,17 +312,10 @@ describe('whether a question would be answered', () => {
     listed(() => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
     expect(await check()).toMatchObject({ status: 200, body: { provider: 'ready' } });
     expect(report()).toEqual([['service', 'assistant_set_provider', null]]);
+    // With what a question can cost, so that the app does not offer one that would be refused; and with
+    // the refusals there were when it began: if there is another one meanwhile, this is old.
+    expect(db.calls[0]!.args).toEqual({ p_problem: null, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: 3, p_answered: false });
     expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
-  });
-  it('with the doors closed it opens them after a real answer, and not before', async () => {
-    let status = 423;                                       // no card: their list answers, and nothing else does
-    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models')
-      ? new Response(JSON.stringify({ data: [{ id: MODEL }] })) : status === 200 ? completion('hola', {}) : new Response('{}', { status })));
-    expect(await check({ model: MODEL, ask: true })).toMatchObject({ status: 503, body: { provider: 'locked' } });
-    status = 200;
-    expect(await check({ model: MODEL, ask: true })).toMatchObject({ status: 200, body: { provider: 'ready' } });
-    expect(report().map((call) => call[2])).toEqual(['locked', null]);
-    expect(model).toHaveBeenCalledTimes(4);
   });
   it('no is an HTTP error, so that the team hears about it', async () => {
     listed(() => new Response('{}', { status: 401 }));
@@ -257,6 +325,37 @@ describe('whether a question would be answered', () => {
     expect(await check()).toMatchObject({ status: 503, body: { provider: 'no_key' } });
     expect(report().map((call) => call[2])).toEqual(['bad_key', 'no_model', 'no_model', 'no_model', 'no_model', 'no_key']);
     expect(model).toHaveBeenCalledTimes(1);
+  });
+  // The first time too: on 2026-12-24 an account without a card read the list, and every question was a 423.
+  it('with the doors closed, only a question that is answered opens them', async () => {
+    const list = () => new Response(JSON.stringify({ data: [{ id: MODEL }] }));
+    const closed = { model: MODEL, ask: true, refusals: 4 };
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}', { status: 423 })));
+    db.replies.assistant_reserve = { data: true };
+    expect(await check(closed)).toMatchObject({ status: 503, body: { provider: 'refused' } });
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response(JSON.stringify({ choices: [{ message: { content: 'O' } }] }))));
+    db.calls = [];
+    expect(await check(closed)).toMatchObject({ status: 200, body: { provider: 'ready' } });
+    // It is paid like any other question, before it is asked.
+    expect(db.calls.map((call) => [call.name, call.args])).toEqual([
+      ['assistant_reserve', { p_micro_usd: ONE_WORD_MICRO_USD }], ['assistant_set_provider', { p_problem: null, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: 4, p_answered: true }],
+    ]);
+  });
+  it('and with no money left it does not ask even that word', async () => {
+    for (const reply of [{ data: false }, { error: { code: '08006' } }]) {
+      model.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
+      db.calls = [];
+      db.replies.assistant_reserve = reply;
+      expect((await check({ model: MODEL, ask: true, refusals: 4 })).status).toBe(503);
+      expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
+      expect(names()).toEqual(['assistant_reserve']);
+    }
+  });
+  it('a check that does not say what it looks at opens nothing', async () => {
+    listed(() => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
+    db.replies.assistant_set_provider = { data: false };
+    for (const refusals of [undefined, null, 'x', 1.5]) expect((await check({ model: MODEL, refusals })).status).toBe(503);
+    expect(db.calls.map((call) => call.args.p_refusals)).toEqual([-1, -1, -1, -1]);
   });
   it('a server that does not say changes nothing, and is told too', async () => {
     listed(() => new Response('', { status: 502 }));

@@ -8,10 +8,12 @@
 --   assistant_review_requests                  "please review my application", once in 24 hours
 --   assistant_provider                         one row: whether a question would be answered
 -- The five are closed: RLS without policies and no grant to the API roles.
+--   assistant_sent_cards                       which ticket or report each card ended up in, 90 days;
+--                                              each driver reads and adds their own, nothing else
 --
 --   The driver (auth.uid(), never a user as a parameter): get_my_assistant, assistant_my_approval,
---   assistant_my_balance, assistant_my_trips, assistant_my_reputation, request_driver_review,
---   rate_assistant_turn. None returns a passenger's name, phone, address or location.
+--   assistant_my_balance, assistant_my_trips, assistant_my_reputation, send_assistant_ticket,
+--   send_assistant_report, request_driver_review, rate_assistant_turn. None returns a passenger's name, phone, address or location.
 --   The Edge Function (service_role): assistant_begin_turn, assistant_finish_turn, assistant_set_provider.
 --   The panel (admin, operator, marketing): admin_assistant_conversations, _turns, _stats.
 --
@@ -19,9 +21,27 @@
 -- begin and closes once: answered, failed or abandoned. An abandoned one (the function died) has a
 -- lease of 60 seconds and is closed by the next question; a late finish changes nothing.
 --
--- It needs 00822 (get_my_driver_rejection_reason), in production since 2026-12-25.
+-- It reads what 00726, 00745, 00778, 00781, 00800 and 00822 left: without one of them it is not applied.
 
 SET LOCAL lock_timeout = '2s';   -- the foreign keys lock users and driver_profiles for an instant
+
+-- The bodies are not read until somebody asks something: what they lean on is looked at here.
+DO $needs$
+DECLARE
+  v_missing text;
+BEGIN
+  SELECT string_agg(n.migration, ', ' ORDER BY n.migration) INTO v_missing FROM (VALUES
+    ('00726', to_regprocedure('public._driver_offers_paused(uuid)') IS NOT NULL),
+    ('00745', to_regclass('public.vehicle_review_notes') IS NOT NULL),
+    ('00778', to_regprocedure('public._wallet_movement_kind(text,text,text)') IS NOT NULL),
+    ('00781', EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.ride_offers'::regclass AND a.attname = 'withdrawn_at' AND NOT a.attisdropped)),
+    ('00800', to_regclass('public.support_faqs') IS NOT NULL),
+    ('00822', to_regprocedure('public.get_my_driver_rejection_reason()') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '00801 needs %', v_missing;
+  END IF;
+END
+$needs$;
 
 -- Tables --------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.assistant_conversations (
@@ -71,10 +91,9 @@ CREATE INDEX IF NOT EXISTS assistant_turns_started_idx ON public.assistant_turns
 
 -- Not a sum of the turns: deleting an account or 90 days of retention would lower it.
 CREATE TABLE IF NOT EXISTS public.assistant_spend (
-  month                     date PRIMARY KEY,
-  micro_usd                 bigint NOT NULL DEFAULT 0 CHECK (micro_usd >= 0),
-  refused_reserve_micro_usd bigint,       -- what the last refused question needed
-  cap_mailed_at             timestamptz
+  month         date PRIMARY KEY,
+  micro_usd     bigint NOT NULL DEFAULT 0 CHECK (micro_usd >= 0),
+  cap_mailed_at timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS public.assistant_review_requests (
@@ -86,9 +105,11 @@ CREATE TABLE IF NOT EXISTS public.assistant_review_requests (
 -- Only the Edge Function sees its key. It says here whether it works; until it does, or half an hour
 -- after it stopped saying so, no screen offers the assistant.
 CREATE TABLE IF NOT EXISTS public.assistant_provider (
-  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
-  ready_at timestamptz,       -- the last time it was ready; NULL when it is not
-  problem  text               -- no_key, bad_key, locked or no_model
+  only_row          boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+  ready_at          timestamptz,   -- the last time it was ready; NULL when it is not
+  problem           text,          -- no_key, bad_key, no_model, or refused: the list answers and a question does not
+  refusals          bigint NOT NULL DEFAULT 0,   -- refused questions so far: a check that began before the last one is old
+  reserve_micro_usd bigint         -- what the deployed function sets aside for a question
 );
 
 ALTER TABLE public.assistant_conversations ENABLE ROW LEVEL SECURITY;
@@ -96,6 +117,30 @@ ALTER TABLE public.assistant_turns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_spend ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_review_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assistant_provider ENABLE ROW LEVEL SECURITY;
+-- A card that was sent again finds the one that is there by its words, and keeps it: the answer that said
+-- so can be lost too. send_assistant_ticket and send_assistant_report run as the driver, so it is theirs.
+CREATE TABLE IF NOT EXISTS public.assistant_sent_cards (
+  user_id    uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  card_id    uuid NOT NULL,
+  row_id     uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, card_id)
+);
+ALTER TABLE public.assistant_sent_cards ENABLE ROW LEVEL SECURITY;
+DO $policies$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.assistant_sent_cards'::regclass AND polname = 'assistant_sent_cards_read') THEN
+    CREATE POLICY assistant_sent_cards_read ON public.assistant_sent_cards FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.assistant_sent_cards'::regclass AND polname = 'assistant_sent_cards_add') THEN
+    CREATE POLICY assistant_sent_cards_add ON public.assistant_sent_cards FOR INSERT TO authenticated WITH CHECK (user_id = (SELECT auth.uid()));
+  END IF;
+END
+$policies$;
+REVOKE ALL ON public.assistant_sent_cards FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.assistant_sent_cards TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_sent_cards TO service_role;
+
 REVOKE ALL ON public.assistant_conversations, public.assistant_turns, public.assistant_spend, public.assistant_review_requests,
   public.assistant_provider FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_conversations TO service_role;
@@ -146,6 +191,37 @@ CREATE OR REPLACE FUNCTION public._assistant_provider_ready()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
   SELECT EXISTS (SELECT 1 FROM public.assistant_provider WHERE ready_at > now() - interval '30 minutes')
+$function$;
+
+-- Whether something that can cost this much still fits in the month.
+CREATE OR REPLACE FUNCTION public._assistant_fits(p_micro_usd bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT COALESCE((SELECT s.micro_usd FROM public.assistant_spend s WHERE s.month = public._assistant_month(now())), 0)
+         + p_micro_usd <= public._assistant_cap_micro_usd()
+$function$;
+
+-- Whether the next question would be taken: somebody answers it, and there is money for it.
+CREATE OR REPLACE FUNCTION public._assistant_open()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT public._assistant_provider_ready() AND public._assistant_fits((SELECT p.reserve_micro_usd FROM public.assistant_provider p))
+$function$;
+
+-- After this long an open question is one whose function died.
+CREATE OR REPLACE FUNCTION public._assistant_lease()
+RETURNS interval LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_catalog'
+AS $function$ SELECT interval '60 seconds' $function$;
+
+-- The questions a driver has left today: what the app shows is what assistant_begin_turn admits. Three
+-- times the limit counting the failed ones, and then none.
+CREATE OR REPLACE FUNCTION public._assistant_left(p_user uuid)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE WHEN count(*) >= 3 * public._assistant_daily_limit() THEN 0
+              ELSE GREATEST(public._assistant_daily_limit() - count(*) FILTER (WHERE t.state = 'answered'
+                     OR (t.state = 'open' AND t.started_at >= now() - public._assistant_lease())), 0) END::integer
+    FROM public.assistant_turns t WHERE t.user_id = p_user AND t.started_at >= public._assistant_day_start(now())
 $function$;
 
 -- ok, off or not_driver. A blocked account is not_driver; a suspended driver can ask.
@@ -256,13 +332,18 @@ BEGIN
   SELECT v.type INTO v_type FROM public._assistant_vehicle(v_driver) v;
   SELECT * INTO v_wallet FROM public.wallet_accounts w WHERE w.user_id = p_user AND w.account_type = 'tricicoin';
   -- The cheapest trip this vehicle can get: with less than its commission no offer can be accepted.
-  SELECT round(min(s.min_fare_cup) * v_rate)::integer INTO v_commission FROM public.service_type_configs s
+  -- Rounded up, as accept_ride_v2 asks for it (driver_can_afford_commission).
+  SELECT ceil(min(s.min_fare_cup) * v_rate)::integer INTO v_commission FROM public.service_type_configs s
    WHERE s.is_active AND s.slug <> 'moto_deportiva' AND v_type = ANY (public._vehicle_types_for_service(s.slug));
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('type', m.type, 'amountTriciCoin', m.amount, 'at', m.created_at)
-                            ORDER BY m.created_at DESC, m.id), '[]') INTO v_movements
-    FROM (SELECT e.id, e.amount, e.created_at, t.type FROM public.ledger_entries e
-            JOIN public.ledger_transactions t ON t.id = e.transaction_id
-           WHERE e.account_id = v_wallet.id ORDER BY e.created_at DESC, e.id LIMIT 10) m;
+  -- What each one is and its net, as in the history of the wallet (get_my_wallet_movements, 00778): in
+  -- the ledger a gift that arrives is a transfer_out, and a tip or a penalty is an adjustment.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', m.kind, 'amountTriciCoin', m.net, 'at', m.created_at)
+                            ORDER BY m.created_at DESC, m.id DESC), '[]') INTO v_movements
+    FROM (SELECT t.id, t.created_at, x.net, public._wallet_movement_kind(t.type::text, t.reference_type, t.metadata ->> 'kind') AS kind
+            FROM (SELECT e.transaction_id, sum(e.amount) AS net FROM public.ledger_entries e
+                   WHERE e.account_id = v_wallet.id GROUP BY e.transaction_id HAVING sum(e.amount) <> 0) x
+            JOIN public.ledger_transactions t ON t.id = x.transaction_id
+           ORDER BY t.created_at DESC, t.id DESC LIMIT 10) m;
   RETURN jsonb_build_object(
     'balanceTriciCoin', COALESCE(v_wallet.balance, 0),
     'commissionPercent', round(v_rate * 100, 1)::float8,
@@ -273,11 +354,11 @@ BEGIN
 END
 $function$;
 
--- Minutes with signal: a gap of more than 3 minutes between two beats counts as 3.
+-- Minutes with signal: a gap of more than 3 minutes between two beats counts as 3. Zero is never online.
 CREATE OR REPLACE FUNCTION public._assistant_online_minutes(p_driver uuid, p_from timestamptz, p_to timestamptz)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  SELECT COALESCE(round(sum(LEAST(extract(epoch FROM b.next_at - b.beat_at), 180)) / 60), 0)::integer
+  SELECT COALESCE(ceil(sum(LEAST(extract(epoch FROM b.next_at - b.beat_at), 180)) / 60), 0)::integer
     FROM (SELECT h.beat_at, h.is_online, lead(h.beat_at, 1, LEAST(p_to, now())) OVER (ORDER BY h.beat_at) AS next_at
             FROM public.driver_heartbeat_log h
            WHERE h.driver_profile_id = p_driver AND h.beat_at >= p_from AND h.beat_at < LEAST(p_to, now())) b
@@ -293,7 +374,11 @@ DECLARE
   v_today     timestamptz := public._assistant_day_start(now());
   v_yesterday timestamptz := public._assistant_day_start(public._assistant_day_start(now()) - interval '12 hours');
   v_radius    numeric := public.get_platform_config_numeric('dispatch_max_radius_m', 50000);
+  v_silence   numeric := public.get_platform_config_numeric('dispatch_heartbeat_window_s', 0);
+  v_type      public.vehicle_type;
+  v_carries   boolean;
   v_blockers  text[] := '{}';
+  v_warnings  text[] := '{}';
   v_offers    record;
   v_requests  integer;
   v_last      record;
@@ -306,21 +391,30 @@ BEGIN
     RETURN NULL;
   END IF;
   SELECT * INTO v_vehicle FROM public._assistant_vehicle(v_dp.id);
+  -- The vehicle is written in the last step of the registration: until then, the type they said.
+  v_type := COALESCE(v_vehicle.type, v_dp.signup_vehicle_type);
+  v_carries := COALESCE(v_vehicle.accepts_cargo, v_type = 'bicicleta');
 
   SELECT count(*) FILTER (WHERE o.offered_at >= v_today) AS today,
          count(*) FILTER (WHERE o.offered_at >= v_yesterday AND o.offered_at < v_today) AS yesterday,
          count(*) AS week INTO v_offers
-    FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days';
+    FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.offered_at >= now() - interval '7 days'
+     AND o.withdrawn_at IS NULL;      -- one that was taken back does not count, as in the acceptance rate (00781)
 
-  -- What people asked for this kind of vehicle in 24 hours, in the driver's own world: test
-  -- accounts and real ones never see each other. Only how many, and how far the last one was.
-  SELECT count(*) INTO v_requests FROM public.rides r JOIN public.users c ON c.id = r.customer_id
-   WHERE r.created_at >= now() - interval '24 hours' AND v_vehicle.type = ANY (public._vehicle_types_for_service(r.service_type))
-     AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user);
-  SELECT r.created_at, r.pickup_location INTO v_last FROM public.rides r JOIN public.users c ON c.id = r.customer_id
-   WHERE r.created_at >= now() - interval '24 hours' AND v_vehicle.type = ANY (public._vehicle_types_for_service(r.service_type))
-     AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user)
-   ORDER BY r.created_at DESC LIMIT 1;
+  -- What people asked for that find_best_drivers would match with this driver, in 24 hours and in the
+  -- driver's own world: test accounts and real ones never see each other. A delivery is only for who
+  -- carries, and a passenger is not for who chose "Solo mensajería" (00781). Only how many, and how
+  -- far the last one was.
+  WITH asked AS (
+    SELECT r.created_at, r.pickup_location FROM public.rides r JOIN public.users c ON c.id = r.customer_id
+     WHERE r.created_at >= now() - interval '24 hours' AND r.service_type <> 'moto_deportiva'
+       AND c.is_test = (SELECT u.is_test FROM public.users u WHERE u.id = p_user)
+       AND CASE WHEN r.service_type = 'mensajeria' THEN v_type <> 'bicicleta' ELSE v_type = ANY (public._vehicle_types_for_service(r.service_type)) END
+       AND CASE WHEN r.ride_mode = 'cargo' OR r.service_type = 'mensajeria' THEN v_carries ELSE NOT v_dp.cargo_only END)
+  SELECT n.total, l.created_at, l.pickup_location INTO v_last
+    FROM (SELECT count(*) AS total FROM asked) n LEFT JOIN LATERAL (SELECT * FROM asked a ORDER BY a.created_at DESC LIMIT 1) l ON true;
+  -- Nobody knows yet for which vehicle: that is not zero.
+  v_requests := CASE WHEN v_type IS NOT NULL THEN v_last.total END;
   -- To a corner of a 0.05 degree grid (some 5 km), never to the pickup: a driver can move their
   -- own position, and with three exact distances anybody finds the point (the lesson of 00645).
   IF v_last.pickup_location IS NOT NULL AND v_dp.current_location IS NOT NULL THEN
@@ -328,34 +422,52 @@ BEGIN
   END IF;
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id', x.id, 'status', x.status, 'at', x.at, 'payment', x.payment_method,
-           'fareTriciCoin', x.final_fare_cup, 'commissionTriciCoin', x.commission, 'canceledBy', x.canceled_who) ORDER BY x.at DESC, x.id), '[]')
+           'fareTriciCoin', x.final_fare_cup, 'commissionTriciCoin', x.commission,
+           -- What Ganancias shows (tripNetEarnings). Without the commission nobody knows it, and it is NULL.
+           'netTriciCoin', x.final_fare_cup - x.commission + x.tip + x.subsidy, 'canceledBy', x.canceled_who) ORDER BY x.at DESC, x.id), '[]')
     INTO v_rides
     FROM (SELECT r.id, r.status, COALESCE(r.completed_at, r.canceled_at, r.accepted_at, r.created_at) AS at, r.payment_method, r.final_fare_cup,
                  (SELECT s.commission_amount FROM public.ride_pricing_snapshots s
                    WHERE s.ride_id = r.id AND s.snapshot_type = 'final' ORDER BY s.created_at DESC LIMIT 1) AS commission,
-                 CASE WHEN r.status <> 'canceled' THEN NULL WHEN r.canceled_by = p_user THEN 'driver'
+                 COALESCE(r.tip_amount, 0) AS tip,
+                 -- What TriciGo paid the driver for the passenger's discount (00481): the credit of the pair.
+                 COALESCE((SELECT sum(e.amount) FROM public.ledger_transactions t JOIN public.ledger_entries e ON e.transaction_id = t.id
+                   WHERE t.idempotency_key = 'promo_subsidy:' || r.id AND t.status = 'posted' AND e.amount > 0), 0) AS subsidy,
+                 CASE WHEN r.status <> 'canceled' OR r.canceled_by IS NULL THEN NULL WHEN r.canceled_by = p_user THEN 'driver'
                       WHEN r.canceled_by = r.customer_id THEN 'passenger' ELSE 'team' END AS canceled_who
             FROM public.rides r WHERE r.driver_id = v_dp.id
            ORDER BY COALESCE(r.completed_at, r.canceled_at, r.accepted_at, r.created_at) DESC, r.id LIMIT 5) x;
   SELECT COALESCE(jsonb_agg(jsonb_build_object('status', x.status, 'at', x.offered_at,
            'pickupKm', round((x.distance_m / 1000)::numeric, 1)) ORDER BY x.offered_at DESC), '[]') INTO v_recent
-    FROM (SELECT o.status, o.offered_at, o.distance_m FROM public.ride_offers o
-           WHERE o.driver_profile_id = v_dp.id ORDER BY o.offered_at DESC LIMIT 5) x;
+    -- Its time is over before the cron writes it down (00120).
+    FROM (SELECT CASE WHEN o.status = 'pending' AND o.expires_at <= now() THEN 'expired' ELSE o.status END AS status, o.offered_at, o.distance_m
+            FROM public.ride_offers o WHERE o.driver_profile_id = v_dp.id AND o.withdrawn_at IS NULL ORDER BY o.offered_at DESC LIMIT 5) x;
 
-  -- What stops an offer right now, in the order the driver has to fix it.
+  -- What stops an offer right now, in the order the driver has to fix it: the filters of
+  -- find_best_drivers that are about the driver. When that function gains one, it goes here too, or the
+  -- driver reads that nothing is in the way.
   IF v_dp.status <> 'approved' THEN v_blockers := v_blockers || 'not_approved'::text; END IF;
   IF v_vehicle.id IS NULL OR NOT v_vehicle.is_active OR v_vehicle.review_status <> 'approved' THEN v_blockers := v_blockers || 'vehicle'::text; END IF;
   IF NOT v_dp.is_online THEN v_blockers := v_blockers || 'offline'::text;
-  ELSIF v_dp.last_heartbeat_at IS NULL OR v_dp.last_heartbeat_at < now() - interval '3 minutes' THEN v_blockers := v_blockers || 'no_signal'::text;
+  ELSIF v_silence > 0 AND v_dp.last_heartbeat_at <= now() - make_interval(secs => v_silence) THEN v_blockers := v_blockers || 'no_signal'::text;
+  ELSIF v_dp.last_heartbeat_at IS NULL OR v_dp.last_heartbeat_at < now() - interval '3 minutes' THEN v_warnings := v_warnings || 'no_signal'::text;
   END IF;
   IF v_dp.is_on_break THEN v_blockers := v_blockers || 'break'::text; END IF;
-  IF v_dp.current_location IS NULL THEN v_blockers := v_blockers || 'location'::text; END IF;
+  IF v_dp.current_location IS NULL THEN v_blockers := v_blockers || 'location'::text;
+  ELSIF NOT (ST_Y(v_dp.current_location::geometry) BETWEEN 19.3 AND 23.7 AND ST_X(v_dp.current_location::geometry) BETWEEN -85.2 AND -73.8) THEN
+    v_blockers := v_blockers || 'abroad'::text;      -- the same box as the dispatch (00526)
+  END IF;
   IF public._driver_offers_paused(v_dp.id) THEN v_blockers := v_blockers || 'paused'::text; END IF;
-  IF (public._assistant_balance(p_user) ->> 'sufficient')::boolean IS FALSE THEN v_blockers := v_blockers || 'balance'::text; END IF;
   IF EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = v_dp.id AND r.status IN
       ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')) THEN v_blockers := v_blockers || 'on_trip'::text; END IF;
+  IF v_dp.status = 'approved' AND (NOT v_dp.is_financially_eligible OR COALESCE(v_dp.match_score, 0) <= 10
+      OR EXISTS (SELECT 1 FROM public.cities c WHERE c.id = v_dp.city_id AND NOT c.is_active)) THEN v_blockers := v_blockers || 'team'::text; END IF;
+
+  -- The offers come, and this gets in the way. The dispatch does not look at the balance: accept_ride_v2
+  -- does, except in the rides that a company pays (00677).
+  IF (public._assistant_balance(p_user) ->> 'sufficient')::boolean IS FALSE THEN v_warnings := v_warnings || 'balance'::text; END IF;
   IF EXISTS (SELECT 1 FROM public.push_registration_status p WHERE p.user_id = p_user AND p.app = 'driver'
-      AND p.outcome IN ('denied', 'blocked', 'never_asked')) THEN v_blockers := v_blockers || 'alerts'::text; END IF;
+      AND p.outcome IN ('denied', 'blocked', 'never_asked')) THEN v_warnings := v_warnings || 'alerts'::text; END IF;
 
   RETURN jsonb_build_object(
     'online', v_dp.is_online,
@@ -365,9 +477,14 @@ BEGIN
     'offersLastSevenDays', v_offers.week,
     'requestsLast24h', v_requests,
     'lastRequest', CASE WHEN v_last_km IS NULL THEN NULL ELSE jsonb_build_object('distanceKm', v_last_km,
-      'outsideRadius', v_radius > 0 AND v_last_km > v_radius / 1000, 'minutesAgo', floor(extract(epoch FROM now() - v_last.created_at) / 60)::integer) END,
+      -- The corner is up to 4 km from the pickup, and the distance is rounded: "too far" only when it is, whatever they hide.
+      'outsideRadius', v_radius > 0 AND v_last_km - 5 > v_radius / 1000, 'minutesAgo', floor(extract(epoch FROM now() - v_last.created_at) / 60)::integer) END,
     'lastRide', CASE WHEN v_rides = '[]' THEN NULL ELSE jsonb_build_object('own', true, 'status', v_rides -> 0 ->> 'status') END,
-    'rides', v_rides, 'offers', v_recent, 'blockers', to_jsonb(v_blockers));
+    'rides', v_rides, 'offers', v_recent, 'blockers', to_jsonb(v_blockers), 'warnings', to_jsonb(v_warnings),
+    -- What the driver chose not to get. A bicycle only carries: that is not a choice.
+    'limits', jsonb_build_object('cargoOnly', v_dp.cargo_only AND v_type IS DISTINCT FROM 'bicicleta',
+      'maxDistanceKm', substring(v_dp.preferences ->> 'max_distance_km' FROM '^[0-9]{1,4}$')::integer,
+      'noLongTrips', COALESCE(v_dp.preferences ->> 'accepts_long_trips', '') = 'false'));
 END
 $function$;
 
@@ -459,24 +576,19 @@ AS $function$
 DECLARE
   v_uid    uuid := auth.uid();
   v_access text := public._assistant_access(auth.uid());
-  v_limit  integer := public._assistant_daily_limit();
-  v_used   integer;
   v_out    jsonb;
   v_conv   public.assistant_conversations%ROWTYPE;
 BEGIN
-  IF v_access = 'ok' AND EXISTS (SELECT 1 FROM public.assistant_spend s WHERE s.month = public._assistant_month(now())
-      AND s.micro_usd + s.refused_reserve_micro_usd > public._assistant_cap_micro_usd()) THEN
-    v_access := 'month_cap';
-  END IF;
   IF v_access = 'ok' AND NOT public._assistant_provider_ready() THEN
     v_access := 'provider';
+  END IF;
+  IF v_access = 'ok' AND NOT public._assistant_fits((SELECT p.reserve_micro_usd FROM public.assistant_provider p)) THEN
+    v_access := 'month_cap';
   END IF;
   IF v_access <> 'ok' THEN
     RETURN jsonb_build_object('available', false, 'reason', v_access);
   END IF;
-  SELECT count(*) INTO v_used FROM public.assistant_turns t
-   WHERE t.user_id = v_uid AND t.started_at >= public._assistant_day_start(now()) AND t.state IN ('open', 'answered');
-  v_out := jsonb_build_object('available', true, 'reason', NULL, 'limit', v_limit, 'remaining', GREATEST(v_limit - v_used, 0));
+  v_out := jsonb_build_object('available', true, 'reason', NULL, 'limit', public._assistant_daily_limit(), 'remaining', public._assistant_left(v_uid));
   IF NOT COALESCE(p_with_facts, false) THEN
     RETURN v_out;
   END IF;
@@ -491,6 +603,76 @@ BEGIN
                          'proposalOutcome', x.proposal_outcome, 'at', x.started_at) ORDER BY x.started_at, x.id), '[]')
                   FROM (SELECT t.* FROM public.assistant_turns t WHERE t.conversation_id = v_conv.id AND t.state = 'answered'
                          ORDER BY t.started_at DESC, t.id LIMIT 20) x)) END);
+END
+$function$;
+
+-- What the driver confirmed in a card, once. When the answer to one is lost nobody knows whether it
+-- arrived, and they can open another card with the same words, or close the app and open it again. So the
+-- server is the one that knows: the same words within ten minutes are the one that is already there, its id
+-- comes back, and a card keeps for good the one it ended up in (assistant_sent_cards). They run as who
+-- calls them (SECURITY INVOKER), so the policies and the guards of the two tables (00653) look at the
+-- driver as when the app writes them itself.
+CREATE OR REPLACE FUNCTION public.send_assistant_ticket(p_id uuid, p_category text, p_subject text, p_text text)
+RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_uid  uuid := auth.uid();
+  v_text text := btrim(p_text);
+  v_id   uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'send_assistant_ticket: no session' USING ERRCODE = '42501';
+  END IF;
+  IF (p_id IS NOT NULL AND char_length(v_text) BETWEEN 1 AND 2000 AND char_length(btrim(p_subject)) BETWEEN 1 AND 120
+      AND p_category IN ('account_issue', 'payment_issue', 'ride_issue', 'other')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'send_assistant_ticket: invalid arguments' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT c.row_id INTO v_id FROM public.assistant_sent_cards c WHERE c.user_id = v_uid AND c.card_id = p_id;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
+  SELECT t.id INTO v_id FROM public.support_tickets t
+   WHERE t.user_id = v_uid AND t.description = v_text AND t.created_at > now() - interval '10 minutes' ORDER BY t.created_at DESC, t.id LIMIT 1;
+  IF NOT FOUND THEN
+    INSERT INTO public.support_tickets (id, user_id, category, subject, description) VALUES (p_id, v_uid, p_category, btrim(p_subject), v_text)
+    RETURNING id INTO v_id;
+  END IF;
+  INSERT INTO public.assistant_sent_cards (user_id, card_id, row_id) VALUES (v_uid, p_id, v_id);
+  RETURN v_id;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.send_assistant_report(p_id uuid, p_ride_id uuid, p_type text, p_text text)
+RETURNS uuid LANGUAGE plpgsql SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_uid  uuid := auth.uid();
+  v_text text := btrim(p_text);
+  v_id   uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'send_assistant_report: no session' USING ERRCODE = '42501';
+  END IF;
+  -- The four matters of the card. An SOS is another thing: it texts the driver's contacts.
+  IF (p_id IS NOT NULL AND p_ride_id IS NOT NULL AND char_length(v_text) BETWEEN 1 AND 2000
+      AND p_type IN ('passenger_behavior', 'payment_dispute', 'vehicle_issue', 'safety_concern')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'send_assistant_report: invalid arguments' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('assistant_card:' || v_uid::text, 0));
+  SELECT c.row_id INTO v_id FROM public.assistant_sent_cards c WHERE c.user_id = v_uid AND c.card_id = p_id;
+  IF FOUND THEN
+    RETURN v_id;
+  END IF;
+  SELECT i.id INTO v_id FROM public.incident_reports i
+   WHERE i.reported_by = v_uid AND i.ride_id = p_ride_id AND i.type = p_type::public.incident_type AND i.description = v_text
+     AND i.created_at > now() - interval '10 minutes' ORDER BY i.created_at DESC, i.id LIMIT 1;
+  IF NOT FOUND THEN
+    INSERT INTO public.incident_reports (id, ride_id, reported_by, type, description) VALUES (p_id, p_ride_id, v_uid, p_type::public.incident_type, v_text)
+    RETURNING id INTO v_id;
+  END IF;
+  INSERT INTO public.assistant_sent_cards (user_id, card_id, row_id) VALUES (v_uid, p_id, v_id);
+  RETURN v_id;
 END
 $function$;
 
@@ -521,7 +703,11 @@ BEGIN
   ON CONFLICT (driver_profile_id) DO UPDATE SET requested_at = now() WHERE q.requested_at <= now() - interval '24 hours'
   RETURNING q.ticket_id INTO v_ticket;
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('error', 'too_soon');
+    -- One of a moment ago is the same tap: the answer to it was lost, and this is it.
+    SELECT q.ticket_id INTO v_ticket FROM public.assistant_review_requests q
+     WHERE q.driver_profile_id = v_driver AND q.requested_at > now() - interval '10 minutes';
+    RETURN CASE WHEN v_ticket IS NULL THEN jsonb_build_object('error', 'too_soon')
+                ELSE jsonb_build_object('success', true, 'ticketId', v_ticket) END;
   END IF;
   IF EXISTS (SELECT 1 FROM public.support_tickets t WHERE t.id = v_ticket AND t.user_id = v_uid AND t.status NOT IN ('resolved', 'closed')) THEN
     INSERT INTO public.ticket_messages (ticket_id, sender_id, message, is_admin)
@@ -553,22 +739,36 @@ END
 $function$;
 
 -- The Edge Function ----------------------------------------------------------------------------
--- status: ok | replay | busy | closed | off | not_driver | daily_limit | month_cap
+-- Nothing is paid without this first. One admission for everybody: the second transaction waits for
+-- this row and checks the new sum.
+CREATE OR REPLACE FUNCTION public.assistant_reserve(p_micro_usd bigint)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_month date := public._assistant_month(now());
+BEGIN
+  IF p_micro_usd IS NULL OR p_micro_usd <= 0 OR p_micro_usd > 1000000 THEN
+    RAISE EXCEPTION 'assistant_reserve: invalid amount' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.assistant_spend (month) VALUES (v_month) ON CONFLICT (month) DO NOTHING;
+  UPDATE public.assistant_spend SET micro_usd = micro_usd + p_micro_usd
+   WHERE month = v_month AND micro_usd + p_micro_usd <= public._assistant_cap_micro_usd();
+  RETURN FOUND;
+END
+$function$;
+
+-- status: ok | replay | busy | closed | off | provider | not_driver | daily_limit | month_cap
 CREATE OR REPLACE FUNCTION public.assistant_begin_turn(
   p_user_id uuid, p_client_message_id uuid, p_character text, p_locale text, p_question text,
   p_conversation_id uuid, p_reserve_micro_usd bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
-  c_lease        CONSTANT interval := interval '60 seconds';
-  c_attempts     CONSTANT integer := 3;           -- times the daily limit, failures included
   v_access       text;
   v_turn         public.assistant_turns%ROWTYPE;
-  v_limit        integer := public._assistant_daily_limit();
-  v_used         integer;
-  v_attempts     integer;
-  v_month        date := public._assistant_month(now());
+  v_left         integer;
   v_conversation uuid;
+  v_approved     boolean;
 BEGIN
   IF p_user_id IS NULL OR p_client_message_id IS NULL OR p_reserve_micro_usd IS NULL
      OR p_reserve_micro_usd <= 0 OR p_reserve_micro_usd > 1000000 THEN
@@ -583,32 +783,30 @@ BEGIN
 
   -- The function died: its turn ends here, and what it reserved stays spent.
   UPDATE public.assistant_turns SET state = 'abandoned', closed_at = now(), outcome = 'lease', cost_micro_usd = reserved_micro_usd
-   WHERE user_id = p_user_id AND state = 'open' AND started_at < now() - c_lease;
+   WHERE user_id = p_user_id AND state = 'open' AND started_at < now() - public._assistant_lease();
 
   SELECT * INTO v_turn FROM public.assistant_turns WHERE user_id = p_user_id AND client_message_id = p_client_message_id;
   IF FOUND THEN
     RETURN CASE v_turn.state
-      WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer)
+      WHEN 'answered' THEN jsonb_build_object('status', 'replay', 'turnId', v_turn.id, 'conversationId', v_turn.conversation_id, 'answer', v_turn.answer,
+                                                  'closed', NOT public._assistant_open())
       WHEN 'open' THEN jsonb_build_object('status', 'busy')
-      ELSE jsonb_build_object('status', 'closed') END;
+      ELSE jsonb_build_object('status', 'closed', 'closed', NOT public._assistant_open()) END;
   END IF;
   IF EXISTS (SELECT 1 FROM public.assistant_turns WHERE user_id = p_user_id AND state = 'open') THEN
     RETURN jsonb_build_object('status', 'busy');
   END IF;
 
-  SELECT count(*) FILTER (WHERE state = 'answered'), count(*) INTO v_used, v_attempts FROM public.assistant_turns
-   WHERE user_id = p_user_id AND started_at >= public._assistant_day_start(now());
-  IF v_used >= v_limit OR v_attempts >= v_limit * c_attempts THEN
-    RETURN jsonb_build_object('status', 'daily_limit', 'limit', v_limit);
+  -- The app may have been open since before: with the provider closed, asking would only fail again.
+  IF NOT public._assistant_provider_ready() THEN
+    RETURN jsonb_build_object('status', 'provider');
   END IF;
-
-  -- One admission for everybody: the second transaction waits for this row and checks the new sum.
-  INSERT INTO public.assistant_spend (month) VALUES (v_month) ON CONFLICT (month) DO NOTHING;
-  UPDATE public.assistant_spend SET micro_usd = micro_usd + p_reserve_micro_usd, refused_reserve_micro_usd = NULL
-   WHERE month = v_month AND micro_usd + p_reserve_micro_usd <= public._assistant_cap_micro_usd();
-  IF NOT FOUND THEN
-    UPDATE public.assistant_spend SET refused_reserve_micro_usd = p_reserve_micro_usd WHERE month = v_month;
-    PERFORM public._assistant_cap_mail(v_month);
+  v_left := public._assistant_left(p_user_id);
+  IF v_left <= 0 THEN
+    RETURN jsonb_build_object('status', 'daily_limit', 'limit', public._assistant_daily_limit());
+  END IF;
+  IF NOT public.assistant_reserve(p_reserve_micro_usd) THEN
+    PERFORM public._assistant_cap_mail(public._assistant_month(now()));
     RETURN jsonb_build_object('status', 'month_cap');
   END IF;
 
@@ -626,9 +824,12 @@ BEGIN
   INSERT INTO public.assistant_turns (conversation_id, user_id, client_message_id, question, reserved_micro_usd)
   VALUES (v_conversation, p_user_id, p_client_message_id, p_question, p_reserve_micro_usd) RETURNING * INTO v_turn;
 
+  -- Who is not approved, or is suspended, only has the screens of the registration, and gets the
+  -- questions that the team marked for them.
+  v_approved := COALESCE((SELECT dp.status = 'approved' FROM public.driver_profiles dp WHERE dp.user_id = p_user_id), false);
   RETURN jsonb_build_object(
-    'status', 'ok', 'turnId', v_turn.id, 'conversationId', v_conversation, 'remaining', GREATEST(v_limit - v_used - 1, 0),
-    'model', public.get_platform_config_text('driver_assistant_model'),
+    'status', 'ok', 'turnId', v_turn.id, 'conversationId', v_conversation, 'remaining', v_left - 1,
+    'model', public.get_platform_config_text('driver_assistant_model'), 'approved', v_approved,
     -- What was said, without the figures that were shown: only which facts they were.
     'history', (SELECT COALESCE(jsonb_agg(jsonb_build_object('question', h.question, 'text', h.answer ->> 'text',
                          'facts', h.fact_ids, 'sameConversation', h.same) ORDER BY h.started_at, h.id), '[]')
@@ -638,15 +839,17 @@ BEGIN
               FROM public.assistant_turns t WHERE t.user_id = p_user_id AND t.state = 'answered') h
      WHERE h.n <= CASE WHEN h.same THEN 10 ELSE 6 END),
     'faqs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('topic', f.topic,
+                      'alternates', f.alternates,
                       'question', CASE p_locale WHEN 'en' THEN f.question_en WHEN 'pt' THEN f.question_pt ELSE f.question_es END,
                       'answer', CASE p_locale WHEN 'en' THEN f.answer_en WHEN 'pt' THEN f.answer_pt ELSE f.answer_es END)
                       ORDER BY f.sort_order, f.topic), '[]')
-      FROM public.support_faqs f WHERE f.audience = 'driver' AND f.is_active));
+      FROM public.support_faqs f WHERE f.audience = 'driver' AND f.is_active AND (v_approved OR f.before_approval)));
 END
 $function$;
 
 -- Closes a turn once. status: ok (also the same answer again: the first reply was lost) | late
--- (somebody closed it before: nothing changes)
+-- (somebody closed it before: nothing changes). closed: this was the last one, the next question of
+-- this driver would be turned away; the app says it at once instead of when they have written it.
 CREATE OR REPLACE FUNCTION public.assistant_finish_turn(
   p_turn_id uuid, p_outcome text, p_answer jsonb, p_used_tools text[], p_model text,
   p_input_tokens integer, p_output_tokens integer, p_cost_micro_usd bigint)
@@ -668,33 +871,52 @@ BEGIN
    WHERE id = p_turn_id AND state = 'open';
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', CASE WHEN EXISTS (SELECT 1 FROM public.assistant_turns t
-      WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN 'ok' ELSE 'late' END);
+        WHERE t.id = p_turn_id AND t.state = 'answered' AND t.answer = p_answer) THEN 'ok' ELSE 'late' END,
+      'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
   END IF;
   UPDATE public.assistant_spend SET micro_usd = GREATEST(micro_usd - v_turn.reserved_micro_usd + v_cost, 0)
    WHERE month = public._assistant_month(v_turn.started_at);
   UPDATE public.assistant_conversations SET last_turn_at = now() WHERE id = v_turn.conversation_id;
-  RETURN jsonb_build_object('status', 'ok');
+  -- After giving back what it did not spend: what this one had set aside may be what the next one needs.
+  RETURN jsonb_build_object('status', 'ok', 'closed', public._assistant_access(v_turn.user_id) <> 'ok' OR NOT public._assistant_open());
 END
 $function$;
 
--- What the function found when it looked at its key: NULL, it works; if not, what is wrong.
-CREATE OR REPLACE FUNCTION public.assistant_set_provider(p_problem text)
-RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
+-- What the function found: NULL, a question would be answered; if not, what is wrong. True when it was
+-- written down. A question that was refused always is. A check says how many refusals there were when it
+-- began (p_refusals): if there was another one meanwhile, of a question or of a check, what it saw is old. And from a refusal only an
+-- answer gets out (p_answered), because the list of models answers even for an account without a card.
+CREATE OR REPLACE FUNCTION public.assistant_set_provider(
+  p_problem text, p_reserve_micro_usd bigint DEFAULT NULL, p_refusals bigint DEFAULT NULL, p_answered boolean DEFAULT false)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  INSERT INTO public.assistant_provider (ready_at, problem) VALUES (CASE WHEN p_problem IS NULL THEN now() END, left(p_problem, 60))
-  ON CONFLICT (only_row) DO UPDATE SET ready_at = EXCLUDED.ready_at, problem = EXCLUDED.problem
-  RETURNING true
+BEGIN
+  IF p_problem IS NULL AND COALESCE(p_reserve_micro_usd, 0) <= 0 THEN
+    RAISE EXCEPTION 'assistant_set_provider: ready, and nobody said what a question can cost' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.assistant_provider (only_row) VALUES (true) ON CONFLICT (only_row) DO NOTHING;
+  UPDATE public.assistant_provider p
+     SET ready_at = CASE WHEN p_problem IS NULL THEN now() END, problem = left(p_problem, 60),
+         reserve_micro_usd = COALESCE(p_reserve_micro_usd, p.reserve_micro_usd),
+         refusals = p.refusals + CASE WHEN p_problem = 'refused' THEN 1 ELSE 0 END
+   WHERE (p_refusals IS NULL OR p_refusals = p.refusals)
+     AND (p.problem IS DISTINCT FROM 'refused' OR p_problem = 'refused' OR (p_problem IS NULL AND p_answered));
+  RETURN FOUND;
+END
 $function$;
 
--- Every ten minutes while it is on. The function looks at its key and at the provider's list, which costs
--- nothing, and answers through assistant_set_provider. While the doors are closed it also puts a small
--- question of its own: an account without a card reads the list and gets no answer. A bad answer is an HTTP
--- error, so check_cron_http_failures tells the team.
+-- Every ten minutes while it is on. The function looks at its key and at the provider's list, which
+-- costs nothing, and answers through assistant_set_provider. The list can answer when the questions do
+-- not (an account without a card), so while the doors are closed, the first time too, it also asks for
+-- one word, and pays for it like a question (assistant_reserve). A bad answer is an HTTP error, so
+-- check_cron_http_failures tells the team. And with no money left for a question the app offers none, so
+-- nobody finds out by asking: the mail about the cap goes from here.
 CREATE OR REPLACE FUNCTION public.check_assistant_provider()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
-  v_key text;
+  v_key      text;
+  v_provider public.assistant_provider%ROWTYPE;
 BEGIN
   IF public._assistant_mode() NOT IN ('on', 'test') THEN
     RETURN;
@@ -703,10 +925,15 @@ BEGIN
   IF v_key IS NULL THEN
     RAISE EXCEPTION 'check_assistant_provider: no service role key';
   END IF;
+  SELECT * INTO v_provider FROM public.assistant_provider;
+  IF NOT public._assistant_fits(COALESCE(v_provider.reserve_micro_usd, 0)) THEN
+    PERFORM public._assistant_cap_mail(public._assistant_month(now()));
+  END IF;
   PERFORM public.cron_http_post('assistant-provider',
     url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/driver-assistant',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
-    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model'), 'ask', NOT public._assistant_provider_ready()));
+    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model'),
+                                  'ask', NOT public._assistant_provider_ready(), 'refusals', COALESCE(v_provider.refusals, 0)));
 END
 $function$;
 SELECT cron.schedule('check-assistant-provider', '4-59/10 * * * *', 'SELECT public.check_assistant_provider()');
@@ -807,6 +1034,7 @@ DECLARE
 BEGIN
   DELETE FROM public.assistant_turns WHERE started_at < now() - interval '90 days';
   GET DIAGNOSTICS v_turns = ROW_COUNT;
+  DELETE FROM public.assistant_sent_cards WHERE created_at < now() - interval '90 days';
   DELETE FROM public.assistant_conversations c WHERE c.last_turn_at < now() - interval '90 days'
     AND NOT EXISTS (SELECT 1 FROM public.assistant_turns t WHERE t.conversation_id = c.id);
   RETURN v_turns;
@@ -821,16 +1049,16 @@ DECLARE
 BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig, p.proname FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('get_my_assistant', 'assistant_my_approval', 'assistant_my_balance', 'assistant_my_trips', 'assistant_my_reputation',
-        'request_driver_review', 'rate_assistant_turn', 'admin_assistant_conversations', 'admin_assistant_turns', 'admin_assistant_stats',
-        'assistant_begin_turn', 'assistant_finish_turn', 'assistant_set_provider', 'check_assistant_provider', 'prune_assistant_conversations',
-        '_assistant_day_start', '_assistant_month', '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_mode', '_assistant_provider_ready', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
+        'send_assistant_ticket', 'send_assistant_report', 'request_driver_review', 'rate_assistant_turn', 'admin_assistant_conversations', 'admin_assistant_turns', 'admin_assistant_stats',
+        'assistant_reserve', 'assistant_begin_turn', 'assistant_finish_turn', 'assistant_set_provider', 'check_assistant_provider', 'prune_assistant_conversations',
+        '_assistant_day_start', '_assistant_month', '_assistant_cap_micro_usd', '_assistant_daily_limit', '_assistant_mode', '_assistant_provider_ready', '_assistant_fits', '_assistant_open', '_assistant_lease', '_assistant_left', '_assistant_access', '_assistant_vehicle', '_assistant_approval',
         '_assistant_balance', '_assistant_online_minutes', '_assistant_trips', '_assistant_reputation', '_assistant_cap_mail',
         '_assistant_require_panel') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
     IF f.proname NOT LIKE '\_%' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f.sig);
     END IF;
-    IF f.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn|admin_assistant_)' THEN
+    IF f.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn|admin_assistant_)' THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.sig);
     END IF;
   END LOOP;
@@ -853,17 +1081,22 @@ BEGIN
       RAISE EXCEPTION '00801: % is open to the API', v_table;
     END IF;
   END LOOP;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.assistant_sent_cards'::regclass)
+     OR has_table_privilege('anon', 'public.assistant_sent_cards', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+     OR has_table_privilege('authenticated', 'public.assistant_sent_cards', 'UPDATE, DELETE, TRUNCATE') THEN
+    RAISE EXCEPTION '00801: assistant_sent_cards is open to more than its driver';
+  END IF;
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^_?(get_my_assistant|assistant_|send_assistant_|admin_assistant_|request_driver_review|rate_assistant|prune_assistant|check_assistant)'
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
           OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
-             <> (p.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn|admin_assistant_)'));
+             <> (p.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn|admin_assistant_)'));
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00801: wrong EXECUTE on %', v_bad;
   END IF;
   -- Every function a client can call takes the account from the session.
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(get_my_assistant|assistant_my_|request_driver_review|rate_assistant_turn)'
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(get_my_assistant|assistant_my_|send_assistant_|request_driver_review|rate_assistant_turn)'
      AND (p.prosrc !~ 'auth\.uid\(\)' OR pg_get_function_identity_arguments(p.oid) ~* 'user');
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00801: % does not take the account from the session', v_bad;

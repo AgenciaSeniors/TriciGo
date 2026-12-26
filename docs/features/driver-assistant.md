@@ -32,7 +32,13 @@ with the driver's session. Nothing moves money or changes an approval.
 
 An answer that did not help offers a ticket, unless the driver confirmed the card of that answer: that one
 stays, also when it could not be sent, and goes again as the same one. A ticket goes through the queue of
-the app (`openTicketOrQueue`), so without a connection it waits on the phone and is sent later, once.
+the app (`sendCardTicketOrQueue`), so without a connection it waits on the phone and is sent later, once.
+The server knows the words of a card (`send_assistant_ticket`, `send_assistant_report`): the same ones from
+another card within ten minutes are the ticket or the report that is already there. A driver who leaves
+before the answer gets a notice that says how it ended.
+
+Whoever says that they are in danger has the button that dials 106 at once, before the answer and without a
+network (`soundsLikeDanger`), and the number is always on the screen.
 
 ## Limits and data
 

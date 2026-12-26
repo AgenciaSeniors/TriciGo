@@ -74,9 +74,17 @@ export interface AssistantBalance {
 /** assistant_my_trips(): the part the greeting reads. */
 export interface AssistantTrips {
   online: boolean;
-  requestsLast24h: number;
-  rides: Array<{ id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null }>;
+  /** null until it is known for which vehicle. */
+  requestsLast24h: number | null;
+  rides: Array<{
+    id: string; status: string; at: string; fareTriciCoin: number | null; commissionTriciCoin: number | null;
+    /** What it left the driver, as Ganancias says it; null when nobody knows. */
+    netTriciCoin: number | null;
+  }>;
+  /** Each one stops the offers by itself. */
   blockers: string[];
+  /** The offers come, and these get in the way: balance, no_signal, alerts. */
+  warnings: string[];
 }
 
 /** assistant_my_reputation(): the part the greeting reads. */
@@ -105,7 +113,8 @@ export type MyAssistant =
 
 /** What driver-assistant answers. */
 export type AssistantReply =
-  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer }
+  /** `closed`: it is the last answer. The provider turned the key away, and somebody in danger is answered all the same. */
+  | { status: 'ok'; turnId: string; conversationId: string; remaining: number | null; answer: AssistantAnswer; closed?: true }
   | { status: 'daily_limit'; limit: number }
   | { status: 'busy' }
   | { status: 'off' }
@@ -130,6 +139,8 @@ export interface SupportFaqDraft {
   alternates: string[];
   sort_order: number;
   is_active: boolean;
+  /** The assistant also uses it with who is registering, or suspended. */
+  before_approval: boolean;
 }
 export interface PanelSupportFaq extends SupportFaqDraft {
   audience: 'driver';
