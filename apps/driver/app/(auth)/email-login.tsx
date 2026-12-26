@@ -46,7 +46,7 @@ export default function EmailLoginScreen() {
     try {
       await authService.sendEmailLoginLink(value, 'driver');
       // The link that comes back opens without asking only if it is for this email.
-      await markLoginStarted('email_link', value);
+      await markLoginStarted('email_link', { expectedEmail: value });
       // Se muestra el mismo acuse exista o no la cuenta: la EF no distingue, y
       // que la pantalla lo hiciera reintroduciría el oráculo de enumeración.
       setSent(true);

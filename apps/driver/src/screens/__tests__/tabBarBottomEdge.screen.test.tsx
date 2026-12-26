@@ -20,7 +20,7 @@ beforeEach(() => {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, TRIPS));
-  useDriverStore.getState().setProfile({ id: 'driver-test' } as never);
+  useDriverStore.getState().setProfile({ id: 'driver-test', user_id: 'driver-user-test' } as never);
   useAuthStore.getState().setUser({ id: 'driver-user-test', role: 'driver', full_name: 'Conductor Prueba' } as never);
   useDriverRideStore.setState({ activeTrip: null });
 });
