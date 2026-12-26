@@ -26,12 +26,15 @@ vi.mock('next/navigation', () => ({ useParams: () => ({ id: actor.id }), useRout
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: actor.role, loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'qa-reviewer' }) }));
 vi.mock('@tricigo/api', () => ({
+  // Not a business of the pilot.
+  businessService: { isPilot: async () => false, getPickups: async () => [], getBookers: async () => [] },
   AppError: Refusal,
   corporateService: {
     getRequestDetails: details, approveAccount: decide.approve, rejectAccount: decide.reject, reactivateAccount: decide.reactivate,
     suspendAccount: decide.suspend, getOpenRides: async () => ({ to_cancel: 0, to_pay: 0 }),
     getAccount: readAccount,
-    getEmployees: async () => [], getCorporateRides: async () => [],
+    getEmployeesPage: async () => ({ rows: [], total: null, hasMore: false }), getAccountEmployeeCount: async () => 0,
+    getCorporateRides: async () => [],
   },
   fleetService: { getAccountIdsWithFleet: async () => new Set(actor.linked ? [actor.id] : []) },
   walletService: { getCorporateBalance: async () => ({ available: 0, held: 0 }) },
