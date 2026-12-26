@@ -126,8 +126,20 @@ BEGIN
   UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE id = v_id;
 END
 $stale$;
+-- The same, and the balance that was read was still above zero: 10,000, before a refund of 50,000.
+SELECT stub.open('S2'); SELECT stub.recharge('S2', 'S2 r', 50); SELECT stub.move('S2', -40000); SELECT stub.returned('S2 r');
+DO $stale$
+DECLARE v_txn uuid; v_id uuid := (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('S2'));
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES ('stale S2', 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, -1500, 8500);
+  UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE id = v_id;
+END
+$stale$;
+SELECT pg_temp.is('S2 all of it is owed at once', to_jsonb(stub.wallet('S2')) ->> 'debt_cup', '41500');
 SELECT stub.night();
 SELECT pg_temp.has('S1 an old balance does not erase the debt', 'S1', -51500);
+SELECT pg_temp.has('S2 nor one that was above zero', 'S2', -41500);
 
 -- R: riders never owe here: their wallet stops at zero (00639).
 SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['R1','R2','R3']) w;
@@ -141,6 +153,13 @@ SELECT pg_temp.has('R2 bonus money pays a rider''s refund, and does not come bac
 SELECT pg_temp.has('R3 a rider who paid a ride', 'R3', 30000);
 SELECT stub.recharge('R1', 'R1 r2', 10); SELECT stub.night();
 SELECT pg_temp.has('R1 the next recharge arrives whole', 'R1', 10000);
+-- Dollars and bonus money that together are exactly the refund, on a day the dollar rose (with 00860).
+SELECT stub.open('R5', 'customer_cash'); SELECT stub.recharge('R5', 'R5 r', 50); SELECT stub.move('R5', -10000, 'ride_payment'); SELECT stub.move('R5', 10100, 'promo_credit');
+SELECT stub.rate(1010); SELECT stub.returned('R5 r');
+SELECT pg_temp.is('R5 the refund takes both, and nothing is owed', (SELECT concat_ws(' ', w.balance, round(w.anchor_usd_cents, 2), w.unbacked_cup, public._recharge_shortfall(w.user_id)) FROM stub.wallet('R5') w), '0 0.00 0 0');
+SELECT stub.night();
+SELECT pg_temp.has('R5 and the night does not bring the bonus back', 'R5', 0);
+SELECT stub.rate(1000); SELECT stub.night();
 -- One wrong balance_after in a rider's entry must not leave a debt there: their CHECK would stop the night for everybody.
 SELECT stub.open('R4', 'customer_cash'); SELECT stub.recharge('R4', 'R4 r', 50); SELECT stub.rate(990);
 DO $wrong$
@@ -162,10 +181,28 @@ SELECT pg_temp.is('N1 a bonus gives no anchor', (stub.wallet('N1')).anchor_usd_c
 SELECT stub.move('N1', -6000); SELECT stub.night();
 SELECT pg_temp.has('N2 and it can owe too', 'N1', -1000);
 
--- G: a gift is written in whole cents of a dollar, so it can take a cent more than there is. What the balance shows stays.
+-- G: gifts of before were written in whole cents of a dollar, so one could take a cent more than there was. What the balance shows stays.
 SELECT stub.open('G1', 'customer_cash'); SELECT stub.move('G1', 109, 'recharge'); SELECT stub.move('G1', -105, 'transfer_out', -11, 0);
 SELECT stub.night();
 SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
+
+-- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
+CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e
+  JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' AND e.account_id IN ((stub.wallet(p_a)).id, (stub.wallet(p_b)).id)) $$;
+CREATE TEMP TABLE gift (k text, id uuid);
+SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['G2','G3','G4']) w; SELECT stub.open('G5');
+SELECT stub.move('G2', 1009, 'recharge'); INSERT INTO gift VALUES ('a', stub.gift('G2', 'G3', 1005));
+SELECT stub.night();
+SELECT pg_temp.is('G2 a gift of almost everything makes no money', pg_temp.two('G2', 'G3'), '4 1005 0');
+SELECT stub.ungift(id) FROM gift WHERE k = 'a'; SELECT stub.night();
+SELECT pg_temp.is('G3 nor does taking it back', pg_temp.two('G2', 'G3'), '1009 0 0');
+SELECT stub.rate(663.7);
+SELECT stub.move('G4', 10007, 'recharge'); INSERT INTO gift VALUES ('b', stub.gift('G4', 'G5', 9999));
+SELECT stub.night();
+SELECT pg_temp.is('G4 to a driver, at a rate with decimals', pg_temp.two('G4', 'G5'), '8 9999 0');
+SELECT stub.ungift(id) FROM gift WHERE k = 'b'; SELECT stub.night();
+SELECT pg_temp.is('G5 and back', pg_temp.two('G4', 'G5'), '10007 0 0');
+SELECT stub.rate(1000); SELECT stub.night();
 
 -- C: a bonus taken back. Above what is left of it, it is forgiven (00446), as today.
 SELECT stub.open('C1'); SELECT stub.recharge('C1', 'C1 r', 10); SELECT stub.move('C1', 5000, 'promo_credit'); SELECT stub.move('C1', -3000);

@@ -22,7 +22,9 @@ It never happened: on 2026-12-25 no wallet of a driver or a company is below zer
 - A movement that takes more than there is writes the rest in `debt_cup`, never above what the balance shows.
 - What comes in pays the debt first. The rest is backed in the proportion of dollars and pesos it came with.
 - Dollars that the wallet does not have come out of its pesos (3).
-- A recharge is backed by no fewer dollars than were paid. Its pesos are fixed when the payment opens; if the dollar rises before the bank confirms it, they buy fewer dollars than the refund takes back, and a recharge nobody spent would leave a debt.
+- The refund of a recharge takes the dollars that the recharge put in, not the ones of the card (00860). Its pesos are fixed when the payment opens; if the dollar rises before the bank confirms it, they buy fewer dollars, and a recharge nobody spent would leave a debt. For one paid before both migrations, they are its pesos at the rate of that moment.
+- A gift moves the same dollars out of one wallet and into the other. They were rounded to a whole cent, and the night paid the difference.
+- What a debit leaves is read from the locked wallet and the movements of its transaction, not from `balance_after`, which `complete_ride_and_pay` takes without a lock.
 - A bonus taken back above what is left of it stays forgiven, as decided in 00446.
 - Riders stay as they are: their wallet stops at zero, and what a refund could not take is in `payment_intents` (00639; #2163 takes it from the next recharge).
 
@@ -32,10 +34,12 @@ It never happened: on 2026-12-25 no wallet of a driver or a company is below zer
 - [x] Migration `00862`, green. 3,000 movements chosen by a hash, with the rate still: the night moves nothing.
 - [x] A wallet that never owes ends with the same balance, dollars and pesos as with the functions of today.
 - [x] Each rule broken on purpose makes a check fail. Two sessions over one wallet.
-- [x] With `00860` (#2163) in both orders, the checks of `00860` pass.
+- [x] After `00860` (#2163), which it needs: it refuses to run without it. The checks of `00860` pass with both.
 - [x] Independent review (another Claude, reading only). It found the recharge confirmed at another rate, and a debit that erased the debt when its caller had read the balance without a lock (`complete_ride_and_pay`, divided rides). Both fixed, with their cases (F5 to F8, S1).
-- [ ] Cross-review by Codex.
-- [ ] Rehearsal in production inside a reverted block, and apply, with Eduardo's OK. Away from 04:30 UTC, when the night runs. Just before, look again for wallets of drivers and companies below zero: there were none on 2026-12-25.
+- [x] First round of Codex, 26/12: five errors, all with a case now. A balance read above zero before a refund (S2), a wallet already below zero when the migration arrives (H0 to H2), a recharge of before both migrations (L1), a rider with dollars and bonus money (R5) and the cents of a gift (G2 to G5).
+- [x] 3,707 movements of drivers and companies chosen at random, 572 of them refunds, with the rate moving: a movement never takes more than it says, and forgives only what the dollar fell since the last night.
+- [ ] Second round of Codex.
+- [ ] Rehearsal in production inside a reverted block, and apply, with Eduardo's OK. Away from 04:30 UTC, when the night runs. Just before, look again for wallets of drivers and companies below zero: there were none on 2026-12-26. If there is one, the migration stops until somebody looks at its movements and says how much of it is a debt (`app.m00862_owes`).
 
 ## For Eduardo
 

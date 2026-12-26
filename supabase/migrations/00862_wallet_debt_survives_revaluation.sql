@@ -15,22 +15,27 @@
 --   * Whatever comes in pays the debt first. Only the rest is backed, in the same proportion of dollars and pesos.
 --   * A movement that takes dollars the wallet does not have takes the rest from its pesos.
 --   * A bonus taken back above what is left of it stays forgiven, as decided in 00446.
---   * A recharge is backed by no fewer dollars than were paid. Its pesos are fixed when the payment opens; if the
---     dollar rose before the bank confirmed it, those pesos bought fewer dollars than the refund takes back, and a
---     recharge that nobody spent left a debt.
+--   * A gift moves the same dollars out of one wallet and into the other, with their decimals. They were rounded to a
+--     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- A rider's wallet stops at zero (CHECK wallet_accounts_customer_balance_non_negative), so it never owes here: what
 -- a refund could not take from it is recorded in payment_intents (00639).
 --
--- Both functions start from the bodies production had on 2026-12-25; any other body stops this file.
+-- Goes after 00860 (TG-493), which makes a returned recharge take the dollars that it put in. Without that, one that
+-- was paid at another rate than the one it was asked at, and that nobody spent, would leave a debt.
+--
+-- Every function starts from the body production had on 2026-12-26; any other body stops this file.
+--
+-- Rehearsal: supabase/tests/00862/run.sh
 
 SET lock_timeout = '500ms';
 
 DO $guard$
 DECLARE r record; v_md5 text;
 BEGIN
+  IF to_regprocedure('public._recover_recharge_shortfall(uuid)') IS NULL THEN RAISE EXCEPTION '00862: 00860 goes first'; END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '9dd3caf47274e6bd0da1733493fcbaa3'),
+    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '5e9ef6041e8c277d16155f3dd056b095'),
     ('public.revalue_anchored_wallets()',      'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '3e64936230d1929f6af1fb54e3485c52')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -42,16 +47,28 @@ END
 $guard$;
 
 DO $column$
+DECLARE
+  -- What each wallet that is below zero owes, said by whoever applies this: {"<wallet id>": pesos}.
+  v_owes jsonb := COALESCE(NULLIF(current_setting('app.m00862_owes', true), ''), '{}')::jsonb;
+  r record;
+  v_debt integer;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN
-    ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
-      CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
-    -- One that already is below zero (none on 2026-12-25) owes what it shows. With dollars left it does not owe: its
-    -- balance is waiting for the next night.
-    UPDATE public.wallet_accounts
-       SET debt_cup = -balance, unbacked_cup = 0, anchor_usd_cents = CASE WHEN anchor_usd_cents IS NOT NULL THEN 0 END, updated_at = now()
-     WHERE balance < 0 AND COALESCE(anchor_usd_cents, 0) = 0 AND account_type IN ('corporate_cash', 'tricicoin');
-  END IF;
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
+  ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
+    CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
+  -- One that already is below zero (none on 2026-12-26). It can owe that money, or show only what the dollar rose since
+  -- the last night, and nothing in it tells which: somebody looks at its movements and says it. Asking first is safe:
+  -- if this waits for the night, the debt is gone, as today.
+  FOR r IN SELECT id, balance FROM public.wallet_accounts WHERE balance < 0 AND account_type IN ('corporate_cash', 'tricicoin') ORDER BY id FOR UPDATE LOOP
+    v_debt := (v_owes ->> r.id::text)::integer;
+    IF v_debt IS NULL OR v_debt NOT BETWEEN 0 AND -r.balance THEN
+      RAISE EXCEPTION '00862: wallet % shows % and nothing says how much of it is a debt, and how much only the exchange rate', r.id, r.balance
+        USING HINT = format('Look at its movements and, in the same session, SET app.m00862_owes = ''{"%s": <pesos it owes, or 0>}''', r.id);
+    END IF;
+    IF v_debt > 0 THEN
+      UPDATE public.wallet_accounts SET debt_cup = v_debt, unbacked_cup = 0, anchor_usd_cents = 0, updated_at = now() WHERE id = r.id;
+    END IF;
+  END LOOP;
 END
 $column$;
 COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
@@ -77,6 +94,7 @@ DECLARE
   v_cup      integer := 0;
   v_paid     integer;
   v_left     numeric;
+  v_balance  integer;
 BEGIN
   SELECT account_type INTO v_type FROM public.wallet_accounts WHERE id = NEW.account_id;
   IF v_type IS NULL OR v_type NOT IN ('customer_cash', 'corporate_cash', 'tricicoin') THEN
@@ -104,7 +122,7 @@ BEGIN
   END IF;
 
   -- The same lock the UPDATE below takes: a movement of another session is read whole, or waits.
-  SELECT COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_anchor, v_unbacked, v_debt
+  SELECT COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup, balance INTO v_anchor, v_unbacked, v_debt, v_balance
     FROM public.wallet_accounts WHERE id = NEW.account_id FOR NO KEY UPDATE;
 
   IF v_dir IS NOT NULL THEN
@@ -117,9 +135,6 @@ BEGIN
     v_cup := NEW.amount;
   ELSIF NEW.amount > 0 THEN
     v_usd := NEW.amount / v_rate * 100;
-    IF v_txn_type = 'recharge' THEN
-      v_usd := GREATEST(v_usd, (v_meta->>'amount_usd')::numeric * 100);
-    END IF;
   ELSE
     v_cup := -LEAST(v_unbacked, -NEW.amount);
     v_usd := (NEW.amount - v_cup) / v_rate * 100;
@@ -140,9 +155,14 @@ BEGIN
       -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
       v_cup := ROUND(v_left) - v_unbacked;
     END IF;
-    -- A debit only adds to the debt: balance_after can be older than the debt, when its caller read it without a lock.
-    IF v_type <> 'customer_cash' THEN
-      v_debt := v_debt + LEAST(GREATEST(0, -ROUND(v_left) - v_debt), GREATEST(0, -NEW.balance_after));
+    IF v_type <> 'customer_cash' AND v_left < 0 THEN
+      -- The balance that this leaves. Whoever writes the entry updates the wallet after it, or did it just before, and
+      -- then balance_after is what the wallet already says. It is not read from balance_after: complete_ride_and_pay
+      -- takes that one without a lock, and a refund can land in between.
+      IF NEW.balance_after <> v_balance THEN
+        v_balance := v_balance + (SELECT sum(amount) FROM public.ledger_entries WHERE transaction_id = NEW.transaction_id AND account_id = NEW.account_id);
+      END IF;
+      v_debt := GREATEST(v_debt, LEAST(-ROUND(v_left), -v_balance));
     END IF;
   END IF;
 
@@ -242,12 +262,32 @@ BEGIN
 END;
 $function$;
 
+-- A gift, and an administrator who takes it back: the dollars with their decimals. Only that changes in both.
+DO $gifts$
+DECLARE r record; v_md5 text; v_def text; c_old constant text := 'ROUND(v_backed_used / v_rate * 100)';
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '6506c1fadff13fa1229c7d113f0d6830'),
+    ('public.admin_reverse_gift(uuid,uuid)',                              '87c784a97d0f98d6f08844fba76cb323', '8ee5044db0bcd72b2904377c07750175')) v(fn, before, after)
+  LOOP
+    SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.fn);
+    CONTINUE WHEN v_md5 = r.after;
+    IF v_md5 IS DISTINCT FROM r.before OR (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
+      RAISE EXCEPTION '00862: unexpected body of %: %', r.fn, COALESCE(v_md5, 'missing');
+    END IF;
+    EXECUTE replace(v_def, c_old, 'v_backed_used / v_rate * 100');
+    SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
+    IF v_md5 IS DISTINCT FROM r.after THEN RAISE EXCEPTION '00862: % patched to md5 %, expected %', r.fn, v_md5, r.after; END IF;
+  END LOOP;
+END
+$gifts$;
+
 RESET lock_timeout;
 
 DO $check$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '9dd3caf47274e6bd0da1733493fcbaa3'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
+  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '5e9ef6041e8c277d16155f3dd056b095'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.fn::regprocedure AND prosecdef AND md5(replace(prosrc, chr(13), '')) = r.want) THEN
       RAISE EXCEPTION '00862: % is not the body of this file', r.fn;
