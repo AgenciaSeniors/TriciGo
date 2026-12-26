@@ -2,6 +2,7 @@
 // The assistant of the passenger app (TG-38, 00874): the door in Help, a question and its answer, the
 // trips that can be opened, and the ticket, which is written only after "Confirmar y enviar", once.
 // ============================================================
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Linking } from 'react-native';
@@ -51,6 +52,8 @@ beforeEach(async () => {
   backend.onFunction('driver-assistant', () => reply());
   await backend.signIn(RIDER);
   useAuthStore.getState().setUser(RIDER);
+  // Choosing who answers is assistantCharacters.screen.test.tsx.
+  await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
 });
 
 describe('the door in Help', () => {
@@ -109,7 +112,7 @@ describe('the questions of Help', () => {
 describe('the first screen', () => {
   it('says what it is and what it can see, before the first question, and costs nothing', async () => {
     await show();
-    expect(byId('assistant-greeting')!.textContent).toBe('Hola, Marta. ¿En qué te ayudo?');
+    expect(byId('assistant-greeting')!.textContent).toBe('¡Ay, Marta, qué bueno que viniste! ¿Qué te hace falta?');
     expect(screenText()).toContain(tr('note'));
     expect(questions()).toEqual([]);
     expect(rpc('get_my_rider_assistant')).toEqual([{ p_with_facts: true }]);
@@ -119,13 +122,10 @@ describe('the first screen', () => {
     await show();
     await press(getButton(tr('ask_trip')));
     await see('assistant-answer');
-    expect(questions()).toEqual([expect.objectContaining({ audience: 'rider', locale: 'es', text: tr('ask_trip'), conversation_id: null })]);
-    // Until the four of La Parada have pictures, it is the app that answers and nobody is asked to choose.
-    expect(questions()[0]).not.toHaveProperty('character');
-    expect(['assistant-talk', 'assistant-change', 'assistant-stage'].map(byId)).toEqual([null, null, null]);
+    expect(questions()).toEqual([expect.objectContaining({ audience: 'rider', character: 'nena', locale: 'es', text: tr('ask_trip'), conversation_id: null })]);
   });
   it('what was asked in the last hours is there, closed', async () => {
-    open = mine({ conversation: { id: 'c-0', character: 'tricigo', turns: [{ id: 't-0', question: '¿Puedo pagar en efectivo?', answer: { ...ANSWER, text: 'Sí, al terminar.' }, helped: null, proposalOutcome: null, at: '2026-12-24T10:00:00Z' }] } });
+    open = mine({ conversation: { id: 'c-0', character: 'nena', turns: [{ id: 't-0', question: '¿Puedo pagar en efectivo?', answer: { ...ANSWER, text: 'Sí, al terminar.' }, helped: null, proposalOutcome: null, at: '2026-12-24T10:00:00Z' }] } });
     await show();
     expect(screenText()).not.toContain('Sí, al terminar.');
     await press(getButton(tr('earlier_show')));

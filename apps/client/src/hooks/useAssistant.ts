@@ -10,14 +10,14 @@ type Mine = Extract<MyRiderAssistant, { available: true }>;
 export type Assistant = AssistantChat<Mine, RiderAssistantAction>;
 export type Exchange = AssistantExchange<RiderAssistantAction>;
 
-/** The conversation of the passenger with the assistant (TG-38, 00874). Without a character, it is the app that answers. */
-export function useAssistant(locale: AssistantLocale, character: RiderAssistantCharacter | null): Assistant {
+/** The conversation of the passenger with the assistant (TG-38, 00874). */
+export function useAssistant(locale: AssistantLocale, character: RiderAssistantCharacter): Assistant {
   const chat = useAssistantChat<Mine, RiderAssistantAction>({
     load: () => riderAssistantService.getMine(true),
-    send: (question) => riderAssistantService.ask({ locale, character: character ?? undefined, ...question }),
+    send: (question) => riderAssistantService.ask({ locale, character, ...question }),
     newId: newUuid,
     // What another one said is not theirs.
-    continues: (mine) => mine.conversation?.character === (character ?? 'tricigo'),
+    continues: (mine) => mine.conversation?.character === character,
   });
   useRefreshOnFocus(chat.reload);
   return chat;

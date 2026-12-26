@@ -1,10 +1,11 @@
 // ============================================================
-// La Parada (TG-38): the passenger chooses who answers, once, and that one is on the screen. Their real
-// pictures are made apart, so here they are of paper. Without pictures the assistant is the app itself:
-// that is assistant.screen.test.tsx.
+// La Parada (TG-38): the passenger chooses who answers, once, and that one is on the screen. What they
+// answer is assistant.screen.test.tsx.
 // ============================================================
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
@@ -16,30 +17,18 @@ import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { CAST, type RiderCast } from '@/components/assistant/looks';
 import AssistantRoute from '../../../app/profile/assistant';
 import HelpScreen from '../../../app/profile/help';
 
+// Their voices are not recorded yet: here three of them are, to see what happens when they arrive.
 vi.mock('@/components/assistant/looks', async (original) => {
-  const paper = (id: string, pose: string) => ({ uri: `${id}-${pose}.webp` });
-  const look = (id: string, at: number) => ({
-    pictures: {
-      talk: paper(id, 'habla'), think: paper(id, 'piensa'), glad: paper(id, 'contento'), serious: paper(id, 'serio'),
-      mouths: [paper(id, 'boca1'), paper(id, 'boca2'), paper(id, 'boca3')], eyes: paper(id, 'ojos'),
-      arrive: paper(id, 'llega'), city: paper(id, 'ciudad'), face: paper(id, 'cara'),
-    },
-    mouth: [0.4, 0.4, 0.2, 0.1], eyes: [0.4, 0.3, 0.2, 0.1], arriveRatio: 1, up: 0, spot: [at, 0.2],
-  });
-  return {
-    ...(await original<object>()),
-    CAST: {
-      street: { source: { uri: 'parada.webp' }, ratio: 3 },
-      looks: { nena: look('nena', 0.05), yoel: look('yoel', 0.3), keyla: look('keyla', 0.55), chago: look('chago', 0.78) },
-      // Chago's voice is not recorded yet.
-      recordings: Object.fromEntries(['nena', 'yoel', 'keyla'].map((id) => [id, { source: { uri: `voz-${id}.mp3` }, words: [`¡Hola! Soy ${id}.`, 'Cuéntame.'], second: 2, mouths: 'AAXAXAAA' }])),
-    },
-  };
+  const real = await original<{ CAST: RiderCast }>();
+  const recordings = Object.fromEntries(['nena', 'yoel', 'keyla'].map((id) => [id, { source: { uri: `voz-${id}.mp3` }, words: [`¡Hola! Soy ${id}.`, 'Cuéntame.'], second: 2, mouths: 'AAXAXAAA' }]));
+  return { ...real, CAST: { ...real.CAST, recordings } };
 });
 
 const tr = (key: string, options: Record<string, unknown> = {}) => text(`assistant.${key}`, { ns: 'rider', ...options });
@@ -67,7 +56,6 @@ async function choose(character: RiderAssistantCharacter) {
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
   AccessibilityInfo.announceForAccessibility = vi.fn();
   open = mine();
@@ -80,6 +68,8 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
   useAuthStore.getState().setUser(RIDER);
 });
+
+afterEach(resetMotionForTests);
 
 describe('choosing', () => {
   it('the first time the four are there, each one with what they say, and it is said that they are not people', async () => {
@@ -282,7 +272,10 @@ describe('the voice', () => {
     expect(audioPlayers()).toHaveLength(1);
   });
   it('the face is not drawn while nobody sees it', async () => {
+    // As the app starts. Until it knows the phone, nothing moves: that is how every other test here runs.
     vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
     await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'nena');
     const running = new Set<unknown>();
     const [set, clear] = [globalThis.setInterval, globalThis.clearInterval];
@@ -294,6 +287,35 @@ describe('the voice', () => {
     expect(running.size).toBe(0);
     await act(async () => refocusScreens());
     expect(running.size).toBe(1);
+  });
+});
+
+describe('the pictures', () => {
+  /** Width and height of a picture of the repository: the header of a WebP. */
+  const size = (source: unknown) => {
+    const file = readFileSync(`assets/assistant/${basename((source as { uri: string }).uri)}`);
+    if (file.toString('latin1', 12, 16) === 'VP8X') return [file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1] as const;
+    return [file.readUInt16LE(26) & 0x3fff, file.readUInt16LE(28) & 0x3fff] as const;
+  };
+  it.each(['nena', 'yoel', 'keyla', 'chago'] as const)('of %s: the mouths and the eyes are of the size of their place', (id) => {
+    const { pictures, mouth, eyes, arriveRatio } = CAST.looks[id];
+    const body = size(pictures.talk);
+    for (const pose of [pictures.think, pictures.glad, pictures.serious]) expect(size(pose)).toEqual(body);
+    for (const [patch, [, , width, height]] of [...pictures.mouths.map((source) => [source, mouth] as const), [pictures.eyes, eyes] as const]) {
+      const [w, h] = size(patch);
+      expect(Math.abs(w - width * body[0])).toBeLessThan(1);
+      expect(Math.abs(h - height * body[1])).toBeLessThan(1);
+    }
+    const [w, h] = size(pictures.arrive);
+    expect(w / h).toBeCloseTo(arriveRatio, 2);
+    expect(size(pictures.city)[0]).toBeGreaterThan(0);
+    expect(size(pictures.face)).toEqual([240, 240]);
+  });
+  it('of the street: nobody stands on the place of another, nor out of the picture', () => {
+    const [w, h] = size(CAST.street.source);
+    expect(w / h).toBe(CAST.street.ratio);
+    const spots = Object.values(CAST.looks).map(({ spot }) => spot).sort(([a], [b]) => a - b);
+    spots.forEach(([left, width], index) => expect(left + width).toBeLessThanOrEqual(spots[index + 1]?.[0] ?? 1));
   });
 });
 

@@ -21,9 +21,8 @@ export function AssistantEntry({ style }: { style?: ViewStyle }) {
       style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, overflow: 'hidden', borderWidth: 1.5, borderColor: tokens.accent.orange, ...style }}
     >
       {/* The whole width: they stand from one end to the other. */}
-      {CAST ? <Image testID="assistant-street" source={CAST.street.source} fadeDuration={0} accessible={false} style={{ width: '100%', aspectRatio: CAST.street.ratio, backgroundColor: '#E9D5B7' }} /> : null}
+      <Image testID="assistant-street" source={CAST.street.source} fadeDuration={0} accessible={false} style={{ width: '100%', aspectRatio: CAST.street.ratio, backgroundColor: '#E9D5B7' }} />
       <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 }}>
-        {CAST ? null : <Ionicons name="chatbubbles-outline" size={26} color={tokens.accent.orange} />}
         <View style={{ flex: 1 }}>
           <Text variant="body" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{t('assistant.entry_title')}</Text>
           <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.entry_body')}</Text>

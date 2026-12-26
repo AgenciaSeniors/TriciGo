@@ -1,9 +1,8 @@
 # The passenger assistant
 
 The automatic assistant of the passenger app. The passenger chooses who answers, one of the four of
-[La Parada](../superpowers/specs/2026-12-25-tg38-rider-characters-design.md); until their pictures are in the
-app (`CAST`) it has no character and is "Asistente de TriciGo". It is the same Edge Function, provider and storage as [the driver assistant](driver-assistant.md), with its own
-pack of sentences, guides, readings and limits. The design and its decisions are in
+[La Parada](../superpowers/specs/2026-12-25-tg38-rider-characters-design.md). It is the same Edge Function,
+provider and storage as [the driver assistant](driver-assistant.md), with its own pack of sentences, guides, readings and limits. The design and its decisions are in
 [the design](../superpowers/specs/2026-12-24-tg38-rider-assistant-design.md); operating it is in
 [the runbook](../runbooks/driver-assistant.md).
 
@@ -33,7 +32,7 @@ then it takes where they are and now. The card
 (`QuoteCard`) looks for each place: "mi casa" and "mi trabajo" are the saved ones, any other is searched and
 the passenger chooses it, and with no origin it uses the position of the phone if it already has the
 permission. The price is `getLocalFareEstimate`, the one of the booking, with the weather of the hour of the
-trip (`get_weather_surge_at`, 00834). A tap on a vehicle opens the booking with the trip in it, where a street
+trip (`get_weather_surge_at`, 00872). A tap on a vehicle opens the booking with the trip in it, where a street
 or a zone still has its pin confirmed on the map. It never requests a ride by itself. Without
 `scheduled_rides_enabled`, or for a day beyond the seven that can be scheduled, the price is shown as
 approximate and cannot be tapped.

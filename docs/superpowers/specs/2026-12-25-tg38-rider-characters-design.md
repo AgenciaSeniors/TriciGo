@@ -10,10 +10,10 @@ They wait at a stop: they know what it is to need a ride. Nobody real is behind 
 
 | Id | Who | Where | On the screen |
 | --- | --- | --- | --- |
-| `nena` | Nena, 72, grandmother | Matanzas | Orange shawl, shopping bag |
-| `yoel` | Yoel, 19, student | Holguín | Orange headphones, skateboard |
-| `keyla` | Keyla, 34, baker | Cienfuegos | Orange apron, cake box |
-| `chago` | Chago, 55, farmer and musician | Viñales | Hat with an orange band, tres |
+| `nena` | Nena, 72, grandmother | Matanzas | Lilac cardigan, glasses, a fan, a basket with bread and plantains |
+| `yoel` | Yoel, 19, student | Holguín | Orange headphones, a yellow backpack, a phone of cardboard |
+| `keyla` | Keyla, 34, baker | Cienfuegos | Turquoise bow and earrings, a flour-stained apron, a cake in its box |
+| `chago` | Chago, 55, farmer and musician | Viñales | Straw hat, checked shirt, a tres on his back |
 
 ## What a character changes, and what not
 
@@ -32,21 +32,23 @@ They wait at a stop: they know what it is to need a ride. Nobody real is behind 
   top or the app away, not after waiting for the server, not during a ride (it is somebody else's car).
 - The stage, the street, the mouth and the voice are one code for the two apps: `@tricigo/ui/character`. Each app
   brings its pictures, recordings and words.
-- **`CAST` (`apps/client/src/components/assistant/looks.ts`) is null until the pictures exist.** Then there is
-  nobody to choose, the conversation is of `tricigo`, and the screen is the plain one. It is all of them or none:
-  a recording can be missing, and that one is silent.
+- The pictures and their measures are `CAST` (`apps/client/src/components/assistant/looks.ts`). The recordings do
+  not exist yet: one that is missing is silence, and has no button to listen to.
+- `tricigo` is the neutral voice that the function uses when a question comes without a character. The app always
+  sends one.
 
 ## Approaches
 
 1. **The drivers' four.** Cheaper, but they talk of driving, and a passenger would meet the one who "drives".
 2. **One character.** Fewer pictures, and no choice; the drivers already choose, and people like it.
-3. **Four new ones (chosen).** 41 pictures and four recordings, made apart. The app works without them.
+3. **Four new ones (chosen).** 45 pictures and four recordings, made apart.
 
-## To add the pictures
+## To change the pictures
 
 1. The files go to `apps/client/assets/assistant/` as `.webp`, 720 × 907 for the bodies, like the drivers'.
-2. Fill `CAST`: the pictures, where the mouth and the eyes are (fractions of the body), how high each one stands
-   (`up`), the width over height of the arrival, and where each one is in the street (`spot`).
+2. Write in `CAST`: the pictures, where the mouth and the eyes are (fractions of the body), how high each one stands
+   (`up`), the width over height of the arrival, where each one is in the street (`spot`) and how
+   much of its sky stays out (`zoom`). A test compares the mouths and the eyes with the size of their pictures.
 3. The recordings, with the letters of the mouth, as in
    [the spoken greetings](2026-12-24-tg38-voice-greetings-design.md).
 4. Look at the four on a phone of 360 points, with the letters at 200 %, and in dark mode.

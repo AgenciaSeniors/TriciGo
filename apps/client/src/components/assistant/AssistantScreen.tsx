@@ -43,7 +43,7 @@ const inDanger = ({ question, answer }: Exchange) => soundsLikeRiderDanger(quest
 
 /**
  * The assistant of the passenger app (TG-38), from Perfil → Ayuda. The first time, La Parada: the passenger
- * chooses who answers. Until the four have pictures there is nobody to choose, and it is the app itself.
+ * chooses who answers.
  */
 export function AssistantScreen() {
   const userId = useAuthStore((state) => state.user?.id);
@@ -54,7 +54,6 @@ export function AssistantScreen() {
   const [candidate, setCandidate] = useState<RiderAssistantCharacter>('nena');
   const tokens = useTokens();
 
-  if (!CAST) return <Talk character={null} />;
   if (saved === undefined) return <View style={{ flex: 1, backgroundColor: tokens.bg.elev1 }} />;
   if (saved === null || picking) {
     return (
@@ -70,7 +69,7 @@ export function AssistantScreen() {
 
 /** One question at a time, large and with what the app knows under it; what was said before stays closed.
  *  It only offers: a ticket is written by the passenger's tap. */
-function Talk({ character, chosen = false, onChange = () => {} }: { character: RiderAssistantCharacter | null; chosen?: boolean; onChange?: () => void }) {
+function Talk({ character, chosen, onChange }: { character: RiderAssistantCharacter; chosen: boolean; onChange: () => void }) {
   const { t, i18n } = useTranslation('rider');
   const tokens = useTokens();
   const assistant = useAssistant(appLocale(i18n.language), character);
@@ -104,17 +103,17 @@ function Talk({ character, chosen = false, onChange = () => {} }: { character: R
   const retry = exchange && !closed && (lost || !limited) ? () => send(exchange.question, lost) : undefined;
   const writable = !limited && !closed && access !== 'loading';
 
-  const words = character ? WORDS[character] : null;
+  const words = WORDS[character];
   const back = () => (exchange && !waiting ? assistant.reset() : router.back());
   const conversation = (
     <>
       <ScrollView ref={scroll} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: GUTTER, paddingBottom: GUTTER, gap: 14 }}>
-        {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words?.waitKey ?? 'assistant.waiting')} onRetry={retry} />
+        {exchange ? <ExchangeView key={exchange.id} exchange={exchange} closed={closed} waitText={t(words.waitKey)} onRetry={retry} />
           : closed ? <NoAnswer title={t('assistant.closed_title')} body={t('assistant.closed_body')} />
             : access === 'loading' ? <Text variant="body" style={{ color: tokens.ink.secondary }}>{t('common:loading')}</Text>
               : (
                 <>
-                  <Text testID="assistant-greeting" variant="h4" style={{ color: tokens.ink.primary }}>{mine?.firstName ? t(words?.helloKey ?? 'assistant.hello', { name: mine.firstName }) : t('assistant.hello_unnamed')}</Text>
+                  <Text testID="assistant-greeting" variant="h4" style={{ color: tokens.ink.primary }}>{mine?.firstName ? t(words.helloKey, { name: mine.firstName }) : t('assistant.hello_unnamed')}</Text>
                   <Text variant="bodySmall" style={{ color: tokens.ink.secondary }}>{t('assistant.note')}</Text>
                   {access === 'unreachable' ? (
                     <Box>
@@ -148,7 +147,7 @@ function Talk({ character, chosen = false, onChange = () => {} }: { character: R
   );
 
   // Nobody stands there to say that it is closed: a person is what is left.
-  if (CAST && character && !(closed && !exchange)) {
+  if (!closed || exchange) {
     const danger = !!exchange && inDanger(exchange);
     const failed = !!exchange && !waiting && !exchange.answer;
     return (

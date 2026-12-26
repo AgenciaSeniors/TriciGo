@@ -69,7 +69,7 @@ interface Question {
 }
 
 /** One question. `who` says which app it comes from. Throws NetworkError when nothing answered. */
-async function ask<Action>(who: { character: AssistantCharacter } | { audience: 'rider'; character?: RiderAssistantCharacter }, question: Question): Promise<AssistantReply<Action>> {
+async function ask<Action>(who: { character: AssistantCharacter } | { audience: 'rider'; character: RiderAssistantCharacter }, question: Question): Promise<AssistantReply<Action>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS);
   try {
@@ -158,9 +158,9 @@ export const assistantService = {
 export const riderAssistantService = {
   /** With facts, also the first name and the conversation of the last hours. It asks nothing of the model. */
   getMine: (withFacts = false) => mine<MyRiderAssistant>('get_my_rider_assistant', withFacts),
-  /** `character`: who they chose in La Parada; without one, the app itself answers. */
-  ask: ({ character, ...question }: Question & { character?: RiderAssistantCharacter }): Promise<AssistantReply<RiderAssistantAction>> =>
-    ask({ audience: 'rider', ...(character ? { character } : null) }, question),
+  /** `character`: who they chose in La Parada. */
+  ask: ({ character, ...question }: Question & { character: RiderAssistantCharacter }): Promise<AssistantReply<RiderAssistantAction>> =>
+    ask({ audience: 'rider', character }, question),
   rate,
 
   /** What the passenger confirmed in the card, about one of their trips or none. Written once, as sendTicket of the drivers. */

@@ -1472,7 +1472,6 @@
     "automatic": "Automatic assistant",
     "entry_title": "Ask the assistant",
     "entry_body": "It answers right away about the app, your trips and your balance.",
-    "hello": "Hi, {{name}}. How can I help?",
     "hello_unnamed": "Hi. How can I help?",
     "note": "It is an automatic assistant, not a person. It can see your trips and your TriciCoin balance. The team can read the conversation, which is deleted after 90 days. Do not write passwords, codes or card details.",
     "ask_price": "How much does a ride cost?",

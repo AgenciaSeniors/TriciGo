@@ -134,7 +134,7 @@ The same function answers the passenger app when the request says `audience: 'ri
 | Migration | `00801_driver_assistant.sql` | `00874_rider_assistant.sql`, after 00801 |
 | Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
 | Model | `driver_assistant_model` | the same one |
-| Where | La Piquera, several screens | Perfil → Ayuda; La Parada when its pictures are in the app |
+| Where | La Piquera, several screens | Perfil → Ayuda: La Parada |
 | Sentences | `phrases.ts`, `facts.ts` | `rider/phrases.ts`, `rider/facts.ts` |
 | Guides | `docs/help/conductor/` | `docs/help/pasajero/`, without what is only on the website |
 | Questions of Help | panel, tab Conductores | panel, tab Pasajeros |
@@ -144,7 +144,7 @@ Each one has its own monthly cap: when the passengers' money ends, the drivers' 
 provider is one for both, and it is paid from the drivers' cap, or from the passengers' when the drivers'
 has no room.
 
-To turn it on: 00834 (the weather of a scheduled ride, which its prices use) and its function
+To turn it on: 00872 (the weather of a scheduled ride, which its prices use) and its function
 `sync-weather-forecast`, the panel, 00874, the function `driver-assistant`, the app, the paragraph of privacy for passengers
 (`docs/privacy/rider-assistant.md`),
 the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
@@ -164,7 +164,8 @@ not. A rejection reason goes as the team wrote it, so personal data does not bel
 
 ## Changing the pictures
 
-The driver's pictures are in `apps/driver/assets/assistant/`. They are plasticine figures made with
-ChatGPT's image model for TriciGo, without real brands or people. A new set needs the same names and
-the same framing: the mouths and the eyes are painted over `*-habla.webp` at the places written in
-`looks.ts`.
+The drivers' pictures are in `apps/driver/assets/assistant/` and the passengers' in
+`apps/client/assets/assistant/`. They are plasticine figures made with ChatGPT's image model for TriciGo,
+without real brands or people. A new set needs the same names and the same framing: the mouths and the eyes
+are painted over `*-habla.webp` at the places written in the `looks.ts` of each app. In the passengers', a
+test compares each place with the size of its picture.

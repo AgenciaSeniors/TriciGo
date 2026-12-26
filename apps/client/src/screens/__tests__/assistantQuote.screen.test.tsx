@@ -79,6 +79,7 @@ beforeEach(async () => {
   });
   backend.onFunction('driver-assistant', () => json({ status: 'ok', turnId: 't-1', conversationId: 'c-1', remaining: 17, answer: { text: 'Te preparo el precio aquí abajo.', mood: 'normal', source: null, facts: [], action } }));
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  await AsyncStorage.setItem(`@tricigo/rider_assistant_character:${RIDER.id}`, 'keyla');
   useRideStore.getState().resetAll();
   useRideStore.setState({ guestRidesEnabled: false, signupPromo: null });
   await backend.signIn(RIDER);
@@ -109,12 +110,21 @@ describe('the price of a trip', { timeout: 30_000 }, () => {
   });
   it('a code that was waiting for the next trip goes with it, and the old trip does not', async () => {
     const store = useRideStore.getState();
-    store.setPromoCode('SUPER10');
     store.carryPromoCode('SUPER10');
+    store.setPromoResult({ valid: true, discount: 900 } as never);
     store.setPassengerCount(3);
     await quote();
     await press(await vehicle('Moto', '700 CUP'));
-    expect(useRideStore.getState()).toMatchObject({ promoCode: 'SUPER10', carriedPromoCode: 'SUPER10', draft: { passengerCount: 1 } });
+    // The discount was of the price of another trip.
+    expect(useRideStore.getState()).toMatchObject({ promoCode: 'SUPER10', promoEntry: { origin: 'carried', autoCheck: true }, promoResult: null, draft: { passengerCount: 1 } });
+  });
+  it('a code that the home had put for another trip does not', async () => {
+    useRideStore.setState({ signupPromoKnown: true, homeHistory: { userId: RIDER.id, proof: 'empty' } });
+    useRideStore.getState().prefillHomePromo('BIENVENIDA');
+    expect(useRideStore.getState().promoCode).toBe('BIENVENIDA');
+    await quote();
+    await press(await vehicle('Moto', '700 CUP'));
+    expect(useRideStore.getState()).toMatchObject({ promoCode: '', promoEntry: { origin: null } });
   });
   it('a place that is not saved is looked for with the words of the passenger, who chooses it', async () => {
     await quote({ to: 'Parque Central' });

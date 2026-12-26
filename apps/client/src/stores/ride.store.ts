@@ -585,13 +585,14 @@ export const useRideStore = create<RideState>((set, get) => {
   })),
 
   startBooking: ({ pickup, dropoff, scheduledAt, serviceType }) => {
-    // A code that they typed, opened from a link or got back on a cancel is for their next trip: this one.
-    const { prefetchedPickup, promoCode, carriedPromoCode } = get();
+    const { prefetchedPickup, promoCode, promoEntry: { origin } } = get();
     get().resetDraft();
     set((s) => ({
       prefetchedPickup,
-      promoCode,
-      carriedPromoCode,
+      // A code that they typed, opened from a link or got back on a cancel is for their next trip: this one.
+      // The home and the sign-up promotion put theirs again.
+      ...(promoCode && (origin === 'typed' || origin === 'link' || origin === 'carried') && writePromoField(promoCode, origin)),
+      motoReplacement: null,
       draft: { ...s.draft, pickup, dropoff, scheduledAt, ...(serviceType && { serviceType, serviceTypeChosen: true }) },
     }));
     get().setFlowStep('selecting');

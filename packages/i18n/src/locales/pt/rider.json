@@ -1472,7 +1472,6 @@
     "automatic": "Assistente automático",
     "entry_title": "Pergunte ao assistente",
     "entry_body": "Responde na hora sobre o app, suas viagens e seu saldo.",
-    "hello": "Olá, {{name}}. Em que posso ajudar?",
     "hello_unnamed": "Olá. Em que posso ajudar?",
     "note": "É um assistente automático, não uma pessoa. Ele pode ver suas viagens e seu saldo TriciCoin. A equipe pode ler a conversa, que é apagada em 90 dias. Não escreva senhas, códigos nem dados de cartão.",
     "ask_price": "Quanto custa uma viagem?",

@@ -132,11 +132,11 @@ describe('riderAssistantService', () => {
     await riderAssistantService.ask({ character: 'keyla', locale: 'es', text: 'Hola', conversationId: null, clientMessageId: 'm-1' });
     expect(invoke.mock.calls.at(-1)![1].body).toMatchObject({ audience: 'rider', character: 'keyla', text: 'Hola' });
   });
-  it('says from which app the question comes, and nobody when nobody was chosen', async () => {
+  it('says from which app the question comes', async () => {
     invoke.mockResolvedValue({ data: { status: 'busy' }, error: null });
-    expect(await riderAssistantService.ask({ locale: 'pt', text: 'Oi', conversationId: null, clientMessageId: 'm-1' })).toEqual({ status: 'busy' });
+    expect(await riderAssistantService.ask({ character: 'chago', locale: 'pt', text: 'Oi', conversationId: null, clientMessageId: 'm-1' })).toEqual({ status: 'busy' });
     expect(invoke).toHaveBeenCalledWith('driver-assistant', {
-      body: { audience: 'rider', locale: 'pt', text: 'Oi', conversation_id: null, client_message_id: 'm-1' }, signal: expect.any(AbortSignal),
+      body: { audience: 'rider', character: 'chago', locale: 'pt', text: 'Oi', conversation_id: null, client_message_id: 'm-1' }, signal: expect.any(AbortSignal),
     });
   });
   it('sends a ticket with its trip, or without one', async () => {

@@ -12,8 +12,8 @@ export interface CharacterLook extends CharacterFilm {
   waitKey: string;
 }
 
-/** `ratio`: width over height of the picture of the four. */
-export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3 };
+/** The picture of the four. `ratio`: width over height; `zoom`: as CharacterPicker says. */
+export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3, zoom: 1.38 };
 
 export const LOOKS: Record<AssistantCharacter, CharacterLook> = {
   pancho: {

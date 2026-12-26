@@ -5,9 +5,6 @@ import { SkyFade } from './CharacterStage';
 import { ON_ORANGE, ORANGE } from './colors';
 import { useMotionLevel } from '../motion/motionStore';
 
-/** The picture is taller than its window: what shows is the street, not the sky. */
-const ZOOM = 1.38;
-
 export interface PickerCharacter<Id extends string> {
   id: Id;
   name: string;
@@ -27,7 +24,8 @@ export interface PickerCharacter<Id extends string> {
  */
 export function CharacterPicker<Id extends string>({ characters, street, selected, height, colors, onSelect, children }: {
   characters: ReadonlyArray<PickerCharacter<Id>>;
-  street: { source: ImageSourcePropType; ratio: number };
+  /** `zoom`: how much taller than its window the picture is. What stays out is the sky. */
+  street: { source: ImageSourcePropType; ratio: number; zoom: number };
   selected: Id;
   height: number;
   colors: { sheet: string; ink: string; inkSoft: string };
@@ -38,7 +36,7 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
   const { width } = useWindowDimensions();
   const still = useMotionLevel() === 'basic';
   const scroll = useRef<ScrollView>(null);
-  const long = height * ZOOM * street.ratio;
+  const long = height * street.zoom * street.ratio;
   const chosen = characters.find((character) => character.id === selected)!;
   const center = Math.min(Math.max((chosen.spot[0] + chosen.spot[1] / 2) * long - width / 2, 0), Math.max(long - width, 0));
   useEffect(() => {
@@ -50,7 +48,7 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
       <View style={{ height, overflow: 'hidden', backgroundColor: '#E9D5B7' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentOffset={{ x: center, y: 0 }}>
           <View style={{ width: long, height }}>
-            <Image source={street.source} fadeDuration={0} style={{ position: 'absolute', left: 0, top: -height * (ZOOM - 1), width: long, height: height * ZOOM }} />
+            <Image source={street.source} fadeDuration={0} style={{ position: 'absolute', left: 0, top: -height * (street.zoom - 1), width: long, height: height * street.zoom }} />
             {characters.map(({ id, name, spot }) => (
               <Pressable
                 key={id}
