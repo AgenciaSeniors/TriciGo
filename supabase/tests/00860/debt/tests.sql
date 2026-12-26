@@ -187,7 +187,7 @@ BEGIN
   PERFORM stub.open('V14', p_type), stub.recharge('V14', 'V14 r', 40), stub.rate(1050);
   IF p_night THEN PERFORM stub.night(); END IF;
   PERFORM stub.rate(1050, p_hours), stub.move('V14', -41000), stub.returned('V14 r');
-  SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') INTO v FROM stub.wallet('V14') w;
+  SELECT concat(w.balance, ' ', to_jsonb(w) ->> 'debt_cup') INTO v FROM stub.wallet('V14') w;
   PERFORM stub.rate(1050), stub.night();
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v || ' then ' || stub.balance('V14');
 EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
@@ -262,7 +262,7 @@ SELECT pg_temp.has('R1 the next recharge arrives whole', 'R1', 10000);
 -- Dollars and bonus money that together are exactly the refund, on a day the dollar rose.
 SELECT stub.open('R5', 'customer_cash'); SELECT stub.recharge('R5', 'R5 r', 50); SELECT stub.move('R5', -10000, 'ride_payment'); SELECT stub.move('R5', 10100, 'promo_credit');
 SELECT stub.rate(1010); SELECT stub.returned('R5 r');
-SELECT pg_temp.is('R5 the refund takes both, and nothing is owed', (SELECT concat_ws(' ', w.balance, round(w.anchor_usd_cents, 2), w.unbacked_cup, public._recharge_shortfall(w.user_id)) FROM stub.wallet('R5') w), '0 0.00 0 0');
+SELECT pg_temp.is('R5 the refund takes both, and nothing is owed', (SELECT concat_ws(' ', w.balance, round(w.anchor_usd_cents, 2), w.unbacked_cup, (SELECT COALESCE(sum((to_jsonb(p) ->> 'shortfall_cup')::integer), 0) FROM public.payment_intents p WHERE p.user_id = w.user_id)) FROM stub.wallet('R5') w), '0 0.00 0 0');
 SELECT stub.night();
 SELECT pg_temp.has('R5 and the night does not bring the bonus back', 'R5', 0);
 SELECT stub.rate(1000); SELECT stub.night();

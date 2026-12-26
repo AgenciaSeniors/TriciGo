@@ -53,7 +53,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '582480c0311ec29500ace73cc9cb167b'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '4e7fc1ca78c3cb6570438f177de729d9'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '33727adbcfe96c25d9e274dde31285fb')) v(fn, before, after)
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '4c7b65f43946f771aa99df911519cb8c')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -554,14 +554,19 @@ CREATE OR REPLACE FUNCTION public._show_wallet_debt(p_account_id uuid, p_key tex
 AS $function$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM wallet_accounts WHERE id = p_account_id AND debt_cup > 0 AND balance > -debt_cup) THEN RETURN; END IF;
-  -- The wallet is already locked, and the reserve goes first: waiting for it here could stop the night. If the night or a
-  -- refund has it, they are waiting for this wallet, and leave it right when they get to it.
-  PERFORM 1 FROM wallet_accounts
-   WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE SKIP LOCKED;
-  IF FOUND THEN
-    -- Nothing backs a wallet that owes, so any rate leaves the same.
-    PERFORM _revalue_wallet(p_account_id, get_current_exchange_rate(), p_key, clock_timestamp());
-  END IF;
+  -- The wallet is already locked, and the reserve goes first: waiting for its lock here could stop the night. A refund or
+  -- a gift of somebody else has it for some milliseconds. The night, or a refund of this wallet, is waiting for this wallet,
+  -- and leaves it right when they get to it.
+  FOR i IN 1..10 LOOP
+    PERFORM 1 FROM wallet_accounts
+     WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE SKIP LOCKED;
+    IF FOUND THEN
+      -- Nothing backs a wallet that owes, so any rate leaves the same.
+      PERFORM _revalue_wallet(p_account_id, get_current_exchange_rate(), p_key, clock_timestamp());
+      RETURN;
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._show_wallet_debt(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
@@ -692,7 +697,9 @@ BEGIN
   v_usd := COALESCE(NULLIF((v_credit #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric, 0),
                     v_intent.amount_usd * 100, v_intent.amount_cup / v_rate * 100);
   v_covered := COALESCE(CASE WHEN v_account_type = 'customer_cash' THEN v_intent.recovers_cup ELSE (v_credit ->> 'debt_paid_cup')::integer END, 0);
-  v_usd := v_usd * (1 - v_covered / NULLIF(v_intent.amount_cup, 0)::numeric) + v_covered / v_rate * 100;
+  IF v_covered > 0 THEN
+    v_usd := v_usd * (1 - v_covered / v_intent.amount_cup::numeric) + v_covered / v_rate * 100;
+  END IF;
 
   v_missing := ROUND(GREATEST(v_usd - v_anchor, 0) / 100.0 * v_rate)::int;
   v_shortfall := GREATEST(v_missing - v_unbacked, 0);

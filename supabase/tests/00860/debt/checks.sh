@@ -37,6 +37,22 @@ if [ "$MIG" != none ]; then
   check "W4 a refund that began before the night and ended after it" "$(value "SELECT stub.balance('W4')")" "-35350"
   db -c "SELECT stub.recharge('W4', 'W4 r2', 60); SELECT stub.returned('W4 r2')" >/dev/null || FAILED=1
   check "W5 a recharge that pays that debt, returned: it is owed again" "$(value "SELECT balance || ' ' || debt_cup FROM public.wallet_accounts WHERE user_id = stub.id('W4')")" "-35350 35350"
+  # A gift of 50,500 that brings 50,000, to somebody who owes 50,100, while another session has the reserve of the exchange rate.
+  # A refund of somebody else has it a moment: the gift tries again. The night waits for the wallet of the gift: it is the one
+  # that leaves it right. In both, who owes 100 shows it, and nobody is undone.
+  gift_and() { # <wallet> <what the other session does with the reserve locked>
+    db -c "SELECT stub.rate(1000), stub.open('$1', 'customer_cash'), stub.open('$1 friend'), stub.recharge('$1', '$1 r', 50); SELECT stub.move('$1 friend', -50100); SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000)" >/dev/null || exit 2
+    PGAPPNAME=with_reserve db -c "BEGIN; SELECT 1 FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve' FOR UPDATE; DO \$\$ BEGIN FOR i IN 1..400 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'the_gift' AND wait_event = 'PgSleep' AND query LIKE '%stub.gift%');
+        PERFORM pg_sleep(0.01); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; $2; COMMIT;" >/dev/null 2>"$TMP/first" & local first=$!
+    PGAPPNAME=the_gift db -c "DO \$\$ BEGIN FOR i IN 1..400 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'with_reserve' AND wait_event = 'PgSleep');
+        PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT stub.gift('$1', '$1 friend', 50500)" >/dev/null 2>"$TMP/second" & local second=$!
+    { wait "$first"; local one=$?; wait "$second"; } && [ "$one" = 0 ] || echo "a session failed: $(cat "$TMP/first" "$TMP/second")"
+    value "SELECT balance || ' ' || debt_cup FROM public.wallet_accounts WHERE user_id = stub.id('$1 friend')"
+  }
+  check "W6 a gift while the refund of somebody else has the reserve" "$(gift_and W6 "SELECT pg_sleep(0.1)")" "-100 100"
+  check "W7 and while the night has it" "$(gift_and W7 "SELECT stub.night()")" "-100 100"
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   check "W3 and the night leaves them so" "$(value "SELECT stub.balance('W1') || ' ' || stub.balance('W2')")" "10000 70000"
 fi
