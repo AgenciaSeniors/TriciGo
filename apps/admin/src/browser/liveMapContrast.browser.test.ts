@@ -67,7 +67,7 @@ function contrasts(page: Page, selector: string): Promise<{ name: string; ratio:
       };
       const { text, ground } = paint(0, [255, 255, 255]);
       const [light, dark] = [luminance(text), luminance(ground)].sort((a, b) => b - a);
-      return { name: element.textContent!.trim(), ratio: Math.round(((light! + 0.05) / (dark! + 0.05)) * 100) / 100 };
+      return { name: element.textContent!.trim(), ratio: (light! + 0.05) / (dark! + 0.05) };
     });
   });
 }
