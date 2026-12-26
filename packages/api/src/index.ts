@@ -28,7 +28,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -102,10 +102,12 @@ export type {
 export { supportContactService } from './services/support-contact.service';
 export { supportShiftService } from './services/support-shift.service';
 export type { SupportShiftStatus, SupportShiftChange } from './services/support-shift.service';
+export { parcelService, parcelRefusal, PARCEL_NOTE_MIN, PARCEL_NOTE_MAX } from './services/parcel.service';
+export type { DriverParcel, ParcelReason, ParcelRefusal, ParcelState } from './services/parcel.service';
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
 export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {
@@ -207,6 +209,8 @@ export {
   type CorporatePreferredPayment,
   type CorporateRequestReceipt,
 } from './services/corporate.service';
+export { businessService, type BusinessInvitation, type BusinessPickup, type MyBusiness, type MyBusinessInvitation } from './services/business.service';
+export { businessDeliveryService, type BookedDelivery, type BusinessParcel, type BusinessQuote } from './services/business-delivery.service';
 export {
   corporateRequestKeys,
   corporateRequestKeyName,

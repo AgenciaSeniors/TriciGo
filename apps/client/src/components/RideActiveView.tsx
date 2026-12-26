@@ -1085,7 +1085,7 @@ export function RideActiveView() {
             }}
           >
             <View
-              className="flex-row items-center rounded-xl bg-white dark:bg-neutral-800"
+              className="flex-row items-center rounded-xl bg-white dark:bg-cuban-dark-elev1"
               style={{ gap: 8, paddingHorizontal: 12, paddingVertical: 8, flexShrink: 1, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } }}
             >
               {!positionTimeoutReached && <ActivityIndicator size="small" color={isDark ? '#A3A3A3' : '#525252'} />}
@@ -1690,7 +1690,7 @@ export function RideActiveView() {
                 {splits.map((split) => (
                   <View
                     key={split.id}
-                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-cuban-dark-border"
                   >
                     <View className="flex-1 mr-2">
                       <Text variant="bodySmall" numberOfLines={1}>

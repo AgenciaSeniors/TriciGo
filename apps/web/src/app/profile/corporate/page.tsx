@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { corporateService, paymentService, type CorporateRequestOutcome } from '@tricigo/api';
+import { businessService, corporateService, paymentService, type CorporateRequestOutcome, type MyBusiness } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount } from '@tricigo/types';
 import { formatPhoneForDisplay } from '@tricigo/utils';
@@ -10,8 +10,10 @@ import { FormMessage } from '@/components/FormField';
 import { RechargePending } from '@/components/RechargePending';
 import { WebErrorState } from '@/components/WebErrorState';
 import { WebSkeletonRows } from '@/components/WebSkeleton';
+import { BusinessMember } from '@/components/company/BusinessMember';
 import { CompanyAccount, type CompanyWithRole } from '@/components/company/CompanyAccount';
 import { draftSession } from '@/components/company/CompanyRequestForm';
+import { MyInvitations } from '@/components/company/MyInvitations';
 import { RequestResult } from '@/components/company/RequestResult';
 import { useCompanyRecharge } from '@/components/company/useCompanyRecharge';
 import { AccountPage } from '@/components/ui/AccountPage';
@@ -27,6 +29,7 @@ import { useSessionUserId } from '@/lib/useSessionUserId';
 import CorporateRequestForm from './CorporateRequestForm';
 
 const NO_ACCOUNTS: CompanyWithRole[] = [];
+const NO_BUSINESSES: MyBusiness[] = [];
 type RequestBranch = 'loading' | 'failed' | 'list' | 'confirmed' | 'approved' | 'pending' | 'rejected' | 'suspended' | 'form' | 'hidden';
 
 /** The companies of a person, each with their role in it. */
@@ -76,13 +79,15 @@ export default function CorporatePage() {
   const lastLiveBranch = useRef<RequestBranch>('loading');
   // Each read keeps the account it was read for, so a late answer of a
   // previous account is never shown as the current one's.
-  const [accountsRead, setAccountsRead] = useState<{ ownerId: string; list: CompanyWithRole[] } | null>(null);
+  const [accountsRead, setAccountsRead] = useState<{ ownerId: string; list: CompanyWithRole[]; businesses: MyBusiness[] } | null>(null);
   const accounts = pageLive && accountsRead?.ownerId === sessionUserId ? accountsRead.list : NO_ACCOUNTS;
   const setAccounts = useCallback((update: (prev: CompanyWithRole[]) => CompanyWithRole[]) => {
     setAccountsRead((prev) => (prev ? { ...prev, list: update(prev.list) } : prev));
   }, []);
   const [loading, setLoading] = useState(true);
   const [accountsFailed, setAccountsFailed] = useState(false);
+  /** There is an invitation of a business to answer (TG-444). */
+  const [invited, setInvited] = useState(false);
 
   // Onboarding (non-members): most recent request (pending/rejected/none).
   const [requestRead, setRequestRead] = useState<{ ownerId: string; row: CorporateAccount | null; failed: boolean } | null>(null);
@@ -100,10 +105,23 @@ export default function CorporatePage() {
     setRequestVersion((v) => v + 1);
   }, []);
 
+  /** How many times rules were saved here: a list asked before one of them has the old limits, and the next save would send them back. */
+  const savedRules = useRef(0);
   const loadAccounts = useCallback(async (uid: string) => {
     try {
-      const list = await readCompanies(uid);
-      setAccountsRead({ ownerId: uid, list });
+      let asked: number;
+      let list: CompanyWithRole[];
+      let mine: MyBusiness[] | { failed: unknown };
+      do {
+        asked = savedRules.current;
+        [list, mine] = await Promise.all([readCompanies(uid), businessService.getMine().catch((err: unknown) => ({ failed: err }))]);
+      } while (asked !== savedRules.current);
+      // The company they read stays on the page without the other list. With neither, nobody knows what they have.
+      if ('failed' in mine) {
+        if (list.length === 0) throw mine.failed;
+        console.error('Businesses not read:', mine.failed);
+      }
+      setAccountsRead({ ownerId: uid, list, businesses: 'failed' in mine ? NO_BUSINESSES : mine });
       setAccountsFailed(false);
     } catch (err) {
       console.error('Companies not read:', err);
@@ -130,6 +148,14 @@ export default function CorporatePage() {
       .finally(() => { if (!cancelled) setRequestLoading(false); });
     return () => { cancelled = true; };
   }, [userId, requestVersion]);
+
+  // Where they work without reading the account: an employee of a pilot business, or anybody while it
+  // is on hold (TG-444). Who has nothing else than the one they requested reads the page of that request.
+  const unlisted = (pageLive && accountsRead?.ownerId === sessionUserId ? accountsRead.businesses : NO_BUSINESSES)
+    .filter((one) => !accounts.some((account) => account.id === one.id));
+  const onlyTheirRequest = accounts.length === 0 && unlisted.every((one) => one.role === 'admin' && (requestLoading || one.id === requestStatus?.id));
+  const works = onlyTheirRequest ? NO_BUSINESSES : unlisted;
+  const nothing = accounts.length === 0 && works.length === 0;
 
   // TG-273. The confirmation is the signed-in account's only: a previous
   // account's confirmation is never shown to, or confirmed by, the next one.
@@ -200,7 +226,7 @@ export default function CorporatePage() {
   const companyRecharge = useCompanyRecharge(pageLive ? userId : null);
 
   // One of the two reads failed, and nothing else says what this person has.
-  const unread = pageLive && accounts.length === 0 && !ownConfirmed && !loading && !requestLoading && (accountsFailed || requestReadFailed);
+  const unread = pageLive && nothing && !ownConfirmed && !loading && !requestLoading && (accountsFailed || requestReadFailed);
   const readAll = () => {
     if (!userId) return;
     setLoading(true);
@@ -216,7 +242,7 @@ export default function CorporatePage() {
 
   const liveBranch: RequestBranch = loading
     ? 'loading'
-    : accounts.length > 0
+    : !nothing
       ? 'list'
       : requestLoading
         ? 'loading'
@@ -240,7 +266,7 @@ export default function CorporatePage() {
 
   const reason = branch === 'rejected' && requestStatus ? rejectionReason(requestStatus.suspended_reason) : null;
   return (
-    <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && t('corporate_form.intro')}>
+    <AccountPage title={t('corporate_title')} lead={pageLive && branch === 'form' && !invited && t('corporate_form.intro')}>
       {returnIntentId && !isOurs && (
         <div className={styles.pageNotice}>
           {recharge.owned === 'unread'
@@ -267,6 +293,10 @@ export default function CorporatePage() {
           <Card padded><p className={styles.text}>{t('corporate_request.page_session_changed')}</p></Card>
         </div>
       )}
+
+      {pageLive && userId && <MyInvitations key={userId} userId={userId} onJoined={() => { void loadAccounts(userId); }} onOpen={setInvited} />}
+      {/* Above the invitation it read as if saying yes needed a company of one's own. */}
+      {pageLive && branch === 'form' && invited && <div className={styles.pageNotice}><p className={styles.text}>{t('corporate_form.intro')}</p></div>}
 
       {branch === 'hidden' ? null : authLoading || branch === 'loading' || !userId ? (
         <WebSkeletonRows count={4} />
@@ -316,19 +346,25 @@ export default function CorporatePage() {
           <CorporateRequestForm userId={userId} session={draftSession(userId, sessionUserId)} onSubmitted={onRequestSubmitted} shownAccountId={requestRead?.row?.id ?? null} />
         </>
       ) : branch === 'list' ? (
-        accounts.map((account) => (
-          <div key={account.id} className={styles.company}>
-            <CompanyAccount
-              account={account}
-              userId={userId}
-              credited={credited}
-              recharged={credited && recharged?.accountId === account.id}
-              canPay={!recharge.pending}
-              recharge={companyRecharge}
-              onPolicies={(policies) => setAccounts((list) => list.map((a) => (a.id === account.id ? { ...a, ...policies } : a)))}
-            />
-          </div>
-        ))
+        <>
+          {accounts.map((account) => (
+            <div key={account.id} className={styles.company}>
+              <CompanyAccount
+                account={account}
+                userId={userId}
+                credited={credited}
+                recharged={credited && recharged?.accountId === account.id}
+                canPay={!recharge.pending}
+                recharge={companyRecharge}
+                onPolicies={(policies) => {
+                  savedRules.current += 1;
+                  setAccounts((list) => list.map((a) => (a.id === account.id ? { ...a, ...policies } : a)));
+                }}
+              />
+            </div>
+          ))}
+          {works.map((business) => <div key={business.id} className={styles.company}><BusinessMember business={business} /></div>)}
+        </>
       ) : (
         <CorporateRequestForm userId={userId} session={draftSession(userId, sessionUserId)} onSubmitted={onRequestSubmitted} />
       )}

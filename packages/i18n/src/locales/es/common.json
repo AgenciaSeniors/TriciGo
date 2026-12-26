@@ -228,6 +228,8 @@
     "or_with_phone": "o con teléfono",
     "continue_with_google": "Continuar con Google",
     "continue_with_apple": "Continuar con Apple",
+    "entering_with_google": "Entrando con Google…",
+    "entering_with_apple": "Entrando con Apple…",
     "google": "Google",
     "apple": "Apple",
     "driver_tagline": "Tu app para conducir en Cuba",
@@ -325,6 +327,7 @@
     "recharge_amount_usd": "Monto (USD)",
     "recharge_preview_charge": "Pagas ${{charge}} USD (incluye ${{fee}} de comisión)",
     "recharge_preview_credit": "Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)",
+    "rate_source": "Tasa informal de elTOQUE",
     "recharge_min_warning": "Mínimo ${{min}} USD por recarga.",
     "recharge_max_warning": "Máximo ${{max}} USD por recarga.",
     "recharge_inapp_hint": "Pagas con tarjeta de forma segura sin salir de la app.",
@@ -1442,5 +1445,9 @@
       "a11y": "{{temp}} grados",
       "a11y_city": "{{temp}} grados, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "No pudimos cargar tu cuenta",
+    "body": "Tu sesión sigue abierta. Revisa tu conexión: lo seguimos intentando."
   }
 }
