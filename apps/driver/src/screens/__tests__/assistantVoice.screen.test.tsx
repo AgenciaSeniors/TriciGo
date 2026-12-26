@@ -3,7 +3,7 @@
 // and never over serious news, a screen reader, an offer or another language. What is said is written.
 // ============================================================
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
@@ -13,6 +13,7 @@ import { getButton, getField, press, queryAllButtons, renderScreen, screenText, 
 import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
@@ -60,7 +61,6 @@ async function speaking(character: AssistantCharacter = 'pancho') {
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
   AccessibilityInfo.announceForAccessibility = vi.fn();
   useAssistantStore.setState({ userId: null, character: undefined, open: false });
@@ -193,9 +193,13 @@ describe('it is quiet at once', () => {
 });
 
 describe('the mouth', () => {
+  // As the app starts. Until it knows the phone, nothing moves: that is how every test above runs.
+  afterEach(resetMotionForTests);
   const mouths = () => [1, 2, 3].map((n) => [...document.querySelectorAll<HTMLElement>('div')].find((el) => el.style.backgroundImage.includes(`yani-boca${n}.webp`))!.parentElement!.style.opacity);
   it('is the one of the sound', async () => {
-    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
     let mouth: -1 | 0 | 1 | 2 = 1;
     const Stage = () => <CharacterStage character="yani" mode="talk" height={300} label="Yani" voice={{ text: 'Oye', mouth: () => mouth }} />;
     await renderScreen(Stage);
