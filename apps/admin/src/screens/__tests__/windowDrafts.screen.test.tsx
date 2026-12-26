@@ -159,18 +159,19 @@ const PAGES = [
     sent: { p_user_id: 'x-1', p_active: false, p_reason: 'cobro repetido' },
   },
   {
-    name: 'rejecting a company', Page: BusinessPage, path: 'corporate_accounts', method: 'PATCH', opener: 'Rechazar', confirm: /^Rechazar$/, typed: 'faltan papeles',
-    row: company('pending'),
-    sent: { status: 'rejected', suspended_reason: 'faltan papeles' },
+    name: 'rejecting a company', Page: BusinessPage, path: 'rpc/admin_decide_corporate_request', opener: 'Rechazar', confirm: /^Rechazar$/, typed: 'faltan papeles',
+    serve: () => backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [company('pending')])),
+    sent: { p_account_id: 'x-1', p_decision: 'rejected', p_reason: 'faltan papeles' },
   },
   {
     name: 'suspending a company', Page: BusinessPage, path: 'corporate_accounts', method: 'PATCH', opener: 'Suspender', confirm: /^Suspender$/, typed: 'no pagó',
     row: company('approved'),
     sent: { status: 'suspended', suspended_reason: 'no pagó' },
+    answer: [{ id: 'x-1' }],
   },
 ];
 
-describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, confirm, typed, serve, row, prepare, sent }) => {
+describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, confirm, typed, serve, row, prepare, sent, answer = null }) => {
   let calls: FakeRequest[];
   let answers: ((answer: Response) => void)[];
   const field = () => dialog()!.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input')!;
@@ -209,7 +210,7 @@ describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, conf
     expect(field().value).toBe(typed);
     await press(button()!);
     await waitFor(() => expect(calls).toHaveLength(2));
-    await act(async () => { answers[1]!(json(null)); });
+    await act(async () => { answers[1]!(json(answer)); });
     await waitFor(() => expect(dialog()).toBeNull());
   });
 
@@ -223,19 +224,19 @@ describe.each(PAGES)('$name', ({ Page, path, method = 'POST', opener, then, conf
   });
 });
 
-// A rejected company reads its reason. The server refuses one of fewer than 3 characters only for a
-// fleet (ops_review_fleet_account): any other company was rejected or suspended with an empty one.
+// A rejected company reads its reason. The server refuses one of fewer than 3 characters to reject
+// (ops_review_fleet_account and, from 00812 on, admin_decide_corporate_request), not to suspend.
 describe.each([
-  ['rejecting a company', 'Rechazar', company('pending'), false, 'faltan papeles', { status: 'rejected', suspended_reason: 'faltan papeles' }],
+  ['rejecting a company', 'Rechazar', company('pending'), false, 'faltan papeles', { p_decision: 'rejected', p_reason: 'faltan papeles' }],
   ['rejecting a fleet request', 'Rechazar', company('pending'), true, 'faltan papeles', { p_decision: 'rejected', p_reason: 'faltan papeles' }],
   ['suspending a company', 'Suspender', company('approved'), false, 'no pagó', { status: 'suspended', suspended_reason: 'no pagó' }],
 ] as const)('%s', (_name, action, row, fleet, reason, sent) => {
   it('needs a reason, and sends it without the spaces around it', async () => {
     const writes: FakeRequest[] = [];
-    const write = (req: FakeRequest) => { writes.push(req); return json(fleet ? { success: true } : null); };
+    const write = (req: FakeRequest) => { writes.push(req); return json(req.method === 'PATCH' ? [{ id: 'x-1' }] : { success: true }); };
     backend.onPath('/rest/v1/corporate_accounts', (req) => (req.method === 'PATCH' ? write(req) : restRowsResponse(req, [row])));
     backend.onPath('/rest/v1/driver_fleets', (req) => restRowsResponse(req, fleet ? [{ id: 'f-1', corporate_account_id: 'x-1', vehicle_types: [], operating_zones: [] }] : []));
-    backend.onPath('/rest/v1/rpc/ops_review_fleet_account', write);
+    backend.onPath(`/rest/v1/rpc/${fleet ? 'ops_review_fleet_account' : 'admin_decide_corporate_request'}`, write);
     await open(BusinessPage);
     await waitFor(() => expect(queryAllButtons(action).length).toBeGreaterThan(0));
     await press(queryAllButtons(action)[0]!);

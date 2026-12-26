@@ -96,15 +96,23 @@ describe('periodic pushes without a session', () => {
   it('sendHeartbeat skips the RPC', async () => {
     withoutSession();
 
-    await expect(driverService.sendHeartbeat('dp-1')).resolves.toBeUndefined();
+    await expect(driverService.sendHeartbeat('dp-1')).resolves.toBe('no_session');
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('sendHeartbeat still fires with a session', async () => {
     withSession();
 
-    await driverService.sendHeartbeat('dp-1');
+    await expect(driverService.sendHeartbeat('dp-1')).resolves.toBe('sent');
     expect(mockRpc).toHaveBeenCalledWith('driver_heartbeat', { p_driver_id: 'dp-1' });
+  });
+
+  // TG-471: the chat took a beat the server refused for one that gave the ride back.
+  it('sendHeartbeat says so when the server did not take it, without throwing', async () => {
+    withSession();
+    mockRpc.mockResolvedValue({ data: null, error: { code: '', message: 'upstream unavailable' } });
+
+    await expect(driverService.sendHeartbeat('dp-1')).resolves.toBe('failed');
   });
 
   // TG-77 (cross-review): the driver app read "resolved" as "the server has the position", so a
