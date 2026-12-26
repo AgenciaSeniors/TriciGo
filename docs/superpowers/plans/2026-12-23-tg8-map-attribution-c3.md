@@ -27,11 +27,13 @@ Rewritten on 2026-12-26, when the branch was brought up to date with the maps of
 | Driver trip and summary | `useTripSheetStore` + `measuredTripSheet`; master's sheet already stops 96 pt under the header | on Expo-web, `webTripSheetMax` with the measured header, handle and footer |
 | Web `/track`, phone | `track.css` and `lib/trackPanelSnap.ts`, the same numbers | the panel stops 44 px under the header, and keeps 88 px (its handle and a row) first |
 | Web, every map | `lib/map/map.css`: both corners over `--map-covered-bottom` | — |
+| Web, a map longer than what shows of it (`/book` on a phone) | `lib/map/corners.ts` | the corners stay over the edge of the window and the button pinned to it; in a strip with no room for the "i" under the zoom buttons it goes beside the logo |
+| Driver home, offline | `OfflineVeil` | the veil goes round both |
 | Panel | `PanelTiles` (Leaflet over Mapbox's tiles) | already showed both; the guard now reads it |
 
 ## Tests
 
-Each reviewer scenario that still exists is a test that fails without its fix. Tables: `apps/client/src/lib/__tests__/logoStrip.test.ts` (booking, pickup, keyboard) and `apps/driver/src/utils/__tests__/mapStripSweep.test.ts` (home stops, trip sheet, web panel and summary). Positions on the real maps: `mapOrnaments`, `webMapOrnaments`, `bookingMapOrnaments` (rider), `homeMapOrnaments`, `mapOrnaments`, `webMapOrnaments` (driver) and `trackMapOrnaments` (web) `.screen.test.tsx`.
+Each reviewer scenario that still exists is a test that fails without its fix. Tables: `apps/client/src/lib/__tests__/logoStrip.test.ts` (booking, pickup, keyboard) and `apps/driver/src/utils/__tests__/mapStripSweep.test.ts` (home stops, trip sheet, web panel and summary). Positions on the real maps: `mapOrnaments`, `webMapOrnaments`, `bookingMapOrnaments` (rider), `homeMapOrnaments`, `mapOrnaments`, `webMapOrnaments` (driver), and `trackMapOrnaments` and `mapCorners` (web) `.screen.test.tsx`.
 
 What this changes in the tests of #2074: with letters at 200 %, the booking sheet of a 640 pt phone goes from 320 to 264 pt and the one of an 800 pt phone from 400 to 276 pt, because rule 2 comes before master's height. The list under the pinned button scrolls and still shows a vehicle.
 

@@ -31,10 +31,19 @@
 .map-frame .mapboxgl-ctrl-top-right {
   top: var(--map-covered-top, 0px);
 }
-/* The logo and the credit have to be seen: over the sheet, and over the pins below. */
+/* A short strip of map, over a raised sheet (lib/map/corners.ts). The logo is 88 px wide, with 6 on each side. */
+.map-canvas[data-no-buttons] .mapboxgl-ctrl-top-right {
+  visibility: hidden;
+}
+.map-canvas[data-credits-by-logo] .mapboxgl-ctrl-bottom-right {
+  right: auto;
+  left: 100px;
+}
+/* The logo and the credit have to be seen: over the sheet, over the edge of the window when the map
+   goes past it (--map-past-view, lib/map/corners.ts), and over the pins below. */
 .map-frame .mapboxgl-ctrl-bottom-left,
 .map-frame .mapboxgl-ctrl-bottom-right {
-  bottom: var(--map-covered-bottom, 0px);
+  bottom: max(var(--map-covered-bottom, 0px), var(--map-past-view, 0px));
   z-index: 6;
 }
 .map-frame .mapboxgl-ctrl-group {

@@ -14,6 +14,7 @@ import type { MapLoadState } from '@/components/MapStatus';
 import { HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { createWebMap } from '../createWebMap';
 import { followPageAppearance, pageMapStyle, pageMapTheme, type MapAppearance } from '../mapAppearance';
+import { followView } from './corners';
 import { nameMap } from './labels';
 
 /** After this long without a style, the page says so and offers to try again. */
@@ -182,6 +183,9 @@ export function useWebMap(options: WebMapOptions): WebMap {
     // Whether the browser scrolls the page with a finger that starts on the map.
     made.getCanvasContainer().classList.toggle('mapboxgl-scrollable-page', sharesScroll);
   }, [sharesScroll, created, map]);
+
+  // The Mapbox logo and the credits, in view wherever the page is.
+  useEffect(() => (created && containerRef.current ? followView(containerRef.current) : undefined), [created]);
 
   const retry = useCallback(() => {
     if (!appearanceRef.current) return;

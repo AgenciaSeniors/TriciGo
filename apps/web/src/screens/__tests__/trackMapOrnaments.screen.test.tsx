@@ -71,7 +71,7 @@ const Page = () => (
 describe('the logo and the credits of the map of a ride, on a phone', () => {
   it('stand on what covers the bottom of the map', () => {
     const corner = /\.map-frame \.mapboxgl-ctrl-bottom-left,\s*\.map-frame \.mapboxgl-ctrl-bottom-right \{([^}]*)\}/.exec(mapCss)![1]!;
-    expect(corner).toContain('bottom: var(--map-covered-bottom, 0px);');
+    expect(corner).toContain('bottom: max(var(--map-covered-bottom, 0px), var(--map-past-view, 0px));');
   });
 
   it.each([
