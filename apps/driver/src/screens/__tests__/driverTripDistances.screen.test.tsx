@@ -423,7 +423,7 @@ beforeEach(() => {
   mapSignals.localizeLabels = undefined;
   sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
-  useTripSheetStore.setState({ rideId: null, height: 0 });
+  useTripSheetStore.setState({ rideId: null, place: null });
   routeRequests.length = 0;
   routesAnswer = true;
   backend = installFakeSupabase();
@@ -1045,10 +1045,10 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(recenterBottom()).toBeCloseTo(579.6 + 12), WAIT_MS);
     // Fully up (v3 R1), the summary still leaves the map band: the camera's center stays above it.
     await act(async () => { sheetSignals.move?.(0); });
-    await waitFor(() => expect(useTripSheetStore.getState().height).toBe(644), WAIT_MS);
+    await waitFor(() => expect(useTripSheetStore.getState().place).toEqual({ top: 800 - 644 }), WAIT_MS);
     const { paddingTop, paddingBottom } = padding();
     const cameraCenterY = (paddingTop + (800 - paddingBottom)) / 2;
-    expect(cameraCenterY).toBeLessThan(800 - useTripSheetStore.getState().height);
+    expect(cameraCenterY).toBeLessThan(800 - 644);
     expect(recenterBottom()).toBe(644 + 12);
   });
 });

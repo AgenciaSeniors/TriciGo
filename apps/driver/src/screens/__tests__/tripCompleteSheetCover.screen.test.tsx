@@ -35,31 +35,42 @@ import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 
 const RIDE = '33333333-3333-4333-8333-333333333333';
+const MAP = { height: 800 };
 const os = Platform.OS;
 
 beforeEach(() => {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
-  useTripSheetStore.setState({ rideId: null, sheet: 'trip', height: 0 });
+  useTripSheetStore.setState({ rideId: null, sheet: 'trip', place: null });
 });
 afterEach(() => { (Platform as { OS: string }).OS = os; vi.restoreAllMocks(); });
 
 describe('measuredTripSheet', () => {
   it('drops the trip panel once the summary replaced it, with the same ride', () => {
-    useTripSheetStore.getState().setHeight(RIDE, 360);
+    useTripSheetStore.getState().setPlace(RIDE, { px: 360 });
     const s = useTripSheetStore.getState();
-    expect(measuredTripSheet(s, RIDE, 'trip')).toBe(360);
-    expect(measuredTripSheet(s, RIDE, 'complete')).toBeNull();
-    expect(measuredTripSheet(s, 'another', 'trip')).toBeNull();
-    useTripSheetStore.getState().setHeight(RIDE, 540, 'complete');
-    expect(measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete')).toBe(540);
+    expect(measuredTripSheet(s, RIDE, 'trip', MAP)).toBe(360);
+    expect(measuredTripSheet(s, RIDE, 'complete', MAP)).toBeNull();
+    expect(measuredTripSheet(s, 'another', 'trip', MAP)).toBeNull();
+    useTripSheetStore.getState().setPlace(RIDE, { px: 540 }, 'complete');
+    expect(measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete', MAP)).toBe(540);
+  });
+
+  it('is worked out with the map of now: a window that changes and leaves the sheet as it was moves it', () => {
+    const { setPlace } = useTripSheetStore.getState();
+    const cover = (height: number, screenHeight?: number) => measuredTripSheet(useTripSheetStore.getState(), RIDE, 'trip', { height, screenHeight });
+    setPlace(RIDE, { top: 460 });
+    expect([cover(800), cover(640), cover(400)]).toEqual([340, 180, 0]);
+    // The web says its height, from the bottom of a screen that may end over the tab bar.
+    setPlace(RIDE, { px: 340 });
+    expect([cover(800, 736), cover(800, 800), cover(640, 640)]).toEqual([404, 340, 340]);
   });
 });
 
 describe('the summary panel on the web', () => {
   it('reports its height as the sheet that covers the map now', async () => {
     (Platform as { OS: string }).OS = 'web';
-    useTripSheetStore.getState().setHeight(RIDE, 360);
+    useTripSheetStore.getState().setPlace(RIDE, { px: 360 });
     useDriverRideStore.setState({
       activeTrip: {
         id: RIDE, customer_id: '44444444-4444-4444-8444-444444444444', status: 'completed',
@@ -72,8 +83,8 @@ describe('the summary panel on the web', () => {
     expect(panel).not.toBeNull();
     await act(async () => { await layoutView(panel, { y: 260, height: 540 }); });
     const s = useTripSheetStore.getState();
-    expect(measuredTripSheet(s, RIDE, 'complete')).toBe(540);
-    expect(measuredTripSheet(s, RIDE, 'trip')).toBeNull();
+    expect(measuredTripSheet(s, RIDE, 'complete', MAP)).toBe(540);
+    expect(measuredTripSheet(s, RIDE, 'trip', MAP)).toBeNull();
   });
 
   // TG8-08 round 2: 800 and 480 px windows with the tab bar back (64 px) once the trip is done.
@@ -98,7 +109,7 @@ describe('the summary panel on the web', () => {
     // The content fills the panel up to its maximum: that is what the map reads.
     await act(async () => { await layoutView(panel, { y: mapH - max, height: max }); });
     // From the bottom of the window: the map goes on under the tab bar.
-    const sheet = measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete')!;
+    const sheet = measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete', { height: windowH, screenHeight: mapH })!;
     expect(sheet).toBe(max + tabBar);
     const header = tripSheetTopInset(0);
     const b = placeMapOrnaments({ mapHeight: windowH, top: header, bottom: sheet });

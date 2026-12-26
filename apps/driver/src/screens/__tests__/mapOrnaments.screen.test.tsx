@@ -56,7 +56,7 @@ beforeEach(() => {
   setSafeAreaInsets({ top: 24, bottom: 0 });
   vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: PHONE, scale: 2, fontScale: 1 });
   useDriverRideStore.setState({ activeTrip: null } as never);
-  useTripSheetStore.setState({ rideId: null, sheet: 'trip', height: 0 });
+  useTripSheetStore.setState({ rideId: null, sheet: 'trip', place: null });
 });
 afterEach(() => {
   setSafeAreaInsets({ top: 0, bottom: 0 });
@@ -83,10 +83,10 @@ describe('a trip', () => {
 
   it('they follow its sheet, as "Recentrar" does', async () => {
     useDriverRideStore.setState({ activeTrip: trip('in_progress') });
-    useTripSheetStore.getState().setHeight('ride-1', 260);
+    useTripSheetStore.getState().setPlace('ride-1', { px: 260 });
     await renderMap({ rideStatus: 'in_progress', followMode: false });
     expectOrnamentsAt(260 + MAP_ORNAMENT_MARGIN);
-    await act(async () => useTripSheetStore.getState().setHeight('ride-1', 504));
+    await act(async () => useTripSheetStore.getState().setPlace('ride-1', { px: 504 }));
     expectOrnamentsAt(504 + MAP_ORNAMENT_MARGIN);
     await fakeMap.loads();
     expect(getButton(tr('map.recenter', { ns: 'driver' })).style.bottom).toBe('516px');
@@ -95,7 +95,7 @@ describe('a trip', () => {
   it('the sheet at its tallest leaves them their row under the header', async () => {
     useDriverRideStore.setState({ activeTrip: trip('in_progress') });
     // Up to 96 points under the header (tripSheetMapTopInset).
-    useTripSheetStore.getState().setHeight('ride-1', PHONE - 24 - 60 - 96);
+    useTripSheetStore.getState().setPlace('ride-1', { px: PHONE - 24 - 60 - 96 });
     await renderMap({ rideStatus: 'in_progress' });
     const { bottom } = (fakeMap.props as unknown as { logoPosition: { bottom: number } }).logoPosition;
     expect(PHONE - bottom - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(24 + 60);
@@ -103,10 +103,10 @@ describe('a trip', () => {
 
   it('the summary takes the place of the sheet: what the sheet measured is not used for it', async () => {
     useDriverRideStore.setState({ activeTrip: trip('completed') });
-    useTripSheetStore.getState().setHeight('ride-1', 620, 'trip');
+    useTripSheetStore.getState().setPlace('ride-1', { px: 620 }, 'trip');
     await renderMap({ rideStatus: 'completed' });
     expect((fakeMap.props as unknown as { logoPosition: { bottom: number } }).logoPosition.bottom).toBeLessThan(620);
-    await act(async () => useTripSheetStore.getState().setHeight('ride-1', 540, 'complete'));
+    await act(async () => useTripSheetStore.getState().setPlace('ride-1', { px: 540 }, 'complete'));
     expectOrnamentsAt(540 + MAP_ORNAMENT_MARGIN);
   });
 });

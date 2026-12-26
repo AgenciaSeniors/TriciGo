@@ -319,7 +319,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       // The web panel grows with its content: the same cap (TG8-07).
       style={Platform.OS === 'web' && cap !== undefined ? { maxHeight: cap } : undefined}
     >
-      {Platform.OS !== 'web' && onSheetCover ? <SheetTopReporter onTop={(top) => onSheetCover({ top })} /> : null}
+      {Platform.OS !== 'web' && onSheetCover ? <SheetTopReporter onTop={(top) => onSheetCover({ top: Math.round(top) })} /> : null}
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
       </View>

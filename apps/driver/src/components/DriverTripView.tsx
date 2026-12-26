@@ -891,9 +891,8 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
   const webSheetMax = Platform.OS === 'web'
     ? webTripSheetMax({ screenHeight: webScreenHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H + sheetFooterH })
     : undefined;
-  // From the bottom of the window, as TripSheetViewport measures the phone's: the map reaches it, under the tab bar.
-  const onWebSheetHeight = (height: number, sheet: TripSheetKind) => {
-    if (activeTrip) useTripSheetStore.getState().setHeight(activeTrip.id, height + Math.max(0, windowH - (webScreenHeight ?? windowH)), sheet);
+  const onWebSheetHeight = (px: number, sheet: TripSheetKind) => {
+    if (activeTrip) useTripSheetStore.getState().setPlace(activeTrip.id, { px }, sheet);
   };
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
@@ -910,7 +909,7 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
     return (
       <TripCompleteView
         sheetMeasure={Platform.OS !== 'web'
-          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} sheet="complete" />
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={topInset} sheet="complete" />
           : undefined}
         // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
         onWebHeight={(height) => onWebSheetHeight(height, 'complete')}
@@ -1318,7 +1317,7 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
       style={webSheetMax !== undefined ? { maxHeight: webSheetMax } : undefined}
     >
       {Platform.OS !== 'web' && (
-        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={mapSheetTopInset} />
       )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel

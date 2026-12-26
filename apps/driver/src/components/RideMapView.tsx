@@ -138,6 +138,11 @@ interface RideMapViewProps {
   /** Status per waypoint (same order as waypointLocations). */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
   height?: number;
+  /**
+   * The trip map: the screen its sheet is in, measured, without the tab bar. The map is as tall as the
+   * window and goes under that bar. Without it, the same height.
+   */
+  screenHeight?: number | null;
   /** Called when user taps the recenter button */
   onRecenter?: () => void;
   /**
@@ -209,6 +214,7 @@ function RideMapViewInner(
     waypointLocations,
     waypointStatuses,
     height = 200,
+    screenHeight,
     onRecenter,
     recenterBottom,
     ornamentCovers,
@@ -234,7 +240,7 @@ function RideMapViewInner(
   const activeTripId = useDriverRideStore((s) => s.activeTrip?.id);
   const done = useDriverRideStore((s) => s.activeTrip?.status === 'completed');
   // Of the sheet on the screen now: the summary of a trip takes the place of its sheet.
-  const measuredSheetHeight = useTripSheetStore((s) => measuredTripSheet(s, activeTripId, done ? 'complete' : 'trip'));
+  const measuredSheetHeight = useTripSheetStore((s) => measuredTripSheet(s, activeTripId, done ? 'complete' : 'trip', { height, screenHeight }));
   const status = rideStatus && activeTripId ? rideStatus : null;
   const place = status ? 'trip' : recenterBottom != null ? 'home' : 'page';
   const { width: windowW } = useWindowDimensions();

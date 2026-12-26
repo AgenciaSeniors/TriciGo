@@ -22,16 +22,25 @@ export function SheetTopReporter({ topInset = 0, onTop }: SheetTopReporterProps)
   const latest = useSharedValue<number | null>(null);
   const lastCrossedAt = useSharedValue(-Infinity);
   const trailing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alive = useRef(false);
   const onTopRef = useRef(onTop);
   onTopRef.current = onTop;
 
-  useEffect(() => () => {
-    if (trailing.current !== null) clearTimeout(trailing.current);
-    trailing.current = null;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (trailing.current !== null) clearTimeout(trailing.current);
+      trailing.current = null;
+    };
   }, []);
 
   const report = useCallback((top: number) => {
+    // It crossed from the UI thread: the sheet may be gone by now.
+    if (!alive.current) return;
     onTopRef.current(top);
+    // The last position of a drag or a snap can land inside the interval and never cross:
+    // read it once more after the movement, from JS, without a per-frame callback.
     if (trailing.current !== null) clearTimeout(trailing.current);
     trailing.current = setTimeout(() => {
       trailing.current = null;
@@ -40,10 +49,11 @@ export function SheetTopReporter({ topInset = 0, onTop }: SheetTopReporterProps)
     }, REPORT_INTERVAL_MS + 20);
   }, [latest]);
 
+  // Runs only when the position changes, and throttles on the UI thread before crossing.
   useAnimatedReaction(
     () => {
       const p = animatedPosition?.value;
-      return typeof p === 'number' ? Math.round(p + topInset) : Number.NaN;
+      return typeof p === 'number' ? Math.max(0, p) + topInset : Number.NaN;
     },
     (top, previous) => {
       if (top === previous || !Number.isFinite(top)) return;

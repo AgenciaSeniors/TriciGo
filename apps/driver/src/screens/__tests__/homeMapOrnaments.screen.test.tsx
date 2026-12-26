@@ -15,7 +15,7 @@ import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_STRIP, placeMapO
 
 installFakeLayout();
 
-// The home reads the window's height when its module loads: an 800 pt phone.
+// An 800 pt phone. How it follows a window that changes is in mapWindow.
 await vi.hoisted(async () => {
   const { Dimensions } = await import('react-native');
   const get = Dimensions.get.bind(Dimensions);

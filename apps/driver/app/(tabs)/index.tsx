@@ -7,12 +7,12 @@ import {
   View,
   FlatList,
   Image,
-  Dimensions,
   StyleSheet,
   Platform,
   AccessibilityInfo,
   Linking,
   Text as RNText,
+  useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
@@ -88,8 +88,6 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
-
 type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
 // Map a raw vehicles.type string to the marker slug. Module-scoped so it can be
@@ -127,6 +125,7 @@ function ActiveTripMap({
   mapRef,
   driverLocation,
   onRecenter,
+  height,
   screenHeight,
   followMode,
   onUserInteraction,
@@ -135,7 +134,9 @@ function ActiveTripMap({
   mapRef: React.RefObject<RideMapViewRef | null>;
   driverLocation: { latitude: number; longitude: number } | null;
   onRecenter: () => void;
-  screenHeight: number;
+  /** The window's now: the map goes under the tab bar. */
+  height: number;
+  screenHeight: number | null;
   followMode: boolean;
   onUserInteraction: () => void;
   onTheme: (theme: MapThemeName) => void;
@@ -174,7 +175,8 @@ function ActiveTripMap({
       routeCoordinates={routeCoordinates}
       waypointLocations={waypointLocations}
       waypointStatuses={waypointStatuses}
-      height={screenHeight}
+      height={height}
+      screenHeight={screenHeight}
       onRecenter={onRecenter}
       vehicleType={vehicleType}
       followMode={followMode}
@@ -191,6 +193,8 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  // Not read once: two apps on the screen, or a phone that unfolds, change it.
+  const { height: windowH } = useWindowDimensions();
   // What floats over the map goes with it (TG-8). The map follows the phone's theme, except
   // without signal: then it keeps the one that is on the phone.
   const [mapTheme, setMapTheme] = useState(() => phoneSchemeStore.getState().scheme);
@@ -1287,7 +1291,8 @@ function NativeDriverHomeScreen() {
             mapRef={mapRef}
             driverLocation={driverLocation}
             onRecenter={handleRecenter}
-            screenHeight={SCREEN_HEIGHT}
+            height={windowH}
+            screenHeight={homeScreenH}
             followMode={followMode}
             onUserInteraction={handleUserMapInteraction}
             onTheme={setMapTheme}
@@ -1336,12 +1341,12 @@ function NativeDriverHomeScreen() {
           nearbyDrivers={vehiclePreview ? previewVehicles : (simpleMapMode ? [] : nearbyDrivers)}
           demandHotspots={simpleMapMode ? [] : demandHotspots}
           popularLocations={visiblePopularLocations}
-          height={SCREEN_HEIGHT}
+          height={windowH}
           onRecenter={handleRecenter}
           // Float the recenter button bottom-right, above the sheet, so it
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
-          recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          recenterBottom={windowH * 0.45 + 16}
           screenHeight={homeScreenH}
           topCover={homeTopCover}
           // The state itself is said by the sheet and the header.
