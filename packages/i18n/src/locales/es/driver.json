@@ -457,7 +457,6 @@
     "gps_unavailable": "Sin GPS · Reinicia la ubicación",
     "target_pickup": "pasajero",
     "target_dropoff": "destino",
-    "rider_card_a11y": "Pasajero {{name}}. Toca para abrir el chat.",
     "stops_count_one": "{{count}} parada",
     "stops_count_many": "{{count}} paradas",
     "stops_count_other": "{{count}} paradas",

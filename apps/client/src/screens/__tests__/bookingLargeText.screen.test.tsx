@@ -142,6 +142,23 @@ it.each([1, 2])('the locked Moto Deportiva of a scheduled ride keeps room for it
   expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
 }, 30_000);
 
+// TG-476: the details of an address were a button inside the button of the address, and on an iPhone
+// VoiceOver never reaches what is inside another button.
+it('the address and its details are two buttons for a screen reader', async () => {
+  await openSheet(1);
+  const button = (label: RegExp) => Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).find((b) => label.test(b.getAttribute('aria-label') ?? ''))!;
+  const address = button(/^Destino: Hotel Nacional/);
+  const details = button(/^Detalles del destino/);
+  for (const one of [address, details]) expect(one.parentElement!.closest('[role="button"]')).toBeNull();
+  expect(button(/^Recogida: ./)).toBeTruthy();
+  expect(button(/^Detalles de recogida/)).toBeTruthy();
+  await press(details);
+  await waitFor(() => getButton('Guardar'));
+  await press(getButton('Guardar'));
+  await press(button(/^Destino: Hotel Nacional/));
+  await waitFor(() => getByText('Lugares populares'));
+}, 30_000);
+
 it('no vehicle has a word longer than that room in any language', () => {
   for (const { service_type } of [es, en, pt]) {
     for (const slug of ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const) {

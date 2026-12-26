@@ -457,7 +457,6 @@
     "gps_unavailable": "No GPS · Restart location",
     "target_pickup": "passenger",
     "target_dropoff": "destination",
-    "rider_card_a11y": "Passenger {{name}}. Tap to open the chat.",
     "stops_count_one": "{{count}} stop",
     "stops_count_many": "{{count}} stops",
     "stops_count_other": "{{count}} stops",

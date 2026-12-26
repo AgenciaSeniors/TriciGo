@@ -269,6 +269,7 @@ export default function VerifyPhoneScreen() {
               {DEMO_MODE && dialPickerOpen && (
                 <Modal transparent animationType="fade" onRequestClose={() => setDialPickerOpen(false)}>
                   <Pressable
+                    accessible={false}
                     style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', paddingHorizontal: 24 }}
                     onPress={() => setDialPickerOpen(false)}
                   >
