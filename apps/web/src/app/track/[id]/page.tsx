@@ -7,7 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
@@ -544,6 +544,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
         // too long. The dialog stays open with the stop chosen and says so.
         setAddStopFailure(getErrorMessage(err, t));
         refetchWaypoints();
+      } else if (isRideRefusedByCompany(err)) {
+        // 00834: the company does not pay the ride with this stop, which was not saved. The dialog stays
+        // open with the stop chosen and says so.
+        setAddStopFailure(getErrorMessage(err, t));
       } else {
         // The network or the server: the dialog stays open and says so. If only the answer was lost, the
         // stop is there: the page shows it and there is nothing to try again.
