@@ -11,40 +11,29 @@
 // panel really rests at.
 // ============================================================
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
-import { SITE_TOP_VAR } from '@/components/SiteTop';
 import { TrackPanel } from '@/app/track/TrackPanel';
-import { PANEL_HANDLE_PX, PANEL_ROW_PX, panelMaxPct, panelMinPct, panelStops } from '@/lib/trackPanelSnap';
-import { MAP_ORNAMENT_STRIP_PX } from '@/lib/trackPanelSnap';
-
-const css = readFileSync(join(__dirname, '../../app/track/[id]/track.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const media = /@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*)$/.exec(css)?.[1] ?? '';
-
-/** The height track.css gives the panel, read from its rule with these inputs. */
-function cssPanelPx(pct: number, screen: number, header: number): number {
-  const rule = /\.track-panel\s*\{[^}]*?height:\s*max\(\s*(\d+)px\s*,\s*min\(\s*calc\(var\(--track-panel-pct,\s*55\)\s*\*\s*1vh\),\s*calc\(100vh\s*-\s*var\(--site-top-h,\s*64px\)\s*-\s*(\d+)px\)\s*\)\s*\)/.exec(media);
-  expect(rule, 'track.css .track-panel height rule').not.toBeNull();
-  const floor = Number(rule![1]);
-  const strip = Number(rule![2]);
-  return Math.max(floor, Math.min((pct * screen) / 100, screen - header - strip));
-}
+import { MAP_ORNAMENT_STRIP_PX, PANEL_HANDLE_PX, PANEL_ROW_PX, panelMaxPct, panelMinPct, panelStops } from '@/lib/trackPanelSnap';
+import { cssPanelPx, panelHeightRules, phoneCss } from './support/trackPanelCss';
+import { setHeader } from './support/siteHeader';
 
 afterEach(() => {
-  document.documentElement.style.removeProperty(SITE_TOP_VAR);
+  setHeader(null);
   vi.unstubAllGlobals();
 });
 
 describe('the phone panel keeps its content before the strip', () => {
   it('track.css uses the same numbers as trackPanelSnap.ts', () => {
-    const handle = /\.track-panel-handle\s*\{([^}]*)\}/.exec(media)?.[1] ?? '';
+    const handle = /\.track-panel-handle\s*\{([^}]*)\}/.exec(phoneCss)?.[1] ?? '';
     expect(handle).toMatch(new RegExp(`height:\\s*${PANEL_HANDLE_PX}px`));
-    expect(cssPanelPx(0, 1000, 0)).toBe(PANEL_HANDLE_PX + PANEL_ROW_PX);
-    expect(media).toMatch(new RegExp(`height:\\s*max\\(\\s*${PANEL_HANDLE_PX + PANEL_ROW_PX}px,\\s*min\\(\\s*calc\\(var\\(--track-panel-pct,\\s*55\\)\\s*\\*\\s*1dvh\\)`));
+    const floor = PANEL_HANDLE_PX + PANEL_ROW_PX;
+    expect(panelHeightRules()).toEqual([
+      { floor, unit: 'vh', whole: 'vh', strip: MAP_ORNAMENT_STRIP_PX },
+      { floor, unit: 'dvh', whole: 'dvh', strip: MAP_ORNAMENT_STRIP_PX },
+    ]);
   });
 
   it.each([[180, 104], [200, 104], [240, 104], [300, 104], [568, 120], [844, 68]])(
@@ -65,7 +54,7 @@ describe('the phone panel keeps its content before the strip', () => {
 
   it.each([[180, 104], [200, 104], [240, 104]])('%d/%d: the long content is reachable by keyboard from the handle', async (screen, header) => {
     vi.stubGlobal('innerHeight', screen);
-    document.documentElement.style.setProperty(SITE_TOP_VAR, `${header}px`);
+    setHeader(header);
     await renderScreen(() => (
       <TrackPanel>{Array.from({ length: 30 }, (_, i) => <button key={i} type="button">action {i}</button>)}</TrackPanel>
     ));
@@ -85,7 +74,7 @@ describe('the phone panel keeps its content before the strip', () => {
 describe('the handle says what the next tap does (TG8-C4-07)', () => {
   it('300/104: half rests at the top, so it is expanded and collapses to peek', async () => {
     vi.stubGlobal('innerHeight', 300);
-    document.documentElement.style.setProperty(SITE_TOP_VAR, '104px');
+    setHeader(104);
     await renderScreen(() => <TrackPanel><p>ride</p></TrackPanel>);
     const handle = document.querySelector('.track-panel-handle') as HTMLButtonElement;
     expect(handle.getAttribute('aria-expanded')).toBe('true');
@@ -98,7 +87,7 @@ describe('the handle says what the next tap does (TG8-C4-07)', () => {
 
   it('follows a resize and a change of the header', async () => {
     vi.stubGlobal('innerHeight', 844);
-    document.documentElement.style.setProperty(SITE_TOP_VAR, '68px');
+    setHeader(68);
     await renderScreen(() => <TrackPanel><p>ride</p></TrackPanel>);
     const handle = document.querySelector('.track-panel-handle') as HTMLButtonElement;
     expect(handle.getAttribute('aria-expanded')).toBe('false');
@@ -108,7 +97,7 @@ describe('the handle says what the next tap does (TG8-C4-07)', () => {
     });
     expect(handle.getAttribute('aria-expanded')).toBe('false');
     await act(async () => {
-      document.documentElement.style.setProperty(SITE_TOP_VAR, '104px');
+      setHeader(104);
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(handle.getAttribute('aria-expanded')).toBe('true');

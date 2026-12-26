@@ -9,6 +9,8 @@
 // is none, goes to the login right away. React's own guard stays as it was.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -16,15 +18,19 @@ import { AUTH_STORAGE_KEY } from '@tricigo/api/client';
 import {
   BOOK_REDIRECT_GUARD_KEY,
   BOOK_REDIRECT_GUARD_MS,
+  BOOK_SERVICES,
   BOOK_SIGNED_OUT_TARGET,
   bookSignedOutRedirectScript,
+  bookSignedOutTarget,
 } from '@/lib/bookSignedOutRedirect';
+import { sanitizeReturnTo } from '@/lib/loginReturn';
 import BookLayout from '@/app/book/layout';
 
 interface Env {
   stored?: Record<string, string>;
   guard?: number;
   hash?: string;
+  search?: string;
   storageThrows?: boolean;
   now?: number;
 }
@@ -46,7 +52,7 @@ function run(env: Env = {}) {
     },
   });
   const went: string[] = [];
-  const location = { hash: env.hash ?? '', replace: (to: string) => went.push(to) };
+  const location = { hash: env.hash ?? '', search: env.search ?? '', replace: (to: string) => went.push(to) };
   const FakeDate = { now: () => now };
   new Function('localStorage', 'sessionStorage', 'location', 'Date', bookSignedOutRedirectScript(AUTH_STORAGE_KEY))(
     store(local),
@@ -83,6 +89,38 @@ describe('the /book signed-out redirect script', () => {
 
   it('a session arriving in the URL is left for the page', () => {
     expect(run({ hash: '#access_token=a&refresh_token=b' }).went).toEqual([]);
+  });
+});
+
+describe('the service of the link goes through the login (TG-129)', () => {
+  it.each(BOOK_SERVICES)('?service=%s comes back to /book with it, from the script and from the React guard', (service) => {
+    const { went } = run({ search: `?utm_source=a&service=${service}` });
+    expect(went).toEqual([bookSignedOutTarget(`?utm_source=a&service=${service}`)]);
+    const back = new URL(went[0]!, 'https://tricigo.com').searchParams.get('return');
+    expect(sanitizeReturnTo(back)).toBe(`/book?service=${service}`);
+  });
+
+  // The script had its own reading of the link: it lost the first and took a service from the second.
+  it.each([
+    ['?service=auto%5Fstandard', '/book?service=auto_standard'],
+    ['?next=/foo?service=mensajeria', '/book'],
+    ['?next=/foo?service=mensajeria&service=moto_standard', '/book?service=moto_standard'],
+  ])('the script reads %s as the page does', (search, back) => {
+    expect(run({ search }).went).toEqual([bookSignedOutTarget(search)]);
+    expect(new URL(bookSignedOutTarget(search), 'https://tricigo.com').searchParams.get('return')).toBe(back);
+  });
+
+  it.each(['?service=nave', '?service=', '?service=moto_standard%20', '?myservice=moto_standard', "?service=moto_standard';alert(1)//", '?service=moto_standard/../x'])(
+    'anything else in the link is left out: %s', (search) => {
+      expect(run({ search }).went).toEqual([BOOK_SIGNED_OUT_TARGET]);
+      expect(bookSignedOutTarget(search)).toBe(BOOK_SIGNED_OUT_TARGET);
+    });
+
+  it('they are the services /book draws', () => {
+    const page = readFileSync(join(__dirname, '../app/book/page.tsx'), 'utf8');
+    const cards = page.slice(page.indexOf('const SERVICE_TYPE_KEYS'), page.indexOf('type SelectionStep'));
+    expect([...cards.matchAll(/slug: '([a-z_]+)'/g)].map((m) => m[1])).toEqual([...BOOK_SERVICES]);
+    expect(page).toContain('router.replace(bookSignedOutTarget(window.location.search))');
   });
 });
 

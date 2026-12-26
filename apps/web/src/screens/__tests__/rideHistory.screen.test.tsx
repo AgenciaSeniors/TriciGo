@@ -9,7 +9,7 @@
 
 import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -45,6 +45,8 @@ let backend: FakeSupabase;
 let history: ReturnType<typeof ride>[];
 /** Holds an answer back, or fails it, until the test says so. */
 let hold: (req: FakeRequest) => Promise<'down' | void> | undefined;
+/** The rides booked for later, or `null` while that read fails. */
+let upcoming: ReturnType<typeof ride>[] | null;
 
 const query = (req: FakeRequest) => new URL(req.path, 'http://x').searchParams;
 const isHistory = (req: FakeRequest) => req.path.startsWith('/rest/v1/rides') && (query(req).get('status') ?? '').startsWith('in.');
@@ -55,8 +57,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   // Answers like PostgREST: the statuses asked for, then offset and limit.
   hold = () => undefined;
+  upcoming = [];
   backend.onPath('/rest/v1/rides', async (req) => {
-    if (!isHistory(req)) return emptyRestResponse(req);
+    if (!isHistory(req)) return upcoming ? restRowsResponse(req, upcoming) : json({ message: 'down' }, { status: 503 });
     const q = query(req);
     const statuses = q.get('status')!.slice('in.('.length, -1).split(',');
     const from = Number(q.get('offset') ?? 0);
@@ -68,13 +71,45 @@ beforeEach(async () => {
 });
 
 const times = (text: string) => screenText().split(text).length - 1;
-const LOAD_MORE = tr('rides.load_more_aria', { ns: 'web' });
-const shown = () => [...document.querySelectorAll('.ride-address')].map((e) => /^Recogida (\d+)\.$/.exec(e.textContent ?? '')?.[1]).filter(Boolean).map(Number);
+const LOAD_MORE = tr('rides.load_more', { ns: 'web' });
+const shown = () => [...document.querySelectorAll('.track-route-addresses dd')].map((e) => /^Recogida (\d+)\.$/.exec(e.textContent ?? '')?.[1]).filter(Boolean).map(Number);
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 const offsetOf = (req: FakeRequest) => Number(query(req).get('offset') ?? 0);
 const focusTab = () => act(async () => { window.dispatchEvent(new Event('focus')); });
 
 describe('web /rides', () => {
+  it('shows one loading status during a delayed read, clears it on failure and recovers on retry', async () => {
+    history = [ride(1)];
+    let finish: (result?: 'down') => void;
+    const pending = new Promise<'down' | void>((resolve) => { finish = resolve; });
+    hold = () => pending;
+    const { container } = await renderScreen(RidesPage);
+    const statuses = () => container.querySelectorAll('[role="status"]');
+    await waitFor(() => expect(backend.requests.some(isHistory)).toBe(true));
+    expect(statuses()).toHaveLength(1);
+    expect(statuses()[0].textContent).toBe(tr('loading'));
+
+    await act(async () => { finish('down'); });
+    const retry = await waitFor(() => getButton(tr('rides.retry', { ns: 'web' })));
+    expect(statuses()).toHaveLength(0);
+
+    hold = () => undefined;
+    await press(retry);
+    await waitFor(() => expect(shown()).toEqual([1]));
+    expect(statuses()).toHaveLength(0);
+  });
+
+  it('shows nothing of the first account to the one that signs in after it', async () => {
+    history = [ride(1), ride(2)];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(shown()).toEqual([1, 2]));
+    // The first read of the second account is slow.
+    hold = () => new Promise(() => undefined);
+    await act(async () => { await backend.signIn({ id: '99999999-1111-4111-8111-111111111111' }); });
+    await flush();
+    expect(shown()).toEqual([]);
+  });
+
   it('does not repeat a ride when another one ended between two pages', async () => {
     history = Array.from({ length: 50 }, (_, n) => ride(n));
     await renderScreen(RidesPage);
@@ -177,5 +212,85 @@ describe('web /rides', () => {
       await flush();
       expect(shown()).toEqual([95]);
     });
+  });
+
+  it('keeps the list on screen while it reads it again, and after that read fails', async () => {
+    history = upTo(3).map((n) => ride(n));
+    upcoming = [ride(200, { status: 'searching', is_scheduled: true, scheduled_at: '2030-01-15T13:30:00Z', pickup_address: 'Terminal 3.' })];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(screenText()).toContain('Terminal 3.'));
+    let answer!: (how?: 'down') => void;
+    hold = () => new Promise((resolve) => { answer = resolve; });
+    await focusTab();
+    await flush();
+    // It used to empty the list behind a skeleton each time the person came back to the tab.
+    expect(shown()).toEqual(upTo(3));
+    upcoming = null;
+    answer('down');
+    await flush();
+    expect(shown()).toEqual(upTo(3));
+    expect(screenText()).not.toContain(tr('rides.error_loading', { ns: 'web' }));
+
+    // The history answers again and the read of the scheduled rides does not: they stay.
+    hold = () => undefined;
+    await focusTab();
+    await flush();
+    expect(screenText()).toContain('Terminal 3.');
+  });
+
+  it('says that the next page did not load, and tries again', async () => {
+    history = upTo(50).map((n) => ride(n));
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(shown().length).toBeGreaterThan(0));
+    const size = shown().length;
+    hold = () => Promise.resolve('down' as const);
+    await press(getButton(LOAD_MORE));
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(tr('rides.error_more', { ns: 'web' })));
+    expect(shown()).toEqual(upTo(size));
+    hold = () => undefined;
+    await press(getButton(tr('rides.retry', { ns: 'web' })));
+    await waitFor(() => expect(shown()).toEqual(upTo(size * 2)));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('is a list of links that say the service, for whom, the state and the price', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ key: 'guest_rides_enabled', value: true }]));
+    history = [ride(0, { requester_rides_along: false })];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(screenText()).toContain(tr('guest_ride.guest_ride', { ns: 'web' })));
+    const card = document.querySelector<HTMLAnchorElement>('a[href="/rides/ride-0"]')!;
+    for (const text of [tr('rides.service_triciclo_basico', { ns: 'web' }), tr('guest_ride.guest_ride', { ns: 'web' }), tr('rides.status_completed', { ns: 'web' }), '2,000 CUP', 'Recogida 0.']) {
+      expect(card.textContent).toContain(text);
+    }
+  });
+
+  it.each([
+    // Cuba was on winter time (UTC-5) in January 2026 and stays on summer time (UTC-4) from November 2026.
+    ['2026-01-10', '2026-01-10T05:00:00.000Z', '2026-01-11T04:59:59.999Z'],
+    ['2026-12-10', '2026-12-10T04:00:00.000Z', '2026-12-11T03:59:59.999Z'],
+  ])('filters %s as a whole day of Cuba', async (day, from, to) => {
+    history = [ride(0)];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(screenText()).toContain('Recogida 0.'));
+    await press(getButton(tr('rides.filters_more', { ns: 'web' })));
+    const [first, last] = [...document.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    await typeInto(first!, day);
+    await typeInto(last!, day);
+    await flush();
+    const asked = query(backend.requests.filter(isHistory).at(-1)!).getAll('created_at');
+    expect(asked).toEqual([`gte.${from}`, `lte.${to}`]);
+  });
+
+  it('offers to clear the filters when they leave nothing', async () => {
+    history = [ride(0)];
+    await renderScreen(RidesPage);
+    await waitFor(() => expect(screenText()).toContain('Recogida 0.'));
+    history = [];
+    await press(getButton(tr('rides.filters_more', { ns: 'web' })));
+    await selectOption(document.querySelector('select')!, 'auto_standard');
+    await waitFor(() => expect(screenText()).toContain(tr('rides.empty_filtered_title', { ns: 'web' })));
+    history = [ride(0)];
+    await press(queryAllButtons(tr('rides.filter_clear', { ns: 'web' })).at(-1)!);
+    await waitFor(() => expect(screenText()).toContain('Recogida 0.'));
   });
 });

@@ -73,7 +73,7 @@ describe('web map rules', () => {
   it('fail on the real WebMapView built by hand', () => {
     const real = read('apps/client/src/components/WebMapView.tsx');
     expect(checkFile('apps/client/src/components/WebMapView.tsx', real)).toEqual([]);
-    const mutated = real.replace(/createMapboxWebMap\(\s*mapboxgl\s*,/, 'new mapboxgl.Map(');
+    const mutated = real.replace(/createMapboxWebMap\(\s*gl\s*,/, 'new gl.Map(');
     expect(mutated).not.toBe(real);
     expect(checkFile('apps/client/src/components/WebMapView.tsx', mutated)).not.toEqual([]);
   });
@@ -110,9 +110,41 @@ describe('CSS rules', () => {
     expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-top-left { top: 64px }')).toEqual([]);
   });
 
+  it('leave the corner of the zoom buttons alone, but not the logo inside it', () => {
+    expect(checkFile('apps/x/a.css', '.loading .mapboxgl-ctrl-top-right { display: none }')).toEqual([]);
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-top-right .mapboxgl-ctrl-logo { display: none }')).not.toEqual([]);
+    expect(checkFile('apps/x/a.css', '.mapboxgl-ctrl-top-right, .mapboxgl-ctrl-bottom-left { display: none }')).not.toEqual([]);
+  });
+
   it('fail on the same CSS inside a .tsx string or template', () => {
     expect(checkFile('apps/x/A.tsx', "const css = '.mapboxgl-ctrl-logo { opacity: 0 }';")).not.toEqual([]);
     expect(checkFile('apps/x/A.tsx', 'const css = `.mapboxgl-ctrl-attrib { display: ${"none"}; display: none }`;')).not.toEqual([]);
+  });
+});
+
+describe("the panel's maps, Mapbox's tiles over Leaflet", () => {
+  const TILES = 'apps/admin/src/components/maps/PanelTiles.tsx';
+  const CSS = 'apps/admin/src/components/maps/panelTiles.css';
+  const PAGE = 'apps/admin/src/app/live-map/page.tsx';
+
+  it('pass as they are', () => {
+    for (const file of [TILES, CSS, PAGE]) expect(checkFile(file, read(file)), file).toEqual([]);
+  });
+
+  it('fail when the CSS of the ground hides the logo or the credits', () => {
+    for (const hide of ['display: none;', 'opacity: 0;', 'visibility: hidden;', 'width: 0;', 'background: none;']) {
+      const mutated = read(CSS).replace(/(\.panel-map-logo \{)/, `$1 ${hide}`);
+      expect(mutated).not.toBe(read(CSS));
+      expect(checkFile(CSS, mutated), hide).not.toEqual([]);
+    }
+    expect(checkFile('apps/admin/src/app/globals.css', '.leaflet-container .leaflet-control-attribution { display: none }')).not.toEqual([]);
+    expect(checkFile('apps/admin/src/app/x.tsx', "const css = '.leaflet-control-attribution{font-size:0;opacity:0}';")).not.toEqual([]);
+  });
+
+  it('fail on a map without the control of the credits', () => {
+    const mutated = read(PAGE).replace(/<MapContainer\b/, '<MapContainer attributionControl={false}');
+    expect(mutated).not.toBe(read(PAGE));
+    expect(checkFile(PAGE, mutated)).not.toEqual([]);
   });
 });
 

@@ -39,6 +39,7 @@ export default defineConfig({
       // limiter are mocked, Deno is stubbed.
       '../../supabase/functions/send-team-digest/*.test.ts',
       '../../supabase/functions/team-digest-unsubscribe/*.test.ts',
+      '../../supabase/functions/marketing-unsubscribe/*.test.ts',
       '../../supabase/functions/notify-document-rejection/*.test.ts',
       // notify-business-movement: supabase-js replaced with vi.mock, Resend (fetch) stubbed.
       '../../supabase/functions/notify-business-movement/*.test.ts',
@@ -54,8 +55,6 @@ export default defineConfig({
       '../../supabase/functions/create-stripe-recharge-intent/*.test.ts',
       // process-stripe-webhook: real handler, external clients mocked and Deno stubbed.
       '../../supabase/functions/process-stripe-webhook/*.test.ts',
-      // create-ride-payment-link: real handler, external clients mocked and Deno stubbed.
-      '../../supabase/functions/create-ride-payment-link/*.test.ts',
       // create-netopia-payment-intent (TG-47): authenticated recharge limits, ownership and NETOPIA request.
       '../../supabase/functions/create-netopia-payment-intent/*.test.ts',
       // create-netopia-recharge-intent (TG-47): public diaspora recharge resolves recipients server-side.
@@ -97,7 +96,7 @@ export default defineConfig({
       '../../supabase/functions/confirm-email/*.test.ts',
       // request-password-reset handler (TG-47): proven email recovery and audit records.
       '../../supabase/functions/request-password-reset/*.test.ts',
-      // send-login-email-link handler (TG-47): verified login identity and server-owned redirects.
+      // send-login-email-link handler (TG-47, TG-3): proven address of the same sign-in account, server-owned redirects.
       '../../supabase/functions/send-login-email-link/*.test.ts',
       // set-password-after-otp handler (TG-47): confirmed-phone session and caller-only password writes.
       '../../supabase/functions/set-password-after-otp/*.test.ts',

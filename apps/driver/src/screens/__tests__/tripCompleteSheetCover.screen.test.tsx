@@ -6,7 +6,7 @@
 // ============================================================
 
 import { act } from 'react';
-import { Platform } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { renderScreen } from '@tricigo/screen-test/dom';
@@ -31,7 +31,7 @@ vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => 
 import { DriverTripView } from '@/components/DriverTripView';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { measuredTripSheet, useTripSheetStore } from '@/stores/tripSheet.store';
-import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, placeMapOrnaments } from '@tricigo/utils';
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 
 const RIDE = '33333333-3333-4333-8333-333333333333';
@@ -42,7 +42,7 @@ beforeEach(() => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   useTripSheetStore.setState({ rideId: null, sheet: 'trip', height: 0 });
 });
-afterEach(() => { (Platform as { OS: string }).OS = os; });
+afterEach(() => { (Platform as { OS: string }).OS = os; vi.restoreAllMocks(); });
 
 describe('measuredTripSheet', () => {
   it('drops the trip panel once the summary replaced it, with the same ride', () => {
@@ -80,6 +80,7 @@ describe('the summary panel on the web', () => {
   // The summary panel stops under the header and the logo's strip; its content scrolls.
   it.each([[800, 64], [480, 64], [800, 0], [480, 0]])('on a %d px window with a %d px tab bar the panel leaves the strip', async (windowH, tabBar) => {
     (Platform as { OS: string }).OS = 'web';
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: windowH, scale: 1, fontScale: 1 });
     const mapH = windowH - tabBar;
     useDriverRideStore.setState({
       activeTrip: {
@@ -88,7 +89,7 @@ describe('the summary panel on the web', () => {
         estimated_fare_cup: 2600, final_fare_cup: 2600, actual_duration_s: 720, tip_amount: 1,
       } as Ride,
     } as never);
-    await renderScreen(() => <DriverTripView webMapHeight={mapH} />);
+    await renderScreen(() => <DriverTripView webScreenHeight={mapH} />);
     const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
     expect(getComputedStyle(panel).maxHeight).toMatch(/px$/);
     const max = Number.parseFloat(getComputedStyle(panel).maxHeight);
@@ -96,14 +97,13 @@ describe('the summary panel on the web', () => {
     expect(max).toBeLessThanOrEqual(mapH * 0.85);
     // The content fills the panel up to its maximum: that is what the map reads.
     await act(async () => { await layoutView(panel, { y: mapH - max, height: max }); });
+    // From the bottom of the window: the map goes on under the tab bar.
     const sheet = measuredTripSheet(useTripSheetStore.getState(), RIDE, 'complete')!;
-    expect(sheet).toBe(max);
-    // RideMapView's trip cover: the sheet plus the 12 px "Recentrar" keeps, less the margin.
+    expect(sheet).toBe(max + tabBar);
     const header = tripSheetTopInset(0);
-    const b = placeMapOrnaments({ mapHeight: mapH, top: header, bottom: sheet + 12 - MAP_ORNAMENT_MARGIN });
-    const logoTop = mapH - b - MAP_ORNAMENT_HEIGHT;
-    expect(logoTop).toBeGreaterThanOrEqual(header);
-    expect(mapH - b).toBeLessThanOrEqual(mapH - sheet);
+    const b = placeMapOrnaments({ mapHeight: windowH, top: header, bottom: sheet });
+    expect(windowH - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(header);
+    expect(windowH - b).toBeLessThanOrEqual(mapH - max);
   });
 });
 
@@ -121,13 +121,13 @@ describe('the active trip panel on the web', () => {
   it.each([[390, 50], [480, 50], [568, 50], [480, 76]])('on a %d px map with the header to %d px the panel leaves the strip', async (mapH, header) => {
     (Platform as { OS: string }).OS = 'web';
     useDriverRideStore.setState({ activeTrip: trip('in_progress') } as never);
-    await renderScreen(() => <DriverTripView webMapHeight={mapH} webTopCover={header} />);
+    await renderScreen(() => <DriverTripView webScreenHeight={mapH} webTopCover={header} />);
     const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
     const max = Number.parseFloat(getComputedStyle(panel).maxHeight);
     expect(getComputedStyle(panel).maxHeight).toMatch(/px$/);
     const top = Math.max(tripSheetTopInset(0), header);
-    // The panel full: the map's cover is the panel plus 12 for "Recentrar", less the margin.
-    const b = placeMapOrnaments({ mapHeight: mapH, top, bottom: max + 12 - MAP_ORNAMENT_MARGIN });
+    // The panel at its tallest.
+    const b = placeMapOrnaments({ mapHeight: mapH, top, bottom: max });
     expect(mapH - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(top);
     expect(mapH - b).toBeLessThanOrEqual(mapH - max);
     // The content scrolls in its own region above the pinned action.
@@ -137,7 +137,7 @@ describe('the active trip panel on the web', () => {
   it('too short for the pinned action and a row under the cap: master’s 85 %', async () => {
     (Platform as { OS: string }).OS = 'web';
     useDriverRideStore.setState({ activeTrip: trip('in_progress') } as never);
-    await renderScreen(() => <DriverTripView webMapHeight={200} webTopCover={50} />);
+    await renderScreen(() => <DriverTripView webScreenHeight={200} webTopCover={50} />);
     // The pinned action as measured: 72 px.
     await act(async () => { await layoutView(document.querySelector('[data-testid="sheet-footer"]')!, { y: 128, height: 72 }); });
     const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;

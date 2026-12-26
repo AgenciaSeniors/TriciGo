@@ -24,12 +24,13 @@ import type {
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { isVehicleDocument, logger } from '@tricigo/utils';
-import { AppError } from '../errors';
+import { AppError, isServerUnavailable } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { callOpsRpc } from './_ops-rpc';
+import { withPromoSubsidy } from './_promo-subsidy';
 import { notificationService } from './notification.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
@@ -105,15 +106,6 @@ async function rpcWithVersion(
     missingVersionedRpcs.add(versioned);
   }
   return supabase.rpc(plain, args);
-}
-
-/**
- * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
- * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
- */
-function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
-  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
-  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
 }
 
 /** Test seam: forget which versioned actions the server lacked. */
@@ -335,6 +327,17 @@ export const driverService = {
       .maybeSingle();
     if (error) throw error;
     return data as DriverProfile | null;
+  },
+
+  /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
   },
 
   /**
@@ -884,11 +887,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**
@@ -1338,7 +1346,7 @@ export const driverService = {
     // never rewrites final_fare_cup, so tripNetEarnings adds it on top.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, discount_amount_cup, shared_ride_discount_cup, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
       // A disputed trip was paid when it completed, and a dispute refund comes
       // out of platform_revenue (process_dispute_refund), never out of the
@@ -1354,7 +1362,7 @@ export const driverService = {
     // `commission_amount` field so callers don't need to deal with the
     // array. `ride_pricing_snapshots` is 1:N (estimate + final), so
     // pick the `final` row.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const snaps = (r as Record<string, unknown>).ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
         | null
@@ -1365,8 +1373,11 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
+
+  /** TG-36: what TriciGo paid the driver for the discounts of these trips (the home screen's Hoy and Ayer). */
+  withPromoSubsidy,
 
   /**
    * Get filtered trip history for the driver.
@@ -1427,7 +1438,7 @@ export const driverService = {
     if (error) throw error;
     // Flatten the nested final-snapshot into a top-level `commission_amount`
     // field so `tripNetEarnings()` can prefer the snapshot over a recalc.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const row = r as Record<string, unknown>;
       const snaps = row.ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
@@ -1439,7 +1450,7 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
 
   // ==================== AUTO-ACCEPT ====================

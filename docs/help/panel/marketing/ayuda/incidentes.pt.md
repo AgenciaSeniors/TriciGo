@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os rótulos do painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Incidentes**, use **Todos** para ver casos em qualquer estado. Escolha **En investigación** para acompanhar investigações em andamento ou **Resueltos** para consultar casos resolvidos.
 2. Compare **Tipo**, **Estado** e **Fecha**. Cada página mostra até 20 casos. Se não encontrar **Descripción**, aumente a largura da janela.

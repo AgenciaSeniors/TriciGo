@@ -1,43 +1,11 @@
 import { useEffect, useCallback, useRef } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo from '@react-native-community/netinfo';
-import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
-import { logger } from '@tricigo/utils';
+import { AppError, chatService } from '@tricigo/api';
+import { logger, pendingChatBubble, settlePendingBubble, withPendingBubbles } from '@tricigo/utils';
+import { chatQueue } from '@/lib/chatOutbox';
 import { useChatStore } from '@/stores/chat.store';
 import { useAuthStore } from '@/stores/auth.store';
-
-// BUG-243: outgoing chat queue persisted to AsyncStorage. When user types
-// offline (Cuban networks drop frequently), the message stays in queue
-// with a visible 'pending' or 'failed' flag. On reconnect, we drain.
-const QUEUE_KEY = '@tricigo/chat_outgoing_queue';
-type QueuedMessage = {
-  localId: string;
-  rideId: string;
-  senderId: string;
-  body: string;
-  attemptCount: number;
-  queuedAt: number;
-};
-async function readQueue(): Promise<QueuedMessage[]> {
-  try {
-    const raw = await AsyncStorage.getItem(QUEUE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-async function writeQueue(items: QueuedMessage[]): Promise<void> {
-  try { await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(items)); } catch { /* best effort */ }
-}
-async function enqueue(msg: QueuedMessage): Promise<void> {
-  const q = await readQueue();
-  q.push(msg);
-  await writeQueue(q);
-}
-async function removeFromQueue(localId: string): Promise<void> {
-  const q = await readQueue();
-  await writeQueue(q.filter((m) => m.localId !== localId));
-}
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
@@ -68,7 +36,7 @@ export function useChatInit(rideId: string) {
       .getMessages(rideId)
       .then((msgs) => {
         msgs.forEach((m) => seenIds.add(m.id));
-        setMessages(msgs);
+        setMessages(withPendingBubbles(msgs, useChatStore.getState().messages, rideId, userId));
       })
       .catch((err) => logger.warn('[Chat] Failed to load messages:', { error: String(err) }));
 
@@ -133,109 +101,42 @@ export function useChatActions(rideId: string) {
   const sendMessage = useCallback(
     async (body: string) => {
       if (!user || !body.trim()) return;
-      const trimmed = body.trim();
-      const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-      // BUG-243: Add optimistic message FIRST so user sees it immediately,
-      // then try to send. If send fails, the message is already queued
-      // for later retry with a visible "pending" indicator.
-      addMessage({
-        id: localId,
-        ride_id: rideId,
-        sender_id: user.id,
-        body: trimmed,
-        created_at: new Date().toISOString(),
-        _pending: true,
-      } as any);
-
-      try {
-        const msg = await chatService.sendMessage(rideId, user.id, trimmed);
-        // Replace local pending with server message
-        useChatStore.getState().messages
-          .filter((m) => m.id === localId)
-          .forEach(() => { /* will be replaced below */ });
-        // Remove the local pending entry and add the real one
-        const cur = useChatStore.getState().messages;
-        useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
-        addMessage(msg);
-      } catch (err) {
-        // The server gives the same answer on every retry (the ride's chat
-        // closed, or the message is too long): drop the bubble, say why.
-        if (isFinalChatSendError(err)) {
-          const cur = useChatStore.getState().messages;
-          useChatStore.getState().setMessages(cur.filter((m) => m.id !== localId));
-          Toast.show({
-            type: 'error',
-            text1: err instanceof AppError ? err.message : i18next.t('common:errors.generic'),
-          });
-          return;
-        }
-        // Mark as queued in AsyncStorage and update bubble to "pending"
-        await enqueue({
-          localId,
-          rideId,
-          senderId: user.id,
-          body: trimmed,
-          attemptCount: 1,
-          queuedAt: Date.now(),
-        });
-        // Update local store: still pending, will retry on reconnect
-        const cur = useChatStore.getState().messages;
-        useChatStore.getState().setMessages(
-          cur.map((m) => m.id === localId ? { ...m, _failed: false, _pending: true } as any : m),
-        );
-        Toast.show({
-          type: 'info',
-          text1: i18next.t('rider:chat.queued', { defaultValue: 'Mensaje en cola' }),
-          text2: i18next.t('rider:chat.queued_hint', { defaultValue: 'Se enviará cuando vuelva la conexión' }),
-        });
-      }
+      const item = {
+        localId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        rideId,
+        senderId: user.id,
+        body: body.trim(),
+        queuedAt: Date.now(),
+      };
+      // The bubble first, with its clock. The queue saves the message on the
+      // phone and sends it; what happened comes back through the watcher below.
+      addMessage(pendingChatBubble(item));
+      if ((await chatQueue.send(item)) !== 'waiting') return;
+      Toast.show({
+        type: 'info',
+        text1: i18next.t('rider:chat.queued', { defaultValue: 'Mensaje en cola' }),
+        text2: i18next.t('rider:chat.queued_hint', { defaultValue: 'Se enviará cuando vuelva la conexión' }),
+      });
     },
     [rideId, user, addMessage],
   );
 
-  // BUG-243: drain queue when network comes back
+  // The chat only looks at the queue: hooks/useChatOutbox sends it from any screen (TG-471).
+  const userId = user?.id;
   useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener(async (state) => {
-      if (!state.isConnected) return;
-      const q = await readQueue();
-      if (q.length === 0) return;
-      // eslint-disable-next-line no-console
-      console.log('[Chat] draining queue', { count: q.length });
-      for (const item of q) {
-        try {
-          const msg = await chatService.sendMessage(item.rideId, item.senderId, item.body);
-          await removeFromQueue(item.localId);
-          // The queue is GLOBAL but the store holds a single thread with no
-          // ride id. Without this guard, a message queued on ride A while
-          // offline lands in whatever chat happens to be open when the network
-          // returns — the other party's conversation shows a bubble that was
-          // never meant for it. The message itself goes to the right ride
-          // (sendMessage uses item.rideId); it is the local echo that leaks.
-          // The web hook has carried this guard for a while; the mobile ones
-          // never got it.
-          if (item.rideId !== rideId) continue;
-          const cur = useChatStore.getState().messages;
-          useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
-          addMessage(msg);
-        } catch (err) {
-          if (isFinalChatSendError(err)) {
-            // Retrying would get the same answer: forget it.
-            await removeFromQueue(item.localId);
-            if (item.rideId === rideId) {
-              const cur = useChatStore.getState().messages;
-              useChatStore.getState().setMessages(cur.filter((m) => m.id !== item.localId));
-            }
-            continue;
-          }
-          // still failing; leave in queue, increment attempt count
-          const all = await readQueue();
-          await writeQueue(all.map((m) => m.localId === item.localId ? { ...m, attemptCount: m.attemptCount + 1 } : m));
-        }
-      }
+    if (!userId) return;
+    const { setMessages } = useChatStore.getState();
+    const shown = () => useChatStore.getState().messages;
+    return chatQueue.watch(rideId, userId, {
+      onPending: (items) => items.forEach((item) => addMessage(pendingChatBubble(item))),
+      onSent: (item, message) => setMessages(settlePendingBubble(shown(), item.localId, message)),
+      // The ride's chat closed, or the message is too long: the same answer on every try.
+      onRejected: (item, reason) => {
+        setMessages(shown().filter((m) => m.id !== item.localId));
+        Toast.show({ type: 'error', text1: reason instanceof AppError ? reason.message : i18next.t('common:errors.generic') });
+      },
     });
-    return () => unsubscribe();
-  }, [addMessage, rideId]);
+  }, [addMessage, rideId, userId]);
 
   /** Call on every keystroke — internally debounces broadcasts */
   const notifyTyping = useCallback(() => {

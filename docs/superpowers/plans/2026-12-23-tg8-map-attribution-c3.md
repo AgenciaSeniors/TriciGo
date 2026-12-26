@@ -14,22 +14,28 @@ Where rule 2 must hold (tested): 320x568, 360x640, 390x844 and 412x915, text at 
 
 ## Where the order lives
 
-| Screen | Function | Fixed content measured as |
+Rewritten on 2026-12-26, when the branch was brought up to date with the maps of AgenciaSeniors/TriciGo#2074 (rider), the driver's map, the web's `useWebMap` and the panel's tiles. Those maps are kept as they are and the attribution goes on top of them; the pieces of cycle 3 that belonged to the old maps (`sheetRoom`, `proximityBannerPlace`, `cornerInsetUnderSiteTop`, `SiteTop`) are gone.
+
+| Screen | Function | What it does |
 |---|---|---|
-| Rider booking sheet (keyboard closed and open) | `sheetRoom` + `masterBookingSheetMax` (`apps/client/src/lib/mapPadding.ts`) | sheet height minus its list, padding read apart (it changes with the keyboard) |
-| Rider pickup panel | `sheetRoom`, master = no limit; the panel's content scrolls | panel minus its list |
-| Rider active ride, proximity banner | `proximityBannerPlace` (`apps/client/src/lib/rideActiveMap.ts`): over the map only with the strip, «Recentrar» and the room under SOS; else in the flow, whole | banner, map top (onLayout) |
-| Driver home sheet | `homeSheetStops` (`apps/driver/src/utils/homeSheetStops.ts`): every stop capped, no repeats; a cap under the resting stop gives master's ladder | master's resting stop |
-| Driver trip panel and summary on Expo-web | `webTripSheetMax` (`apps/driver/src/utils/tripSheet.ts`), measured header | handle + pinned footer (onLayout on the web too) |
-| `DraggableSheet` on the web | a scrollable sheet scrolls without a footer as well | — |
-| Web `/track` desktop | the floating panels stand on the strip (`--track-map-overlay-bottom`) | — |
-| Web `/book` | `cornerInsetUnderSiteTop` stops above the confirm bar | the bar's height |
+| Rider booking sheet | `bookingSheetLayout` (`apps/client/src/lib/mapPadding.ts`) | master's sheet, capped under the strip while the button and one vehicle (72 pt of list) fit; the notice goes into the list if that makes the room |
+| Rider booking sheet, keyboard open | `keyboardSheetLayout` | leaves the strip under the address card, or without the card, which steps aside; else what it needs |
+| Rider pickup panel | `pickupPanelMaxHeight` | its content scrolls; no limit when there is no room for the strip |
+| Rider active ride | `RideMapView`: `bottomOverlay`, the sheet as measured | «Recentrar» goes beside SOS where it would reach it |
+| Rider pin screen | `ConfirmLocationScreen`: the confirm bar as measured | — |
+| Driver home sheet | `homeSheetStops` (`apps/driver/src/utils/homeSheetStops.ts`), `homeMapCovers` | every stop capped, no repeats; a cap under the resting stop gives master's ladder |
+| Driver trip and summary | `useTripSheetStore` + `measuredTripSheet`; master's sheet already stops 96 pt under the header | on Expo-web, `webTripSheetMax` with the measured header, handle and footer |
+| Web `/track`, phone | `track.css` and `lib/trackPanelSnap.ts`, the same numbers | the panel stops 44 px under the header, and keeps 88 px (its handle and a row) first |
+| Web, every map | `lib/map/map.css`: both corners over `--map-covered-bottom` | — |
+| Panel | `PanelTiles` (Leaflet over Mapbox's tiles) | already showed both; the guard now reads it |
 
 ## Tests
 
-Each reviewer scenario is a test that fails on the code before the fix. Table tests: `apps/client/src/lib/__tests__/keyboardSheetStrip.test.ts` (booking), `rideActiveMapTable.test.ts` (active ride), `apps/driver/src/utils/__tests__/mapStripSweep.test.ts` (home stops, native trip sheet, web trip panel and summary).
+Each reviewer scenario that still exists is a test that fails without its fix. Tables: `apps/client/src/lib/__tests__/logoStrip.test.ts` (booking, pickup, keyboard) and `apps/driver/src/utils/__tests__/mapStripSweep.test.ts` (home stops, trip sheet, web panel and summary). Positions on the real maps: `mapOrnaments`, `webMapOrnaments`, `bookingMapOrnaments` (rider), `homeMapOrnaments`, `mapOrnaments`, `webMapOrnaments` (driver) and `trackMapOrnaments` (web) `.screen.test.tsx`.
+
+What this changes in the tests of #2074: with letters at 200 %, the booking sheet of a 640 pt phone goes from 320 to 264 pt and the one of an 800 pt phone from 400 to 276 pt, because rule 2 comes before master's height. The list under the pinned button scrolls and still shows a vehicle.
 
 ## Open questions for the product owner
 
-- Three stops at 1.3x on a 568 pt phone with a notch: the card and the sheet cannot both fit with the strip; the sheet keeps master's height and the logo is covered. Should the address card become scrollable or compact with three stops?
-- With the keyboard open and the card kept, many short-window cells fall back to master (the sheet's content first): the logo is covered while typing there.
+- Three stops at 1.3x on a 568 pt phone with a bottom bar: the card and the sheet cannot both fit with the strip; the sheet keeps master's height and the logo is covered. Should the address card scroll or become compact with three stops?
+- With the keyboard open, a short window falls back to the sheet's content first: the logo is covered while typing there. Is that acceptable?

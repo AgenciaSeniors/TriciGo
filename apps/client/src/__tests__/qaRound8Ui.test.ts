@@ -66,7 +66,7 @@ describe('R8-02: the wallet history scrolls with the whole screen', () => {
     expect(lists).toHaveLength(1);
     const header = attr(lists[0]!, 'ListHeaderComponent') ?? '';
     expect(header).toContain("t('wallet.balance_label'");
-    expect(header).toContain('filterOptions.map');
+    expect(header).toContain('FILTERS.map');
     expect(header).toContain("t('wallet.history'");
   });
 
@@ -154,20 +154,14 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
     expect(calls(rel)).toEqual([expected]);
   });
 
-  it('the web chat reads the status again while the ride is open', () => {
-    const web = parse('apps/web/src/app/chat/[rideId]/page.tsx').getText();
-    expect(web).toContain('setInterval(');
-    // While searching too: the chat opens when a driver accepts (TG-131).
-    expect(web).toContain("!(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))");
-    // Only the status column: getRideWithDriver also fetches the driver's phone.
-    expect(web).toContain(".select('status')");
-  });
+  // When the web chat reads the status again is seen in the page itself, state by state:
+  // apps/web/src/screens/__tests__/chatDriver.screen.test.tsx, «the status of the ride».
 });
 
 describe('R8-09: the stop surcharge is in the ride currency', () => {
   it.each([
     ['apps/client/src/components/RideActiveView.tsx', "activeRide?.payment_method === 'tricicoin'"],
-    ['apps/web/src/app/track/[id]/page.tsx', "ride?.payment_method === 'tricicoin'"],
+    ['apps/web/src/app/track/[id]/page.tsx', "ride.payment_method === 'tricicoin'"],
   ])('%s', (rel, condition) => {
     const code = parse(rel).getText();
     expect(code).toContain(`${condition}\n`.trimEnd());

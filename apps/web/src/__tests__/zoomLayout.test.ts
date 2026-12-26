@@ -108,6 +108,25 @@ describe('header with enlarged text (TG-212)', () => {
   });
 });
 
+describe('mobile notification count with enlarged text (TG-17)', () => {
+  const link = '.nav-mobile-menu a[href="/notifications"]';
+  const css = topLevel(CSS);
+
+  it('lets the label and count move onto separate lines in a narrow row', () => {
+    const row = declarations(css, link);
+    expect(row).toMatch(/flex-wrap:\s*wrap/);
+    expect(row).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it('keeps the count together and reserves room for enlarged text and the pulse', () => {
+    const badge = declarations(css, `${link} > .badge-pulse`);
+    expect(badge).toMatch(/flex-shrink:\s*0/);
+    expect(badge).toMatch(/white-space:\s*nowrap/);
+    expect(badge).toMatch(/min-height:\s*1\.5em/);
+    expect(badge).toMatch(/margin-block:\s*0\.15em/);
+  });
+});
+
 describe('footer with enlarged text (TG-213)', () => {
   it('is a size container', () => {
     const footer = declarations(topLevel(CSS), '.footer-enhanced');
@@ -144,5 +163,28 @@ describe('store names with enlarged text (TG-314)', () => {
     expect(pair).toMatch(/display:\s*flex/);
     expect(pair).toMatch(/flex-direction:\s*column/);
     expect(declarations(block!.body, '.footer-store-separator')).toMatch(/display:\s*none/);
+  });
+});
+
+describe('active rides with enlarged text (TG-10)', () => {
+  it('moves tracking below the title as text grows beyond the phone breakpoint', () => {
+    const banner = declarations(topLevel(CSS), '.active-ride-banner');
+    expect(banner).toMatch(/container-type:\s*inline-size/);
+    expect(banner).toMatch(/container-name:\s*active-ride/);
+    const block = remMaxWidthBlocks('active-ride').find((b) =>
+      /flex-basis:\s*100%/.test(declarations(b.body, '.active-ride-banner__cta')));
+    expect(declarations(block?.body ?? '', '.active-ride-banner__inner')).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it('reserves the 2px focus outline and 2px offset when tabbing between rides', () => {
+    const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
+    const margin = link.match(/scroll-margin-block:\s*(\d+)px\s*;/);
+    expect(Number(margin?.[1] ?? 0)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('allows the tracking label to wrap inside a phone', () => {
+    const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
+    expect(link).not.toMatch(/white-space:\s*nowrap/);
+    expect(link).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });

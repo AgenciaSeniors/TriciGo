@@ -6,7 +6,9 @@ import {
   type ViewProps,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
+import { useAndroidKeyboardInset } from './KeyboardAwareView';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
@@ -15,6 +17,12 @@ import { useRevealFocusedField } from './useRevealFocusedField';
  * covers the home indicator (TG-99).
  */
 export const SCREEN_EDGES_NO_BOTTOM: ReadonlyArray<Edge> = ['top', 'left', 'right'];
+
+/**
+ * Android says how tall the keyboard is when it opens, not when it changes: going from a
+ * field of numbers to one of letters, Gboard grows about this much (dp).
+ */
+const TALLER_KEYBOARD = 44;
 
 export interface ScreenProps extends ViewProps {
   /**
@@ -27,7 +35,7 @@ export interface ScreenProps extends ViewProps {
   statusBarStyle?: 'light-content' | 'dark-content';
   /** Background color variant.
    *
-   * - `white`: legacy default. Pure white in light, neutral-900 in dark.
+   * - `white`: legacy default. Pure white in light, navy paper in dark.
    * - `neutral`: subtle gray base. neutral-50 light / neutral-950 dark.
    * - `cuban`: Cuban Modern paper — warm cream (#FFFBF5) in light,
    *   deep navy (#0A0E1A) in dark. Use for any client app screen
@@ -51,7 +59,7 @@ export interface ScreenProps extends ViewProps {
 }
 
 const bgClasses = {
-  white: 'bg-white dark:bg-neutral-900',
+  white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
   dark: 'bg-[#0d0d1a]',
   mapDark: 'bg-[#0a0a0f]',
@@ -72,7 +80,7 @@ export function Screen({
 }: ScreenProps & { className?: string }) {
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
-  useRevealFocusedField(scrollRef, contentRef);
+  const keyboard = useAndroidKeyboardInset(contentRef, scroll);
 
   const content = (
     <View
@@ -99,6 +107,12 @@ export function Screen({
   const scrollOwnsBottom = scroll && edges === undefined;
   const safeEdges = scrollOwnsBottom ? SCREEN_EDGES_NO_BOTTOM : edges;
 
+  // Android makes no room for the keyboard, and with edge to edge the window does not get
+  // shorter: the end of a form stayed under it (TG-479). Its number leaves out the navigation
+  // bar, which the keyboard covers too.
+  const keyboardRoom = keyboard > 0 ? keyboard + TALLER_KEYBOARD : 0;
+  const revealField = useRevealFocusedField(scrollRef, contentRef, keyboard > 0 ? keyboardRoom + insets.bottom : 0);
+
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
@@ -111,7 +125,7 @@ export function Screen({
     statusBarBg = isDark ? '#0A0E1A' : '#FFFBF5';
     resolvedBarStyle = isDark ? 'light-content' : 'dark-content';
   } else if (bg === 'white' || bg === 'neutral') {
-    statusBarBg = isDark ? (bg === 'white' ? '#171717' : '#0A0A0A') : undefined;
+    statusBarBg = isDark ? (bg === 'white' ? cubanDark.bg.paper : '#0A0A0A') : undefined;
     resolvedBarStyle = isDark ? 'light-content' : statusBarStyle;
   }
 
@@ -124,13 +138,14 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: (scrollOwnsBottom ? insets.bottom : 0) + keyboardRoom }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // iOS only: the line being typed in scrolls above the keyboard, and the
           // end of the form can be reached with it open (TG-150). The rest of the
-          // field: useRevealFocusedField.
+          // field: useRevealFocusedField. Android: keyboardRoom.
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           refreshControl={refreshControl}
         >
           {content}

@@ -288,18 +288,19 @@ export default function SupportPage() {
                 type="button"
                 onClick={() => openTicketDetail(ticket)}
                 aria-current={active ? 'true' : undefined}
-                className="flex w-full items-start gap-3 px-4 pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
+                className="flex w-full items-start gap-[12px] px-[16px] pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Headphones className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {ticket.subject}
                     </span>
                     <StatusBadge domain="support" status={ticket.status} />
@@ -317,7 +318,7 @@ export default function SupportPage() {
                   </span>
                 </span>
               </button>
-              <div className="px-4 pb-3 pl-16">
+              <div className="pb-3 pl-[64px] pr-[16px]">
                 <PersonCell id={ticket.user_id} person={ticket.requester} />
               </div>
             </li>
@@ -334,7 +335,7 @@ export default function SupportPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('support.page_eyebrow', { defaultValue: 'Operación · soporte' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('support.title', { defaultValue: 'Soporte' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -358,7 +359,7 @@ export default function SupportPage() {
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('support.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
-            <h2 className="font-display text-[15px] font-semibold text-ink">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t('support.tray_title', { defaultValue: 'Tickets' })} ({tickets.length})
             </h2>
           </div>
@@ -377,11 +378,12 @@ export default function SupportPage() {
           ) : (
             <div className="flex h-[660px] flex-col">
               <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
-                <div className="min-w-0 flex-1">
+                {/* Asks for its longest word: the status goes below when they do not fit side by side. */}
+                <div className="max-w-full flex-1">
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
                     {categoryLabel(selected.category)}
                   </p>
-                  <h2 className="font-display text-[17px] font-semibold text-ink">
+                  <h2 className="break-words font-display text-title-md font-semibold text-ink">
                     {selected.subject}
                   </h2>
                   <PersonCell id={selected.user_id} person={selected.requester} />
@@ -490,7 +492,7 @@ export default function SupportPage() {
                     }}
                     placeholder={t('support.reply_placeholder', { defaultValue: 'Escribe tu respuesta y aprieta Enter…' })}
                     aria-label={t('support.reply_aria', { defaultValue: 'Respuesta' })}
-                    className="h-10 flex-1 rounded-full border border-line bg-surface px-4 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+                    className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-4 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
                   />
                   <button
                     onClick={() => void handleReply()}

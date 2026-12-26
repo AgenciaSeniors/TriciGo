@@ -1,23 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Pressable, Linking, Alert } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
+import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { incidentService, trustedContactService } from '@tricigo/api';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { incidentService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
-import type { IncidentReport } from '@tricigo/types';
 
 const DRIVER_TIPS = ['tip_driver_1', 'tip_driver_2', 'tip_driver_3', 'tip_driver_4', 'tip_driver_5'] as const;
 
@@ -31,14 +32,11 @@ export default function DriverSafetyCenterScreen() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverLat = useLocationStore((s) => s.latitude);
   const driverLng = useLocationStore((s) => s.longitude);
-  const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+  const history = useIncidentHistory(user?.id);
+  // Support resolves a report while the screen stays open.
+  useRefreshOnFocus(history.refresh);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sosInFlight, setSosInFlight] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    incidentService.getMyIncidents(user.id).then(setIncidents).catch(() => {});
-  }, [user]);
 
   /**
    * SOS — full broadcast cascade equivalent al client RideActiveView.handleSOS
@@ -143,13 +141,19 @@ export default function DriverSafetyCenterScreen() {
     return t(key, { defaultValue: type });
   };
 
+  // The report still open calls; green says it is closed. Orange is for the main button.
+  const reportStatusStyle = (status: string) =>
+    status === 'resolved' ? { color: colors.success.dark }
+    : status === 'dismissed' ? { color: midnightEmber.screen.text.secondary }
+    : { color: midnightEmber.screen.text.primary, fontWeight: '700' as const };
+
   const getReportStatusLabel = (status: string) => {
     const key = `safety.report_status_${status}` as const;
     return t(key, { defaultValue: status });
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
@@ -164,7 +168,7 @@ export default function DriverSafetyCenterScreen() {
         {/* Emergency Services */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <View className="flex-row items-center mb-3">
-            <View className="w-10 h-10 rounded-full bg-error items-center justify-center mr-3">
+            <View className="w-10 h-10 rounded-full bg-red-600 items-center justify-center mr-3">
               <Ionicons name="warning" size={20} color="white" />
             </View>
             <View className="flex-1">
@@ -255,29 +259,36 @@ export default function DriverSafetyCenterScreen() {
             <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
               <Ionicons name="document-text-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
-            <Text variant="body" color="primary" className="font-semibold">
+            <Text variant="body" className="font-semibold" style={{ color: midnightEmber.screen.text.primary }}>
               {t('safety.my_reports')}
             </Text>
           </View>
-          {incidents.length === 0 ? (
-            <Text variant="caption" color="primary" className="text-center py-2 opacity-50">
+          {history.status === 'loading' && <SkeletonListItem />}
+          {history.status === 'failed' && (
+            <View className="gap-2 py-2">
+              <Text variant="bodySmall" accessibilityRole="alert" color="primary">{t('errors.safety_load_failed')}</Text>
+              <Button title={t('retry')} variant="outline" size="sm" onPress={history.retry} />
+            </View>
+          )}
+          {history.status === 'loaded' && (history.rows.length === 0 ? (
+            <Text variant="caption" className="text-center py-2" style={{ color: midnightEmber.screen.text.secondary }}>
               {t('safety.no_reports')}
             </Text>
           ) : (
-            incidents.slice(0, 5).map((incident) => (
+            history.rows.slice(0, 5).map((incident) => (
               <View key={incident.id} className="flex-row items-center justify-between py-2 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
                 <View className="flex-1">
-                  <Text variant="bodySmall" color="primary">{getReportTypeLabel(incident.type)}</Text>
-                  <Text variant="caption" color="primary" className="opacity-50">
+                  <Text variant="bodySmall" style={{ color: midnightEmber.screen.text.primary }}>{getReportTypeLabel(incident.type)}</Text>
+                  <Text variant="caption" style={{ color: midnightEmber.screen.text.secondary }}>
                     {new Date(incident.created_at).toLocaleDateString('es-CU', { timeZone: cubaTimeZone(incident.created_at) })}
                   </Text>
                 </View>
-                <Text variant="caption" color={incident.status === 'resolved' ? 'accent' : 'secondary'}>
+                <Text variant="caption" style={reportStatusStyle(incident.status)}>
                   {getReportStatusLabel(incident.status)}
                 </Text>
               </View>
             ))
-          )}
+          ))}
         </Card>
       </View>
       </View>

@@ -30,12 +30,12 @@ beforeEach(() => {
 });
 
 describe('createWebMap', () => {
-  it('shows the Mapbox logo and one compact attribution together top-left (TG-8)', () => {
-    createWebMap({ ...options, logoPosition: 'bottom-right' }, vi.fn());
-    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ container: 'map', logoPosition: 'top-left' }));
+  it('shows the Mapbox logo and one compact attribution, whatever the page asks for (TG-8)', () => {
+    createWebMap({ ...options, logoPosition: 'top-right', attributionControl: true }, vi.fn());
+    expect(gl.initialize).toHaveBeenCalledWith(expect.objectContaining({ container: 'map', logoPosition: 'bottom-left' }));
     // Only our compact control: the default one (always bottom-right) is turned off.
     expect((gl.initialize.mock.calls[0]![0] as { attributionControl?: boolean }).attributionControl).toBe(false);
-    expect(gl.controls).toEqual([[expect.objectContaining({ options: { compact: true } }), 'top-left']]);
+    expect(gl.controls).toEqual([[expect.objectContaining({ options: { compact: true } }), 'bottom-right']]);
   });
 
   it('skips construction when the support check fails', () => {

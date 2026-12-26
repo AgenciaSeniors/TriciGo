@@ -114,7 +114,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
       <Text variant="h4" className="mb-1">
         {target === 'pickup'
           ? t('ride.details_title_pickup', { defaultValue: 'Detalles de la recogida' })

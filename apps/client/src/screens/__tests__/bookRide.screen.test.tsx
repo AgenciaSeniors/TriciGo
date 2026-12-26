@@ -16,10 +16,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { AppState, findNodeHandle, UIManager } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, findNodeHandle, UIManager } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
-import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, holdAndRelease, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -30,6 +30,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import * as Location from 'expo-location';
 import { tr } from '@tricigo/screen-test/i18n';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -133,7 +134,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
       });
     });
     expect(screenText()).toContain('1.2 km');
-    expect(screenText()).toContain('Se aplicó tarifa mínima');
+    expect(screenText()).toContain('Se aplicó la tarifa mínima');
     expect(screenText()).not.toContain('CUP por km');
   });
 
@@ -147,7 +148,25 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
       });
     });
     expect(screenText()).not.toContain('CUP por km');
-    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('Se aplicó la tarifa mínima');
+  });
+
+  it('a vehicle row sinks under the finger and is still chosen (TG-457)', async () => {
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    try {
+      await reviewTripToHotelNacional();
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).filter((el) => el.textContent?.startsWith('Auto'))[0]!;
+      const timing = vi.spyOn(Animated, 'timing');
+      await holdAndRelease(row);
+      const scales = timing.mock.calls.map(([, config]) => (config as { toValue: number }).toValue);
+      expect(scales).toEqual(expect.arrayContaining([0.97, 1]));
+      expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
+      timing.mockRestore();
+    } finally {
+      resetMotionForTests();
+    }
   });
 
   // The other tests leave the search before the first retry (600 ms) unless the
@@ -298,7 +317,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     await waitFor(() => getButton('Solicitar viaje Triciclo · 24,500 CUP'));
 
     expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
-    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('Se aplicó la tarifa mínima');
     expect(screenText()).not.toContain('CUP por km');
     const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
     expect(zoneCalls.length).toBeGreaterThanOrEqual(1);
@@ -309,6 +328,41 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     expect(rideInserts()).toHaveLength(1);
     expect(rideInserts()[0]!.body).toMatchObject({ service_type: 'triciclo_basico', estimated_fare_cup: 24500 });
   }, 30000);
+
+  const auto = { slug: 'auto_standard', name: 'Auto', amount: 24500, label: '24,500 CUP' };
+  const confort = { slug: 'auto_confort', name: 'Confort', amount: 29400, label: '29,400 CUP' };
+
+  it.each([
+    { from: auto, to: confort, lat: 22.9981 },
+    { from: confort, to: auto, lat: 22.9992 },
+  ])('sends the airport price shown after switching from $from.name to $to.name (TG-36)', async ({ from, to, lat }) => {
+    // Distinct pickups isolate the route cache. Only the two passenger cars have zone floors.
+    (Location as unknown as { setFakeLocation: (lat: number, lng: number) => void }).setFakeLocation(lat, -82.407);
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ ...TRICICLO_CONFIG, slug }] : []);
+    });
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json([auto, confort].map(({ slug, amount }) => ({
+        service_type: slug, min_fare_cup: amount, zone_name: 'Aeropuerto José Martí',
+      }))),
+    );
+
+    await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, from.slug);
+    await reviewTripToHotelNacional(`Solicitar viaje ${from.name} · ${from.label}`);
+    expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
+
+    await press(getByText(to.name).closest('[role="button"]') as HTMLElement);
+    const confirm = await waitFor(() => getButton(`Solicitar viaje ${to.name} · ${to.label}`));
+    expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
+    expect(rideInserts()).toHaveLength(0);
+    await press(confirm);
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    expect(rideInserts()).toHaveLength(1);
+    expect(rideInserts()[0]!.body).toMatchObject({
+      service_type: to.slug, ride_mode: 'passenger', estimated_fare_cup: to.amount,
+    });
+  });
 
   // TG-117: a delivery and its package details go to the server in ONE request
   // (create_ride_with_delivery, 00733). As two requests, a lost answer to the

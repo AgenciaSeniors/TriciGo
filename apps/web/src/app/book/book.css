@@ -1,0 +1,579 @@
+/* /book. Its colors and sizes come from the tokens of globals.css. */
+
+/* In line with the header and the footer, which keep 1rem at each side. The gutters of this page
+   stop growing with the text: at 320 px and 200% they split the words. */
+.page-main:has(.page-container--book) {
+  padding-inline: min(1rem, 5vw);
+}
+
+.page-container--book {
+  overflow-wrap: break-word;
+}
+
+.book-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary-text);
+  font-size: var(--text-base);
+  text-decoration: none;
+}
+
+/* Buttons and fields keep the browser's font unless they are told otherwise. */
+.page-container--book :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+/* ── Small pieces ── */
+.book-label {
+  display: block;
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.book-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.book-hint--ok {
+  font-weight: 600;
+  color: var(--ride-completed-text);
+}
+
+/* A choice of a group: payment, company, type of package. */
+.book-choice {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: min-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.book-choice[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+  font-weight: 700;
+}
+
+.book-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.book-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.book-secondary--dashed {
+  border-style: dashed;
+}
+
+.book-secondary:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+/* A square button with only a mark: swap, remove, one seat more. */
+.book-mark {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.book-mark:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+.book-mark--plain {
+  border-color: transparent;
+  background: none;
+}
+
+/* ── From, to and stops ── */
+.book-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.book-endpoint {
+  padding: min(0.75rem, 4vw);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--bg-card);
+}
+
+.book-endpoint-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 min(0.6rem, 3vw);
+  align-items: start;
+}
+
+.book-endpoint-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: 0.3rem;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+/* The colors of the two pins of the map (lib/map/theme.ts). */
+.book-endpoint-dot--pickup {
+  background: var(--map-pickup-disc);
+}
+
+.book-endpoint-dot--dropoff {
+  background: var(--map-dropoff-fill);
+}
+
+.book-endpoint-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.book-endpoint-name {
+  margin: 0.1rem 0 0;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+
+.book-endpoint-line {
+  margin: 0.1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.book-endpoint .input-base {
+  min-height: 44px;
+  margin-top: 0.6rem;
+  padding: 0.5rem min(0.75rem, 4vw);
+}
+
+.book-route-distance {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* ── Vehicles ── */
+.book-services {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.book-service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.book-service[data-selected] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+}
+
+.book-service-pick {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.75rem min(1rem, 5vw);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+
+.book-service-pick[aria-disabled='true'] {
+  cursor: default;
+}
+
+.book-service-icon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+/* The name keeps room for a whole word; the price goes under it before cutting it. */
+.book-service-text {
+  flex: 1 1 7.5rem;
+  min-width: min-content;
+}
+
+.book-service-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.book-service-eta {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.book-service-price {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.book-service-amount {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.book-service[data-selected] .book-service-amount {
+  color: var(--primary-text);
+}
+
+.book-service-note {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.book-service-action {
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-start: auto;
+  padding: 0.5rem min(1rem, 5vw);
+  border: 0;
+  background: none;
+  color: var(--primary-text);
+  font-size: var(--text-base);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ── Price and payment ── */
+.page-container--book .booking-estimate-card {
+  padding: min(1rem, 5vw);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.book-fare-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+/* A name and its value; the value goes under the name when they do not fit in one line. */
+.book-fare-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  margin-bottom: 0.2rem;
+}
+
+/* ── Promo code ── */
+.book-promo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.book-promo .input-base {
+  flex: 1 1 9rem;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+}
+
+.book-promo button {
+  flex: 0 1 auto;
+  width: auto;
+  padding-inline: 1.25rem;
+}
+
+/* ── Options with a switch ── */
+.book-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  width: 100%;
+  min-height: 44px;
+  padding: min(0.75rem, 4vw);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.book-option[aria-pressed='true'],
+.book-option[data-active] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+}
+
+.book-option > svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+/* Enough for whole words: with large text the icon and the switch go above and below. */
+.book-option-text {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.book-option-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.book-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--switch-off);
+  transition: background 0.2s;
+}
+
+.book-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: left 0.2s;
+}
+
+[aria-pressed='true'] > .book-switch {
+  background: var(--primary);
+}
+
+[aria-pressed='true'] > .book-switch::after {
+  left: 20px;
+}
+
+.book-seats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.book-seats > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* ── Delivery ── */
+.book-delivery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: min(1rem, 5vw);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--bg-card);
+}
+
+.book-delivery .input-base {
+  min-height: 44px;
+  padding: 0.6rem 0.75rem;
+}
+
+.book-delivery .input-base[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+/* Two fields share a line only when each one keeps its example readable. */
+.book-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+}
+
+.book-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+  gap: 0.5rem;
+}
+
+/* ── The request ── */
+.booking-cta {
+  margin-top: 0.75rem;
+}
+
+.booking-cta-notices > * {
+  margin-bottom: 0.6rem;
+}
+
+/* One line, whatever the name: a long one takes two lines in its own button. */
+.booking-cta-choices {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.booking-cta[data-in-page] .booking-cta-choices {
+  flex-wrap: wrap;
+}
+
+.booking-cta-choices button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: min-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* A name can be one long word: it is the one that gives way. */
+.booking-cta-choices .booking-cta-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.booking-cta-choices svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.booking-cta-missing {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.booking-cta-button {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--primary);
+  border-radius: 0.75rem;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  text-wrap: balance;
+  cursor: pointer;
+}
+
+/* The colors of a disabled ui/Button: readable, never faded. */
+.booking-cta-button:disabled {
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .booking-cta:not([data-in-page]) {
+    position: fixed;
+    z-index: 100;
+    inset-inline: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0.6rem min(1rem, 5vw) max(0.6rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--bg-card);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+  }
+
+  /* A long notice scrolls in its own place: the button never leaves the window. */
+  .booking-cta:not([data-in-page]) .booking-cta-notices {
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}
+
+/* A second Tab can interrupt a smooth scroll that is still on its way to the focus. */
+html:has(.page-container--book :focus-visible) {
+  scroll-behavior: auto;
+}

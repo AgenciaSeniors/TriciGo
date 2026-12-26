@@ -1,7 +1,7 @@
 ---
 {
   "title": "Invite another driver and check their referral status",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "referral"
@@ -14,14 +14,18 @@
 }
 ---
 
-1. In the driver app, open your profile and select **Referrals**.
-2. Tap **Share code** and choose how to send it. Ask the person to use it before completing their first trip as a driver.
-3. Return to **My referrals** to check progress. If the status is **Pending**, leave the bonus out of your available balance for now.
+1. In the driver app, open your profile and go to **Referrals**.
+2. Tap **Share code** and choose how to send it. Ask the person to use it before completing their first trip as a driver. If they are new, they can also enter it when signing up, under **Invite code (optional)**.
+3. Go back to **My referrals** to see the status. While it says **Pending**, the bonus is not in your balance yet.
 
-The driver you invited must complete a trip with another customer. A trip requested by you or by the driver won’t count. Driver approval alone won’t earn the bonus.
+The invitation counts when that person completes, as a driver, their first trip with another customer. A trip requested by you or by that same driver does not count. Having their account approved does not generate the bonus.
 
-If someone invited you, verify your phone number. Find **Have a referral code?**, enter the code they sent and tap **Apply code**. You can’t use your own code. If you saw a confirmation after entering the code or opening a link, skip the form even if it appears again.
+The amount shown in the invitation may change. To know how much you received, check your wallet transactions.
 
-If you see dots in place of your code, check your connection. Leave **Referrals** and reopen it from your profile. Wait for your code to appear before sharing it.
+If you only see dots where the code should be, check your connection, leave **Referrals** and open it again.
 
-The amount on the invitation can be out of date. Check your wallet transactions to see how much you received.
+## If you were invited
+
+Confirm your phone, look for **Have a referral code?**, enter the code you were sent and tap **Apply code**. You cannot use your own.
+
+The bonus is for the person who invites. If there is also a welcome bonus for you, you will see it on that same screen before you apply the code. If you already saw the confirmation, do not send the code again even if the form appears once more.

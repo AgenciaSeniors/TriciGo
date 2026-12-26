@@ -2,7 +2,7 @@ import React from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
-import { formatCUP } from '@tricigo/utils';
+import { formatCUP, riderExpectedFareCup } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRideStore } from '@/stores/ride.store';
 import { colors } from '@tricigo/theme';
@@ -18,9 +18,9 @@ export function RidePaymentPending() {
   const { t } = useTranslation('rider');
   const activeRide = useRideStore((s) => s.activeRide);
 
-  const fareCup = activeRide?.final_fare_cup ?? activeRide?.estimated_fare_cup ?? 0;
-
   if (!activeRide) return null;
+  // The estimate is before the discount; what the rider owes is after it.
+  const fareCup = riderExpectedFareCup(activeRide);
 
   return (
     <View className="flex-1 pt-8 items-center">

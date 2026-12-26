@@ -1,31 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+// The map of a ride (TG-8): /track/[id], the shared link and the detail of an
+// ended ride. In the colours of the brand and in the theme of the page. What is
+// already driven is not drawn, the vehicle follows its street and never covers
+// a pin, and the camera shows what matters now in the part nothing covers.
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
-  fetchRoute,
-  fetchMultiStopRoute,
-  distanceToPolyline,
-  haversineDistance,
-  MAP_COLORS,
-  MARKER,
-  ROUTE,
   driverMarkerLook,
+  haversineDistance,
+  MAP_ROUTE,
+  usablePosition,
+  type GeoPoint,
+  type MapThemeName,
+  type RouteStroke,
 } from '@tricigo/utils';
-import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
-import {
-  addDriverGlow,
-  driverMarkerImageUrl,
-  glowingVehiclePx,
-  removeDriverGlow,
-  setDriverGlowPosition,
-} from '@/lib/driverMarkerGlow';
 import { useTranslation } from '@tricigo/i18n/web';
+import { MapStatus } from '@/components/MapStatus';
+import { MapThemeStyle } from '@/components/MapThemeStyle';
 import { MapUnavailable } from '@/components/MapUnavailable';
-import { createWebMap } from '@/lib/createWebMap';
-import { keepCornerUnderSiteTop } from '@/lib/siteTopCorner';
-import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
+import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { addDriverGlow, removeDriverGlow, setDriverGlowPosition } from '@/lib/driverMarkerGlow';
+import { dropoffMarker, pickupMarker, stopMarker } from '@/lib/map/markers';
+import { showNearbyVehicles, NEARBY_SOURCE, type NearbyVehicleOnMap } from '@/lib/map/nearbyVehicles';
+import { joinedTo, NEAR_ROUTE_M, pathAhead, placeOnPath, type RoutePath } from '@/lib/map/path';
+import { rideInWords, type RideInWords } from '@/lib/map/rideText';
+import { addRoute, paintRoute, routeData } from '@/lib/map/route';
+import { useDriverRoute, usePlannedRoute } from '@/lib/map/useRideRoutes';
+import { useRideCamera, type RideView } from '@/lib/map/useRideCamera';
+import { useWebMap } from '@/lib/map/useWebMap';
+import { createVehicleMarker, dropoffPin, pickupPin, stopPin, type VehicleFrame, type VehicleMarker } from '@/lib/map/vehicleMarker';
+import '@/lib/map/map.css';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -40,112 +47,72 @@ export interface TrackingMapProps {
   /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
    *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
-  nearbyVehicles?: Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>;
-  /** Intermediate stops in visit order (pickup → waypoints → dropoff).
-   *  `departed_at` is used during the live phase to thread the route only
-   *  through stops the driver still has to visit. */
+  nearbyVehicles?: NearbyVehicleOnMap[];
+  /** Intermediate stops in visit order (pickup → waypoints → dropoff). One with
+   *  `departed_at` is behind the driver: neither drawn nor part of the route. */
   waypoints?: Array<{ latitude: number; longitude: number; sort_order?: number; arrived_at?: string | null; departed_at?: string | null }>;
-  /**
-   * BUG-279-web: ride status. When 'in_progress' or 'arrived_at_destination'
-   * the polyline is fetched LIVE from the driver's current position to the
-   * dropoff (refetched when the driver deviates >50 m from the previous
-   * polyline). Without this prop, the route stays glued to the original
-   * pickup→dropoff path even if the driver takes a different street.
-   */
+  /** From 'in_progress' on, the route is asked for from the driver's position,
+   *  and again when they take another street (BUG-279). */
   rideStatus?: string | null;
   /**
    * The line the driver really drove (an ended ride's GPS trail, already cut and
    * framed by buildRideDetailRoute). With two points or more it is drawn instead
-   * of the planned route; without, the map asks for the planned route as before.
+   * of the planned route; without, the map asks for the planned route.
    */
   trail?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
+  /** Minutes the page already shows, so the map does not say others. */
+  etaMinutes?: number | null;
+  /** A box in a page that scrolls (a past ride), not the screen itself (a live one). */
+  inPage?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
 
-/* ── Marker HTML builders ── */
+const ROUTE_SOURCE = 'route';
+const APPROACH_SOURCE = 'approach-route';
+/** The vehicle moves 60 times a second; the line behind it is redrawn 7. */
+const REDRAW_MS = 150;
+/** A screen reader hears the distance no more often than this. */
+const SAY_AGAIN_MS = 20_000;
+/** At this distance the driver is there and the way to the pickup is not drawn. */
+const AT_PICKUP_M = 40;
+const AT_DROPOFF_M = 50;
 
-function createPickupMarkerEl(): HTMLDivElement {
-  const el = document.createElement('div');
-  const s = MARKER.pickup.size;
-  const d = MARKER.pickup.innerDot;
-  el.innerHTML = `
-    <div style="position:relative;width:${s}px;height:${s}px;">
-      <div style="position:absolute;inset:0;border-radius:50%;background:${MAP_COLORS.pickup};opacity:0.3;animation:pulse-green 2s ease-out infinite;"></div>
-      <div style="position:relative;width:${s}px;height:${s}px;border-radius:50%;background:${MAP_COLORS.pickup};border:3px solid white;box-shadow:${MARKER.pickup.shadow};display:flex;align-items:center;justify-content:center;">
-        <div style="width:${d}px;height:${d}px;border-radius:50%;background:white;"></div>
-      </div>
-    </div>`;
-  return el;
+type Phase = 'plan' | 'approach' | 'arrived' | 'trip' | 'trail';
+
+function phaseOf(status: string | null | undefined, hasDriver: boolean, hasTrail: boolean): Phase {
+  if (hasTrail) return 'trail';
+  // Without a position there is nothing to follow: the whole trip is shown.
+  if (!hasDriver) return 'plan';
+  if (status === 'in_progress' || status === 'arrived_at_destination') return 'trip';
+  if (status === 'arrived_at_pickup') return 'arrived';
+  return status === 'accepted' || status === 'driver_en_route' ? 'approach' : 'plan';
 }
 
-function createDropoffMarkerEl(): HTMLDivElement {
-  // BUG-281 — branded TriciGo dropoff pin.
-  // Loads /markers/dropoff-pin.png (white silhouette on transparent bg),
-  // recolors to brand orange via CSS filter, adds a drop-shadow for depth.
-  // The asset is already a location-pin shape so it sits naturally at the
-  // GPS coordinate when the Mapbox marker is anchored 'bottom'.
-  const el = document.createElement('div');
-  el.innerHTML = `
-    <div style="width:44px;height:44px;animation:drop-in 0.4s ease-out both;">
-      <img
-        src="/markers/dropoff-pin.png"
-        alt="Destino"
-        style="display:block;width:44px;height:44px;object-fit:contain;
-          /* Tint the white silhouette to brand orange (#FF4D00).
-             Generated via https://codepen.io/sosuke/pen/Pjoqqp */
-          filter: brightness(0) saturate(100%) invert(46%) sepia(89%) saturate(2613%) hue-rotate(2deg) brightness(102%) contrast(105%) drop-shadow(0 2px 4px rgba(0,0,0,0.3));"
-      />
-    </div>`;
-  return el;
+/** What is left of a route from the vehicle on, joined to it while it is near. */
+function restOf(path: RoutePath, { point, alongM }: VehicleFrame): GeoPoint[] {
+  if (alongM != null) return pathAhead(path, alongM);
+  const nearest = placeOnPath(path, point);
+  const rest = pathAhead(path, nearest.alongM);
+  return nearest.offM <= NEAR_ROUTE_M ? joinedTo(point, rest, null) : rest;
 }
 
-function createDriverMarkerEl(vehicleType?: string): HTMLDivElement {
-  const el = document.createElement('div');
-  // The Moto Deportiva: the moto alone, no circle, no pulse. Its glow is a
-  // map layer under the labels (see syncDriverGlow below).
-  if (vehicleType && driverMarkerLook(vehicleType).glow) {
-    const px = glowingVehiclePx(vehicleType);
-    el.innerHTML = `<img src="${driverMarkerImageUrl(vehicleType)}" style="display:block;width:${px}px;height:${px}px;object-fit:contain;" alt="" />`;
-    return el;
-  }
-  const s = MARKER.driver.size;
-  const r = MARKER.driver.ringSize;
-  const vehicleImg = vehicleType
-    ? `<img src="/images/vehicles/markers/${vehicleType}@2x.png" style="width:28px;height:28px;object-fit:contain;" alt="" />`
-    : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L19 21L12 17L5 21L12 2Z"/></svg>`;
-  el.innerHTML = `
-    <div style="position:relative;width:${r}px;height:${r}px;display:flex;align-items:center;justify-content:center;">
-      <div style="position:absolute;inset:0;border-radius:50%;background:${MAP_COLORS.driver};opacity:0.15;animation:pulse-driver 2s ease-out infinite;"></div>
-      <div style="width:${s}px;height:${s}px;border-radius:50%;background:${MAP_COLORS.driverContainer};border:2px solid ${MAP_COLORS.driver};box-shadow:${MARKER.driver.shadow};display:flex;align-items:center;justify-content:center;overflow:hidden;">
-        ${vehicleImg}
-      </div>
-    </div>`;
-  return el;
+/** The text a screen reader hears: at once in a new scene, and little by little inside one. */
+function useSaid(text: string | null, scene: string): string | null {
+  const [said, setSaid] = useState({ text, scene, at: 0 });
+  useEffect(() => {
+    if (said.text === text) return;
+    const say = () => setSaid({ text, scene, at: Date.now() });
+    const wait = said.scene === scene ? said.at + SAY_AGAIN_MS - Date.now() : 0;
+    if (wait <= 0) {
+      say();
+      return;
+    }
+    const timer = setTimeout(say, wait);
+    return () => clearTimeout(timer);
+  }, [said, text, scene]);
+  return said.text;
 }
-
-const PULSE_STYLES = `
-  @keyframes pulse-green {
-    0% { transform: scale(1); opacity: 0.6; }
-    70% { transform: scale(2.5); opacity: 0; }
-    100% { transform: scale(1); opacity: 0; }
-  }
-  @keyframes pulse-driver {
-    0% { transform: scale(1); opacity: 0.5; }
-    70% { transform: scale(2); opacity: 0; }
-    100% { transform: scale(1); opacity: 0; }
-  }
-  @keyframes drop-in {
-    0% { transform: scale(0.3); opacity: 0; }
-    60% { transform: scale(1.05); }
-    100% { transform: scale(1); opacity: 1; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    @keyframes pulse-green { 0%, 100% { transform: scale(1); opacity: 0.3; } }
-    @keyframes pulse-driver { 0%, 100% { transform: scale(1); opacity: 0.15; } }
-    @keyframes drop-in { 0%, 100% { transform: scale(1); opacity: 1; } }
-  }
-`;
 
 export default function TrackingMap({
   pickupLat,
@@ -160,659 +127,304 @@ export default function TrackingMap({
   waypoints,
   rideStatus,
   trail,
+  etaMinutes,
+  inPage = false,
   className,
   style: styleProp,
 }: TrackingMapProps) {
   const { t } = useTranslation('web');
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<mapboxgl.Map | null>(null);
-  const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
-  const dropoffMarkerRef = useRef<mapboxgl.Marker | null>(null);
-  const driverMarkerRef = useRef<mapboxgl.Marker | null>(null);
-  const vehicleMarkersRef = useRef<mapboxgl.Marker[]>([]);
-  const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
-  const [mapReady, setMapReady] = useState(false);
-  const [mapUnavailable, setMapUnavailable] = useState(false);
-  // The routes are drawn through it: a change of theme drops the sources for a
-  // moment, and a route that arrives or ends then must not be lost.
-  const appearanceRef = useRef<MapAppearance | null>(null);
-  // Goes up when a new theme's style is on the map, without the glow.
-  const [styleVersion, setStyleVersion] = useState(0);
+  const wordsId = useId();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const vehicleRef = useRef<VehicleMarker | null>(null);
 
-  // BUG-279-web: cache the current polyline so the live-route effect can
-  // measure how far the driver has deviated from it.
-  const currentRouteRef = useRef<Array<{ latitude: number; longitude: number }> | null>(null);
-  const lastLiveFetchAtRef = useRef(0);
-  const liveFetchInFlightRef = useRef(false);
-  // Tracks the stop list the live route was last threaded through, so a
-  // newly added/removed stop forces an immediate re-thread (see live effect).
-  const liveWpKeyRef = useRef('');
+  // A ride without its points yet (0) is not a place: Mapbox crashes with NaN.
+  const pickup = useMemo(() => (pickupLat && pickupLng ? usablePosition(pickupLat, pickupLng) : null), [pickupLat, pickupLng]);
+  const dropoff = useMemo(() => (dropoffLat && dropoffLng ? usablePosition(dropoffLat, dropoffLng) : null), [dropoffLat, dropoffLng]);
+  const driver = useMemo(() => usablePosition(driverLat, driverLng), [driverLat, driverLng]);
 
-  // Driver→pickup approach polyline (accepted / driver_en_route). Same
-  // deviation+throttle bookkeeping as the live driver→dropoff effect.
-  const approachRouteRef = useRef<Array<{ latitude: number; longitude: number }> | null>(null);
-  const lastApproachFetchAtRef = useRef(0);
-  const approachFetchInFlightRef = useRef(false);
+  // The page builds these lists on every render: they are the same while their text is.
+  const waypointsKey = waypoints?.map((w) => `${w.latitude},${w.longitude},${w.sort_order ?? 0}`).join('|') ?? '';
+  const departedKey = waypoints?.map((w) => (w.departed_at ? 1 : 0)).join('') ?? '';
+  const stops = useMemo(
+    () => (waypoints ?? [])
+      .slice()
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .flatMap((w, i) => {
+        const point = usablePosition(w.latitude, w.longitude);
+        return point ? [{ point, number: i + 1, departed: !!w.departed_at }] : [];
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [waypointsKey, departedKey],
+  );
+  const trailKey = trail?.map((p) => `${p.latitude},${p.longitude}`).join('|') ?? '';
+  const driven = useMemo(
+    () => (trail ?? []).flatMap((p) => usablePosition(p.latitude, p.longitude) ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [trailKey],
+  );
 
-  // Validate coordinates to prevent Mapbox NaN crash
-  // Must be real numbers, not NaN, not 0, and within plausible lat/lng ranges
-  const isValidCoord = (v: number) => typeof v === 'number' && isFinite(v) && v !== 0;
-  const hasValidCoords = isValidCoord(pickupLat) && isValidCoord(pickupLng) &&
-    isValidCoord(dropoffLat) && isValidCoord(dropoffLng);
+  const phase = phaseOf(rideStatus, !!driver, driven.length >= 2);
+  const pending = useMemo(() => (phase === 'trip' ? stops.filter((s) => !s.departed) : stops), [phase, stops]);
+  const stroke: RouteStroke = phase === 'trip' || phase === 'trail' ? MAP_ROUTE.active : MAP_ROUTE.preview;
+  const strokeRef = useRef(stroke);
+  strokeRef.current = stroke;
 
-  /* ── Initialize map ── */
-  useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current || !hasValidCoords || mapUnavailable) return;
+  const paint = useCallback((map: mapboxgl.Map, theme: MapThemeName) => {
+    paintRoute(map, ROUTE_SOURCE, strokeRef.current, theme);
+    paintRoute(map, APPROACH_SOURCE, MAP_ROUTE.approach, theme);
+  }, []);
+  const themeRef = useRef<MapThemeName>('light');
 
-    // Ensure container has dimensions before initializing Mapbox
-    const container = mapContainerRef.current;
-    const { clientWidth, clientHeight } = container;
-    if (clientWidth === 0 || clientHeight === 0) return;
-
-    const created = createWebMap({
-      container,
-      style: pageMapStyle(),
-      center: [pickupLng, pickupLat],
-      zoom: 13,
-    }, () => setMapUnavailable(true), (error) => {
-      console.error('[TrackingMap] Mapbox runtime error:', error.message);
-    });
-    if (!created) return;
-    const { map, stopWatching } = created;
-
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-
-    map.on('load', () => {
-      setMapReady(true);
-
-      // Add route source (empty initially)
-      map.addSource('route', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-
-      // Route shadow
-      map.addLayer({
-        id: 'route-shadow',
-        type: 'line',
-        source: 'route',
-        paint: {
-          'line-color': ROUTE.shadow.color,
-          'line-width': ROUTE.shadow.width,
-          'line-opacity': ROUTE.shadow.opacity,
-          'line-blur': ROUTE.shadow.blur,
-        },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      });
-
-      // Route line — blue premium
-      map.addLayer({
-        id: 'route-line',
-        type: 'line',
-        source: 'route',
-        paint: {
-          'line-color': ROUTE.main.color,
-          'line-width': ROUTE.main.width,
-          'line-opacity': ROUTE.main.opacity,
-        },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      });
-
-      // Approach route source — the driver's path TO the pickup, drawn only
-      // during accepted/driver_en_route (parity con el polyline conductor→
-      // recogida del cliente nativo). Dashed grey so it reads as secondary
-      // to the main blue trip route.
-      map.addSource('approach-route', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'approach-route-line',
-        type: 'line',
-        source: 'approach-route',
-        paint: {
-          'line-color': '#6B7280',
-          'line-width': 3.5,
-          'line-opacity': 0.75,
-          'line-dasharray': [1.5, 1.5],
-        },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      });
-    });
-
+  const { containerRef, created, map, styleVersion, state, unavailable, retry, setSourceData, isChanging } = useWebMap({
+    name: t('rider:map.ride_map', { defaultValue: 'Mapa del viaje' }),
+    enabled: !!pickup && !!dropoff,
+    sharesScroll: inPage,
+    camera: () => ({ center: [pickup!.longitude, pickup!.latitude], zoom: 13 }),
     // The glow is not one of ownSources: those come back on top of the style,
     // and it goes under the street names. Its own effect adds it again.
-    const appearance = followPageAppearance(map, {
-      ownSources: ['route', 'approach-route'],
-      onStyleChanged: () => setStyleVersion((v) => v + 1),
-    });
-    appearanceRef.current = appearance;
-    mapRef.current = map;
+    ownSources: [ROUTE_SOURCE, APPROACH_SOURCE, NEARBY_SOURCE],
+    onOpen: (next, theme) => {
+      themeRef.current = theme;
+      lines.current = {};
+      addRoute(next, ROUTE_SOURCE, strokeRef.current, theme);
+      addRoute(next, APPROACH_SOURCE, MAP_ROUTE.approach, theme);
+    },
+    onTheme: (next, theme) => {
+      themeRef.current = theme;
+      paint(next, theme);
+    },
+  });
 
-    // TG-8 sweep: track.css places the corner on the tracking pages (.track-map-hero); a map in
-    // a page's flow (/rides/[id]) scrolls under the sticky header and its corner follows it.
-    const stopCorner = container.closest('.track-map-hero') ? () => {} : keepCornerUnderSiteTop(map);
-
-    return () => {
-      stopWatching();
-      stopCorner();
-      appearance.stop();
-      appearanceRef.current = null;
-      map.remove();
-      mapRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasValidCoords, mapUnavailable]);
-
-  /* ── Pickup marker ── */
-  useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-    if (pickupMarkerRef.current) { pickupMarkerRef.current.remove(); pickupMarkerRef.current = null; }
-
-    pickupMarkerRef.current = new mapboxgl.Marker({ element: createPickupMarkerEl(), anchor: 'center' })
-      .setLngLat([pickupLng, pickupLat])
-      .addTo(mapRef.current);
-  }, [pickupLat, pickupLng, mapReady]);
-
-  /* ── Dropoff marker ── */
-  useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-    if (dropoffMarkerRef.current) { dropoffMarkerRef.current.remove(); dropoffMarkerRef.current = null; }
-
-    dropoffMarkerRef.current = new mapboxgl.Marker({ element: createDropoffMarkerEl(), anchor: 'bottom' })
-      .setLngLat([dropoffLng, dropoffLat])
-      .addTo(mapRef.current);
-  }, [dropoffLat, dropoffLng, mapReady]);
-
-  /* ── Driver marker — smooth glide between poll samples ──
-     The share page polls the driver position every ~3 s. Teleporting
-     the marker each poll looks jerky; instead we lerp position +
-     heading over ANIM_MS so the car glides (Uber feel). Linear easing
-     on purpose: a vehicle between two GPS fixes travels at ~constant
-     speed — ease-out would fake a brake every 3 s. Each new sample
-     restarts the glide from the marker's current mid-glide position,
-     so movement chains seamlessly. */
-  const driverAnimRef = useRef<number | null>(null);
-  const hasDriverGlow = !!vehicleType && driverMarkerLook(vehicleType).glow;
-
-  // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
-  // label layer, so it sits under the street names and under the route
-  // (added on top of the style). The layer waits for its PNG; until then
-  // only the moto shows. Any other marker type takes it off. A new theme's
-  // style starts without the source, the layer and the PNG: they are added
-  // again, where the moto is now (a driver who waits sends no new position).
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    if (!hasDriverGlow || !vehicleType) {
-      removeDriverGlow(map);
-      return;
-    }
-    const cancel = addDriverGlow(map, vehicleType);
-    const marker = driverMarkerRef.current;
-    if (marker) {
-      const { lng, lat } = marker.getLngLat();
-      setDriverGlowPosition(map, { lng, lat, rotation: marker.getRotation() });
-    }
-    return cancel;
-  }, [mapReady, hasDriverGlow, vehicleType, styleVersion]);
-
-  // The DOM marker's position and rotation, set on the same animation frame.
-  const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
-    if (!hasDriverGlow || !mapRef.current) return;
-    setDriverGlowPosition(mapRef.current, position);
-  }, [hasDriverGlow]);
-
-  useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-
-    if (driverLat == null || driverLng == null) {
-      if (driverMarkerRef.current) { driverMarkerRef.current.remove(); driverMarkerRef.current = null; }
-      syncDriverGlow(null);
-      return;
-    }
-
-    const targetLng = driverLng;
-    const targetLat = driverLat;
-    const targetRot = driverHeading ?? 0;
-
-    // First sample — place the marker instantly, nothing to glide from.
-    if (!driverMarkerRef.current) {
-      driverMarkerRef.current = new mapboxgl.Marker({
-        element: createDriverMarkerEl(vehicleType),
-        anchor: 'center',
-        rotation: targetRot,
-        rotationAlignment: 'map',
-      })
-        .setLngLat([targetLng, targetLat])
-        .addTo(mapRef.current);
-      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: targetRot });
-      return;
-    }
-
-    const marker = driverMarkerRef.current;
-
-    // Respect reduced-motion — snap instead of gliding.
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) {
-      marker.setLngLat([targetLng, targetLat]);
-      if (driverHeading != null) marker.setRotation(targetRot);
-      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: marker.getRotation() });
-      return;
-    }
-
-    const start = marker.getLngLat();
-    const fromLng = start.lng;
-    const fromLat = start.lat;
-    const fromRot = marker.getRotation();
-    // Shortest-path rotation delta (handles the 359°→1° wrap).
-    let rotDelta = targetRot - fromRot;
-    if (rotDelta > 180) rotDelta -= 360;
-    if (rotDelta < -180) rotDelta += 360;
-
-    const ANIM_MS = 2500;
-    const t0 = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / ANIM_MS);
-      const lng = fromLng + (targetLng - fromLng) * t;
-      const lat = fromLat + (targetLat - fromLat) * t;
-      marker.setLngLat([lng, lat]);
-      if (driverHeading != null) marker.setRotation(fromRot + rotDelta * t);
-      syncDriverGlow({ lng, lat, rotation: marker.getRotation() });
-      driverAnimRef.current = t < 1 ? requestAnimationFrame(step) : null;
-    };
-    driverAnimRef.current = requestAnimationFrame(step);
-
-    return () => {
-      if (driverAnimRef.current != null) {
-        cancelAnimationFrame(driverAnimRef.current);
-        driverAnimRef.current = null;
-      }
-    };
-  }, [driverLat, driverLng, driverHeading, mapReady, syncDriverGlow]);
-
-  /* ── Fetch and draw STATIC route (pickup → dropoff, used pre-trip) ── */
-  // Stable dep key for waypoints so reference changes don't re-fetch.
-  const waypointsKey = waypoints
-    ?.map((w) => `${w.latitude},${w.longitude}`)
-    .join('|') ?? '';
-
-  // BUG-279-web: only the static route runs in the pre-trip phases. Once
-  // the trip starts (in_progress / arrived_at_destination) the LIVE route
-  // effect below takes over and the static effect is a no-op.
-  const isLivePhase = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
-
-  // The real trail, when there is one to draw (two finite points at least).
-  const drivenTrail = (trail ?? []).filter(
-    (p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude),
+  /* ── The routes ── */
+  const planPoints = useMemo(
+    () => (pickup && dropoff ? [pickup, ...stops.map((s) => s.point), dropoff] : []),
+    [pickup, dropoff, stops],
   );
-  const hasTrail = drivenTrail.length >= 2;
-  const trailKey = hasTrail ? drivenTrail.map((p) => `${p.latitude},${p.longitude}`).join('|') : '';
+  const plan = usePlannedRoute(planPoints, created && phase !== 'trail' && phase !== 'trip');
+  const via = useMemo(() => pending.map((s) => s.point), [pending]);
+  const toPickup = useDriverRoute({
+    active: created && !!pickup && phase === 'approach',
+    driver,
+    via: NO_STOPS,
+    to: pickup ?? NOWHERE,
+    wayKey: `${pickupLat},${pickupLng}`,
+    arrivedM: AT_PICKUP_M,
+  });
+  const toDropoff = useDriverRoute({
+    active: created && !!dropoff && phase === 'trip',
+    driver,
+    via,
+    to: dropoff ?? NOWHERE,
+    wayKey: `${dropoffLat},${dropoffLng}|${waypointsKey}`,
+    arrivedM: AT_DROPOFF_M,
+  });
+  // Until the way from the driver comes, the planned one does: it is nearly always the same.
+  const following = phase === 'approach' ? toPickup : phase === 'trip' ? toDropoff ?? plan : null;
+  const atPickup = phase === 'arrived' || (phase === 'approach' && !!driver && haversineDistance(driver, pickup!) < AT_PICKUP_M);
 
+  const lines = useRef<Record<string, readonly GeoPoint[]>>({});
+  const setLine = (source: string, points: readonly GeoPoint[]) => {
+    const before = lines.current[source] ?? NO_STOPS;
+    if (before === points || (before.length < 2 && points.length < 2)) return;
+    lines.current[source] = points;
+    setSourceData(source, routeData(points));
+  };
+  const draw = useRef<(frame: VehicleFrame | null) => void>(() => undefined);
+  draw.current = (frame) => {
+    const rest = following && frame
+      ? following.straight ? [frame.point, ...(phase === 'trip' ? [...via, dropoff!] : [pickup!])] : restOf(following.path, frame)
+      : following?.path.points ?? NO_STOPS;
+    // From the pickup to the driver, so its dashes stay where they are while it shrinks.
+    setLine(APPROACH_SOURCE, phase === 'approach' && !atPickup ? [...rest].reverse() : NO_STOPS);
+    setLine(ROUTE_SOURCE, phase === 'trail' ? driven : phase === 'trip' ? rest : plan?.path.points ?? NO_STOPS);
+  };
   useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-    if (isLivePhase) return; // live effect handles the polyline now
-
-    // An ended ride with its GPS trail: draw what was driven, not a planned route.
-    if (hasTrail) {
-      currentRouteRef.current = drivenTrail.map((p) => ({ latitude: p.latitude, longitude: p.longitude }));
-      appearanceRef.current?.setSourceData('route', {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'LineString', coordinates: drivenTrail.map((p) => [p.longitude, p.latitude] as [number, number]) },
-      });
-      return;
-    }
-
-    let cancelled = false;
-
-    (async () => {
-      const sortedStops = (waypoints ?? [])
-        .filter((w) => typeof w.latitude === 'number' && typeof w.longitude === 'number')
-        .slice()
-        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-
-      let result: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null = null;
-      if (sortedStops.length > 0) {
-        // Multi-stop: pickup → waypoint[0] → ... → dropoff
-        const points = [
-          { lat: pickupLat, lng: pickupLng },
-          ...sortedStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
-          { lat: dropoffLat, lng: dropoffLng },
-        ];
-        result = await fetchMultiStopRoute(points);
-      } else {
-        result = await fetchRoute(
-          { lat: pickupLat, lng: pickupLng },
-          { lat: dropoffLat, lng: dropoffLng },
-        );
-      }
-
-      if (cancelled) return;
-      const appearance = appearanceRef.current;
-      if (!appearance) return;
-
-      if (result && result.coordinates.length > 1) {
-        // coordinates are [lat, lng] — convert to [lng, lat] for Mapbox GL
-        const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
-        currentRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        appearance.setSourceData('route', {
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'LineString', coordinates: coords },
-        });
-      } else {
-        // Fallback: straight line through pickup → waypoints → dropoff
-        const fallback: [number, number][] = [
-          [pickupLng, pickupLat],
-          ...sortedStops.map((w) => [w.longitude, w.latitude] as [number, number]),
-          [dropoffLng, dropoffLat],
-        ];
-        currentRouteRef.current = null;
-        appearance.setSourceData('route', {
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'LineString', coordinates: fallback },
-        });
-      }
-    })();
-
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey]);
-
-  /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
-     Refetches OSRM whenever the driver deviates >50 m from the cached
-     polyline OR every 5 s minimum. Mirrors the mobile useLiveDriverRoute
-     hook. The polyline now follows the driver's real path instead of
-     staying glued to the original pickup→dropoff line. */
+    if (map) draw.current(vehicleRef.current?.current() ?? null);
+  }, [map, phase, atPickup, following, plan, driven, via, dropoff]);
   useEffect(() => {
-    if (!mapRef.current || !mapReady || !isLivePhase) return;
-    if (typeof driverLat !== 'number' || typeof driverLng !== 'number') return;
-    if (typeof dropoffLat !== 'number' || typeof dropoffLng !== 'number') return;
+    if (map && !isChanging()) paint(map, themeRef.current);
+  }, [map, stroke, paint, isChanging]);
 
-    // When the rider adds/removes a stop, re-thread the live route now (the
-    // driver may still be on the old polyline, so deviation alone wouldn't
-    // trigger a refetch).
-    if (waypointsKey !== liveWpKeyRef.current) {
-      liveWpKeyRef.current = waypointsKey;
-      currentRouteRef.current = null;
-      lastLiveFetchAtRef.current = 0;
-    }
-
-    // Skip when driver is essentially at the dropoff
-    const distToDropoff = haversineDistance(
-      { latitude: driverLat, longitude: driverLng },
-      { latitude: dropoffLat, longitude: dropoffLng },
-    );
-    if (distToDropoff < 50) return;
-
-    // In-flight guard
-    if (liveFetchInFlightRef.current) return;
-
-    const now = Date.now();
-    const sinceLastFetch = now - lastLiveFetchAtRef.current;
-    const isFirstLiveFetch = lastLiveFetchAtRef.current === 0;
-    const cached = currentRouteRef.current;
-
-    // Decide whether to fetch
-    let shouldFetch = false;
-    if (isFirstLiveFetch) {
-      shouldFetch = true;
-    } else if (cached && cached.length >= 2) {
-      const offRouteM = distanceToPolyline({ latitude: driverLat, longitude: driverLng }, cached);
-      if (offRouteM > 50 && sinceLastFetch >= 5_000) shouldFetch = true;
-    } else if (sinceLastFetch >= 5_000) {
-      shouldFetch = true;
-    }
-    if (!shouldFetch) return;
-
-    let cancelled = false;
-    liveFetchInFlightRef.current = true;
-
-    // Thread the live route through stops the driver still has to visit so a
-    // newly added stop is actually drawn (pickup→stops was only in the static
-    // pre-trip effect, which is a no-op during the live phase).
-    const pendingStops = (waypoints ?? [])
-      .filter((w) => !w.departed_at && typeof w.latitude === 'number' && typeof w.longitude === 'number')
-      .slice()
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-
-    (async () => {
-      const result = pendingStops.length > 0
-        ? await fetchMultiStopRoute([
-            { lat: driverLat, lng: driverLng },
-            ...pendingStops.map((w) => ({ lat: w.latitude, lng: w.longitude })),
-            { lat: dropoffLat, lng: dropoffLng },
-          ])
-        : await fetchRoute(
-            { lat: driverLat, lng: driverLng },
-            { lat: dropoffLat, lng: dropoffLng },
-          );
-
-      if (cancelled) {
-        liveFetchInFlightRef.current = false;
-        return;
-      }
-      lastLiveFetchAtRef.current = Date.now();
-      liveFetchInFlightRef.current = false;
-
-      const appearance = appearanceRef.current;
-      if (!appearance) return;
-
-      if (result && result.coordinates.length > 1) {
-        const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
-        currentRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        appearance.setSourceData('route', {
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'LineString', coordinates: coords },
-        });
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [driverLat, driverLng, dropoffLat, dropoffLng, mapReady, isLivePhase, waypointsKey]);
-
-  /* ── Driver→pickup APPROACH polyline (accepted / driver_en_route) ──
-     Mirrors the mobile client showing the driver's path to the rider
-     during the pre-trip phase. Refetches when the driver deviates >50 m
-     from the cached approach line OR every 5 s. Cleared (empty source)
-     once the phase ends so it never lingers behind the trip route. */
-  const isApproachPhase = rideStatus === 'accepted' || rideStatus === 'driver_en_route';
+  /* ── The pins ── */
+  const showsPickup = phase !== 'trip';
+  const pickupName = t('rider:map.pickup_marker', { defaultValue: 'Recogida' });
+  const dropoffName = t('rider:map.dropoff_marker', { defaultValue: 'Destino' });
   useEffect(() => {
-    const appearance = appearanceRef.current;
-    if (!appearance || !mapReady) return;
-
-    // Clear the approach line outside the approach phase or without coords.
-    if (!isApproachPhase || typeof driverLat !== 'number' || typeof driverLng !== 'number'
-      || !isValidCoord(pickupLat) || !isValidCoord(pickupLng)) {
-      appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
-      approachRouteRef.current = null;
-      lastApproachFetchAtRef.current = 0;
-      return;
-    }
-
-    // Skip when the driver is essentially at the pickup already.
-    const distToPickup = haversineDistance(
-      { latitude: driverLat, longitude: driverLng },
-      { latitude: pickupLat, longitude: pickupLng },
-    );
-    if (distToPickup < 40) {
-      appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
-      return;
-    }
-
-    if (approachFetchInFlightRef.current) return;
-
-    const now = Date.now();
-    const sinceLastFetch = now - lastApproachFetchAtRef.current;
-    const isFirstFetch = lastApproachFetchAtRef.current === 0;
-    const cached = approachRouteRef.current;
-
-    let shouldFetch = false;
-    if (isFirstFetch) {
-      shouldFetch = true;
-    } else if (cached && cached.length >= 2) {
-      const offRouteM = distanceToPolyline({ latitude: driverLat, longitude: driverLng }, cached);
-      if (offRouteM > 50 && sinceLastFetch >= 5_000) shouldFetch = true;
-    } else if (sinceLastFetch >= 5_000) {
-      shouldFetch = true;
-    }
-    if (!shouldFetch) return;
-
-    let cancelled = false;
-    approachFetchInFlightRef.current = true;
-
-    (async () => {
-      const result = await fetchRoute(
-        { lat: driverLat, lng: driverLng },
-        { lat: pickupLat, lng: pickupLng },
-      );
-      if (cancelled) { approachFetchInFlightRef.current = false; return; }
-      lastApproachFetchAtRef.current = Date.now();
-      approachFetchInFlightRef.current = false;
-
-      if (!appearanceRef.current) return;
-
-      if (result && result.coordinates.length > 1) {
-        const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
-        approachRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        appearanceRef.current.setSourceData('approach-route', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
-      }
-    })();
-
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driverLat, driverLng, pickupLat, pickupLng, mapReady, isApproachPhase]);
-
-  /* ── Waypoint markers (orange rings with number) ── */
+    if (!map || !pickup || !showsPickup) return;
+    const marker = new mapboxgl.Marker({ element: pickupMarker(pickupName), anchor: 'center' })
+      .setLngLat([pickup.longitude, pickup.latitude])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [map, pickup, showsPickup, pickupName]);
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    // Remove previous
-    for (const m of waypointMarkersRef.current) m.remove();
-    waypointMarkersRef.current = [];
-
-    const sortedStops = (waypoints ?? [])
-      .filter((w) => typeof w.latitude === 'number' && typeof w.longitude === 'number')
-      .slice()
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-
-    sortedStops.forEach((w, idx) => {
-      const el = document.createElement('div');
-      el.innerHTML = `
-        <div style="position:relative;width:24px;height:24px;">
-          <div style="position:absolute;inset:0;border-radius:50%;background:#FF4D00;opacity:0.25;"></div>
-          <div style="position:relative;width:24px;height:24px;border-radius:50%;background:white;border:3px solid #FF4D00;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
-            <span style="font-size:11px;font-weight:700;color:var(--primary-on-white, #b23600);line-height:1;">${idx + 1}</span>
-          </div>
-        </div>`;
-      const marker = new mapboxgl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([w.longitude, w.latitude])
-        .addTo(map);
-      waypointMarkersRef.current.push(marker);
-    });
-  }, [waypointsKey, mapReady]);
-
-  /* ── Fit bounds to show all markers ──
-     BUG-286-web: previous deps included `driverLat, driverLng`, so every
-     driver position update (~1 Hz from the polling) re-ran fitBounds and
-     the user saw the camera snap out repeatedly during the ride. The
-     mobile equivalent of this bug was BUG-286 — same fix here: only
-     fit on first mount (or on a NEW ride identity), driver position
-     never triggers a refit. The driver marker still moves in real time
-     because of the separate marker effect; the camera just stays where
-     the user (or the previous fit) left it. */
-  const hasFittedRef = useRef(false);
-  const lastFitRideKeyRef = useRef('');
+    if (!map || !dropoff) return;
+    const marker = new mapboxgl.Marker({ element: dropoffMarker(dropoffName), anchor: 'bottom' })
+      .setLngLat([dropoff.longitude, dropoff.latitude])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [map, dropoff, dropoffName]);
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (!map) return;
+    const markers = pending.map(({ point, number }) =>
+      new mapboxgl.Marker({
+        element: stopMarker(number, t('rider:map.stop_marker', { n: number, defaultValue: 'Parada {{n}}' })),
+        anchor: 'center',
+      })
+        .setLngLat([point.longitude, point.latitude])
+        .addTo(map));
+    return () => { for (const marker of markers) marker.remove(); };
+  }, [map, pending, t]);
 
-    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${trailKey}`;
-    if (hasFittedRef.current && rideKey === lastFitRideKeyRef.current) return;
-
-    try {
-      const bounds = new mapboxgl.LngLatBounds();
-      bounds.extend([pickupLng, pickupLat]);
-      bounds.extend([dropoffLng, dropoffLat]);
-      if (driverLat != null && driverLng != null) {
-        bounds.extend([driverLng, driverLat]);
-      }
-      for (const w of waypoints ?? []) {
-        if (typeof w.latitude === 'number' && typeof w.longitude === 'number') {
-          bounds.extend([w.longitude, w.latitude]);
+  /* ── The vehicle ── */
+  const hasDriver = !!driver;
+  const hasDriverGlow = !!vehicleType && driverMarkerLook(vehicleType).glow;
+  const driverName = t('rider:map.driver_marker', { defaultValue: 'Conductor' });
+  useEffect(() => {
+    if (!map || !hasDriver) return;
+    let drawnAt = 0;
+    let drawn: VehicleFrame | null = null;
+    let lit: VehicleFrame | null = null;
+    const same = (a: GeoPoint, b: GeoPoint) => a.latitude === b.latitude && a.longitude === b.longitude;
+    const vehicle = createVehicleMarker(map, {
+      markerType: vehicleType,
+      label: driverName,
+      onFrame: (frame) => {
+        // A frame comes also each time the map moves: a vehicle that waits writes nothing.
+        if (hasDriverGlow && (!lit || lit.heading !== frame.heading
+          || lit.drawnAt.lng !== frame.drawnAt.lng || lit.drawnAt.lat !== frame.drawnAt.lat)) {
+          lit = frame;
+          setDriverGlowPosition(map, { ...frame.drawnAt, rotation: frame.heading });
         }
-      }
-      for (const p of drivenTrail) bounds.extend([p.longitude, p.latitude]);
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
-      hasFittedRef.current = true;
-      lastFitRideKeyRef.current = rideKey;
-    } catch (err) {
-      console.error('[TrackingMap] fitBounds failed:', err);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, trailKey]);
-
-  // ── Nearby vehicle markers (green dots during search) ──
-  // NOTE: this hook MUST stay above the early `if (!hasValidCoords) return` below.
-  // Placing a hook after a conditional return violates the Rules of Hooks and
-  // crashes the render the moment hasValidCoords toggles ("Rendered more hooks
-  // than during the previous render"). See ride-flow audit #4.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!mapRef.current || !mapReady) return;
-    vehicleMarkersRef.current.forEach(m => m.remove());
-    vehicleMarkersRef.current = [];
-
-    if (!nearbyVehicles?.length) return;
-
-    nearbyVehicles.forEach(v => {
-      const el = document.createElement('div');
-      el.style.cssText = 'width:12px;height:12px;background:#00C853;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);';
-      const marker = new mapboxgl.Marker({ element: el })
-        .setLngLat([v.longitude, v.latitude])
-        .addTo(mapRef.current!);
-      vehicleMarkersRef.current.push(marker);
+        if (drawn && drawn.alongM === frame.alongM && same(drawn.point, frame.point)) return;
+        const now = performance.now();
+        if (frame.moving && now - drawnAt < REDRAW_MS) return;
+        drawnAt = now;
+        drawn = frame;
+        draw.current(frame);
+      },
     });
-  }, [nearbyVehicles, mapReady]);
+    vehicleRef.current = vehicle;
+    return () => {
+      vehicle.remove();
+      vehicleRef.current = null;
+      // On the way out the map is already gone.
+      if (hasDriverGlow && !isChanging()) setDriverGlowPosition(map, null);
+    };
+    // A new language only renames it (below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, hasDriver, vehicleType, hasDriverGlow]);
+  useEffect(() => vehicleRef.current?.setLabel(driverName), [map, driverName]);
+  useEffect(() => {
+    vehicleRef.current?.setPins([
+      ...(showsPickup && pickup ? [pickupPin(pickup)] : []),
+      ...pending.map((s) => stopPin(s.point)),
+      ...(dropoff ? [dropoffPin(dropoff)] : []),
+    ]);
+  }, [map, hasDriver, vehicleType, showsPickup, pickup, pending, dropoff]);
+  const street = following && !following.straight ? following.path : null;
+  useEffect(() => vehicleRef.current?.followRoute(street), [map, hasDriver, vehicleType, street]);
+  useEffect(() => {
+    if (driver) vehicleRef.current?.moveTo(driver, driverHeading);
+  }, [map, driver, driverHeading, vehicleType]);
+
+  // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest label
+  // layer, so it sits under the street names and under the route. It waits for
+  // its PNG; until then only the moto shows. A new theme's style starts without
+  // the source, the layer and the PNG: they are added again, where the moto is
+  // now (a driver who waits sends no new position).
+  useEffect(() => {
+    if (!map || !hasDriverGlow || !vehicleType) return;
+    const cancel = addDriverGlow(map, vehicleType);
+    const now = vehicleRef.current?.current();
+    if (now) setDriverGlowPosition(map, { ...now.drawnAt, rotation: now.heading });
+    return () => {
+      cancel();
+      if (!isChanging()) removeDriverGlow(map);
+    };
+  }, [map, hasDriverGlow, vehicleType, styleVersion, isChanging]);
+
+  /* ── The vehicles near the pickup, while a driver is searched ── */
+  useEffect(() => {
+    if (!map || (!nearbyVehicles?.length && !map.getSource(NEARBY_SOURCE))) return;
+    let current = true;
+    void showNearbyVehicles(map, nearbyVehicles ?? [], () => current && !isChanging(), setSourceData);
+    return () => { current = false; };
+  }, [map, nearbyVehicles, styleVersion, setSourceData, isChanging]);
+
+  /* ── The camera ── */
+  // Counted from where the driver was: on the way back from a stop, the same street
+  // is on the route twice, and the distance left grew while the ride got nearer.
+  const placed = useRef<{ path: RoutePath; alongM: number } | null>(null);
+  const alongM = useMemo(() => {
+    if (!street || !driver) return 0;
+    const lastM = placed.current?.path === street ? placed.current.alongM : null;
+    placed.current = { path: street, alongM: placeOnPath(street, driver, lastM).alongM };
+    return placed.current.alongM;
+  }, [street, driver]);
+  const view = useMemo<RideView | null>(() => {
+    if (!pickup || !dropoff) return null;
+    // With the line itself: a street that goes round leaves the box of its two ends.
+    const ahead = street && driver ? pathAhead(street, alongM) : NO_STOPS;
+    const points = phase === 'approach' ? [driver!, pickup, ...(atPickup ? NO_STOPS : ahead)]
+      : phase === 'arrived' ? [pickup]
+      : phase === 'trip' ? [driver!, ...via, dropoff, ...ahead]
+      : [pickup, ...via, dropoff, ...driven, ...(plan?.path.points ?? NO_STOPS)];
+    return {
+      key: `${phase}|${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${waypointsKey}|${trailKey}`,
+      points,
+      dropoff: phase === 'approach' || phase === 'arrived' ? undefined : dropoff,
+      maxZoom: phase === 'plan' || phase === 'trail' ? 16 : 17,
+    };
+  }, [phase, driver, pickup, dropoff, via, driven, plan, street, alongM, atPickup, pickupLat, pickupLng, dropoffLat, dropoffLng, waypointsKey, trailKey]);
+  useRideCamera(map, frameRef, view, t('map.recenter', { defaultValue: 'Centrar el mapa en el viaje' }));
+
+  /* ── The same, in words ── */
+  const leftM = !driver || !pickup || !dropoff ? 0
+    : street ? street.lengthM - alongM
+    : (phase === 'trip' ? [...via, dropoff] : [pickup])
+      .reduce((sum, point, i, points) => sum + haversineDistance(i ? points[i - 1]! : driver, point), 0);
+  const routeMinutes = following?.durationS != null && following.path.lengthM > 0
+    ? Math.max(1, Math.ceil((following.durationS * leftM) / following.path.lengthM / 60))
+    : null;
+  const scene: RideInWords['scene'] | null = phase === 'approach' ? (atPickup ? 'at_pickup' : 'approach')
+    : phase === 'arrived' ? 'at_pickup'
+    : phase === 'trip' ? (rideStatus === 'arrived_at_destination' ? 'at_dropoff' : 'trip')
+    : ACTIVE_STATUSES.includes(rideStatus ?? '') ? 'waiting'
+    : null;
+  const words = useSaid(
+    scene && pickup ? rideInWords({ scene, driver, pickup, leftM, minutes: etaMinutes ?? routeMinutes }, t) : null,
+    `${scene}`,
+  );
+  useEffect(() => {
+    const canvas = map?.getCanvas();
+    if (words) canvas?.setAttribute('aria-describedby', wordsId);
+    else canvas?.removeAttribute('aria-describedby');
+  }, [map, words, wordsId]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 
-  if (!hasValidCoords && !mapUnavailable) {
-    return (
-      <div style={{
-        width: '100%', height: styleProp?.height ?? 300, borderRadius: styleProp?.borderRadius ?? '0.75rem', background: 'var(--bg-light)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
-        ...styleProp,
-      }}>
-        {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
-      </div>
-    );
-  }
-
+  const box: React.CSSProperties = {
+    height: '100%',
+    ...(styleProp?.height == null ? { minHeight: 250 } : {}),
+    ...styleProp,
+  };
   return (
-    <>
-      <style>{PULSE_STYLES}</style>
-      <div
-        key={mapUnavailable ? 'unavailable' : 'map'}
-        ref={mapUnavailable ? null : mapContainerRef}
-        style={{
-          width: '100%',
-          height: styleProp?.height ?? '100%',
-          minHeight: 250,
-          borderRadius: styleProp?.borderRadius ?? 0,
-          overflow: 'hidden',
-          ...styleProp,
-        }}
-        className={className ?? 'tracking-map-container'}
-      >
-        {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
-      </div>
-    </>
+    <div ref={frameRef} className={`map-frame ${className ?? 'tracking-map-container'}`} style={box}>
+      <MapThemeStyle />
+      {unavailable ? <MapUnavailable message={t('map_unavailable.browser')} /> : (
+        <>
+          <div ref={containerRef} className="map-canvas" />
+          <MapStatus state={state} onRetry={retry} />
+        </>
+      )}
+      {/* Said also without the map: it is what the map shows. */}
+      <p id={wordsId} className="sr-only" role="status">{words}</p>
+    </div>
   );
 }
+
+const NO_STOPS: GeoPoint[] = [];
+/** Of a route that is not active: never asked for. */
+const NOWHERE: GeoPoint = { latitude: Number.NaN, longitude: Number.NaN };
+/** A driver has the ride: their position is on its way. */
+const ACTIVE_STATUSES: readonly string[] = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'];

@@ -13,7 +13,8 @@ import { reviewService } from '@tricigo/api/services/review';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { formatRating, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatRating, cubaTimeZone, readErrorKey } from '@tricigo/utils';
+import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Review, ReviewTagSummaryItem } from '@tricigo/types';
 import { ReviewTagsBreakdown } from '@/components/profile/ReviewTagsBreakdown';
@@ -64,6 +65,8 @@ export default function DriverReviewsScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // TG-390: why the next page did not come. The comments already here stay.
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // TG-217 (R3): a manual retry from the error screen is pending. The error
   // stays on screen, so the retry button shows the progress and ignores a
@@ -115,6 +118,7 @@ export default function DriverReviewsScreen() {
         setHasMore(rows.length === PAGE_SIZE);
         setPage(0);
         setError(null);
+        setMoreError(null);
         // Totals that belong to an older read are hidden until this read's
         // summary answers.
         setSummary(heldSummary ?? null);
@@ -125,7 +129,7 @@ export default function DriverReviewsScreen() {
       (err) => {
         if (generation !== generationRef.current) return;
         reloadingRef.current = false;
-        setError(getErrorMessage(err));
+        setError(readErrorKey(err, 'driver/reviews'));
         setLoading(false);
         setRefreshing(false);
         endRetry();
@@ -170,12 +174,13 @@ export default function DriverReviewsScreen() {
     refresh();
   }, [refresh]);
 
-  const onEndReached = useCallback(async () => {
+  const loadMore = useCallback(async () => {
     if (!hasMore || loading || !userId) return;
     if (reloadingRef.current || appendingRef.current) return;
     appendingRef.current = true;
     const generation = generationRef.current;
     const nextPage = page + 1;
+    setMoreError(null);
     try {
       const data = await reviewService.getReviewsForUser(userId, nextPage, PAGE_SIZE);
       if (generation !== generationRef.current) return;
@@ -187,11 +192,14 @@ export default function DriverReviewsScreen() {
       setPage(nextPage);
     } catch (err) {
       if (generation !== generationRef.current) return;
-      setError(getErrorMessage(err));
+      setMoreError(readErrorKey(err, 'driver/reviews_more'));
     } finally {
       if (generation === generationRef.current) appendingRef.current = false;
     }
   }, [hasMore, loading, page, userId]);
+
+  // After a failure the driver asks again, not the scroll: it would repeat the read on its own.
+  const onEndReached = useCallback(() => { if (!moreError) void loadMore(); }, [moreError, loadMore]);
 
   const handleReportReview = (review: Review) => {
     Alert.alert(
@@ -260,7 +268,7 @@ export default function DriverReviewsScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
           <ScreenHeader
             title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
@@ -268,7 +276,7 @@ export default function DriverReviewsScreen() {
           />
           <ErrorState
             title={t('common.error', { defaultValue: 'Error' })}
-            description={error}
+            description={t(error)}
             onRetry={onRetry}
             retrying={retrying}
           />
@@ -278,7 +286,7 @@ export default function DriverReviewsScreen() {
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
           title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
@@ -342,6 +350,16 @@ export default function DriverReviewsScreen() {
           }
           onEndReached={onEndReached}
           onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            moreError ? (
+              <EmptyState
+                compact
+                icon="cloud-offline-outline"
+                title={t(moreError)}
+                action={{ label: t('common.retry', { defaultValue: 'Reintentar' }), onPress: () => { void loadMore(); } }}
+              />
+            ) : null
+          }
           ListEmptyComponent={
             !loading ? (
               <View className="items-center py-12">

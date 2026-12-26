@@ -8,17 +8,20 @@
 // ============================================================
 
 import { act, createElement, type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Linking } from 'react-native';
+import { Alert, Dimensions, Linking, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
+import { setThemeMode } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast, over } from './colour';
 
 // The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
 // react-native-web needs a layout for that, and jsdom has none, so the test calls it.
@@ -56,17 +59,21 @@ const ACCOUNT = {
   id: ACCOUNT_ID, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
   balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null,
 };
+const MOVEMENTS = '/rest/v1/rpc/get_my_wallet_movements';
+const MONTH = '/rest/v1/rpc/get_my_month_ride_value';
+/** The reader from before 00778. */
+const OLD_HISTORY = '/rest/v1/rpc/get_my_wallet_transactions';
+/** A row of get_my_wallet_movements (00778). */
 const RIDE_PAYMENT = {
-  id: '33333333-3333-4333-8333-333333333333',
-  type: 'ride_payment',
-  status: 'posted',
-  description: null,
-  reference_type: 'ride',
-  reference_id: null,
-  metadata: {},
-  created_at: new Date().toISOString(),
-  ledger_entries: [{ account_id: ACCOUNT_ID, amount: -2463 }],
+  account_id: ACCOUNT_ID, account_type: 'customer_cash', transaction_id: '33333333-3333-4333-8333-333333333333',
+  created_at: new Date().toISOString(), txn_type: 'ride_payment', txn_status: 'posted', reference_category: 'ride',
+  kind: 'ride', net_amount: -2463, leg_amounts: [-2463], ride_id: null as string | null, payment_intent_id: null,
+  gift_note: null as string | null, gift_reversed: null as boolean | null, has_more: false,
 };
+const gift = (id: string, note: string, net = 200) => ({
+  ...RIDE_PAYMENT, transaction_id: id, txn_type: 'transfer_out', reference_category: 'wallet_transfer', kind: 'gift',
+  net_amount: net, leg_amounts: [net], gift_note: note, gift_reversed: false,
+});
 
 const LAST_KNOWN = 'Último saldo conocido. No pudimos actualizarlo.';
 const MOVEMENTS_FAILED = 'No pudimos cargar tus movimientos';
@@ -78,10 +85,10 @@ let network: 'up' | 'down';
 describe('ride payments in the wallet', { timeout: 30_000 }, () => {
   it('opens a readable ride and keeps unreadable and unrelated movements unlinked', async () => {
     const rideId = '44444444-4444-4444-8444-444444444444';
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
-      { ...RIDE_PAYMENT, reference_id: rideId },
-      { ...RIDE_PAYMENT, id: 'missing', reference_id: '55555555-5555-4555-8555-555555555555', description: 'Pago de viaje no disponible' },
-      { ...RIDE_PAYMENT, id: 'gift', type: 'gift', reference_type: 'wallet_transfer', reference_id: rideId, description: 'Regalo de prueba' },
+    backend.onPath(MOVEMENTS, () => json([
+      { ...RIDE_PAYMENT, ride_id: rideId },
+      { ...RIDE_PAYMENT, transaction_id: 'missing', ride_id: '55555555-5555-4555-8555-555555555555' },
+      gift('gift', 'Regalo de prueba'),
     ]));
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
       { id: rideId, payment_method: 'mixed', final_fare_cup: 4568, is_split: false },
@@ -91,14 +98,14 @@ describe('ride payments in the wallet', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain(label));
     const link = getByText(label).closest<HTMLElement>('[role="link"]');
     expect(link?.textContent).toContain('−2,463 TriciCoin');
-    expect(getByText('Pago de viaje no disponible').closest('[role="link"]')).toBeNull();
+    expect(getByText('Pago de viaje').closest('[role="link"]')).toBeNull();
     expect(getByText('Regalo de prueba').closest('[role="link"]')).toBeNull();
     await press(link!);
     expect(router.push).toHaveBeenCalledWith(`/ride/${rideId}`);
   });
 
   it('explains which movements appear and opens cash ride history', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    backend.onPath(MOVEMENTS, () => json([]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
     expect(screenText()).toContain('recargas, regalos y pagos con TriciCoin');
@@ -115,7 +122,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT_ID));
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ACCOUNT]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([RIDE_PAYMENT]));
+  backend.onPath(MOVEMENTS, () => json([RIDE_PAYMENT]));
+  setSearchParams({});
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
@@ -138,12 +146,150 @@ async function connectionDropsAndReturns() {
 function failWhileDown(path: string) {
   backend.onPath(path, (req) => {
     if (network === 'down') throw new TypeError('Network request failed');
-    if (req.path.includes('get_my_wallet_transactions')) return json([RIDE_PAYMENT]);
+    if (req.path.includes('get_my_wallet_movements')) return json([RIDE_PAYMENT]);
     if (req.path.includes('ensure_wallet_account')) return json(ACCOUNT_ID);
     if (req.path.includes('wallet_accounts')) return restRowsResponse(req, [ACCOUNT]);
     return json(null);
   });
 }
+
+describe('TG-450 returning to a mounted wallet', { timeout: 30_000 }, () => {
+  const history = MOVEMENTS;
+  const failure = () => json({ code: '57014', message: 'unavailable' }, { status: 503 });
+  const testGift = gift('gift', 'Regalo de prueba');
+  /** 20 gifts, and more after them. */
+  const firstPage = () => Array.from({ length: 20 }, (_, i) => ({ ...testGift, transaction_id: String(i), has_more: true }));
+  const isNextPage = (req: FakeRequest) => !!(req.body as { p_before_id?: string }).p_before_id;
+  const reads = () => backend.requests.filter(req => req.path === history);
+  async function focus() {
+    await act(async () => { refocusScreens(); });
+    await flush();
+  }
+  async function empty() {
+    backend.onPath(history, () => json([]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(EMPTY_HISTORY));
+  }
+
+  it.each(['button', 'focus'])('keeps the live balance and recovers via %s', async via => {
+    let balance = 0;
+    backend.onPath('/rest/v1/wallet_accounts', req => restRowsResponse(req, [{ ...ACCOUNT, balance }]));
+    await empty();
+    balance = 200;
+    backend.onPath(history, failure);
+    await focus();
+    await waitFor(() => expect(screenText()).toContain('200 TriciCoin'));
+    expect(screenText()).not.toContain(LAST_KNOWN);
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+    const retry = getButton('Reintentar');
+    const before = backend.requests.length;
+    backend.onPath(history, () => json([testGift]));
+    if (via === 'button') await press(retry);
+    else await focus();
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    expect(reads()).toHaveLength(3);
+    const newPosts = backend.requests.slice(before).filter(req => req.method !== 'GET' && req.path !== MONTH).map(req => req.path);
+    expect(newPosts).toEqual(['/rest/v1/rpc/ensure_wallet_account', history]);
+  });
+
+  it.each(['empty', 'rows', 'failure', 'another user'])('orders a late %s separately from the newest history result', async late => {
+    await empty();
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, () => held);
+    await focus();
+    expect(reads()).toHaveLength(2);
+    const latestFailed = late === 'empty' || late === 'rows';
+    backend.onPath(history, () => latestFailed ? failure() : json([]));
+    if (late === 'another user') {
+      await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never));
+    } else await focus();
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    await act(async () => { release(late === 'empty' ? json([]) : late === 'rows' ? json([testGift]) : failure()); });
+    await flush();
+    if (late === 'rows') {
+      expect(screenText()).toContain('Regalo de prueba');
+    } else {
+      expect(screenText().includes(MOVEMENTS_FAILED)).toBe(latestFailed);
+      expect(screenText().includes(EMPTY_HISTORY)).toBe(!latestFailed);
+    }
+  });
+
+  it('does not clear a failure on balance alone, or when a later retry fails', async () => {
+    await empty();
+    backend.onPath(history, failure);
+    await focus();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, () => pending);
+    await focus();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    await act(async () => { release(failure()); });
+    await flush();
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('an empty filter offers "Mostrar todos", and a filter that could not be read says so instead', async () => {
+    await empty();
+    await press(getByText('Recargas'));
+    await waitFor(() => expect(screenText()).toContain('Sin resultados'));
+    backend.onPath(history, failure);
+    await press(getButton('Mostrar todos'));
+    await press(getByText('Bonos'));
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+    expect(screenText()).not.toContain('Sin resultados');
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('keeps the later page when an earlier one-page refresh finishes last', async () => {
+    backend.onPath(history, () => json(firstPage()));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { release = resolve; });
+    backend.onPath(history, req => isNextPage(req) ? json([gift('later', 'Otra página')]) : held);
+    await focus();
+    expect(reads()).toHaveLength(2);
+    await act(async () => list.onEndReached?.());
+    await waitFor(() => expect(screenText()).toContain('Otra página'));
+    await act(async () => { release(json([])); });
+    await flush();
+    expect(screenText()).toContain('Otra página');
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  });
+
+  it('keeps loaded pages on a failed quiet read and ignores receipt failures', async () => {
+    backend.onPath(history, req => json(isNextPage(req) ? [gift('last', 'Segundo bloque')] : firstPage()));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Regalo de prueba'));
+    await act(async () => list.onEndReached?.());
+    await waitFor(() => expect(screenText()).toContain('Segundo bloque'));
+    backend.onPath(history, failure);
+    await focus();
+    expect(reads().at(-1)?.body).toMatchObject({ p_limit: 40 });
+    expect(isNextPage(reads().at(-1)!)).toBe(false);
+    expect(screenText()).toContain('Segundo bloque');
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    backend.onPath('/rest/v1/wallet_receipts', failure);
+    backend.onPath(history, () => json([]));
+    await focus();
+    expect(screenText()).toContain(EMPTY_HISTORY);
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  });
+});
+
+// Seen on an iPhone 17: the large coin has «TriciCoin» written on it, and nobody can read that at 26 points.
+it('the header draws the coin without letters: the name is beside it', async () => {
+  await renderScreen(WalletScreen);
+  await waitFor(() => {
+    const title = queryAllByText('TriciCoin').find((el) => getComputedStyle(el).fontSize === '28px');
+    expect(title?.parentElement?.querySelector('img')?.getAttribute('src')).toMatch(/tricoin-small\.png$/);
+  });
+});
 
 describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {
@@ -204,8 +350,8 @@ describe('the TriciCoin tab without internet', () => {
 
     let answer: (r: Response) => void = () => undefined;
     const firstPage = new Promise<Response>((resolve) => { answer = resolve; });
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', (req) =>
-      (req.body as { p_offset: number }).p_offset > 0 ? json([]) : firstPage,
+    backend.onPath(MOVEMENTS, (req) =>
+      (req.body as { p_before_id?: string }).p_before_id ? json([]) : firstPage,
     );
     network = 'up';
     await act(async () => setOnlineStatus(true));
@@ -295,7 +441,7 @@ describe('the TriciCoin tab without internet', () => {
   }, 30000);
 
   it('the balance was read and only the movements failed: the balance is not called old', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json({ code: '57014', message: 'canceling statement' }, { status: 500 }));
+    backend.onPath(MOVEMENTS, () => json({ code: '57014', message: 'canceling statement' }, { status: 500 }));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
     expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
@@ -303,7 +449,7 @@ describe('the TriciCoin tab without internet', () => {
   }, 30000);
 
   it('a wallet with no movements still says so', async () => {
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    backend.onPath(MOVEMENTS, () => json([]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain(EMPTY_HISTORY));
     expect(screenText()).not.toContain(MOVEMENTS_FAILED);
@@ -342,16 +488,88 @@ describe('the balance read on this tab', () => {
   }, 30000);
 });
 
-describe('"Este mes"', () => {
-  it('the name of the currency goes on its own line, in one piece', async () => {
-    await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('Total gastado'));
+// D43 (Eduardo, 2026-12-18): every completed ride of the month in Cuban time, cash included, with its value.
+describe('"Este mes"', { timeout: 30_000 }, () => {
+  const month = (ride_count: number, total_fare_cup: number | null) =>
+    backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count, total_fare_cup }]));
+  /** Each line of the card: its label and its figure. */
+  const lines = () => Array.from(getByText('Este mes').parentElement!.querySelectorAll('[data-testid="month-line"]'))
+    .map((line) => Array.from(line.children).map((el) => el.textContent));
 
-    const card = getByText('Total gastado').parentElement as HTMLElement;
-    const lines = Array.from(card.children);
-    expect(lines.map((el) => el.textContent)).toEqual(['Total gastado', expect.stringMatching(/^2[.,]?463$/), 'TriciCoin']);
-    for (const line of lines.slice(1)) expect(getComputedStyle(line).whiteSpace).toBe('nowrap');
-  }, 30000);
+  it('counts the rides paid in cash too, which leave no movement in the wallet', async () => {
+    month(12, 41851);
+    backend.onPath(MOVEMENTS, () => json([RIDE_PAYMENT]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(lines()).toEqual([
+      ['Viajes', '12'], ['Valor de los viajes', '41,851 CUP'], ['Promedio por viaje', '3,488 CUP'],
+    ]));
+    expect(screenText()).not.toContain('Total gastado');
+  });
+
+  it('a ride with no stored fare leaves the total unknown: only the count', async () => {
+    month(3, null);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(lines()).toEqual([['Viajes', '3']]));
+  });
+
+  it('says nothing without rides, or when they cannot be read', async () => {
+    month(0, 0);
+    const first = await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    expect(screenText()).not.toContain('Este mes');
+    await first.unmount();
+    backend.onPath(MONTH, () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    expect(screenText()).not.toContain('Este mes');
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  });
+});
+
+// On a 360 x 800 phone the big empty state left "Reintentar" under the tab bar: with "Este mes" above it, a
+// whole card further down (emulator, 2026-12-23). jsdom has no layout, so these read what makes it fit: what
+// is above the button, and the picture that alone took 88 points.
+describe('a history that could not be read', { timeout: 30_000 }, () => {
+  const failure = () => json({ code: '57014', message: 'unavailable' }, { status: 503 });
+  const isBefore = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const bigPictures = () => Array.from(document.querySelectorAll('*')).filter((el) => getComputedStyle(el).height === '88px');
+
+  beforeEach(() => {
+    backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 12, total_fare_cup: 41851 }]));
+  });
+
+  it('offers "Reintentar" above "Este mes", which goes back up when it is read', async () => {
+    backend.onPath(MOVEMENTS, failure);
+    await renderScreen(WalletScreen);
+    await waitFor(() => { getByText('Este mes'); getButton('Reintentar'); });
+    expect(isBefore(getButton('Reintentar'), getByText('Este mes'))).toBe(true);
+    backend.onPath(MOVEMENTS, () => json([RIDE_PAYMENT]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => getByText('Pago de viaje'));
+    expect(queryAllByText('Este mes')).toHaveLength(1);
+    expect(isBefore(getByText('Este mes'), getByText('Pago de viaje'))).toBe(true);
+  });
+
+  it('says it in a card, without the big picture of an empty history', async () => {
+    backend.onPath(MOVEMENTS, () => json([]));
+    const empty = await renderScreen(WalletScreen);
+    await waitFor(() => getByText(EMPTY_HISTORY));
+    expect(bigPictures()).not.toHaveLength(0);
+    await empty.unmount();
+    backend.onPath(MOVEMENTS, failure);
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(MOVEMENTS_FAILED));
+    expect(bigPictures()).toHaveLength(0);
+  });
+
+  it('a chip that fails leaves "Este mes" where it was, above the chips', async () => {
+    await renderScreen(WalletScreen);
+    await waitFor(() => { getByText('Este mes'); getByText('Pago de viaje'); });
+    backend.onPath(MOVEMENTS, failure);
+    await press(getByText('Regalos'));
+    await waitFor(() => getByText(MOVEMENTS_FAILED));
+    expect(isBefore(getByText('Este mes'), getByText('Regalos'))).toBe(true);
+  });
 });
 
 // TG-133: the payment functions refuse a card paid from Cuba (cf-ipcountry), and the tab only said so
@@ -401,7 +619,6 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     [1446, 148, 0, '≈ $1.48 · con valor protegido'],
     [5371, 148, null, '≈ $5.48 · $1.48 con valor protegido'],
     [5371, null, 5371, '≈ $5.48'],
-    [0, 148, 0, '≈ $0.00'],
   ])('shows balance %s, anchor %s and unbacked %s as %s', async (balance, anchor, unbacked, expected) => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
       ...ACCOUNT, balance, anchor_usd_cents: anchor, unbacked_cup: unbacked,
@@ -412,6 +629,15 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     await waitFor(() => getByText(expected));
     if (!expected.includes('protegido')) expect(screenText()).not.toContain('con valor protegido');
     if (unbacked === 0) expect(screenText()).not.toContain('$1.48 con valor protegido');
+  });
+
+  // TG-122 (D34): "≈ $0.00" says nothing.
+  it.each([0, 4])('says nothing in dollars of a balance of %s', async (balance) => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, balance, anchor_usd_cents: 148, unbacked_cup: 0 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(`${balance} TriciCoin`));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toContain('≈');
   });
 
   it('shows no dollars when no rate could be read, not the built-in constant (review v1, R2)', async () => {
@@ -426,6 +652,25 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     expect(screenText()).not.toMatch(/≈ \$\d/);
   });
 
+  // Amber on the white card was 1.7:1 (emulator, 2026-12-23). The card runs from white to cream, with an
+  // orange light over its right corner: the line has to be readable on the darkest of the three.
+  it.each([
+    ['light', ['#FFFFFF', '#FFFBF5'], 'rgba(255, 77, 0, 0.18)'],
+    ['dark', ['#11172A', '#18203A'], 'rgba(255, 77, 0, 0.25)'],
+  ] as const)('the dollars have 4.5:1 or more on the %s card', async (scheme, card, light) => {
+    setThemeMode(scheme);
+    try {
+      await renderScreen(WalletScreen);
+      const dollars = await waitFor(() => getByText(/^≈ \$2\.30/));
+      const { color } = getComputedStyle(dollars);
+      for (const background of card.flatMap((c) => [c, over(light, c)])) {
+        expect(contrast(color, background), background).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await act(async () => setThemeMode('light'));
+    }
+  });
+
   it('keeps the USD-mode CUP subtitle', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
       ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
@@ -433,5 +678,392 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     await renderScreen(WalletScreen);
     await waitFor(() => getByText('≈ 740 CUP'));
     expect(screenText()).not.toContain('con valor protegido');
+  });
+});
+
+// ============================================================
+// TG-122: the history comes from get_my_wallet_movements (00778): the signed net of each movement on this
+// wallet, filtered by the server. The tab read the older function: it showed rows of 0, and its chips only
+// looked at the rows already loaded, so a gift behind the daily exchange rate rows was not under any of them.
+// ============================================================
+describe.each(['android', 'web'])('TG-122: every movement, with its sign (%s)', { timeout: 30_000 }, (os) => {
+  const initial = Platform.OS;
+  beforeEach(() => { (Platform as { OS: string }).OS = os; });
+  afterEach(() => { (Platform as { OS: string }).OS = initial; });
+  const reads = (path = MOVEMENTS) => backend.requests.filter((req) => req.path === path);
+  const filters = () => reads().map((req) => (req.body as { p_filter: string }).p_filter);
+  const row = (id: string, kind: string, net: number) =>
+    ({ ...RIDE_PAYMENT, transaction_id: id, kind, txn_type: kind, reference_category: null, net_amount: net, leg_amounts: [net] });
+
+  it('names each kind of movement, with the amount that came in or went out', async () => {
+    backend.onPath(MOVEMENTS, () => json([
+      row('1', 'recharge', 13600), row('2', 'ride', -2463), gift('3', 'Feliz cumple', 600), gift('4', 'Para el taxi', -400),
+      row('5', 'gift_reversal', -600), row('6', 'transfer', 150), row('7', 'transfer', -150), row('8', 'other', 80),
+      { ...row('9', 'ride', 250), leg_amounts: [400, -150] },
+    ]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Recarga de saldo'));
+    for (const title of ['Pago de viaje', 'Regalo recibido', 'Regalo enviado', 'Regalo revertido', 'Transferencia recibida',
+      'Transferencia enviada', 'Movimiento', 'Ingreso por viaje']) expect(queryAllByText(title), title).toHaveLength(1);
+    expect(screenText()).toMatch(/\+13[.,]?600 TriciCoin/);
+    expect(screenText()).toMatch(/−2[.,]?463 TriciCoin/);
+    // A movement with two parts of its own (a mixed ride) is one amount: its net.
+    expect(screenText()).toContain('+250 TriciCoin');
+    // The note of a gift goes under what it is.
+    expect(screenText()).toContain('Feliz cumple');
+    expect(reads(OLD_HISTORY)).toHaveLength(0);
+  });
+
+  it('"Regalos" is asked to the server, so a gift behind the first page shows', async () => {
+    backend.onPath(MOVEMENTS, (req) => json((req.body as { p_filter: string }).p_filter === 'gifts'
+      ? [gift('old', 'Feliz cumple')]
+      : Array.from({ length: 20 }, (_, i) => ({ ...row(`fx${i}`, 'fx', 9), has_more: true }))));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
+    expect(screenText()).not.toContain('Feliz cumple');
+    const wallets = reads('/rest/v1/rpc/ensure_wallet_account').length;
+    await press(getByText('Regalos'));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(screenText()).not.toContain('Ajuste por tipo de cambio');
+    expect(filters().at(-1)).toBe('gifts');
+    // A chip reads the history, not the whole wallet.
+    expect(reads('/rest/v1/rpc/ensure_wallet_account')).toHaveLength(wallets);
+  });
+
+  it('a chip being read is not an empty one, and a late answer of the previous chip does not replace it', async () => {
+    const answers: Record<string, (rows: unknown[]) => void> = {};
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    backend.onPath(MOVEMENTS, (req) => new Promise<Response>((resolve) => {
+      answers[(req.body as { p_filter: string }).p_filter] = (rows) => resolve(json(rows));
+    }));
+    await press(getByText('Recargas'));
+    await press(getByText('Regalos'));
+    expect(screenText()).not.toContain('Sin resultados');
+    expect(screenText()).not.toContain('Pago de viaje');
+    await act(async () => { answers.gifts!([gift('g', 'Feliz cumple')]); });
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    await act(async () => { answers.recharges!([row('r', 'recharge', 900)]); });
+    await flush();
+    expect(screenText()).toContain('Feliz cumple');
+    expect(screenText()).not.toContain('Recarga de saldo');
+  });
+
+  it('a chip that cannot be read says so, and "Reintentar" reads it again', async () => {
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    backend.onPath(MOVEMENTS, () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    await press(getByText('Regalos'));
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+    backend.onPath(MOVEMENTS, () => json([gift('g', 'Feliz cumple')]));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    expect(filters().at(-1)).toBe('gifts');
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  });
+
+  it('without 00778 it lists the older history, skips its pages of movements of 0 and offers no chip it cannot apply', async () => {
+    const amounts = [...Array<number>(20).fill(0), 900];
+    backend.onPath(MOVEMENTS, () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }));
+    backend.onPath(OLD_HISTORY, (req) => {
+      const { p_limit, p_offset } = req.body as { p_limit: number; p_offset: number };
+      return json(amounts.slice(p_offset, p_offset + p_limit).map((amount, i) => ({
+        id: `t${p_offset + i}`, type: 'recharge', status: 'posted', created_at: '2026-12-10T12:00:00Z', ledger_entries: [{ account_id: ACCOUNT_ID, amount }],
+      })));
+    });
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    expect(queryAllByText('Recarga de saldo')).toHaveLength(1);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+    expect(queryAllByText('Regalos')).toHaveLength(0);
+  });
+
+  it('a history that is all 0 so far offers to go on, not "No hay movimientos aún"', async () => {
+    backend.onPath(MOVEMENTS, () => json({ code: 'PGRST202', message: 'no function' }, { status: 404 }));
+    backend.onPath(OLD_HISTORY, (req) => {
+      const { p_offset } = req.body as { p_offset: number };
+      return json(Array.from({ length: p_offset < 120 ? 20 : 1 }, (_, i) => ({
+        id: `t${p_offset + i}`, type: 'recharge', status: 'posted', created_at: '2026-12-10T12:00:00Z',
+        ledger_entries: [{ account_id: ACCOUNT_ID, amount: p_offset < 120 ? 0 : 900 }],
+      })));
+    });
+    await renderScreen(WalletScreen);
+    const more = await waitFor(() => getButton('Cargar más'));
+    // Six pages in a row, and it stops there.
+    expect(Math.max(...reads(OLD_HISTORY).map((req) => (req.body as { p_offset: number }).p_offset))).toBe(100);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+    await press(more);
+    await waitFor(() => expect(screenText()).toContain('+900 TriciCoin'));
+    expect(queryAllButtons('Cargar más')).toHaveLength(0);
+  });
+});
+
+describe('TG-122: the chips on the phone', { timeout: 30_000 }, () => {
+  it('going back to "Todos" shows at once what was loaded, also without internet', async () => {
+    backend.onPath(MOVEMENTS, (req) => json((req.body as { p_filter: string }).p_filter === 'gifts' ? [] : [RIDE_PAYMENT]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    await press(getByText('Regalos'));
+    await waitFor(() => expect(screenText()).toContain('Sin resultados'));
+    goOffline();
+    await press(getByText('Todos'));
+    expect(screenText()).toContain('Pago de viaje');
+    // One never read has nothing to show: it says why.
+    await press(getByText('Bonos'));
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain('Sin resultados');
+  });
+
+  it('a page asked for one chip does not land in another', async () => {
+    let answer!: (rows: unknown[]) => void;
+    backend.onPath(MOVEMENTS, (req) => {
+      const { p_filter, p_before_id } = req.body as { p_filter: string; p_before_id?: string };
+      if (p_filter === 'gifts') return json([gift('g', 'Feliz cumple')]);
+      if (!p_before_id) return json([{ ...RIDE_PAYMENT, has_more: true }]);
+      return new Promise<Response>((resolve) => { answer = (rows) => resolve(json(rows)); });
+    });
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+    await act(async () => { list.onEndReached?.(); });
+    await press(getByText('Regalos'));
+    await waitFor(() => expect(screenText()).toContain('Feliz cumple'));
+    await act(async () => { answer([gift('late', 'Otra página')]); });
+    await flush();
+    expect(screenText()).not.toContain('Otra página');
+  });
+});
+
+describe('TG-122: a row with a long title or large text', { timeout: 30_000 }, () => {
+  it('is not cut, and its amount can go under it', async () => {
+    // Measured in Chromium at 360 px: beside the amount this title was always cut, and at 200 % the text of
+    // a row was one letter wide.
+    backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'fx', net_amount: 14, leg_amounts: [14] }]));
+    await renderScreen(WalletScreen);
+    const title = await waitFor(() => getByText('Ajuste por tipo de cambio'));
+    expect(getComputedStyle(title).whiteSpace).not.toBe('nowrap');
+    const amount = getByText('+14 TriciCoin');
+    const row = title.parentElement!.parentElement!;
+    expect(row.contains(amount)).toBe(true);
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
+  });
+
+  // Seen on an iPhone 17 at 160 % and over: the amount stayed beside the words, and the title came out one
+  // letter wide. Yoga, the layout engine of the phone, gives a base of 0 to the only child of a row that
+  // grows and shrinks (computeFlexBasisForChildren, singleFlexChild), whatever its `flexBasis`: everything
+  // "fits" and nothing wraps. A browser does not do that, so Chromium never showed it. Only a minimum
+  // width counts there, and it grows with the text because it has to hold the longest word of a title.
+  describe('keeps a minimum width for its words, which is what makes the amount go under them', () => {
+    const textAt = (fontScale: number) => vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 402, height: 874, scale: 3, fontScale });
+    const minWidthOf = (title: HTMLElement) => getComputedStyle(title.parentElement!).minWidth;
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    // The text stops growing at 200 % (maxFontSizeMultiplier of Text).
+    it.each([[1, '100px'], [1.6, '160px'], [2.14, '200px']])('a movement, with the text at %s', async (scale, width) => {
+      textAt(scale);
+      backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'fx', net_amount: 14, leg_amounts: [14] }]));
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Ajuste por tipo de cambio')))).toBe(width);
+    });
+
+    it('the opened gift too', async () => {
+      textAt(1.6);
+      const gift = 'a0000000-0000-4000-8000-000000000001';
+      backend.onPath(MOVEMENTS, (req) => json((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id === gift
+        ? [{ ...RIDE_PAYMENT, transaction_id: 'gift', kind: 'gift', net_amount: 500, leg_amounts: [500], transfer_id: gift }] : []));
+      setSearchParams({ gift, opened: '1' });
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Te regalaron TriciCoin')))).toBe('160px');
+    });
+  });
+});
+
+describe('TG-122: the amount that came in can be read', { timeout: 30_000 }, () => {
+  it('has 4.5:1 or more on its white card', async () => {
+    setThemeMode('light');
+    backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'recharge', net_amount: 13600, leg_amounts: [13600] }]));
+    await renderScreen(WalletScreen);
+    const amount = await waitFor(() => getByText('+13,600 TriciCoin'));
+    expect(contrast(getComputedStyle(amount).color, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// The rider app had what the cross-review found in the web wallet (R1-02 of #2043).
+describe('an old balance that answers after a newer read failed', { timeout: 30_000 }, () => {
+  it('is the last one known, and says so', async () => {
+    const open: Array<() => void> = [];
+    backend.onPath('/rest/v1/wallet_accounts', (req) => new Promise<Response>((resolve) => {
+      open.push(() => resolve(restRowsResponse(req, [ACCOUNT])));
+    }));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(open.length).toBeGreaterThan(1));
+    const first = open.splice(0);
+    backend.onPath('/rest/v1/wallet_accounts', () => json({ code: '57014', message: 'timeout' }, { status: 500 }));
+    await act(async () => { refocusScreens(); });
+    await flush();
+    await act(async () => first.forEach((answer) => answer()));
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    expect(screenText()).toContain(LAST_KNOWN);
+
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ACCOUNT]));
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(screenText()).not.toContain(LAST_KNOWN));
+  });
+});
+
+describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () => {
+  const TRANSFER = 'a0000000-0000-4000-8000-000000000001';
+  const TITLE = 'Te regalaron TriciCoin';
+  function serveGift(row: unknown) {
+    const fx = Array.from({ length: 3 }, (_, i) => ({ ...RIDE_PAYMENT, transaction_id: `fx${i}`, kind: 'fx', net_amount: 9, leg_amounts: [9] }));
+    backend.onPath(MOVEMENTS, (req) => json((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id === TRANSFER ? (row ? [row] : []) : fx));
+    setSearchParams({ gift: TRANSFER, opened: '1' });
+  }
+
+  it('shows it above the history, however old it is', async () => {
+    serveGift(gift('g', 'Feliz cumple', 600));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(TITLE));
+    expect(screenText()).toContain('Feliz cumple');
+    expect(screenText()).toContain('+600 TriciCoin');
+    expect(screenText().indexOf(TITLE)).toBeLessThan(screenText().indexOf('Ajuste por tipo de cambio'));
+  });
+
+  it.each([
+    ['reversed later', { ...gift('g', 'Feliz cumple', 600), gift_reversed: true }, 'Este regalo se revirtió después.'],
+    ['in the balance of the driver', { ...gift('g', 'Feliz cumple', 600), account_id: 'other', account_type: 'tricicoin' }, 'Este regalo está en tu saldo de conductor'],
+  ])('one %s says so', async (_what, row, text) => {
+    serveGift(row);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(text));
+  });
+
+  it('an id that is not a gift of this person shows nothing', async () => {
+    serveGift(null);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
+    expect(screenText()).not.toContain(TITLE);
+  });
+
+  describe.each(['android', 'web'])('when it cannot be read, on %s', (os) => {
+    const FAILED = 'No pudimos mostrar el regalo que abriste';
+    const before = Platform.OS;
+    /** Answers the question about the gift; the history always answers. */
+    let answer: () => Response | Promise<Response>;
+    const found = () => json([gift('g', 'Feliz cumple', 600)]);
+    const down = () => json({ message: 'upstream unavailable' }, { status: 503 });
+    const questions = () => backend.requests.filter((r) => (r.body as { p_gift_transfer_id?: string } | undefined)?.p_gift_transfer_id).length;
+    beforeEach(() => {
+      Object.assign(Platform, { OS: os });
+      answer = down;
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? answer() : json([RIDE_PAYMENT])));
+      setSearchParams({ gift: TRANSFER, opened: '1' });
+    });
+    afterEach(() => { Object.assign(Platform, { OS: before }); });
+
+    it('shows it at once when the server answers', async () => {
+      answer = found;
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('+600 TriciCoin'));
+      expect(screenText()).toContain('Feliz cumple');
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it('says so, and Reintentar brings it with one question for two taps', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      const retry = getButton('Reintentar');
+      expect(parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
+      await press(retry);
+      await press(retry);
+      expect(questions()).toBe(2);
+      await act(async () => release(found()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('with the history failing too, the retry of the history brings both', async () => {
+      backend.onPath(MOVEMENTS, () => answer());
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await waitFor(() => expect(queryAllButtons('Reintentar')).toHaveLength(2));
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? found() : json([RIDE_PAYMENT])));
+      await press(queryAllButtons('Reintentar')[1]!);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('asks again on coming back to the tab, and not once it was seen', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+      await act(async () => { refocusScreens(); });
+      await flush();
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again when the connection returns', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await connectionDropsAndReturns();
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again by itself when the connection returned while the question was failing', async () => {
+      let fail!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { fail = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      await connectionDropsAndReturns();
+      answer = found;
+      await act(async () => fail(down()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('is only of the account that opened it: the next one gets neither its answer nor its error', async () => {
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      const reads = () => backend.requests.filter((r) => r.path.startsWith(MOVEMENTS)).length;
+      const before = reads();
+      answer = down;
+      await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await act(async () => release(found()));
+      await flush();
+      expect(screenText()).not.toContain(TITLE);
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it.each([
+      ['repeats the gift', { gift: [TRANSFER, TRANSFER], opened: '1' }],
+      ['carries an id that is not one', { gift: 'otro', opened: '1' }],
+    ])('a link that %s asks for no gift, and blames nothing', async (_what, params) => {
+      setSearchParams(params);
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await flush();
+      expect(questions()).toBe(0);
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('a link that repeats the tap asks once', async () => {
+      setSearchParams({ gift: TRANSFER, opened: ['1', '2'] });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await flush();
+      expect(questions()).toBe(1);
+    });
   });
 });

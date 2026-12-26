@@ -13,7 +13,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { rideService } from '@tricigo/api';
 import { triggerHaptic, trackEvent, logger, isWaitingForItsTime } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
-import { useRideStore, rideVehicleKey, rideDetailKey, unresolvedDetailGroups } from '@/stores/ride.store';
+import { useRideStore } from '@/stores/ride.store';
+import { rideVehicleKey, rideDetailKey, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { shouldSendSearchHeartbeat } from '@/hooks/searchHeartbeat';
 import { fireRideStatusEffects } from '@/hooks/rideStatusEffects';
 import type { Ride, RideWithDriver } from '@tricigo/types';
@@ -383,8 +384,8 @@ export function startRideWatcher(userId: string): () => void {
     // next tap on "Cancelar" then hits `ride_already_closed`.
     //
     // The beat used to live in the 3s polling loop that confirmRide starts,
-    // but that interval is owned by ReviewingView/SelectingView, and the
-    // `setFlowStep('searching')` inside confirmRide unmounts them — their
+    // but that interval is owned by SelectingView, and the
+    // `setFlowStep('searching')` inside confirmRide unmounts it — its
     // cleanup cleared the interval before its first tick, so the beat never
     // fired even once. Prod bore that out: across 114 rides, not one real
     // ride ever had `searching_seen_at > created_at` (the only 3 rows that

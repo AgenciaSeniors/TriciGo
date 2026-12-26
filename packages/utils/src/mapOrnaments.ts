@@ -36,8 +36,8 @@ export interface MapOrnamentCovers {
 /**
  * The one rule for where the logo and the "i" sit (their `bottom`, from the map's
  * bottom edge). The free strip is what the two covers leave. With 44 pt of it
- * (MAP_ORNAMENT_STRIP) they sit one margin above the bottom cover. With less (a bug:
- * every screen keeps the strip, the cover gives way) they stay on the map, just
+ * (MAP_ORNAMENT_STRIP) they sit one margin above the bottom cover. With less (a window
+ * too short for the content of a sheet and the strip) they stay on the map, just
  * under the top cover, never at a negative coordinate. A cover that is not a number
  * counts as nothing; without the map's height only the bottom cover counts.
  */
@@ -52,9 +52,6 @@ export function placeMapOrnaments(c: MapOrnamentCovers): number {
   const underTop = h - top - MAP_ORNAMENT_MARGIN - MAP_ORNAMENT_HEIGHT;
   return Math.max(0, Math.min(underTop, h - MAP_ORNAMENT_HEIGHT));
 }
-
-/** The "i" button's width, rounded up (24 in both SDKs). */
-const ATTRIBUTION_BUTTON_WIDTH = 28;
 
 export interface MapOrnamentPosition {
   bottom: number;
@@ -84,7 +81,9 @@ export function mapboxOrnaments(cover: number | MapOrnamentCovers = 0): NativeMa
   };
 }
 
-export type MapCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/** The corners the two may go to. The top right one has the zoom and "center the map" buttons, which a map
+ *  hides while it has nothing to show; with the ornaments there, the guard would not see them go. */
+export type MapCorner = 'top-left' | 'bottom-left' | 'bottom-right';
 
 /** What a mapbox-gl map can take: enough of its API, without importing mapbox-gl here. */
 export interface WebMapForOrnaments {
@@ -94,24 +93,26 @@ export interface WebMapboxForOrnaments {
   AttributionControl: new (options: { compact: boolean }) => unknown;
 }
 
+/** Where the two go: one corner for both, in a row, or one for each. */
+export type WebOrnamentCorners = MapCorner | { logo: MapCorner; attribution: MapCorner };
+
 export interface WebMapOrnaments {
   /** Spread into the `new mapboxgl.Map({...})` options. */
   options: { attributionControl: false; logoPosition: MapCorner };
-  /** Call once the map exists: adds the compact attribution in the logo's corner. */
+  /** Call once the map exists: adds the compact attribution in its corner. */
   addTo(map: WebMapForOrnaments, gl: WebMapboxForOrnaments): void;
 }
 
 /**
- * The logo and the attribution of a mapbox-gl map, both in `corner`. The
- * default control always sits bottom-right; ours goes where the logo is, clear
- * of what the page draws over the map's bottom (a sheet, a confirm bar). It is
- * compact: the "i" button opens "© Mapbox © OpenStreetMap Improve this map".
+ * The logo and the attribution of a mapbox-gl map. The attribution is compact: the
+ * "i" button opens "© Mapbox © OpenStreetMap Improve this map".
  */
-export function mapboxWebOrnaments(corner: MapCorner = 'top-left'): WebMapOrnaments {
+export function mapboxWebOrnaments(corners: WebOrnamentCorners = 'bottom-left'): WebMapOrnaments {
+  const { logo, attribution } = typeof corners === 'string' ? { logo: corners, attribution: corners } : corners;
   return {
-    options: { attributionControl: false, logoPosition: corner },
+    options: { attributionControl: false, logoPosition: logo },
     addTo(map, gl) {
-      map.addControl(new gl.AttributionControl({ compact: true }), corner);
+      map.addControl(new gl.AttributionControl({ compact: true }), attribution);
     },
   };
 }
@@ -144,74 +145,29 @@ export function coverFromTops(
   return Math.min(mapHeight, Math.max(0, mapHeight - highest));
 }
 
-/** A band measured up from the map's bottom (`bottom` < `top`), and across from its left edge. */
-export interface MapStrip {
-  bottom: number;
-  top: number;
-  left: number;
-  right: number;
-}
-
-/** The band the logo and the "i" take for `mapboxOrnaments(cover)`. */
-export function mapOrnamentsStrip(cover: number): MapStrip {
-  const o = mapboxOrnaments(cover);
-  return {
-    bottom: o.logoPosition.bottom,
-    top: o.logoPosition.bottom + MAP_ORNAMENT_HEIGHT,
-    left: o.logoPosition.left,
-    right: o.attributionPosition.left + ATTRIBUTION_BUTTON_WIDTH,
-  };
-}
-
-/** Whether two bands share any point. */
-export function stripsOverlap(a: MapStrip, b: MapStrip): boolean {
-  return a.left < b.right && b.left < a.right && a.bottom < b.top && b.bottom < a.top;
-}
-
-/**
- * The lowest a control on the map's left edge may sit (its `bottom`) and stay
- * clear of the ornaments placed with `mapboxOrnaments(cover)`. The driver
- * home's recenter button uses it when it moves to the left (TG-110).
- */
-export function aboveMapOrnaments(cover: number): number {
-  return mapOrnamentsStrip(cover).top + MAP_ORNAMENT_MARGIN;
-}
-
-/**
- * Whether something drawn over a map's bottom edge (a banner `overlay` tall) still
- * leaves `need` of the map clear over it: the ornaments' strip, or a control's room if
- * it needs more. A screen that gets `false` draws it out of the map instead (TG8-04).
- */
-export function overlayFitsOverMap(mapHeight: number | null | undefined, overlay: number | null | undefined, need: number = MAP_ORNAMENT_STRIP): boolean {
-  if (!finite(mapHeight) || mapHeight <= 0 || !finite(overlay)) return true;
-  return mapHeight - Math.max(0, overlay) >= Math.max(MAP_ORNAMENT_STRIP, need);
-}
-
 /** Where the driver home's sheet is: its top in the tab screen, as the sheet reports it, or a panel's height. */
 export type HomeSheetPlace = { top: number } | { px: number };
 
 /**
- * What covers the driver home map. On native the map is as tall as the window and the
- * tab screen (the sheet's container) starts at its top, so the sheet's top in the screen
- * is its top on the map. On the web the map fills its box, which is the screen. `top` is
- * what covers the map's top (the header, the high-demand notice), measured on screen.
+ * What covers the driver home map. The map is as tall as the window and the tab screen
+ * (the sheet's container) starts at its top, so the sheet's top in the screen is its top
+ * on the map, and the tab bar covers what is under the screen. `top` is what covers the
+ * map's top (the header, the high-demand notice), measured on screen.
  */
 export function homeMapCovers(m: {
-  web: boolean;
   windowHeight: number;
   screenHeight: number | null | undefined;
-  mapBoxHeight: number | null | undefined;
   sheet: HomeSheetPlace;
   top: number | null | undefined;
 }): Required<{ [K in keyof MapOrnamentCovers]: number }> {
   const top = finite(m.top) ? Math.max(0, m.top) : 0;
-  const mapHeight = m.web ? (finite(m.mapBoxHeight) ? m.mapBoxHeight : finite(m.screenHeight) ? m.screenHeight : m.windowHeight) : m.windowHeight;
+  const mapHeight = m.windowHeight;
   if ('top' in m.sheet) {
     const t = finite(m.sheet.top) ? m.sheet.top : mapHeight;
     return { mapHeight, top, bottom: Math.max(0, mapHeight - t) };
   }
   const px = finite(m.sheet.px) ? Math.max(0, m.sheet.px) : 0;
-  const underTabBar = !m.web && finite(m.screenHeight) ? Math.max(0, mapHeight - m.screenHeight) : 0;
+  const underTabBar = finite(m.screenHeight) ? Math.max(0, mapHeight - m.screenHeight) : 0;
   return { mapHeight, top, bottom: underTabBar + px };
 }
 
@@ -233,28 +189,29 @@ export interface WebMapboxConstructor<M> extends WebMapboxForOrnaments {
 
 /**
  * The one way to build a mapbox-gl map (TG-8): it turns the default attribution
- * off, puts the logo in `corner` and adds the compact attribution in the same
- * corner, in one call, so the two cannot be separated. The caller's options
- * cannot move the logo or turn the attribution off.
+ * off, puts the logo in its corner and adds the compact attribution, in one call,
+ * so a map cannot have one without the other. The caller's options cannot move the
+ * logo or turn the attribution off.
  * packages/utils/src/__tests__/mapAttributionGuard.test.ts fails on any other
  * `new ….Map(` in the apps.
  */
 export function createMapboxWebMap<M extends WebMapForOrnaments>(
   gl: WebMapboxConstructor<M>,
   options: object,
-  corner: MapCorner,
+  corners: WebOrnamentCorners,
 ): M {
-  const ornaments = mapboxWebOrnaments(corner);
+  const ornaments = mapboxWebOrnaments(corners);
   const MapClass = gl.Map as unknown as new (options: object) => M;
   const map = new MapClass({ ...options, ...ornaments.options });
   ornaments.addTo(map, gl);
   // The logo and the "i" side by side: mapbox-gl stacks a corner's controls (clear: both),
   // which needs two rows of the map's free strip. One row is what placeMapOrnaments keeps.
-  const el = (map as Partial<WebMapWithContainer>).getContainer?.()?.querySelector?.(`.mapboxgl-ctrl-${corner}`) as HTMLElement | null | undefined;
+  const corner = typeof corners === 'string' ? corners : null;
+  const el = corner && (map as Partial<WebMapWithContainer>).getContainer?.()?.querySelector?.(`.mapboxgl-ctrl-${corner}`) as HTMLElement | null | undefined;
   if (el) {
     el.style.display = 'flex';
     el.style.flexDirection = 'row';
-    el.style.alignItems = corner.startsWith('top') ? 'flex-start' : 'flex-end';
+    el.style.alignItems = corner!.startsWith('top') ? 'flex-start' : 'flex-end';
   }
   return map;
 }

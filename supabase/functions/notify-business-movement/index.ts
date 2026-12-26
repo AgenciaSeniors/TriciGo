@@ -171,11 +171,12 @@ Deno.serve(async (req) => {
     // 5. Compose email
     const isCredit = amount >= 0;
     const symbol = isCredit ? '+' : '';
-    // All spendable wallets hold TriciCoin (TC, 1:1 with CUP). Label the
-    // amount by the moved account so a tricicoin/customer_cash adjustment
-    // isn't mislabeled "CUP". platform_revenue (or unknown) stays CUP.
+    // All spendable wallets hold TriciCoin (1:1 with CUP), and that is the only
+    // name of the unit in a text (TG-469). Label the amount by the moved account
+    // so a tricicoin/customer_cash adjustment isn't mislabeled "CUP".
+    // platform_revenue (or unknown) stays CUP.
     const TC_ACCOUNTS = ['tricicoin', 'customer_cash', 'corporate_cash', 'driver_cash', 'driver_quota'];
-    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TC' : 'CUP';
+    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TriciCoin' : 'CUP';
     const subject = `[TriciGo] ${eventLabel(event_type)}: ${symbol}${formatCup(amount)} ${unit} — ${targetName.split(' (')[0]}`;
     const html = `
 <!DOCTYPE html>

@@ -8,41 +8,41 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import {
-  PANEL_SNAP_PCT, draggedPanelPct, nearestPanelSnap, nextPanelSnap, panelMaxPct, panelMinPct, panelTapCollapses, type PanelSnap,
+  PANEL_SNAP_PCT, draggedPanelPct, effectivePanelSnap, nearestPanelSnap, nextPanelSnap, panelMaxPct, panelMinPct, panelTapCollapses, type PanelSnap,
 } from '@/lib/trackPanelSnap';
-import { SITE_TOP_VAR } from '@/components/SiteTop';
+import { coveredHeight, onCoveredChange } from '@/lib/coveredEdges';
 
 /** Under this many pixels, a press is a tap and not a drag. */
 const TAP_SLOP_PX = 6;
 
-/** The site header's height SiteTop published (TG-8), 64 until it does, as track.css reads it. */
-function siteTopPx(): number {
-  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SITE_TOP_VAR));
-  return Number.isFinite(v) ? v : 64;
+/** The site's header in one row, until it is measured (globals.css). */
+const HEADER_PX = 69;
+
+interface PanelRange { min: number; max: number; headerPx: number }
+
+function rangeUnder(headerPx: number): PanelRange {
+  return { min: panelMinPct(window.innerHeight), max: panelMaxPct(window.innerHeight, headerPx), headerPx };
 }
 
-interface PanelRange { min: number; max: number }
-
-/** How low and how high the panel may go now: its content first, then the logo's strip. */
-function readRange(): PanelRange {
-  return { min: panelMinPct(window.innerHeight), max: panelMaxPct(window.innerHeight, siteTopPx()) };
-}
-
-/** The range, followed through a resize and a change of the header's height (SiteTop). */
-function usePanelRange(): PanelRange {
-  const [range, setRange] = useState<PanelRange>({ min: PANEL_SNAP_PCT.peek, max: PANEL_SNAP_PCT.full });
+/**
+ * How low and how high the panel may go now (TG-8): its content first, then the strip of map with
+ * Mapbox's logo and credits under the header. The header grows with the text and with the notice
+ * of a lost connection. Its open menu covers the map for a moment and goes: the panel stays still.
+ */
+function usePanelRange(): PanelRange | null {
+  const [range, setRange] = useState<PanelRange | null>(null);
   useEffect(() => {
-    const update = () => setRange((r) => {
-      const n = readRange();
-      return n.min === r.min && n.max === r.max ? r : n;
+    const update = () => setRange((last) => {
+      const menu = document.querySelector('.nav-mobile-menu') !== null;
+      const next = rangeUnder(menu && last ? last.headerPx : coveredHeight('top') || HEADER_PX);
+      return last && next.min === last.min && next.max === last.max && next.headerPx === last.headerPx ? last : next;
     });
     update();
     window.addEventListener('resize', update);
-    const watch = typeof MutationObserver === 'function' ? new MutationObserver(update) : null;
-    watch?.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    const stop = onCoveredChange(update);
     return () => {
       window.removeEventListener('resize', update);
-      watch?.disconnect();
+      stop();
     };
   }, []);
   return range;
@@ -53,8 +53,10 @@ export function TrackPanel({ children }: { children: ReactNode }) {
   const [snap, setSnap] = useState<PanelSnap>('half');
   const [dragPct, setDragPct] = useState<number | null>(null);
   const range = usePanelRange();
+  const min = range?.min ?? PANEL_SNAP_PCT.peek;
+  const max = range?.max ?? PANEL_SNAP_PCT.full;
   // TG8-C4-07: the handle says what the next tap does, from the stop the panel rests at.
-  const collapses = panelTapCollapses(snap, range.max, range.min);
+  const collapses = panelTapCollapses(snap, max, min);
   const drag = useRef<{ startY: number; pct: number; moved: boolean } | null>(null);
   // The browser fires a click after a drag: that one must not move the panel again.
   const skipClick = useRef(false);
@@ -71,8 +73,7 @@ export function TrackPanel({ children }: { children: ReactNode }) {
     if (!d.moved && Math.abs(up) < TAP_SLOP_PX) return;
     d.moved = true;
     // The drag stops where track.css stops the panel: under the header and the logo's strip.
-    const r = readRange();
-    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight, r.max, r.min);
+    d.pct = draggedPanelPct(PANEL_SNAP_PCT[snap], up, window.innerHeight, max, min);
     setDragPct(d.pct);
   };
   const endDrag = () => {
@@ -81,16 +82,18 @@ export function TrackPanel({ children }: { children: ReactNode }) {
     if (!d?.moved) return;
     skipClick.current = true;
     // The stops it can really reach (capped), the same list the taps follow (TG8-05).
-    const r = readRange();
-    setSnap(nearestPanelSnap(d.pct, r.max, r.min));
+    setSnap(nearestPanelSnap(d.pct, max, min));
     setDragPct(null);
   };
 
   return (
     <div
       className={`track-panel${dragPct != null ? ' track-panel--dragging' : ''}`}
-      data-snap={snap}
-      style={{ '--track-panel-pct': dragPct ?? PANEL_SNAP_PCT[snap] } as CSSProperties}
+      data-snap={effectivePanelSnap(snap, max, min)}
+      style={{
+        '--track-panel-pct': dragPct ?? PANEL_SNAP_PCT[snap],
+        ...(range ? { '--track-panel-top': `${range.headerPx}px` } : {}),
+      } as CSSProperties}
     >
       <button
         type="button"
@@ -106,8 +109,7 @@ export function TrackPanel({ children }: { children: ReactNode }) {
             skipClick.current = false;
             return;
           }
-          const r = readRange();
-          setSnap((s) => nextPanelSnap(s, r.max, r.min));
+          setSnap((s) => nextPanelSnap(s, max, min));
         }}
       >
         <span aria-hidden="true" />

@@ -1,6 +1,7 @@
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
-import type { FareConfigRow, FareRuleRow, ZoneMinimumRow } from './public-fares';
+import { AIRPORT_PICKUP, AIRPORT_ROUTES } from './airport-routes';
+import { tripKey, type FareConfigRow, type FareRuleRow, type ZoneMinimumRow, type ZoneRead } from './public-fares';
 
 // TG-129: the anonymous read behind the service-page prices. Its own anon
 // client, like lib/blog-server.ts, never the browser singleton.
@@ -19,10 +20,11 @@ const TIMEOUT_MS = 2_000;
 const ZONE_TIMEOUT_MS = 1_500;
 
 /**
- * The trip the zone minimums are asked for: from the airport's terminal 3 (the
- * centre 00725 draws the zone around) to the Capitolio. get_zone_fare_minimums
+ * The trip the note of the service pages is asked for: from the airport's terminal 3
+ * (the centre 00725 draws the zone around) to the Capitolio. get_zone_fare_minimums
  * answers only when one end is inside an active zone and the other outside, so
- * every row it returns is a minimum that applies to that trip, today.
+ * every row it returns is a minimum that applies to that trip, today. The airport
+ * pages ask for each of their own trips: another zone at the destination can change it.
  */
 export const ZONE_PROBE = {
   pickup: { lat: 22.9972, lng: -82.407 },
@@ -40,6 +42,12 @@ export interface PublicFaresData {
    * nothing: the page then states no zone minimum.
    */
   zoneMinimums: ZoneMinimumRow[];
+  /**
+   * The same, for the trip of each airport page, by tripKey(stop). `read` says that the
+   * function answered and every row was usable: no rows then means that no minimum applies.
+   * With false, that trip has no price: it could be under the real one.
+   */
+  tripMinimums: Record<string, ZoneRead>;
 }
 
 export type PublicFaresResult =
@@ -62,9 +70,11 @@ function cap(value: unknown): number | null {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
-function zoneRows(data: unknown): ZoneMinimumRow[] {
-  if (!Array.isArray(data)) return [];
-  return data.filter(
+const NOT_READ: ZoneRead = { rows: [], read: false };
+
+function zoneRows(data: unknown): ZoneRead {
+  if (!Array.isArray(data)) return NOT_READ;
+  const rows = data.filter(
     (z): z is ZoneMinimumRow =>
       typeof z?.service_type === 'string' &&
       typeof z?.zone_name === 'string' &&
@@ -73,34 +83,49 @@ function zoneRows(data: unknown): ZoneMinimumRow[] {
       Number.isFinite(z.min_fare_cup) &&
       z.min_fare_cup > 0,
   );
+  return { rows, read: rows.length === data.length };
 }
 
-/** Never rejects and never waits past `timeoutMs`: any problem is "no zone minimum". */
-function readZoneMinimums(supabase: Client, signal: AbortSignal, timeoutMs: number): Promise<ZoneMinimumRow[]> {
+/** Never rejects and never waits past `timeoutMs`: any problem is "not read". */
+function readZoneMinimums(
+  supabase: Client,
+  { pickup, dropoff }: { pickup: { lat: number; lng: number }; dropoff: { lat: number; lng: number } },
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<ZoneRead> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const giveUp = new Promise<ZoneMinimumRow[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), timeoutMs);
+  const giveUp = new Promise<ZoneRead>((resolve) => {
+    timer = setTimeout(() => resolve(NOT_READ), timeoutMs);
   });
   const read = (async () => {
     try {
       const res = await supabase
         .rpc('get_zone_fare_minimums', {
-          p_pickup_lat: ZONE_PROBE.pickup.lat,
-          p_pickup_lng: ZONE_PROBE.pickup.lng,
-          p_dropoff_lat: ZONE_PROBE.dropoff.lat,
-          p_dropoff_lng: ZONE_PROBE.dropoff.lng,
+          p_pickup_lat: pickup.lat,
+          p_pickup_lng: pickup.lng,
+          p_dropoff_lat: dropoff.lat,
+          p_dropoff_lng: dropoff.lng,
         } as never)
         .abortSignal(signal);
-      return res.error ? [] : zoneRows(res.data);
+      return res.error ? NOT_READ : zoneRows(res.data);
     } catch {
-      return [];
+      return NOT_READ;
     }
   })();
   return Promise.race([read, giveUp]).finally(() => clearTimeout(timer));
 }
 
+/** The minimums of the trip of every airport page. Each read stands alone: one that fails takes only its page's prices. */
+async function readTripMinimums(supabase: Client, signal: AbortSignal, timeoutMs: number): Promise<Record<string, ZoneRead>> {
+  const [lat, lng] = AIRPORT_PICKUP;
+  return Object.fromEntries(await Promise.all(AIRPORT_ROUTES.map(async ({ trip: { stop } }) => [
+    tripKey(stop),
+    await readZoneMinimums(supabase, { pickup: { lat, lng }, dropoff: { lat: stop[0], lng: stop[1] } }, signal, timeoutMs),
+  ] as const)));
+}
+
 async function readOnce(supabase: Client, signal: AbortSignal, zoneTimeoutMs: number): Promise<PublicFaresResult> {
-  const [configs, rules, waitCap, zoneMinimums] = await Promise.all([
+  const [configs, rules, waitCap, zone, tripMinimums] = await Promise.all([
     supabase
       .from('service_type_configs')
       .select('slug, min_fare_cup, free_wait_minutes, per_wait_minute_rate_cup')
@@ -122,14 +147,18 @@ async function readOnce(supabase: Client, signal: AbortSignal, zoneTimeoutMs: nu
       .eq('key', 'max_billable_wait_minutes')
       .abortSignal(signal)
       .maybeSingle(),
-    readZoneMinimums(supabase, signal, zoneTimeoutMs),
+    readZoneMinimums(supabase, ZONE_PROBE, signal, zoneTimeoutMs),
+    readTripMinimums(supabase, signal, zoneTimeoutMs),
   ]);
   if (configs.error || rules.error) return { ok: false, reason: 'error' };
   const c = (configs.data ?? []) as FareConfigRow[];
   const r = (rules.data ?? []) as FareRuleRow[];
   if (c.length === 0 || r.length === 0) return { ok: false, reason: 'empty' };
   const capValue = waitCap.error ? null : cap((waitCap.data as { value?: unknown } | null)?.value);
-  return { ok: true, data: { configs: c, rules: r, maxBillableWaitMinutes: capValue, zoneMinimums } };
+  return {
+    ok: true,
+    data: { configs: c, rules: r, maxBillableWaitMinutes: capValue, zoneMinimums: zone.rows, tripMinimums },
+  };
 }
 
 /** A reader that keeps a success for `ttlMs` and shares one read among requests that arrive together. */

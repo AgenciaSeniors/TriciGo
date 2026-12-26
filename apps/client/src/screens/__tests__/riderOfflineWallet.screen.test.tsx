@@ -14,6 +14,7 @@
 
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessibilityInfo, Platform, TextInput } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -26,15 +27,23 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
+import { MAP_ORNAMENT_STRIP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import { clearLastBalances } from '@/hooks/useHomeBalance';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { SupportHelpButton } from '@/components/SupportHelpButton';
+import { layOut } from './mapStandIn';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+/** How far the keyboard raises the booking sheet. */
+const keyboard = vi.hoisted(() => ({ height: 0 }));
+vi.mock('@tricigo/ui/KeyboardAwareView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tricigo/ui/KeyboardAwareView')>()),
+  useKeyboardInset: () => keyboard.height,
+}));
 vi.mock('react-native-safe-area-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-native-safe-area-context')>()),
   useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 0, left: 0 }),
@@ -76,6 +85,7 @@ function goOffline(): void {
 }
 
 beforeEach(async () => {
+  keyboard.height = 0;
   setOnlineStatus(true);
   exchangeRateService.invalidateCache();
   backend = installFakeSupabase();
@@ -524,4 +534,165 @@ describe('TG-81: TriciCoin with a balance that does not cover the ride', () => {
     expect(screenText()).not.toContain('No tienes saldo suficiente');
     expect(isDisabled(request)).toBe(false);
   }, 30000);
+});
+
+// Letters at 200 % on a phone 800 points tall: the notice is 280 points and it was fixed over the
+// button, so the list of vehicles, the ways to pay and the promo code had 0 points and could not be
+// reached. At 130 % on one 640 tall they had 42, less than one vehicle.
+describe('TG-8: the notice of a short balance on a sheet with no room for it', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+  const notice = () => document.querySelector<HTMLElement>('[role="alert"]')!;
+  const list = () => getButton('TriciCoin').closest<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const sheetHeight = () => Number.parseFloat(getComputedStyle(byId('booking-sheet')).maxHeight);
+
+  /** The booking with TriciCoin chosen and no balance, laid out as this phone does. */
+  async function shortOn({ height, bar, noticeHeight }: { height: number; bar: number; noticeHeight: number }) {
+    await reviewTripToHotelNacional();
+    await layOut(byId('booking-sheet').parentElement, { width: 360, height });
+    await layOut(byId('address-bar'), { width: 336, height: bar - 36, x: 12, y: 36 });
+    await layOut(byId('booking-sheet-footer'), { width: 328, height: 64 });
+    // The ways to pay are at the end of the list.
+    list().scrollTop = 421;
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText(WALLET_SHORT));
+    await layOut(byId('booking-sheet-notice'), { width: 328, height: noticeHeight });
+  }
+
+  it.each([
+    { phone: 'letters at 200 %, 800 tall', height: 800, bar: 332, noticeHeight: 280 },
+    { phone: 'letters at 200 %, 640 tall', height: 640, bar: 332, noticeHeight: 280 },
+    { phone: 'letters at 130 %, 640 tall', height: 640, bar: 240, noticeHeight: 158 },
+  ])('$phone: it goes first in the list, which has room again, and the button stays', async (phone) => {
+    await shortOn(phone);
+    expect(list().contains(notice())).toBe(true);
+    expect(notice().compareDocumentPosition(getButton(/^Triciclo/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list().contains(byId('booking-request-button'))).toBe(false);
+    // The handle takes 24 and the bottom 8. Half the screen is for the sheet, or what the Mapbox logo
+    // leaves under the addresses.
+    expect(sheetHeight()).toBe(Math.min(phone.height / 2, phone.height - phone.bar - MAP_ORNAMENT_STRIP));
+    expect(sheetHeight() - 24 - 64 - 8).toBeGreaterThanOrEqual(144);
+    // Measured in its new place, it stays there.
+    await layOut(byId('booking-sheet-notice'), { width: 328, height: phone.noticeHeight });
+    expect(list().contains(notice())).toBe(true);
+  }, 30_000);
+
+  it('the list goes back to its start once, where the notice is, and then it is the rider who moves it', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 300;
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(useRideStore.getState().error).toBe(WALLET_SHORT));
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  // The prices are asked for again every minute (BUG-223). The notice left with the button's "Actualizando
+  // tarifa…" and came back, and each time it sent whoever was writing a promo code to the start of the list.
+  it('stays while the prices are asked for again, and the list with it', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    list().scrollTop = 300;
+    const kept = notice();
+    await act(async () => useRideStore.setState({ pendingFares: ['triciclo_basico'] }));
+    expect(byId('booking-request-button').textContent).not.toContain('Solicitar viaje');
+    expect(list().contains(kept)).toBe(true);
+    await act(async () => useRideStore.setState({ pendingFares: [] }));
+    getButton(/^Solicitar viaje Triciclo · /);
+    expect(notice()).toBe(kept);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  it('the tap that finds no balance says so next to the button: the notice may be scrolled away', async () => {
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    expect(byId('booking-sheet-footer').textContent).not.toContain(WALLET_SHORT);
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain(WALLET_SHORT));
+  }, 30_000);
+
+  it('a delivery that is not filled in yet: the prices asked for again bring no notice, and the list stays', async () => {
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ ...TRICICLO_CONFIG, slug }] : []);
+    });
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([
+      { vehicle_type: 'moto', max_cargo_weight_kg: 20, max_cargo_length_cm: 100, max_cargo_width_cm: 50, max_cargo_height_cm: 50, accepted_cargo_categories: ['documentos'], vehicle_count: 3 },
+    ]));
+    await reviewTripToHotelNacional();
+    await layOut(byId('booking-sheet').parentElement, { width: 360, height: 800 });
+    await layOut(byId('address-bar'), { width: 336, height: 296, x: 12, y: 36 });
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText(WALLET_SHORT));
+    await layOut(byId('booking-sheet-notice'), { width: 328, height: 280 });
+    await press(getButton(/^Mensajería/));
+    await press(await waitFor(() => getButton(/^Moto$/)));
+    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain('Completa los datos del envío'));
+    expect(notice()).toBeNull();
+    list().scrollTop = 300;
+    await act(async () => useRideStore.setState({ pendingFares: ['moto_standard'] }));
+    expect(byId('booking-request-button').textContent).toContain('Actualizando tarifa');
+    expect(notice()).toBeNull();
+    expect(list().scrollTop).toBe(300);
+    await act(async () => useRideStore.setState({ pendingFares: [] }));
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  // 360 x 740 with the usual letters: 74 points of list are left, and the line of a lost connection takes 24.
+  it('a connection that comes and goes does not move the notice nor the list', async () => {
+    await shortOn({ height: 740, bar: 216, noticeHeight: 200 });
+    expect(list().contains(notice())).toBe(false);
+    list().scrollTop = 300;
+    await act(async () => setOnlineStatus(false));
+    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain('Necesitas conexión'));
+    await layOut(byId('booking-sheet-footer'), { width: 328, height: 64 + 24 });
+    expect(list().contains(notice())).toBe(false);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  it('comes in while something is being written: it is brought into view when the keyboard closes, once', async () => {
+    keyboard.height = 300;
+    (TextInput as unknown as { State: unknown }).State = { currentlyFocusedInput: () => null };
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    expect(list().contains(notice())).toBe(true);
+    expect(list().scrollTop).toBe(421);
+    const typed = async (height: number) => { keyboard.height = height; await act(async () => useRideStore.setState({ promoCode: `a${height}` })); };
+    await typed(0);
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 300;
+    await typed(300);
+    await typed(0);
+    expect(list().scrollTop).toBe(300);
+  }, 30_000);
+
+  // VoiceOver goes from the ways to pay to the button, and the notice is no longer between them.
+  it.each([['ios', 1], ['android', 0]] as const)('%s: said aloud %i time(s) by the screen; Android reads the notice itself', async (os, times) => {
+    const real = Platform.OS;
+    try {
+      (Platform as { OS: string }).OS = os;
+      await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+      const said = vi.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.filter(([words]) => words === WALLET_SHORT);
+      expect(said).toHaveLength(times);
+      expect(notice().getAttribute('aria-live')).toBe('polite');
+    } finally { (Platform as { OS: string }).OS = real; }
+  }, 30_000);
+
+  it('what the tap said was about the vehicle chosen then: with one the balance covers it goes', async () => {
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug === 'triciclo_basico' ? [TRICICLO_CONFIG] : slug === 'moto_standard' ? [{ ...TRICICLO_CONFIG, slug, base_fare_cup: 100, per_km_rate_cup: 50, min_fare_cup: 600 }] : []);
+    });
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ balance: 1000, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null }]),
+    );
+    await shortOn({ height: 800, bar: 332, noticeHeight: 280 });
+    await press(getButton(/^Solicitar viaje Triciclo · /));
+    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain(WALLET_SHORT));
+    await press(getButton(/^Moto/));
+    await waitFor(() => getButton(/^Solicitar viaje Moto · 600/));
+    expect(screenText()).not.toContain('No tienes saldo suficiente');
+  }, 30_000);
+
+  it('with room for a vehicle it stays over the button, where it is always seen', async () => {
+    await shortOn({ height: 800, bar: 216, noticeHeight: 136 });
+    expect(list().contains(notice())).toBe(false);
+    expect(byId('booking-sheet').contains(notice())).toBe(true);
+    expect(list().scrollTop).toBe(421);
+  }, 30_000);
 });

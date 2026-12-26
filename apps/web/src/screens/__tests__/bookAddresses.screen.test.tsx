@@ -17,18 +17,6 @@ import { clearPoiCaches, pickedLabel } from '@tricigo/utils';
 import { rideService, walletService } from '@tricigo/api';
 import { tr } from '@tricigo/screen-test/i18n';
 
-const gl = vi.hoisted(() => ({
-  supported: vi.fn(),
-  initialize: vi.fn(),
-  addControl: vi.fn(),
-  remove: vi.fn(),
-  handlers: new Map<string, (event: { error: Error }) => void>(),
-  // TG-126: a map that works. Every listener of an event, and the camera.
-  listeners: new Map<string, Array<(event?: unknown) => void>>(),
-  center: { lng: 0, lat: 0 },
-  moving: false,
-  flyTo: vi.fn(),
-}));
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
 }));
@@ -47,47 +35,7 @@ vi.mock('next/dynamic', async () => {
 });
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
-vi.mock('mapbox-gl', () => {
-  class FakeMap {
-    constructor(options: { center?: [number, number] }) {
-      gl.initialize(options);
-      if (options?.center) gl.center = { lng: options.center[0], lat: options.center[1] };
-    }
-    addControl = gl.addControl;
-    remove = gl.remove;
-    on(event: string, handler: (event: { error: Error }) => void) {
-      gl.handlers.set(event, handler);
-      gl.listeners.set(event, [...(gl.listeners.get(event) ?? []), handler as (event?: unknown) => void]);
-    }
-    off(event: string, handler?: unknown) {
-      gl.handlers.delete(event);
-      gl.listeners.set(event, (gl.listeners.get(event) ?? []).filter((h) => handler !== undefined && h !== handler));
-    }
-    getCenter() { return { ...gl.center }; }
-    isMoving() { return gl.moving; }
-    flyTo(options?: unknown) { gl.flyTo(options); /* the camera moves only when a test says so */ }
-    fitBounds() {}
-    addSource() {}
-    addLayer() {}
-    getLayer() { return undefined; }
-    getSource() { return undefined; }
-    setPaintProperty() {}
-    setLayoutProperty() {}
-    hasImage() { return true; }
-    addImage() {}
-    getStyle() { return { layers: [], sources: {} }; }
-    setStyle() {}
-  }
-  class Control {}
-  class Marker {
-    setLngLat() { return this; }
-    addTo() { return this; }
-    remove() {}
-    getElement() { return document.createElement('div'); }
-  }
-  class LngLatBounds { extend() { return this; } }
-  return { default: { Map: FakeMap, Marker, LngLatBounds, supported: gl.supported, NavigationControl: Control, AttributionControl: Control } };
-});
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
 vi.mock('@/app/providers', () => ({
@@ -95,6 +43,8 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
+import { finishStyle, gl, resetMapbox, theMap } from './support/fakeMapbox';
 
 const RIDE_ID = '5d1f3c2a-8b4e-4a6f-9c0d-1e2f3a4b5c6d';
 const TRICICLO = {
@@ -130,13 +80,10 @@ beforeEach(async () => {
   profile = null;
   geo.fix = null;
   geo.gate = null;
-  gl.flyTo.mockReset();
-  gl.supported.mockReset().mockReturnValue(false);
-  gl.initialize.mockReset();
-  gl.handlers.clear();
-  gl.listeners.clear();
-  gl.moving = false;
-  gl.center = { lng: 0, lat: 0 };
+  resetMapbox();
+  // The addresses, without a map unless the test asks for one.
+  gl.supported = false;
+  gl.frozen = true;
   navigation.router.push.mockReset();
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
@@ -198,15 +145,11 @@ async function pick(key: string, query: string, result: { place_name: string; ad
 async function requestButton() {
   await press(getButton(/^Triciclo/));
   return waitFor(() => {
-    const button = getButton(bookText('request_now_aria'));
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, 8000);
 }
-
-const fire = async (event: string) => {
-  await act(async () => { for (const h of gl.listeners.get(event) ?? []) h({}); });
-};
 
 describe('B10: the ride carries the names and their streets', { timeout: 30_000 }, () => {
   it('A and B reach the ride with their streets and their own points, and the fields keep the names', async () => {
@@ -275,12 +218,12 @@ describe('B09: editing an endpoint drops its point', { timeout: 30_000 }, () => 
     const button = await requestButton();
     await typeInto(field('dropoff_placeholder'), 'Teatro Martí');
     await press(button);
-    await press(getButton(bookText('request_now_aria')));
+    await press(getRequestButton());
     await new Promise((r) => setTimeout(r, 500));
     await flush();
     expect(rides()).toHaveLength(0);
     expect(field('dropoff_placeholder').value).toBe('Teatro Martí');
-    expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+    expect(isDisabled(getRequestButton())).toBe(true);
   });
 });
 
@@ -288,7 +231,7 @@ describe('B03: no map, the destination is searched from the booking origin', { t
   it('a pickup restored in Baracoa finds a destination next to it', async () => {
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { lat: number | null };
       return json(body.lat != null && Math.abs(body.lat - BARACOA.latitude) < 0.5
@@ -344,13 +287,13 @@ describe('B12: a saved place gives its details to the note of its endpoint', { t
 
 describe('B07 and B08: the GPS never takes over a pickup', { timeout: 30_000 }, () => {
   it('B07: a late GPS answer does not replace a pickup confirmed on the map', async () => {
-    gl.supported.mockReturnValue(true);
+    gl.supported = true;
     let releaseGps!: () => void;
     geo.fix = { latitude: 23.1251, longitude: -82.3702 };
     crossStreets.set(latKey(23.1251), { row: { main_street: 'GPSviejo', cross_streets: ['Azul', 'Rojo'], municipality: 'Vedado' }, gate: new Promise<void>((r) => { releaseGps = r; }) });
     crossStreets.set(latKey(23.1136), { row: { main_street: 'Manual', cross_streets: ['Uno', 'Dos'], municipality: 'Vedado' } });
     await renderScreen(BookPage);
-    await fire('load');
+    await finishStyle();
     const confirm = () => getButton(bookText('confirm_pickup'));
     await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
     await press(confirm());
@@ -393,12 +336,12 @@ function holdFirstFix() {
   crossStreets.set(latKey(GPS.latitude), { row: { main_street: 'GPSviejo', cross_streets: ['Azul', 'Rojo'], municipality: 'Vedado' } });
   return () => release();
 }
-const flewToGps = () => gl.flyTo.mock.calls.some(([o]) => {
-  const c = (o as { center?: [number, number] } | undefined)?.center;
-  return !!c && Math.abs(c[1] - GPS.latitude) < 1e-6;
+const flewToGps = () => theMap().moves.some(({ kind, to }) => {
+  const center = to as [number, number];
+  return kind === 'flyTo' && Math.abs(center[1] - GPS.latitude) < 1e-6;
 });
 async function afterLateFix(release: () => void) {
-  gl.flyTo.mockClear();
+  theMap().moves.length = 0;
   release();
   await new Promise((r) => setTimeout(r, 800));
   await flush();
@@ -406,10 +349,10 @@ async function afterLateFix(release: () => void) {
 
 describe('review round 2: B07 the first late GPS fix never takes over a pickup being edited', { timeout: 30_000 }, () => {
   it('typing in the pickup before the first fix', async () => {
-    gl.supported.mockReturnValue(true);
+    gl.supported = true;
     const release = holdFirstFix();
     await renderScreen(BookPage);
-    await fire('load');
+    await finishStyle();
     await typeInto(field('pickup_placeholder'), 'Teatro Marti');
     await afterLateFix(release);
     expect(field('pickup_placeholder').value).toBe('Teatro Marti');
@@ -418,21 +361,21 @@ describe('review round 2: B07 the first late GPS fix never takes over a pickup b
   });
 
   it('moving the map before the first fix', async () => {
-    gl.supported.mockReturnValue(true);
+    gl.supported = true;
     const release = holdFirstFix();
     await renderScreen(BookPage);
-    await fire('load');
-    await act(async () => { for (const h of gl.listeners.get('movestart') ?? []) h({ originalEvent: {} }); });
+    await finishStyle();
+    await act(async () => theMap().moveByHand({}));
     await afterLateFix(release);
     expect(field('pickup_placeholder').value).toBe('');
     expect(flewToGps()).toBe(false);
   });
 
   it('clearing the pickup before the first fix', async () => {
-    gl.supported.mockReturnValue(true);
+    gl.supported = true;
     const release = holdFirstFix();
     await renderScreen(BookPage);
-    await fire('load');
+    await finishStyle();
     await typeInto(field('pickup_placeholder'), 'Teatro Marti');
     await press(queryAllButtons(tr('ride.clear_search_a11y', { ns: 'rider' }))[0]!);
     await afterLateFix(release);
@@ -441,10 +384,10 @@ describe('review round 2: B07 the first late GPS fix never takes over a pickup b
   });
 
   it('the explicit "use my location" still fills the pickup', async () => {
-    gl.supported.mockReturnValue(true);
+    gl.supported = true;
     const release = holdFirstFix();
     await renderScreen(BookPage);
-    await fire('load');
+    await finishStyle();
     await typeInto(field('pickup_placeholder'), 'Teatro Marti');
     await afterLateFix(release);
     expect(field('pickup_placeholder').value).toBe('Teatro Marti');
@@ -484,7 +427,7 @@ describe('review round 2: B09 an edit while the request waits cancels it', { tim
       await new Promise((r) => setTimeout(r, 600));
       await flush();
       expect(rides()).toHaveLength(0);
-      expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+      expect(isDisabled(getRequestButton())).toBe(true);
       // A new confirmed pick books the new route, priced again.
       await pick(`${side}_placeholder`, 'Teatro Martí', C);
       await press(await requestButton());
@@ -616,7 +559,7 @@ describe('review v2 B14: no map, a stop is searched from the booking origin', { 
     const BARACOA = { latitude: 20.347, longitude: -74.496 };
     const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
     const MARTI = { name: 'Parque Martí', address: 'Maceo, Baracoa, Guantánamo', latitude: 20.3462, longitude: -74.4978 };
-    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
     const origins: Array<number | null> = [];
     backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
       const body = req.body as { query?: string; p_query?: string; lat: number | null };

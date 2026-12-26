@@ -23,6 +23,9 @@ const ROOTS = [
   'apps/client/src', 'apps/client/app',
   'apps/driver/src', 'apps/driver/app',
   'apps/web/src',
+  // Mapbox's tiles over Leaflet. That every map of the panel draws them with the logo and the credits
+  // is checked next to them, in PanelTiles.test.tsx.
+  'apps/admin/src',
   'packages/ui/src',
   'packages/utils/src',
 ];
@@ -66,7 +69,11 @@ describe('Mapbox logo and attribution stay on every map (TG-8)', { timeout: 30_0
       'apps/client/src/components/WebMapView.tsx',
       'apps/driver/src/components/RideMapView.tsx',
       'apps/web/src/lib/createWebMap.ts',
+      'apps/web/src/lib/map/useWebMap.ts',
+      'apps/web/src/lib/map/map.css',
       'apps/web/src/app/track/[id]/track.css',
+      'apps/admin/src/components/maps/PanelTiles.tsx',
+      'apps/admin/src/components/maps/panelTiles.css',
     ]) expect(names.has(f), f).toBe(true);
   });
 
@@ -76,9 +83,20 @@ describe('Mapbox logo and attribution stay on every map (TG-8)', { timeout: 30_0
 
   it('the native MapViews and web maps it checks are really there', () => {
     // A rule that finds nothing to check passes for the wrong reason.
-    const nativeViews = SOURCES.filter(({ text }) => /<MapboxGL\.MapView\b/.test(text)).length;
-    const webMaps = SOURCES.filter(({ text }) => /createMapboxWebMap\(/.test(text)).length;
-    expect(nativeViews).toBeGreaterThanOrEqual(3);
-    expect(webMaps).toBeGreaterThanOrEqual(4);
+    const having = (pattern: RegExp) => SOURCES.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
+    expect(having(/<\w+\.MapView\b/)).toEqual(expect.arrayContaining([
+      'apps/client/src/components/ConfirmLocationScreen.tsx',
+      'apps/client/src/components/RideMapView.tsx',
+      'apps/driver/src/components/RideMapView.tsx',
+    ]));
+    expect(having(/createMapboxWebMap(?:<\w+>)?\(/)).toEqual(expect.arrayContaining([
+      'apps/client/src/components/SavedLocationsMapWeb.tsx',
+      'apps/client/src/components/WebMapView.tsx',
+      'apps/driver/src/components/RideMapView.tsx',
+      // Every map of the web: useWebMap builds its map with it.
+      'apps/web/src/lib/createWebMap.ts',
+    ]));
+    expect(having(/createWebMap\(/)).toContain('apps/web/src/lib/map/useWebMap.ts');
+    expect(having(/<MapContainer\b/)).toEqual(expect.arrayContaining(['apps/admin/src/app/live-map/page.tsx']));
   });
 });

@@ -35,13 +35,13 @@ La lista completa de correos y SMS, con su texto actual, está en `docs/emails-a
 | `broadcast-emergency` | SMS | contactos de confianza (SOS) |
 | `notify_trusted_contacts_on_*` (00035/00165) | SMS | contactos de confianza |
 | `notify_delivery_recipient_on_accept` (00327) | SMS | receptor del paquete |
-| `send_ride_receipt_email` (00134) | email | customer |
+| `send_ride_receipt_email` (00134, 00817: breakdown and language, at the commit) | email | customer |
 
 ## Categorías válidas
 
-`send-push` `VALID_CATEGORIES` y el `CHECK` `notifications_type_check` (mig 00333 + 00380) deben quedar **en sync**. Hoy: `ride, ride_offer, ride_matching, chat, proximity, payment, wallet_recharge, wallet_recharge_refund, wallet_credit, wallet_debit, scheduled_ride, lost_item, dispute_update, sos, delivery, system, promo, announcement, blog, news, campaign` + legacy `ride_updates, wallet_v2_migration`.
+Todo lo que acepta `send-push` (`VALID_CATEGORIES`) tiene que estar en el `CHECK` `notifications_type_check` (el vigente es el de la 00532). Hoy: `ride, ride_offer, ride_matching, chat, proximity, payment, wallet_recharge, wallet_recharge_refund, wallet_credit, wallet_debit, scheduled_ride, lost_item, dispute_update, sos, delivery, system, promo, announcement, blog, news, campaign` + legacy `ride_updates, wallet_v2_migration`. El `CHECK` deja además `partner_coupon`, que ya nadie escribe (00558).
 
-**Al agregar una categoría nueva:** (1) agregarla a `VALID_CATEGORIES` en `supabase/functions/send-push/index.ts`, (2) extender el `CHECK` vía migración, (3) mapear navegación + `PREF_KEYS` en `apps/{client,driver}/src/hooks/useNotifications.ts`, (4) agregar ícono en el `ICON_MAP` del inbox de ambas apps.
+**Al agregar una categoría nueva:** (1) agregarla a `VALID_CATEGORIES` en `supabase/functions/send-push/index.ts`, (2) extender el `CHECK` vía migración, (3) mapear navegación + `PREF_KEYS` en `apps/{client,driver}/src/hooks/useNotifications.ts`, (4) agregarla a `NOTIFICATION_TYPES` (`packages/types/src/notification.ts`) y darle su dibujo en `packages/ui/src/NotificationIcon.tsx`, la única tabla de íconos de las dos apps. Sin el dibujo no compila, y `notificationTypes.test.ts` falla si la lista no es la de `send-push` y la del `CHECK`. Todos los íconos son naranjas: el dibujo tiene que decir el tipo por sí solo. La web tiene su propia tabla.
 
 ## Deuda conocida (cosmética, no afecta entrega)
 

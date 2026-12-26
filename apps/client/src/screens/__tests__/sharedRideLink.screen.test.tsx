@@ -1,12 +1,27 @@
 // TG-13 item 6. This mounts the mobile handler in isolation. Current public
 // links open /track/share on the web, outside this screen and its navigator.
 import { act, useState } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { router, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import RideShareTokenScreen from '../../../app/ride/share/[token]';
+
+// The variant is a class, which jsdom does not draw: read what the screen asked for in its last drawing.
+const drawn = vi.hoisted(() => ({ buttons: [] as Array<{ title: string; variant?: string }> }));
+vi.mock('@tricigo/ui/Button', async (original) => {
+  const real = await original<typeof import('@tricigo/ui/Button')>();
+  const { createElement } = await import('react');
+  return {
+    ...real,
+    Button: (props: import('@tricigo/ui/Button').ButtonProps) => {
+      const { title, variant } = props;
+      drawn.buttons = [...drawn.buttons.filter((button) => button.title !== title), { title, variant }];
+      return createElement(real.Button, props);
+    },
+  };
+});
 
 const ride = { id: 'ride-a', status: 'in_progress' };
 const loading = () => tr('deeplink.loading', { ns: 'rider' });
@@ -22,6 +37,7 @@ function Host() {
 }
 
 beforeEach(() => {
+  drawn.buttons = [];
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/ride_waypoints', () => json([]));
   setSearchParams({ token: 'example-a' });
@@ -91,4 +107,58 @@ describe('shared ride link in the rider app', () => {
     await settle([{ id: ride.id }]);
     expect(router.replace).not.toHaveBeenCalled();
   });
+});
+
+it('keeps a server outage distinct from an invalid link', async () => {
+  backend.onPath('/rest/v1/rides', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(Host);
+  await flush();
+  expect(queryAllByText(tr('deeplink.ride_not_found_desc', { ns: 'rider' }))).toHaveLength(0);
+});
+
+it('replaces a missing result with loading while checking another link', async () => {
+  const settle = holdFirstRead();
+  setSearchParams({ token: 'example-b' });
+  await renderScreen(Host);
+  await flush();
+  expect(getByText(missing())).toBeTruthy();
+  setSearchParams({ token: 'example-a' });
+  await act(async () => { refresh(); });
+  await flush();
+  try {
+    expect(getByText(loading())).toBeTruthy();
+    expect(queryAllByText(missing())).toHaveLength(0);
+  } finally {
+    await settle([]);
+  }
+});
+
+it('retries the same link after 503 and navigates only after the successful lookup', async () => {
+  backend.onPath('/rest/v1/rides', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(Host);
+  await flush();
+  expect(getByText(tr('deeplink.lookup_failed', { ns: 'rider' }))).toBeTruthy();
+  const settle = holdFirstRead();
+  await press(getButton('Reintentar'));
+  await flush();
+  expect(getByText(loading())).toBeTruthy();
+  expect(router.replace).not.toHaveBeenCalled();
+  await settle([{ id: ride.id }]);
+  expect(router.replace.mock.calls).toEqual([['/ride/ride-a']]);
+});
+
+// Seen on the emulator (P17): "Reintentar" and "Ir al inicio" were two equal orange buttons.
+it('makes Reintentar the only main action while the link can be asked again', async () => {
+  backend.onPath('/rest/v1/rides', () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(Host);
+  await flush();
+  const looks = () => drawn.buttons.map(({ title, variant }) => [title, variant ?? 'primary']);
+  expect(looks()).toEqual([[tr('retry'), 'primary'], [tr('common.go_home', { ns: 'rider' }), 'ghost']]);
+});
+
+it('keeps Ir al inicio as the main action when the ride is not there', async () => {
+  backend.onPath('/rest/v1/rides', () => json([]));
+  await renderScreen(Host);
+  await flush();
+  expect(drawn.buttons.map(({ title, variant }) => [title, variant ?? 'primary'])).toEqual([[tr('common.go_home', { ns: 'rider' }), 'primary']]);
 });

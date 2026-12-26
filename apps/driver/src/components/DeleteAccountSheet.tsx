@@ -5,7 +5,8 @@ import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService, isAccountDeletionRefusal } from '@tricigo/api';
+import { isAccountDeletionRefusal } from '@tricigo/api';
+import { deleteAccountWithApple } from '@/lib/appleDeletion';
 
 /** The same word in every language: each text says which one to type. */
 const WORD = 'ELIMINAR';
@@ -38,7 +39,7 @@ export function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onC
     setDeleting(true);
     setError(null);
     try {
-      await authService.deleteAccount();
+      if (!(await deleteAccountWithApple())) return;
       onClose();
       router.replace('/(auth)/login');
     } catch (err) {
@@ -50,7 +51,7 @@ export function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onC
   };
 
   return (
-    <BottomSheet visible={visible} onClose={deleting ? undefined : onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={deleting ? undefined : onClose}>
       <Text variant="h4" className="mb-2">{t('profile.delete_account_confirm_title')}</Text>
       <Text variant="bodySmall" color="secondary" className="mb-4">{t('profile.delete_account_confirm_msg')}</Text>
       <Input

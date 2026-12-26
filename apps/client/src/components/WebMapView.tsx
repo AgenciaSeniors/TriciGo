@@ -1,72 +1,77 @@
-import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { Platform, View } from 'react-native';
-import { logger, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, createMapboxWebMap, setWebMapOrnamentsInset } from '@tricigo/utils';
-import { darkColors } from '@tricigo/theme';
+// ============================================================
+// The map of the app's build for the web: booking, search and ride.
+//
+// Same base, lines and pins as RideMapView (TG-8). It used to be blue, green and red, with a
+// dashed line that ran on every frame of the screen, and it kept the theme it was opened with.
+// ============================================================
+
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useTranslation } from '@tricigo/i18n';
+import { Text } from '@tricigo/ui/Text';
+import { createMapboxWebMap, MAP_ROUTE, setWebMapOrnamentsInset, type GeoPoint } from '@tricigo/utils';
+import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
-import { useThemeStore } from '@/stores/theme.store';
+import { DROP_SIZE } from '@/lib/dropShape';
+import { computeBounds } from '@/lib/mapBounds';
+import { isFinitePoint } from '@/lib/mapGeometry';
+import { approachLines, tripLines } from '@/lib/routeLines';
+import { drawLine, ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
+import { useWebMapStyle } from '@/hooks/useWebMapStyle';
+import { MapVeil } from './map/mapStyle';
+import type { VehicleMarker } from './map/vehicleMarker';
 
-// Only import mapbox-gl on web
-let mapboxgl: typeof import('mapbox-gl') | null = null;
-if (Platform.OS === 'web') {
-  try {
-    mapboxgl = require('mapbox-gl');
-  } catch {
-    logger.warn('[WebMapView] mapbox-gl not available');
-  }
-}
+type WebStop = GeoPoint & { number?: number; done?: boolean };
 
-// Inject mapbox-gl CSS via CDN link (more reliable than require() with Metro)
-function ensureMapboxCSS() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('mapbox-gl-css')) return;
-  const link = document.createElement('link');
-  link.id = 'mapbox-gl-css';
-  link.rel = 'stylesheet';
-  link.href = 'https://api.mapbox.com/mapbox-gl-js/v3.20.0/mapbox-gl.css';
-  document.head.appendChild(link);
-
-  // Inject premium marker animation keyframes
-  if (!document.getElementById('tricigo-map-keyframes')) {
-    const style = document.createElement('style');
-    style.id = 'tricigo-map-keyframes';
-    style.textContent = `
-      @keyframes pulse-pickup { 0%{transform:scale(1);opacity:0.6} 100%{transform:scale(2.5);opacity:0} }
-      @keyframes pulse-driver { 0%{transform:scale(1);opacity:0.5} 100%{transform:scale(2);opacity:0} }
-      @keyframes drop-in { 0%{transform:scale(0.3);opacity:0} 60%{transform:scale(1.05)} 100%{transform:scale(1);opacity:1} }
-      @media (prefers-reduced-motion: reduce) {
-        .tricigo-pulse-pickup, .tricigo-pulse-driver { animation: none !important; }
-        .tricigo-drop-in { animation: none !important; }
-      }
-    `;
-    document.head.appendChild(style);
-  }
+export interface WebVehicle extends GeoPoint {
+  marker: VehicleMarker;
+  heading: number | null;
+  /** Under 1, the position is the one kept in the browser. */
+  opacity?: number;
 }
 
 interface WebMapViewProps {
   center?: [number, number]; // [lng, lat]
   zoom?: number;
-  pickup?: { latitude: number; longitude: number } | null;
-  dropoff?: { latitude: number; longitude: number } | null;
-  routeCoords?: [number, number][]; // [[lng, lat], ...]
-  driverRoute?: [number, number][] | null; // [[lat, lng], ...] driver-to-pickup route
-  style?: Record<string, unknown>;
+  pickup?: GeoPoint | null;
+  dropoff?: GeoPoint | null;
+  /** `number`: the one the stop has in the trip, when the ones before it are gone. */
+  stops?: readonly WebStop[];
+  /** The trip as [lat, lng] pairs, the order fetchRoute answers in. */
+  routeCoords?: [number, number][];
+  /** The driver's way to the pickup, also [lat, lng]. */
+  driverRoute?: [number, number][] | null;
+  /** The passenger is on board: the trip is the wide line. */
+  travelling?: boolean;
+  /** The vehicle of the ride, or the ones around the pickup. */
+  vehicles?: readonly WebVehicle[];
+  /** Where to look, when the ride is followed. Without it the trip is framed when it changes. */
+  camera?: { centerCoordinate: [number, number]; zoomLevel: number } | null;
+  /** The rider moved the map with their hand. */
+  onGesture?: () => void;
+  style?: StyleProp<ViewStyle> | Record<string, unknown>;
   interactive?: boolean;
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
   onCenterChanged?: (center: { lng: number; lat: number }) => void;
   showCenterPin?: boolean;
-  /**
-   * TG-8 sweep: how much of the map's top is covered on screen (the booking screen's address
-   * card), measured. The logo and the "i" (top-left) sit under it.
-   */
-  topCover?: number | null;
+  /** What the screen draws over the map's top edge: the logo and the "i", in that corner, go under it. */
+  topCover?: number;
 }
 
 // BUG-070: Run CSS injection once at module load instead of on every component mount
-ensureMapboxCSS();
+if (Platform.OS === 'web') ensureMapboxCSS();
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
-const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN ?? '';
+
+const NO_STOPS: readonly WebStop[] = [];
+const NO_VEHICLES: readonly WebVehicle[] = [];
+/** The room of the drop above its point, and of a disc around it. */
+const PADDING = { top: DROP_SIZE.height + 9, bottom: 30, left: 30, right: 30 };
+
+const toPoints = (pairs: readonly [number, number][] | null | undefined): GeoPoint[] =>
+  (pairs ?? []).map(([latitude, longitude]) => ({ latitude, longitude })).filter(isFinitePoint);
+const lngLat = (p: GeoPoint): [number, number] => [p.longitude, p.latitude];
 
 export interface WebMapViewRef {
   flyTo: (lng: number, lat: number, zoom?: number) => void;
@@ -78,8 +83,13 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   zoom = 14,
   pickup,
   dropoff,
+  stops = NO_STOPS,
   routeCoords,
   driverRoute,
+  travelling = false,
+  vehicles = NO_VEHICLES,
+  camera = null,
+  onGesture,
   style: containerStyle,
   interactive = true,
   onMapClick,
@@ -87,67 +97,80 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   showCenterPin = false,
   topCover = 0,
 }: WebMapViewProps, ref) {
-  const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const isDark = resolvedScheme === 'dark';
+  const gl = getWebMapbox();
+  const { t } = useTranslation('rider');
+  const look = useWebMapStyle();
+  const { theme, tokens, styleURL, attempt, onLoaded } = look;
+  const reducedMotion = useReducedMotion();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<mapboxgl.Map | null>(null);
-  const markersRef = useRef<mapboxgl.Marker[]>([]);
-  const animFrameRef = useRef<number | null>(null);
+  const mapRef = useRef<import('mapbox-gl').Map | null>(null);
+  /** The style on the map takes layers. `isStyleLoaded()` also says no while tiles come, and the route was lost. */
+  const loadedRef = useRef(false);
 
-  // TG-8 sweep: the logo's corner stays under what covers the map's top.
-  const topCoverRef = useRef(topCover);
-  topCoverRef.current = topCover;
+  // What the map shows now. A new style drops every layer, so all of it is drawn again from here.
+  const drawRef = useRef(() => undefined as void);
+  drawRef.current = () => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    paintBase(map, theme);
+    drawLine(map, 'route', toPoints(routeCoords), tripLines(travelling ? MAP_ROUTE.active : MAP_ROUTE.preview, tokens));
+    drawLine(map, 'driver-to-pickup-route', toPoints(driverRoute), approachLines(MAP_ROUTE.approach, tokens));
+  };
+
   useEffect(() => {
-    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'top-left', topCover ?? 0);
-  }, [topCover]);
-
-  // Initialize map
-  useEffect(() => {
-    if (!mapboxgl || !mapContainerRef.current || !MAPBOX_TOKEN) return;
-
-    // Cast: mapbox-gl's access-token declaration is restricted in
-    // recent .d.ts bundles; runtime accepts the assignment fine.
-    (mapboxgl as any).accessToken = MAPBOX_TOKEN;
-
-    // Style is chosen once, at mount. mapbox-gl's setStyle() drops every
-    // layer added afterwards (the route lines here), so switching theme
-    // live would need those rebuilt on 'style.load' — not worth it for a
-    // setting people change rarely and which re-mounts the screen anyway.
-    // TG-8: the Mapbox logo and a compact attribution, top-left. Every screen that draws
-    // over this map puts its bar or badge at the bottom centre (the confirm bar, the ETA
-    // badge), so the bottom-left corner was under them on a narrow window.
-    const map = createMapboxWebMap(mapboxgl, {
+    if (!gl || !mapContainerRef.current) return;
+    // The Mapbox logo and the attribution stay on the map (Mapbox's terms). At the top: what the
+    // screens draw over this map (the address, the minutes) is in the middle of its bottom edge.
+    const map = createMapboxWebMap(gl, {
       container: mapContainerRef.current,
-      style: isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT,
+      style: styleURL,
       center,
       zoom,
       interactive,
     }, 'top-left');
-    setWebMapOrnamentsInset(map, 'top-left', topCoverRef.current ?? 0);
-
-    // Force resize after map loads to fix container dimension issues
-    map.on('load', () => {
-      map.resize();
-    });
-    // Also resize after a frame to catch late layout
-    requestAnimationFrame(() => {
-      if (mapRef.current) mapRef.current.resize();
-    });
-
     mapRef.current = map;
-
+    loadedRef.current = false;
+    map.on('style.load', () => {
+      loadedRef.current = true;
+      drawRef.current();
+      onLoaded();
+    });
+    // The container gets its size after the first layout.
+    map.on('load', () => map.resize());
+    const frame = requestAnimationFrame(() => map.resize());
     return () => {
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      cancelAnimationFrame(frame);
       map.remove();
       mapRef.current = null;
+      loadedRef.current = false;
     };
-  }, []);
+    // One map, and another one to try again: what changes afterwards has its own effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, attempt]);
+
+  useEffect(() => {
+    if (mapRef.current) setWebMapOrnamentsInset(mapRef.current, 'top-left', topCover);
+  }, [topCover, gl, attempt]);
+
+  const shownStyle = useRef({ styleURL, attempt });
+  useEffect(() => {
+    const before = shownStyle.current;
+    shownStyle.current = { styleURL, attempt };
+    // A map that was just built has it already.
+    if (before.styleURL === styleURL || before.attempt !== attempt) return;
+    loadedRef.current = false;
+    // With `diff` Mapbox would keep the layers and their old paint, and say nothing.
+    mapRef.current?.setStyle(styleURL, { diff: false } as never);
+  }, [styleURL, attempt]);
+
+  // By value: the callers build the lists again on every render.
+  const lines = JSON.stringify([travelling, routeCoords ?? null, driverRoute ?? null]);
+  useEffect(() => { drawRef.current(); }, [lines]);
 
   // Expose imperative methods (flyTo, getCenter)
   useImperativeHandle(ref, () => ({
     flyTo: (lng: number, lat: number, zoom = 16) => {
-      mapRef.current?.flyTo({ center: [lng, lat], zoom, duration: 1000 });
+      mapRef.current?.flyTo({ center: [lng, lat], zoom, duration: reducedMotion ? 0 : 1000 });
     },
     getCenter: () => {
       if (!mapRef.current) return null;
@@ -160,12 +183,25 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   useEffect(() => {
     if (!mapRef.current || !onMapClick) return;
     const map = mapRef.current;
-    const handler = (e: mapboxgl.MapMouseEvent) => {
+    const handler = (e: import('mapbox-gl').MapMouseEvent) => {
       onMapClick({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     };
     map.on('click', handler);
     return () => { map.off('click', handler); };
-  }, [onMapClick]);
+  }, [onMapClick, attempt]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onGesture) return;
+    // The wheel, a pinch and a double tap bring the event of the hand with them; the camera does not.
+    const zoomed = (e: object) => { if ('originalEvent' in e && e.originalEvent) onGesture(); };
+    map.on('dragstart', onGesture);
+    map.on('zoomstart', zoomed);
+    return () => {
+      map.off('dragstart', onGesture);
+      map.off('zoomstart', zoomed);
+    };
+  }, [onGesture, attempt]);
 
   // Map center changed handler (on moveend)
   useEffect(() => {
@@ -177,224 +213,77 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     };
     map.on('moveend', handler);
     return () => { map.off('moveend', handler); };
-  }, [onCenterChanged]);
+  }, [onCenterChanged, attempt]);
 
-  // Update markers
+  const places = JSON.stringify([pickup ?? null, dropoff ?? null, stops].map((p) => p && (Array.isArray(p) ? p : [p]).filter(isFinitePoint).map((q) => lngLat(q as GeoPoint))));
+  const stopLooks = JSON.stringify(stops.filter((stop) => isFinitePoint(stop)).map(({ number, done }, i) => ({ number: number ?? i + 1, done: !!done })));
+  const pins = useMemo(() => {
+    const [from, to, between] = JSON.parse(places) as ([number, number][] | null)[];
+    return { from: from?.[0], to: to?.[0], between: between ?? [] };
+  }, [places]);
+
   useEffect(() => {
-    if (!mapboxgl || !mapRef.current) return;
     const map = mapRef.current;
+    if (!gl || !map) return;
+    const looks = JSON.parse(stopLooks) as { number: number; done: boolean }[];
+    const put = (element: HTMLElement, at: [number, number], anchor: 'center' | 'bottom') =>
+      new gl.Marker({ element, anchor }).setLngLat(at).addTo(map);
+    const markers = [
+      ...(pins.from ? [put(webPins.pickup(tokens), pins.from, 'center')] : []),
+      ...pins.between.map((at, i) => put(webPins.stop(tokens, looks[i]!), at, 'center')),
+      ...(pins.to ? [put(webPins.dropoff(tokens), pins.to, 'bottom')] : []),
+    ];
+    return () => markers.forEach((marker) => marker.remove());
+  }, [gl, pins, stopLooks, tokens, attempt]);
 
-    // Remove old markers
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
-
-    // Pickup marker — premium with pulsing ring
-    if (pickup) {
-      const el = document.createElement('div');
-      el.innerHTML = `
-        <div style="position:relative;width:${MARKER.pickup.size}px;height:${MARKER.pickup.size}px;">
-          <div style="position:absolute;inset:0;border-radius:50%;background:${MAP_COLORS.pickup};opacity:0.3;animation:pulse-pickup 2s ease-out infinite;"></div>
-          <div style="position:relative;width:${MARKER.pickup.size}px;height:${MARKER.pickup.size}px;border-radius:50%;background:${MAP_COLORS.pickup};border:3px solid white;box-shadow:${MARKER.pickup.shadow};display:flex;align-items:center;justify-content:center;">
-            <div style="width:${MARKER.pickup.innerDot}px;height:${MARKER.pickup.innerDot}px;border-radius:50%;background:white;"></div>
-          </div>
-        </div>`;
-      const marker = new mapboxgl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([pickup.longitude, pickup.latitude])
-        .addTo(map);
-      markersRef.current.push(marker);
-    }
-
-    // Dropoff marker — premium pin with tail + bounce-in
-    if (dropoff) {
-      const el = document.createElement('div');
-      el.innerHTML = `
-        <div style="position:relative;width:${MARKER.dropoff.size}px;height:${MARKER.dropoff.size + MARKER.dropoff.tailH}px;animation:drop-in 0.4s ease-out both;">
-          <div style="width:${MARKER.dropoff.size}px;height:${MARKER.dropoff.size}px;border-radius:50%;background:${MAP_COLORS.dropoff};border:3px solid white;box-shadow:${MARKER.dropoff.shadow};position:relative;z-index:1;display:flex;align-items:center;justify-content:center;">
-            <div style="width:${MARKER.dropoff.innerDot}px;height:${MARKER.dropoff.innerDot}px;border-radius:50%;background:white;"></div>
-          </div>
-          <div style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:${MARKER.dropoff.tailH}px solid ${MAP_COLORS.dropoff};"></div>
-        </div>`;
-      const marker = new mapboxgl.Marker({ element: el, anchor: 'bottom' })
-        .setLngLat([dropoff.longitude, dropoff.latitude])
-        .addTo(map);
-      markersRef.current.push(marker);
-    }
-
-    // Fit bounds if both markers
-    if (pickup && dropoff) {
-      const bounds = new mapboxgl.LngLatBounds()
-        .extend([pickup.longitude, pickup.latitude])
-        .extend([dropoff.longitude, dropoff.latitude]);
-      map.fitBounds(bounds, { padding: 60, duration: 500 });
-    }
-  }, [pickup, dropoff]);
-
-  // Update route line
+  // After the pins, so they are on top of them.
+  const cars = JSON.stringify(vehicles.filter(isFinitePoint));
   useEffect(() => {
-    if (!mapRef.current || !routeCoords?.length) return;
     const map = mapRef.current;
+    if (!gl || !map) return;
+    const markers = (JSON.parse(cars) as WebVehicle[]).map(({ marker, heading, opacity = 1, ...at }) =>
+      new gl.Marker({
+        element: webPins.vehicle(marker, opacity),
+        rotation: marker.turnBy === null ? 0 : ((heading ?? 0) + marker.turnBy + 360) % 360,
+        rotationAlignment: 'map',
+      }).setLngLat(lngLat(at)).addTo(map));
+    return () => markers.forEach((marker) => marker.remove());
+  }, [gl, cars, attempt]);
 
-    function addRoute() {
-      // Remove existing route safely
-      try {
-        if (animFrameRef.current) { cancelAnimationFrame(animFrameRef.current); animFrameRef.current = null; }
-        if (map.getLayer('route-line-animated')) map.removeLayer('route-line-animated');
-        if (map.getLayer('route-line')) map.removeLayer('route-line');
-        if (map.getSource('route')) map.removeSource('route');
-      } catch { /* ignore removal errors */ }
-
-      // routeCoords are [lat, lng] from fetchRoute — convert to [lng, lat] for Mapbox GL
-      const coords = routeCoords!.map(([lat, lng]) => [lng, lat] as [number, number]);
-
-      map.addSource('route', {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          properties: {},
-          geometry: {
-            type: 'LineString',
-            coordinates: coords,
-          },
-        },
-      });
-
-      // Route shadow
-      map.addLayer({
-        id: 'route-line',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': ROUTE.shadow.color,
-          'line-width': ROUTE.shadow.width,
-          'line-opacity': ROUTE.shadow.opacity,
-          'line-blur': ROUTE.shadow.blur,
-        },
-      });
-
-      // Animated route overlay (dashed, blue)
-      map.addLayer({
-        id: 'route-line-animated',
-        type: 'line',
-        source: 'route',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': ROUTE.main.color,
-          'line-width': ROUTE.main.width,
-          'line-opacity': ROUTE.main.opacity,
-          'line-dasharray': [0, 4, 3],
-        },
-      });
-
-      // Animate the dash offset
-      let dashStep = 0;
-      const dashArraySeq = [
-        [0, 4, 3],
-        [0.5, 4, 2.5],
-        [1, 4, 2],
-        [1.5, 4, 1.5],
-        [2, 4, 1],
-        [2.5, 4, 0.5],
-        [3, 4, 0],
-        [0, 0.5, 3, 3.5],
-        [0, 1, 3, 3],
-        [0, 1.5, 3, 2.5],
-        [0, 2, 3, 2],
-        [0, 2.5, 3, 1.5],
-        [0, 3, 3, 1],
-        [0, 3.5, 3, 0.5],
-      ];
-
-      function animateDash() {
-        if (!map.getLayer('route-line-animated')) return;
-        dashStep = (dashStep + 1) % dashArraySeq.length;
-        map.setPaintProperty('route-line-animated', 'line-dasharray', dashArraySeq[dashStep]);
-        animFrameRef.current = requestAnimationFrame(animateDash);
-      }
-      animFrameRef.current = requestAnimationFrame(animateDash);
-    }
-
-    if (map.isStyleLoaded()) {
-      addRoute();
-    } else {
-      map.on('load', addRoute);
-    }
-
-    return () => {
-      map.off('load', addRoute);
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = null;
-      }
-    };
-  }, [routeCoords]);
-
-  // Update driver-to-pickup route (blue dashed)
+  const followed = camera !== null;
   useEffect(() => {
-    if (!mapRef.current) return;
-    const map = mapRef.current;
+    if (!camera) return;
+    mapRef.current?.easeTo({ center: camera.centerCoordinate, zoom: camera.zoomLevel, duration: reducedMotion || !loadedRef.current ? 0 : 900 });
+    // The setting says how to move, not when.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera, attempt]);
 
-    // Cleanup function
-    const cleanup = () => {
-      try {
-        if (map.getLayer('driverRouteLine')) map.removeLayer('driverRouteLine');
-        if (map.getSource('driver-route')) map.removeSource('driver-route');
-      } catch { /* ignore */ }
-    };
+  // The trip in view, when it changes and only then: a new route does not move it (BUG-286).
+  useEffect(() => {
+    if (followed || !pins.from || !pins.to) return;
+    const box = computeBounds([pins.from, ...pins.between, pins.to]);
+    if (box) mapRef.current?.fitBounds([box.sw, box.ne], { padding: PADDING, duration: reducedMotion ? 0 : 500 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pins, attempt]);
 
-    if (!driverRoute?.length) {
-      cleanup();
-      return;
-    }
-
-    function addDriverRoute() {
-      cleanup();
-
-      const coords = driverRoute!.map(([lat, lng]) => [lng, lat] as [number, number]);
-
-      map.addSource('driver-route', {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: coords },
-          properties: {},
-        },
-      });
-
-      map.addLayer({
-        id: 'driverRouteLine',
-        type: 'line',
-        source: 'driver-route',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ROUTE.driverTo.color,
-          'line-width': ROUTE.driverTo.width,
-          'line-dasharray': ROUTE.driverTo.dashArray as number[],
-        },
-      });
-    }
-
-    if (map.isStyleLoaded()) {
-      addDriverRoute();
-    } else {
-      map.once('style.load', addDriverRoute);
-    }
-
-    return cleanup;
-  }, [driverRoute]);
-
-  if (Platform.OS !== 'web' || !mapboxgl) {
-    return <View style={[{ flex: 1, backgroundColor: isDark ? darkColors.background.secondary : '#e5e5e5' }, containerStyle as any]} />;
+  if (!gl) {
+    return (
+      <View style={[{ flex: 1, backgroundColor: tokens.base.land, alignItems: 'center', justifyContent: 'center', padding: 16 }, containerStyle as ViewStyle]}>
+        <Text accessibilityRole="alert" style={{ color: tokens.base.label, textAlign: 'center' }}>{t('map.unavailable')}</Text>
+      </View>
+    );
   }
 
   return (
-    <View style={[{ flex: 1, position: 'relative' }, containerStyle as any]}>
+    <View style={[{ flex: 1, position: 'relative', backgroundColor: tokens.base.land }, containerStyle as ViewStyle]}>
       <div
         ref={mapContainerRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
+      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
       {showCenterPin && (
         <div
+          data-testid="web-center-pin"
           style={{
             position: 'absolute',
             top: '50%',
@@ -402,28 +291,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
             transform: 'translate(-50%, -100%)',
             pointerEvents: 'none',
             zIndex: 10,
+            lineHeight: 0,
           }}
-        >
-          <div
-            style={{
-              width: 20,
-              height: 20,
-              borderRadius: '50%',
-              background: MAP_COLORS.brand,
-              border: '3px solid white',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
-            }}
-          />
-          <div
-            style={{
-              width: 2,
-              height: 12,
-              background: MAP_COLORS.brand,
-              margin: '0 auto',
-              borderRadius: 1,
-            }}
-          />
-        </div>
+          ref={(el) => { el?.replaceChildren(webPins.dropoff(tokens)); }}
+        />
       )}
     </View>
   );

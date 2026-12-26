@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
@@ -17,20 +18,24 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
-import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
+import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { EmptyState } from '@tricigo/ui/EmptyState';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
-import { useRideStops } from '@/hooks/useRideStops';
+import { useRideStops, useStopPoints } from '@/hooks/useRideStops';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { FareLines } from '@/components/FareLines';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -44,7 +49,13 @@ type LostItemRead =
   | { state: 'idle' | 'loading' | 'failed' | 'retrying' }
   | { state: 'loaded'; item: LostItem | null };
 
+/** One page for each ride: another id in the same place never keeps what was read of the one before. */
 export default function RideDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RideDetail key={id} />;
+}
+
+function RideDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
@@ -53,6 +64,7 @@ export default function RideDetailScreen() {
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
   const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
+  const waypointLocations = useStopPoints(stops);
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -73,7 +85,7 @@ export default function RideDetailScreen() {
   const guestEnabled = useGuestRidesEnabled();
   const guest = useRideGuestLabel(ride, userId, guestEnabled);
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
-  const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
+  const fareRecord = useRideFareRecord(ride);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   // TG-214: a read that failed is not "no report". Only a successful read that
   // found nothing offers to report a lost item.
@@ -108,29 +120,59 @@ export default function RideDetailScreen() {
       setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
     }
   }, []);
-  const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
+  /** The trail the map draws, with the ride it is of. */
+  const [trail, setTrail] = useState<{ rideId: string; points: { latitude: number; longitude: number }[] | null } | null>(null);
   const [loading, setLoading] = useState(true);
+  // P34: the read got no answer. That is not a ride that does not exist.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const askedFor = useRef<string | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
   // delivery_details is loaded separately because RideWithDriver doesn't
   // include it — RLS allows the customer to read it for their own rides.
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
+  const [delivery, setDelivery] = useState<DeliveryDetails | null>(null);
+  const deliveryDetails = ride?.id === id && delivery?.ride_id === id ? delivery : null;
+  const deliveryRead = useRef<{ id: string; state: 'pending' | 'failed' | 'loaded' } | null>(null);
+  const readDelivery = useCallback(async (rideId: string) => {
+    if (shownRideId.current !== rideId) return;
+    // Claim synchronously so focus and connectivity cannot start two retries.
+    const request = { id: rideId, state: 'pending' } as const;
+    deliveryRead.current = request;
+    try {
+      const details = await deliveryService.getDeliveryDetails(rideId);
+      if (deliveryRead.current !== request || shownRideId.current !== rideId) return;
+      // A successful empty result is final. Never display a different recipient.
+      deliveryRead.current = { id: rideId, state: 'loaded' };
+      setDelivery(details?.ride_id === rideId ? details : null);
+    } catch {
+      if (deliveryRead.current === request) deliveryRead.current = { id: rideId, state: 'failed' };
+    }
+  }, []);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     const readSeq = lostReadSeq;
+    const proof = deliveryRead;
+    setDelivery(null);
+    // Nothing of the ride before is shown as this one's while it is read, or if it cannot be.
+    // The same ride asked for again keeps its page, with its button turning.
+    if (askedFor.current !== id) {
+      askedFor.current = id;
+      setLoading(true);
+      setLoadFailed(false);
+    }
+    setRide((held) => (held?.id === id ? held : null));
 
     async function load() {
       try {
-        const [rideData, pricingData] = await Promise.all([
-          rideService.getRideWithDriver(id),
-          rideService.getPricingSnapshot(id),
-        ]);
+        const rideData = await rideService.getRideWithDriver(id);
         if (!cancelled) {
           setRide(rideData);
-          setPricing(pricingData);
+          setLoadFailed(false);
 
           // Fetch dispute status if exists
           if (rideData && (rideData.status === 'completed' || rideData.status === 'disputed')) {
@@ -153,35 +195,19 @@ export default function RideDetailScreen() {
           // the OTP column too so the customer can share it with the
           // recipient — getDeliveryDetails() returns it for the customer
           // (and admins) and masks it for the driver (00511).
-          if (rideData && rideData.ride_mode === 'cargo') {
-            try {
-              const dd = await deliveryService.getDeliveryDetails(id);
-              if (!cancelled && dd) setDeliveryDetails(dd);
-            } catch { /* no delivery_details — non-blocking */ }
-          }
-
-          // Fetch route location events for completed rides
-          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
-            try {
-              const events = await locationService.getRideLocationEvents(id);
-              // TG-82: the trip part of the trail, framed by the pickup and
-              // dropoff pins, with only drawable points.
-              if (!cancelled) {
-                setRouteCoords(buildRideDetailRoute(
-                  rideData.pickup_location,
-                  rideData.dropoff_location,
-                  events as RideLocationEvent[],
-                ));
-              }
-            } catch {
-              // Silently fail — route data is optional
-            }
+          if (rideData?.id === id && rideData.ride_mode === 'cargo') {
+            void readDelivery(id);
           }
         }
       } catch (err) {
-        logger.error('Error loading ride detail', { error: String(err) });
+        // An error of the server is an object: String() says nothing of it.
+        logger.error('Error loading ride detail', { error: err instanceof Error ? err.message : JSON.stringify(err) });
+        if (!cancelled) setLoadFailed(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     }
 
@@ -190,8 +216,14 @@ export default function RideDetailScreen() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      lastRead.current++;
+      proof.current = null;
     };
-  }, [id, readLostItem]);
+  }, [id, attempt, readLostItem, readDelivery]);
+  const loadAgain = useCallback(() => {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   // Read again what is on screen. A failure keeps it, and only the last read
   // counts: an older one would bring back a canceled ride.
@@ -209,6 +241,19 @@ export default function RideDetailScreen() {
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
+  // TG-82: the trip part of the trail, framed by the pickup and dropoff pins, with only drawable points.
+  const trailEnds = ride?.id === id && (rideStatus === 'completed' || rideStatus === 'canceled') ? ride : null;
+  const hasTrail = trailEnds !== null;
+  useEffect(() => {
+    if (!id || !trailEnds) return;
+    return askUntilAnswered(
+      () => locationService.getRideLocationEvents(id),
+      (events) => setTrail({ rideId: id, points: buildRideDetailRoute(trailEnds.pickup_location, trailEnds.dropoff_location, events as RideLocationEvent[]) }),
+    );
+    // A ride that is over does not move: read again, it brings the same ends in a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasTrail]);
+  const routeCoords = trail?.rideId === id ? trail.points : null;
   const driverUserId = ride?.driver_user_id ?? null;
   const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
   const { checkAgain: checkReviewAgain } = review;
@@ -220,18 +265,33 @@ export default function RideDetailScreen() {
   // TG-215: the lost item of this ride is read again when the screen comes
   // back, once a first read has finished, so a return arranged meanwhile shows.
   const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
+  const completedShipment = ride?.id === id && ride?.ride_mode === 'cargo' && rideStatus === 'completed';
+  const missed = !ride && loadFailed && !retrying;
+  // The connection came back while the first question waited to fail: it is asked once more.
+  const backMeanwhile = useRef(false);
+  useEffect(() => {
+    if (!missed || !backMeanwhile.current) return;
+    backMeanwhile.current = false;
+    loadAgain();
+  }, [missed, loadAgain]);
   const readAgain = useCallback(() => {
+    if (missed) loadAgain();
+    const proof = deliveryRead.current;
+    if (completedShipment && proof?.id === id && proof.state === 'failed') void readDelivery(id);
     checkReviewAgain();
     if (id && rideStatus === 'completed' && lostReadDone) void readLostItem(id, 'refresh');
     if (driverMissing) refreshRide();
-  }, [checkReviewAgain, id, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
+  }, [missed, loadAgain, checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
   useEffect(() => {
-    if (isConnected && !wasConnected.current) readAgain();
+    const cameBack = isConnected && !wasConnected.current;
     wasConnected.current = isConnected;
-  }, [isConnected, readAgain]);
+    if (!cameBack) return;
+    backMeanwhile.current = !ride && !missed;
+    readAgain();
+  }, [isConnected, readAgain, ride, missed]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -252,28 +312,41 @@ export default function RideDetailScreen() {
     );
   }
 
-  if (!ride) {
+  // While it is asked for again, until everything is read, as the first time: a ride with its dispute
+  // still on its way offered to report a problem.
+  if (!ride || retrying) {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
           <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">{t('ride.not_found')}</Text>
+          {loadFailed || retrying ? (
+            <ErrorState
+              icon="cloud-offline-outline"
+              title={tc('errors.ride_load_failed')}
+              description={tc('errors.ride_load_failed_desc')}
+              onRetry={loadAgain}
+              retrying={retrying}
+            />
+          ) : (
+            <EmptyState icon="search-outline" title={t('ride.not_found')} />
+          )}
         </View>
       </Screen>
     );
   }
 
-  // BUG-fare-display-parity: "Total cobrado" debe incluir el tip post-add_tip.
-  // El wallet del rider fue debitado por `final_fare_cup + tip_amount` pero
-  // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
-  const fareTrc = riderChargedTotalTrc(ride);
-  const fareCup = riderChargedTotal(ride);
+  // TG-36: the total is rideCharge's: charged (with the tip), estimated, a fee or nothing.
+  const fare = rideFareBreakdown(ride, fareRecord);
+  const fareCup = fare.totalCup;
   const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // What the requester paid from the wallet and in cash; with invitees, their own part only.
+  const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
   // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
   // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
   // the currency — that's why cash rides were shown as "TRC". Mirror
   // rides.tsx and RideCompleteView.
   const showTrc = ride.payment_method === 'tricicoin';
+  const paymentLabel = ride.payment_method === 'corporate' ? t('payment.corporate_account') : t(`payment.${ride.payment_method}`, { defaultValue: 'TropiPay' });
   const isCompleted = ride.status === 'completed';
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);
@@ -354,6 +427,7 @@ export default function RideDetailScreen() {
           pickupLocation={ride.pickup_location}
           dropoffLocation={ride.dropoff_location}
           routeCoordinates={routeCoords}
+          waypointLocations={waypointLocations}
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
@@ -480,51 +554,26 @@ export default function RideDetailScreen() {
         <Card variant="elevated" padding="lg" className="mb-4">
           <Text variant="h4" className="mb-3">{t('ride.fare_breakdown')}</Text>
 
-          {/* A2 (2026-06-04): desglose reconciliable. Antes mostraba
-              base + per_km×distancia + per_min×tiempo, que NO suma el total
-              (la tarifa usa una duración neutra oculta — BUG-221 — y los
-              completados usan paridad estricta, no recálculo por distancia
-              real). Ahora: "Tarifa del viaje" (subtotal pre-descuento) →
-              descuento/espera/propina → total, que SÍ cuadra. Distancia y
-              duración se muestran en "Estadísticas" abajo. */}
-          <View className="flex-row justify-between mb-2">
-            <Text variant="bodySmall" color="secondary">{t('ride.trip_fare', { defaultValue: 'Tarifa del viaje' })}</Text>
-            <Text variant="bodySmall">{formatCUP(pricing?.subtotal ?? ride.estimated_fare_cup)}</Text>
-          </View>
-
-          {ride.discount_amount_cup > 0 && (
-            <View className="flex-row justify-between mb-2">
-              <Text variant="bodySmall" className="text-green-600">{t('ride.discount')}</Text>
-              <Text variant="bodySmall" className="text-green-600">-{formatCUP(ride.discount_amount_cup)}</Text>
-            </View>
+          {/* TG-36: the lines and reasons of every other place that shows this price. A ride
+              nobody paid has none (TG-123). */}
+          {fare.lines.length > 0 && (
+            <>
+              <FareLines fare={fare} tricicoin={showTrc && !ride.is_split} always />
+              <View className="h-px bg-neutral-200 dark:bg-cuban-dark-border my-3" />
+            </>
           )}
-
-          {/* A2: espera y propina como líneas explícitas para que el desglose
-              reconcilie con el Total (subtotal − descuento + espera + propina). */}
-          {(ride.wait_time_charge_cup ?? 0) > 0 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="secondary">{t('ride.wait_charge', { defaultValue: 'Cargo por espera' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.wait_time_charge_cup)}</Text>
-            </View>
-          )}
-          {(ride.tip_amount ?? 0) > 0 && (
-            <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="secondary">{t('ride.tip', { defaultValue: 'Propina' })}</Text>
-              <Text variant="caption">+{formatCUP(ride.tip_amount)}</Text>
-            </View>
-          )}
-
-          <View className="h-px bg-neutral-200 my-2" />
           <View className="flex-row justify-between items-end">
             <Text variant="h4">
-              {splitFare ? t('ride.split_your_share')
-                : ride.final_fare_cup == null ? t('ride.estimated_fare')
-                : ride.is_split ? t('ride.split_ride_total') : t('ride.final_fare')}
+              {fare.kind === 'not_charged' ? tc('ride_charge.not_charged')
+                : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
+                : splitFare ? t('ride.split_your_share')
+                : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
+                : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
-            <View className="items-end">
+            {fare.kind !== 'not_charged' && <View className="items-end">
               <Text variant="h3" color="accent">
                 {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
-                  : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
+                  : showTrc ? formatTRC(fareCup) : formatCUP(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
@@ -533,8 +582,13 @@ export default function RideDetailScreen() {
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
                   : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
               </Text>}
-            </View>
+            </View>}
           </View>
+          {ownPayment && (
+            <Text variant="caption" color="secondary" className="mt-2">
+              {t('ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
+            </Text>
+          )}
           {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (
             <View key={split.id} className="flex-row justify-between pt-2">
               <Text variant="caption">{split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}</Text>
@@ -563,10 +617,10 @@ export default function RideDetailScreen() {
                   </Text>
                 </View>
               )}
-              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: ride.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin') })}>
+              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
                 <Text variant="caption" color="secondary">{t('ride.payment_method')}</Text>
                 <Text variant="body" className="font-semibold">
-                  {ride.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
+                  {paymentLabel}
                 </Text>
               </View>
             </View>
@@ -610,6 +664,13 @@ export default function RideDetailScreen() {
           <Card variant="elevated" padding="lg" className="mb-4">
             <Text variant="bodySmall" color="secondary" className="mb-3">{t('ride.review_check_failed')}</Text>
             <Button title={tc('retry')} variant="outline" size="sm" onPress={checkReviewAgain} loading={review.checking} />
+          </Card>
+        )}
+
+        {isCompleted && review.state === 'kept' && (
+          <Card variant="elevated" padding="lg" className="mb-4">
+            <Text variant="h4" className="mb-1">{tc('offline_banner.review_already')}</Text>
+            <Text variant="bodySmall" color="secondary">{tc('offline_banner.queued_note')}</Text>
           </Card>
         )}
 

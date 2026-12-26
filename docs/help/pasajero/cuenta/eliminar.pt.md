@@ -1,7 +1,7 @@
 ---
 {
   "title": "Excluir sua conta e verificar o que pode impedir a exclusão",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "account-deletion"
@@ -13,11 +13,21 @@
 }
 ---
 
-Confira seu saldo antes de confirmar. A exclusão é definitiva e você perderá o saldo dessa conta. Se usar a mesma conta nos dois apps, a exclusão afetará os dois. O histórico de viagens será mantido sem sua identificação. Ao se cadastrar de novo com o mesmo número, você começará com uma conta nova.
+Confira seu saldo antes de confirmar. A exclusão é definitiva e você perderá o saldo dessa conta. Se usar a mesma conta nos dois apps, ela será excluída dos dois. O histórico de viagens é mantido sem sua identificação. Se você se cadastrar de novo com o mesmo número, começará com uma conta nova.
 
-1. No seu perfil de passageiro, abra **Configurações** e toque em **Excluir conta**.
-2. Leia o aviso **Excluir conta?**. Se quiser continuar, toque em **Excluir conta** de novo. No app de passageiro, basta confirmar o aviso.
+1. No seu perfil, abra **Configurações** e toque em **Excluir conta**.
+2. Leia o aviso **Excluir conta?** e toque em **Excluir conta** de novo para confirmar.
 
-Você também pode acessar `/account/delete` no site da TriciGo. Com a sessão aberta, digite `ELIMINAR` e selecione **Excluir minha conta**. Se não conseguir entrar, escolha **Escrever para o suporte** nessa página.
+No site, acesse [tricigo.com/account/delete](https://tricigo.com/account/delete) ou abra **Configurações** no seu perfil e selecione **Excluir conta**. Com a sessão aberta, digite `ELIMINAR` e selecione **Excluir minha conta**. Se não conseguir entrar, essa página tem a opção **Escrever para o suporte**.
 
-Se o pedido for recusado, verifique se há viagem em andamento ou agendada, denúncia ou disputa em aberto, dívida ou pagamento pendente. Resolva o problema indicado antes de tentar de novo. Se a conexão cair durante a confirmação e você não souber o que aconteceu, consulte o suporte antes de repetir o pedido.
+## Se você entra com a Apple
+
+No iPhone, depois de confirmar, abre-se a tela da Apple. Siga os passos para que o TriciGo também saia da sua Conta Apple.
+
+No Android e no site, você precisa removê-lo. Você verá um aviso antes de excluir a conta, e a Apple explica como fazer isso na [página de ajuda dela](https://support.apple.com/102571). Você também verá um aviso se fechar a tela da Apple ou se algo falhar. Sua conta do TriciGo pode ser excluída do mesmo jeito.
+
+## Se não for possível excluir
+
+O aviso diz o motivo. Pode ser uma viagem em andamento ou agendada, uma denúncia ou disputa em aberto, uma dívida ou um pagamento não concluído. Resolva e tente de novo.
+
+Se a conexão cair ao confirmar e você não souber o que aconteceu, pergunte ao [suporte](../ayuda/contacto.pt.md) antes de repetir o pedido.

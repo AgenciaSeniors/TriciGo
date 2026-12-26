@@ -14,11 +14,11 @@ import type {
   VehicleType,
   SearchingDriverPresence,
   DriverAcceptedBroadcast,
-  PartnerDiscount,
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
+import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/rideDetail';
 import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
@@ -27,7 +27,6 @@ import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from
 export type RideFlowStep =
   | 'idle'
   | 'selecting'
-  | 'reviewing'
   | 'searching'
   | 'active'
   | 'completed';
@@ -166,14 +165,6 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
-/**
- * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
- * form, which prices it again, takes its place (TG-10 review v5, B1).
- */
-function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
-  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
-}
-
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -221,68 +212,6 @@ function rideTimestampMicros(at: string | null | undefined): number {
 }
 
 /** Both server clocks matter: neither a lower row version nor an older timestamp can land. */
-/**
- * TG-170: the groups of the driver card that getRideWithDriver could not read because of a
- * transient failure (`detail_unresolved` from @tricigo/api). Client-only, never persisted.
- */
-export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
-const DETAIL_GROUP_FIELDS: Record<RideDetailGroup, readonly (keyof RideWithDriver)[]> = {
-  driver: ['driver_user_id', 'driver_rating', 'driver_total_rides'],
-  profile: ['driver_name', 'driver_avatar_url'],
-  vehicle: ['vehicle_make', 'vehicle_model', 'vehicle_color', 'vehicle_plate', 'vehicle_photo_url', 'vehicle_year'],
-};
-
-/** The groups a driver card still has to read again (empty when it is complete). */
-export function unresolvedDetailGroups(card: RideWithDriver | null | undefined): RideDetailGroup[] {
-  const groups = (card as { detail_unresolved?: unknown } | null | undefined)?.detail_unresolved;
-  return Array.isArray(groups) ? groups.filter((g): g is RideDetailGroup => g in DETAIL_GROUP_FIELDS) : [];
-}
-
-/**
- * Which vehicle a ride row means: its vehicle id, 'none' for an explicit null (00713: the ride has
- * no vehicle) or 'legacy-active' when the row has no vehicle_id column (before 00713, the driver's
- * active vehicle). Explicit null and a missing column are different keys.
- */
-export function rideVehicleKey(row: Partial<Ride> | null | undefined): string {
-  if (!row || !Object.prototype.hasOwnProperty.call(row, 'vehicle_id')) return 'legacy-active';
-  return (row as { vehicle_id?: string | null }).vehicle_id ?? 'none';
-}
-
-/** The key a driver card belongs to: (ride, driver, vehicle). Fields never merge across keys. */
-export function rideDetailKey(row: Partial<Ride> | null | undefined): string {
-  return `${row?.id ?? ''}|${row?.driver_id ?? ''}|${rideVehicleKey(row)}`;
-}
-
-/**
- * TG-170: put a fresh driver card over the one on screen. Within the same key, a group the fresh
- * read could not reach keeps the last good fields; every resolved group (legitimate nulls
- * included) replaces them. A different key never borrows anything.
- */
-export function mergeRideDetail(previous: RideWithDriver | null, fresh: RideWithDriver): RideWithDriver {
-  const groups = unresolvedDetailGroups(fresh);
-  if (!previous || groups.length === 0 || rideDetailKey(previous) !== rideDetailKey(fresh)) return fresh;
-  const merged: Record<string, unknown> = { ...fresh };
-  for (const group of groups) {
-    for (const field of DETAIL_GROUP_FIELDS[group]) {
-      if (merged[field] == null && previous[field] != null) merged[field] = previous[field];
-    }
-  }
-  return merged as unknown as RideWithDriver;
-}
-
-/** The card after its ride moved to another vehicle with the same driver: no old vehicle field. */
-function withoutVehicle(card: RideWithDriver, ride: Ride): RideWithDriver {
-  const vehicleId = (ride as { vehicle_id?: string | null }).vehicle_id ?? null;
-  const cleared: Record<string, unknown> = { ...card, vehicle_id: vehicleId };
-  for (const field of DETAIL_GROUP_FIELDS.vehicle) cleared[field] = null;
-  const others = unresolvedDetailGroups(card).filter((g) => g !== 'vehicle');
-  // A new vehicle id still has to be read; an explicit null is final (no legacy lookup).
-  const groups = vehicleId ? [...others, 'vehicle' as const] : others;
-  if (groups.length > 0) cleared.detail_unresolved = groups;
-  else delete cleared.detail_unresolved;
-  return cleared as unknown as RideWithDriver;
-}
-
 function isOlderRide(incoming: Ride, held: Ride): boolean {
   return (incoming.version != null && held.version != null && incoming.version < held.version)
     || rideTimestampMicros(incoming.updated_at) < rideTimestampMicros(held.updated_at);
@@ -301,7 +230,7 @@ interface RideState {
   /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
-  bookingStep: 'selecting' | 'reviewing' | null;
+  bookingStep: 'selecting' | null;
   motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
   startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
@@ -343,12 +272,6 @@ interface RideState {
    * field and the next booking validates it without a tap, like the signup code.
    */
   carriedPromoCode: string | null;
-
-  // Partner-place discount for the current destination (00559). Display only —
-  // the charged amount is recomputed server-side from the ride's dropoff, so
-  // nothing here is sent with createRide. Promo and partner do not stack: the
-  // larger of the two wins, which is resolved in the same trigger.
-  partnerDiscount: PartnerDiscount | null;
 
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
@@ -399,7 +322,6 @@ interface RideState {
   setSignupPromo: (promo: SignupPromotion | null) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
   carryPromoCode: (code: string) => void;
-  setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
   addWaypoint: () => void;
@@ -433,7 +355,7 @@ interface RideState {
 }
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
-  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult'>;
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
@@ -463,7 +385,6 @@ export const useRideStore = create<RideState>((set, get) => {
   signupPromo: null,
   carriedPromoCode: null,
 
-  partnerDiscount: null,
   allFareEstimates: null,
   splits: [],
   searchingDrivers: [],
@@ -475,7 +396,7 @@ export const useRideStore = create<RideState>((set, get) => {
   setFlowStep: (flowStep) => set((s) => ({
     flowStep,
     bookingStep: !s.guestRidesEnabled && !s.trackingRideSlots ? null
-      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'selecting' ? flowStep
       : flowStep === 'idle' ? null : s.bookingStep,
   })),
 
@@ -495,7 +416,6 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: s.promoCode,
       carriedPromoCode: s.carriedPromoCode,
       promoResult: s.promoResult,
-      partnerDiscount: s.partnerDiscount,
     };
     s.setActiveRide(null);
     set({
@@ -520,7 +440,6 @@ export const useRideStore = create<RideState>((set, get) => {
       },
       ...NO_FARES,
       error: null,
-      partnerDiscount: null,
       ...(pausedBooking && { promoCode: '', carriedPromoCode: null, promoResult: null }),
     });
   },
@@ -589,7 +508,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
-      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
+      s.setFlowStep(get().bookingStep ?? 'idle');
     }
   },
 
@@ -604,7 +523,7 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
     s.setActiveRide(null);
-    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
+    s.setFlowStep(get().bookingStep ?? 'selecting');
   },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
@@ -886,7 +805,6 @@ export const useRideStore = create<RideState>((set, get) => {
         carriedPromoCode: null,
         promoResult: null,
 
-        partnerDiscount: null,
         splits: [],
         activeRide: null,
         rideWithDriver: null,
@@ -932,7 +850,6 @@ export const useRideStore = create<RideState>((set, get) => {
       const c = code.trim();
       return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
     }),
-  setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
       // Bug 23: Save previous payment method before switching to corporate so we can restore it on deselect
@@ -1048,7 +965,6 @@ export const useRideStore = create<RideState>((set, get) => {
       carriedPromoCode: null,
       promoResult: null,
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
     }));
@@ -1084,7 +1000,6 @@ export const useRideStore = create<RideState>((set, get) => {
       promoResult: null,
       signupPromo: null,
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
       searchingDrivers: [],

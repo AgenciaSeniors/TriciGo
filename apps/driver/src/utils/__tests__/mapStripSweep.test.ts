@@ -27,7 +27,7 @@ describe('driver maps keep the logo strip', () => {
     const notice = header + Math.round(40 * scale);
     for (const cover of [header, notice]) {
       const cap = sheetMaxForFreeStrip({ containerHeight: h, top: cover, wanted: h * 0.85 });
-      const covers = homeMapCovers({ web: false, windowHeight: h, screenHeight: h, mapBoxHeight: h, sheet: { top: h - cap }, top: cover });
+      const covers = homeMapCovers({ windowHeight: h, screenHeight: h, sheet: { top: h - cap }, top: cover });
       clear(covers.mapHeight, covers.top, covers.bottom);
     }
   });
@@ -84,14 +84,13 @@ describe('driver trip panels on the web: room first, then the strip, else master
     const mapH = h - (state === 'summary' ? tabs : 0);
     const header = Math.max(tripSheetTopInset(0), 8 + Math.round(44 * scale));
     const fixed = WEB_SHEET_HANDLE_H + (state === 'trip' ? Math.round(STEP_FOOTER_H * scale) : 0);
-    const max = webTripSheetMax({ mapHeight: mapH, top: header, fixed });
+    const max = webTripSheetMax({ screenHeight: mapH, top: header, fixed });
     if (max === undefined) {
       // Master's 85 %: nothing fits under the cap. Only in short windows or large text.
       expect(mapH - header - 44 < fixed + SHEET_USABLE_ROW).toBe(true);
       return;
     }
     expect(max).toBeGreaterThanOrEqual(fixed + SHEET_USABLE_ROW);
-    // RideMapView's web cover: the panel plus 12 for "Recentrar", less the margin.
-    clear(mapH, header, max + 4);
+    clear(mapH, header, max);
   });
 });

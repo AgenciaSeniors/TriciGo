@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAPBOX_LOGO_WIDTH, MAP_ORNAMENT_MARGIN, mapboxOrnaments, mapboxWebOrnaments, overlayFitsOverMap } from '../mapOrnaments';
+import { MAPBOX_LOGO_WIDTH, MAP_ORNAMENT_MARGIN, mapboxOrnaments, mapboxWebOrnaments } from '../mapOrnaments';
 
 describe('mapboxOrnaments (TG-8)', () => {
   it('turns the logo and the attribution on, bottom-left, side by side', () => {
@@ -39,22 +39,15 @@ describe('mapboxWebOrnaments (TG-8)', () => {
     expect(corner).toBe('bottom-left');
   });
 
-  it('defaults to the top-left corner', () => {
-    expect(mapboxWebOrnaments().options.logoPosition).toBe('top-left');
+  it('one corner for each, when the page lifts both by its own CSS (the web)', () => {
+    const web = mapboxWebOrnaments({ logo: 'bottom-left', attribution: 'bottom-right' });
+    expect(web.options).toEqual({ attributionControl: false, logoPosition: 'bottom-left' });
+    const addControl = vi.fn();
+    web.addTo({ addControl }, { AttributionControl: class { constructor(public options: { compact: boolean }) {} } });
+    expect(addControl.mock.calls.map(([, corner]) => corner)).toEqual(['bottom-right']);
   });
-});
 
-describe('overlayFitsOverMap (TG8-04)', () => {
-  it('a banner fits over the map only while it leaves the strip and the control’s room', () => {
-    // A 256 pt map with "Recentrar" (14 + 44 pt) over the banner.
-    expect(overlayFitsOverMap(256, 193, 58)).toBe(true);
-    expect(overlayFitsOverMap(256, 199, 58)).toBe(false);
-    expect(overlayFitsOverMap(256, 241, 58)).toBe(false);
-    // Without a control the strip is the need.
-    expect(overlayFitsOverMap(256, 212)).toBe(true);
-    expect(overlayFitsOverMap(256, 213)).toBe(false);
-    // Not measured: it stays where it is.
-    expect(overlayFitsOverMap(null, 300)).toBe(true);
-    expect(overlayFitsOverMap(0, 300)).toBe(true);
+  it('defaults to the bottom-left corner, like the phone', () => {
+    expect(mapboxWebOrnaments().options.logoPosition).toBe('bottom-left');
   });
 });

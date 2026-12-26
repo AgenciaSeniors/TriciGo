@@ -1,6 +1,7 @@
 // TG-13 item 7. Exercise the real completion view and review service.
 // A synthetic ride, a controlled category flag and fake HTTP keep the flow local.
-import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -31,7 +32,7 @@ const checkbox = (tag: string) =>
   document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${label('tag_' + tag)}"]`);
 let backend: FakeSupabase;
 
-beforeEach(() => {
+beforeEach(async () => {
   flags.categories = true;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', emptyRestResponse);
@@ -51,6 +52,7 @@ beforeEach(() => {
     return restRowsResponse(req, keys.map((key, i) => ({ id: key + '-id', tag_key: key, sort_order: i })));
   });
   useAuthStore.getState().setUser({ id: ride.customer_id, role: 'customer' } as User);
+  await backend.signIn({ id: ride.customer_id });
   useRideStore.getState().resetAll();
   useRideStore.getState().setActiveRide(ride);
   useRideStore.getState().setRideWithDriver(ride);
@@ -76,10 +78,12 @@ async function submit(stars: number) {
   return posts.filter(req => req.path.startsWith('/rest/v1/review_tags')).map(req => req.body);
 }
 
-it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing the suggested tag keeps %i stars', async (stars, tag) => {
+it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing a manually chosen tag keeps %i stars', async (stars, tag) => {
   await renderScreen(RideCompleteView);
   await rate(stars);
-  expect(checkbox(tag)).not.toBeNull();
+  expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('false');
+  await press(checkbox(tag)!);
+  expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('true');
   await press(checkbox(tag)!);
   expect(await submit(stars)).toEqual([]);
 });
@@ -87,11 +91,29 @@ it.each([[3, 'dirty_vehicle'], [4, 'clean_vehicle']] as const)('removing the sug
 it('switching from three to four stars only submits the visible positive selection', async () => {
   await renderScreen(RideCompleteView);
   await rate(3);
-  expect(checkbox('dirty_vehicle')).not.toBeNull();
+  await press(checkbox('dirty_vehicle')!);
   await rate(4);
   expect(checkbox('dirty_vehicle')).toBeNull();
-  await press(checkbox('clean_vehicle')!);
   await press(checkbox('great_conversation')!);
   expect(checkbox('great_conversation')).not.toBeNull();
   expect(await submit(4)).toEqual([[{ review_id: 'review-qa', tag_id: 'great_conversation-id' }]]);
+});
+
+// Seen on the emulator (P16): one star, and "¿Qué destacó?" over "Vehículo sucio".
+describe.each([
+  ['es', '¿Qué salió mal?', '¿Qué destacó?'],
+  ['en', 'What went wrong?', 'What stood out?'],
+  ['pt', 'O que deu errado?', 'O que se destacou?'],
+])('the question over the tags in %s', (language, wrong, right) => {
+  afterEach(async () => { await i18n.changeLanguage('es'); });
+
+  it('asks what went wrong with the tags of a low rating, and what stood out with a high one', async () => {
+    await i18n.changeLanguage(language);
+    await renderScreen(RideCompleteView);
+    for (const [stars, asked, other] of [[1, wrong, right], [2, wrong, right], [5, right, wrong], [3, wrong, right], [4, right, wrong]] as const) {
+      await press(document.querySelectorAll<HTMLElement>('[role="radio"]')[stars - 1]!);
+      expect(screenText(), `${stars}`).toContain(asked);
+      expect(screenText(), `${stars}`).not.toContain(other);
+    }
+  });
 });

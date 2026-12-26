@@ -19,7 +19,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
-import { isVehicleDocument, getErrorMessage, cubaTimeZone, isUnreadablePickedPhoto } from '@tricigo/utils';
+import { isVehicleDocument, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
@@ -56,7 +56,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  /** The driver's vehicles, or null while they were never read: that is not «has none». */
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
   const reads = useRef(0);
@@ -81,15 +82,16 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       const [docs, checks, fleet] = await Promise.all([
         driverService.getDocumentVerificationStatus(driverId),
         driverService.getSelfieChecks(driverId, 5).catch(() => [] as SelfieCheck[]),
-        driverService.getVehicles(driverId).catch(() => [] as Vehicle[]),
+        driverService.getVehicles(driverId).catch(() => null),
       ]);
       if (!current() || read !== reads.current) return;
       setError(null);
-      setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
+      // A failed read keeps the last list.
+      if (fleet) setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
-      if (current() && read === reads.current) setError(getErrorMessage(err));
+      if (current() && read === reads.current) setError(readErrorKey(err, 'driver/documents'));
     } finally {
       if (current() && read === reads.current) setLoading(false);
     }
@@ -150,7 +152,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
         const fleet = await driverService.getVehicles(driverId);
         if (!current()) return;
         if (!vehicleId || !fleet.some(v => v.id === vehicleId && v.driver_id === driverId && !v.removed_at)) {
-          Alert.alert(t('verification.vehicle_unavailable'));
+          Alert.alert(t('verification.vehicle_unavailable_title'), t('verification.vehicle_unavailable'));
           await fetchData();
           return;
         }
@@ -187,7 +189,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       if (rec.meta.driverId && rec.meta.driverId !== driverId) return;
       const vehicleId = isVehicleDocument(docType) ? rec.meta.vehicleId : undefined;
       if (isVehicleDocument(docType) && (!vehicleId || rec.meta.driverId !== driverId)) {
-        Alert.alert(t('verification.vehicle_unavailable'));
+        Alert.alert(t('verification.vehicle_unavailable_title'), t('verification.vehicle_unavailable'));
         return;
       }
       void replace({ docType, vehicleId }, rec.asset);
@@ -228,6 +230,13 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
     }
   }, [replace, t]);
 
+  // A deleted vehicle keeps its documents on the server (00745). Its old
+  // rejection is not something the driver can fix, so it is not listed.
+  const listed = vehicles
+    ? documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id
+        || vehicles.some(v => v.id === doc.vehicle_id))
+    : documents;
+
   const getStatusBadgeProps = (doc: DriverDocument) => {
     if (doc.is_verified) {
       return { variant: 'success' as const, label: t('verification.doc_verified'), icon: 'checkmark-circle' as const };
@@ -251,21 +260,21 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('profile.documents', { defaultValue: 'Documentos' })}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
           />
-          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />
+          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); fetchData(); }} />
         </View>
       </Screen>
     );
   }
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
@@ -278,7 +287,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           <View className="items-center py-20">
             <ActivityIndicator size="large" color={colors.brand.orange} />
           </View>
-        ) : documents.length === 0 ? (
+        ) : listed.length === 0 ? (
           <EmptyState
             icon="document-text-outline"
             title={t('verification.no_documents', { defaultValue: 'No hay documentos cargados' })}
@@ -286,11 +295,15 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {documents.map((doc) => {
+            {listed.map((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
-              const vehicle = scoped ? vehicles.find(v => v.id === doc.vehicle_id) : undefined;
-              const label = vehicle ? vehicleShortLabel(vehicle, t) : t('verification.vehicle_unavailable');
-              const matching = vehicle ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
+              const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
+              // With the vehicles not read, the document can still be sent again:
+              // replace() reads them before it uploads.
+              const target = vehicle?.id ?? (vehicles ? undefined : doc.vehicle_id ?? undefined);
+              const label = vehicle ? vehicleShortLabel(vehicle, t)
+                : t(vehicles ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
+              const matching = vehicle && vehicles ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
                 .sort((left, right) => left.id.localeCompare(right.id)) : [];
               const badgeProps = getStatusBadgeProps(doc);
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
@@ -300,7 +313,10 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
-                    <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', marginBottom: 8 }}>
+                    // Without the vehicle this is a notice, not the heading of the card.
+                    <Text variant={vehicle ? 'body' : 'caption'} style={vehicle
+                      ? { color: palette.ink.primary, fontWeight: '600', marginBottom: 8 }
+                      : { color: palette.ink.secondary, marginBottom: 8 }}>
                       {vehicle && matching.length > 1
                         ? t('verification.vehicle_number', { label, number: matching.indexOf(vehicle) + 1 }) : label}
                     </Text>
@@ -337,7 +353,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                     </View>
                   </View>
 
-                  {isRejected && (scoped && !vehicle ? (
+                  {isRejected && (scoped && !target ? (
                     <Button title={t('vehicles.title')} variant="outline" size="sm" className="mt-3"
                       onPress={() => router.push('/profile/vehicles')} />
                   ) : (
@@ -346,9 +362,9 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       variant="outline"
                       size="sm"
                       className="mt-3"
-                      onPress={() => handleReupload({ docType: doc.document_type, vehicleId: vehicle?.id })}
+                      onPress={() => handleReupload({ docType: doc.document_type, vehicleId: target })}
                       disabled={reuploading !== null}
-                      loading={reuploading === doc.document_type + ':' + (vehicle?.id ?? '')}
+                      loading={reuploading === doc.document_type + ':' + (target ?? '')}
                     />
                   ))}
 

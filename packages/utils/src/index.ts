@@ -6,6 +6,7 @@ export * from './vehicleRequirements';
 export * from './ride-config';
 export * from './cuba-geo';
 export * from './geo';
+export * from './rideLength';
 // Pure turn-by-turn helpers (spoken instructions + maneuver arc-length),
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
@@ -14,6 +15,7 @@ export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
 export * from './signupPromo';
+export * from './campaignCode';
 export { initAnalytics, trackEvent, identifyUser, resetAnalytics } from './analytics';
 export type { AnalyticsEvent } from './analytics';
 export {
@@ -26,7 +28,7 @@ export {
 export { escapeHtml, serializeJsonLd, safeInternalPath } from './htmlSafety';
 export { supportPanelLink } from './supportPanelLink';
 export { supportTicketId, supportTicketRoute, SUPPORT_TICKET_PUSH_TYPE } from './supportTicketPush';
-export { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
+export { ticketAsksForRide, ticketRideLabel, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
 export { triggerHaptic, triggerSelection } from './haptics';
 export { playSound, triggerFeedback, registerSoundAssets } from './sounds';
 export type { SoundEvent } from './sounds';
@@ -132,10 +134,12 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, pendingChatBubble, RIDE_CHAT_OPEN_STATUSES, settlePendingBubble, shouldRefreshRideChatStatus, withPendingBubbles } from './rideChat';
+export type { PendingChatBubble } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
+export { readErrorKey } from './readErrors';
 // Home announcement (CAMPAÑAS) CTA resolution — single source of truth shared
 // by the client handler and the admin editor. Prevents cta_url values that
 // would 404 (e.g. the web-only '/book' route on the mobile client).
@@ -154,7 +158,7 @@ export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuest
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -174,12 +178,17 @@ export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
 export { OVERLAY_PROMPT_COOLDOWN_MS, isXiaomiFamily, isPromptDue, nextOverlayStep } from './overlayPermission';
 export type { OverlayStepInput, OverlayStep } from './overlayPermission';
-export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
+export { maxSharedOccupied, shareRideDiscount, type ShareRideTerms, type ShareRideDiscount } from './sharedRideDiscount';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
-export { mapboxOrnaments, mapboxWebOrnaments, placeMapOrnaments, MAP_ORNAMENT_STRIP, type MapOrnamentCovers, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, coverFromTops, mapOrnamentsStrip, stripsOverlap, aboveMapOrnaments, overlayFitsOverMap, homeMapCovers, sheetMaxForFreeStrip, type HomeSheetPlace, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
-export type { MapOrnamentPosition, NativeMapOrnaments, MapCorner, WebMapOrnaments, MapStrip, WebMapboxConstructor, WebMapWithContainer } from './mapOrnaments';
+export { mapboxOrnaments, mapboxWebOrnaments, placeMapOrnaments, MAP_ORNAMENT_STRIP, type MapOrnamentCovers, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, coverFromTops, homeMapCovers, sheetMaxForFreeStrip, type HomeSheetPlace, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
+export type { MapOrnamentPosition, NativeMapOrnaments, MapCorner, WebMapOrnaments, WebMapboxConstructor, WebMapWithContainer, WebOrnamentCorners } from './mapOrnaments';
+export {
+  MAP_THEME, MAP_ROUTE, MAP_PICKUP_SIZE, VEHICLE_MARKER_LENGTH, VEHICLE_ARTWORK_LENGTH,
+  mapStyleFor, mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,
+} from './mapBrand';
+export type { MapThemeName, MapThemeTokens, MapLayerPaint, RouteStroke } from './mapBrand';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
@@ -187,29 +196,15 @@ export { POI_SOURCE_ID, POI_SOURCE_LAYER, POI_LAYER_ID, POI_MAKI_HIDDEN, POI_FAL
 // BUG-295: per-vehicle-type rotation offset for misaligned marker assets.
 export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset, MOTO_DEPORTIVA_MARKER, serviceMarkerType, rideDriverMarkerType, driverMarkerLook } from './markers';
 export type { DriverMarkerLook } from './markers';
+// TG-8: the one list of vehicles a map can draw, and the names of their images.
+export { MAP_VEHICLES, vehicleMarkerImage, isMapVehicle } from './markers';
+export type { MapVehicle, VehicleMarkerImage } from './markers';
 // BUG-296: POI category → visual group mapping (9 restrained groups).
 export { POI_VISUAL_GROUPS, POI_OTHER_GROUP, poiVisualGroup } from './poiCategories';
 export type { PoiVisualGroup } from './poiCategories';
 // Pre-launch preview: synthetic moving vehicles for map QA (dev/demo only).
 export { TEST_VEHICLE_TYPES, generateTestVehicles, stepTestVehicles } from './test-vehicles';
 export type { TestVehicle } from './test-vehicles';
-// Dynamic offline map regions: grid-cell snapping + tile budgeting + LRU
-// eviction for nationwide offline coverage under Mapbox's per-device limit.
-export {
-  OFFLINE_GRID_DEG,
-  OFFLINE_MAX_TILES,
-  OFFLINE_PACK_MIN_ZOOM,
-  OFFLINE_PACK_MAX_ZOOM,
-  OFFLINE_RERESOLVE_M,
-  gridCellKey,
-  cellBounds,
-  estimateTileCount,
-  planEviction,
-  shouldReresolve,
-  packNeedsRefresh,
-  estimatePackTileCount,
-} from './offlineRegion';
-export type { RegionBounds, OfflinePackMeta, LatLng } from './offlineRegion';
 
 /**
  * Extract initials from a name (e.g. "Carlos Garcia" → "CG").
@@ -228,7 +223,7 @@ export type { ReceivedText, SearchBoxResult, StreetLine, TricigoCategory } from 
 export type { CubanParsed, CornerParsed } from './geo';
 export { asReceived, bareStreetName, pointAddressText } from './geo';
 export { jitterLocation } from './geo';
-export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
+export { searchAddressSearchBox, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';
 export type { CropInput, CropRect } from './imageCrop';
 export { classifyPushPermission, shouldSpendPushPrompt, isPushSheetDue, PUSH_SHEET_RESHOW_MS, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';

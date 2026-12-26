@@ -82,8 +82,8 @@ export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: numb
  *
  * There used to be TWO copies of this, and NEITHER could ever run:
  *   - one inside the 3s interval `confirmRide` starts, stored on a ref owned
- *     by ReviewingView/SelectingView — and `confirmRide` itself unmounts
- *     those via `setFlowStep('searching')`, so their cleanup cleared the
+ *     by SelectingView — and `confirmRide` itself unmounts it via
+ *     `setFlowStep('searching')`, so its cleanup cleared the
  *     interval before its first tick;
  *   - one inside the `subscribeToRide` callback, which has been a documented
  *     no-op since BUG-277 (realtime was removed to free OkHttp sockets).

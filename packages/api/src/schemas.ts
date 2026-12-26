@@ -161,11 +161,14 @@ export const rechargeSchema = z.object({
   amount: z.number().positive().min(100).max(50000), // CUP limits
 });
 
+/** The largest gift, in TriciCoin. */
+export const GIFT_MAX_TRC = 100_000;
+
 // Gift ("Regalo") — closed-loop user-to-user transfer (00343).
 export const sendGiftSchema = z.object({
   fromUserId: uuidSchema,
   toUserId: uuidSchema,
-  amount: z.number().int().positive().min(1).max(100000),
+  amount: z.number().int().positive().min(1).max(GIFT_MAX_TRC),
   note: z.string().max(500).optional(),
   // Source wallet the gift is debited from, by app context: the driver app
   // sends 'tricicoin', the client/web apps send 'customer_cash'. Optional —
@@ -217,13 +220,16 @@ type _DisputeReasonParity = AssertNever<
   Exclude<DisputeReason, (typeof DISPUTE_REASONS)[number]>
 >;
 
+export const DISPUTE_DESCRIPTION_MIN = 10;
+export const DISPUTE_DESCRIPTION_MAX = 2000;
+
 export const createDisputeSchema = z.object({
   ride_id: uuidSchema,
   opened_by: uuidSchema,
   reason: z.enum(DISPUTE_REASONS),
   description: z.string()
-    .min(10, 'Describe el problema con al menos 10 caracteres.')
-    .max(2000, 'La descripción no puede tener más de 2000 caracteres.'),
+    .min(DISPUTE_DESCRIPTION_MIN, `Describe el problema con al menos ${DISPUTE_DESCRIPTION_MIN} caracteres.`)
+    .max(DISPUTE_DESCRIPTION_MAX, `La descripción no puede tener más de ${DISPUTE_DESCRIPTION_MAX} caracteres.`),
   evidence_urls: z.array(z.string().url()).max(5).optional(),
 });
 
@@ -232,6 +238,7 @@ export const sendMessageSchema = z.object({
   rideId: uuidSchema,
   senderId: uuidSchema,
   body: z.string().min(1).max(1000).regex(/^[^\x00-\x08\x0B\x0C\x0E-\x1F]*$/, 'Caracteres no permitidos'),
+  clientKey: z.string().min(1).max(100).optional(),
 });
 
 // Notification schema
@@ -268,6 +275,7 @@ type _TicketCategoryParity = AssertNever<
 >;
 
 export const createTicketSchema = z.object({
+  id: uuidSchema.optional(),
   user_id: uuidSchema,
   ride_id: uuidSchema.optional(),
   category: z.enum(TICKET_CATEGORIES),

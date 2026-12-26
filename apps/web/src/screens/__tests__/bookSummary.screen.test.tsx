@@ -7,10 +7,13 @@
 // stub that records what the page gives it.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { typeInto, getButton, getByText, getField, isDisabled, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { fareLinesOnScreen } from '@tricigo/screen-test/fare-backend';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const h = vi.hoisted(() => ({
@@ -50,7 +53,9 @@ vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
+import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT = 15_000;
@@ -81,7 +86,7 @@ beforeEach(async () => {
     return restRowsResponse(req, slug ? [{ ...CONFIG, slug }] : []);
   });
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 });
 
@@ -94,7 +99,7 @@ afterEach(() => {
 async function pricedPage() {
   await renderScreen(BookPage);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT);
@@ -120,13 +125,36 @@ describe('web /book, the stops', () => {
   });
 });
 
+it('with a code, a stop that got dearer is confirmed again: the button had said another total', async () => {
+  let stop = 1000;
+  backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(stop));
+  backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => json({
+    valid: true, promotion: { id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ' },
+    discount_amount: Math.round((req.body as { p_fare_amount: number }).p_fare_amount / 10),
+  }));
+  const booked = () => backend.requests.filter((r) => r.method === 'POST' && (r.path.startsWith('/rest/v1/rides') || r.path.includes('/rpc/create_ride')));
+  await pricedPage();
+  await press(getButton(/Agregar parada/));
+  await press(getButton('elegir Parada'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('3,000 CUP'), WAIT);
+  await typeInto(document.querySelector<HTMLInputElement>('#book-promo')!, 'DIEZ');
+  await press(getButton('Aplicar'));
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,800 CUP'), WAIT);
+  // Less than 5 % more, and the part the code counts on is the same.
+  stop = 1100;
+  await press(getRequestButton());
+  await waitFor(() => expect(screenText()).toContain(web('book.price_updated_discount')), WAIT);
+  expect(booked()).toHaveLength(0);
+  await waitFor(() => expect(getRequestButton().textContent).toContain('2,900 CUP'), WAIT);
+});
+
 describe('web /book, the fare summary', () => {
   it('shows one price, its dollars and how long the trip takes', async () => {
     await pricedPage();
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
     expect(card).toContain('2,000 CUP');
-    expect(card).toContain('~$4.00 USD');
-    expect(card).toMatch(/Viaje de ~\d+ min/);
+    // One row right under the price: how far, how long and its dollars.
+    expect(document.querySelector('.booking-fare-details')!.textContent).toMatch(/^3\.4 km · ~\d+ min · ~\$4\.00$/);
     expect(card).not.toContain('≈');
     expect(card).not.toContain('/km');
     // The only minutes of the route box were a car's, different from these.
@@ -141,14 +169,107 @@ describe('web /book, the fare summary', () => {
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
 
     await press(getButton('Aplicar'));
-    await waitFor(() => expect(screenText()).toContain(web('book.discount_row')));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
     const card = document.querySelector('.booking-estimate-card')!.textContent!;
-    expect(card).toContain(`${web('book.fare_row')}2,000 CUP`);
-    expect(card).toContain(`${web('book.discount_row')}-500 CUP`);
+    expect(fareLinesOnScreen()).toEqual([
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (BIENVENIDA)`, '-500 CUP'],
+    ]);
     expect(card).toContain('1,500 CUP');
-    expect(card).toContain('~$3.00 USD');
+    expect(card).toContain(' · ~$3.00');
     expect(screenText()).not.toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
   });
+});
+
+describe('web /book, half from the wallet and a code', () => {
+  it('splits the price that is left after the discount', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 5000, held_balance: 0 }]));
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'QUINIENTOS' }, discount_amount: 500, discountAmount: 500 }));
+    window.history.replaceState({}, '', '/book?promo=QUINIENTOS');
+    await pricedPage();
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(fareLinesOnScreen()).toHaveLength(2));
+    await press(getButton(web('track.paid_mixed_label')));
+    // 1,500 CUP to pay: half and half of that, not of 2,000.
+    await waitFor(() => expect(screenText()).toContain(web('book.mixed_breakdown', { wallet: '750 CUP', cash: '750 CUP', total: '1,500 CUP' })));
+  });
+});
+
+describe('web /book, the promo code field', () => {
+  it('gives way to its button, and goes above it with enlarged text (TG-17)', async () => {
+    await renderScreen(BookPage);
+    const field = getField(tr('book.promo_question', { ns: 'web' }));
+    // jsdom has no layout; the widths were measured in Chrome (see the PR). The rules are read from the sheet.
+    const css = readFileSync(join(__dirname, '../../app/book/book.css'), 'utf8');
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+    expect(field.classList.contains('input-base')).toBe(true);
+    expect(field.parentElement!.classList.contains('book-promo')).toBe(true);
+    expect(rule('.book-promo')).toContain('flex-wrap: wrap;');
+    expect(rule('.book-promo .input-base')).toMatch(/flex: 1 1 9rem;[\s\S]*min-width: 0;/);
+  });
+});
+
+// 00559: the server takes the discount off by itself; the quote was higher than the charge (TG-36).
+describe('web /book, a partner place at the destination', () => {
+  const partner = (body: unknown) => backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json(body));
+
+  it('takes its discount off and names it, and the larger one wins over a code', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
+      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+    window.history.replaceState({}, '', '/book?promo=CIEN');
+    await pricedPage();
+    const lines = [
+      [tr('fare_detail.trip', { ns: 'common' }), '2,000 CUP'],
+      [`${tr('fare_detail.discount', { ns: 'common' })} (Paladar La Prueba)`, '-300 CUP'],
+    ];
+    await waitFor(() => expect(fareLinesOnScreen()).toEqual(lines));
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Quitar'));
+    expect(fareLinesOnScreen()).toEqual(lines);
+    expect(document.querySelector('.booking-estimate-card')!.textContent).toContain('1,700 CUP');
+    // The code would be used up for nothing: its field says which discount counts, not «Descuento aplicado».
+    const said = document.getElementById('book-promo-result')!.textContent;
+    expect(said).toBe(web('book.promo_beaten', { place: 'Paladar La Prueba', amount: '300 CUP' }));
+  });
+
+  // A button with the price, that renews the quote at the same fare.
+  const Quoted = () => {
+    const [quote, setQuote] = useState({ fare: 1000 });
+    const place = usePartnerDiscount(DRAFT.dropoff, quote.fare, 'passenger', quote);
+    return <button type="button" onClick={() => setQuote({ fare: 1000 })}>{`Pagas ${quote.fare - (place?.discount_cup ?? 0)}`}</button>;
+  };
+
+  // Codex R1-01: with the first quote's answer still up, a button said 800 for a ride charged 1,000.
+  it('counts only for the quote it was asked for: a new one at the same price says the whole fare until its answer', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+
+    let answer!: (response: Response) => void;
+    const asked = vi.fn();
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => {
+      asked();
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    });
+    await press(button);
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(screenText()).toBe('Pagas 1000');
+
+    // The place is no longer a partner.
+    await act(async () => { answer(json({ found: false })); });
+    expect(screenText()).toBe('Pagas 1000');
+  });
+
+  it('comes back with the answer for the new quote', async () => {
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 200 });
+    await renderScreen(Quoted);
+    const button = await waitFor(() => getButton('Pagas 800'));
+    partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 150 });
+    await press(button);
+    await waitFor(() => expect(screenText()).toBe('Pagas 850'));
+ });
 });
 
 describe('web /book, the minutes of each vehicle', () => {
@@ -212,6 +333,7 @@ describe('TG-129 explicit service and restored route', () => {
   ] as const)('service=%s, saved moto=%s, expect %s', async (service, moto, expected) => {
     window.history.replaceState({}, '', service ? '/book?service=' + service : '/book');
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       ...DRAFT, serviceType: moto ? 'moto_standard' : undefined,
     }));
     await renderScreen(BookPage);

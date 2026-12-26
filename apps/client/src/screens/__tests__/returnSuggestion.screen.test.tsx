@@ -29,6 +29,7 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { contrast, toHex } from '../../__tests__/contrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -121,6 +122,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rides', (req) => (isLastRideQuery(req) ? restRowsResponse(req, [LAST_RIDE]) : emptyRestResponse(req)));
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // Seen before: the first time, the hint about moving a pin is in the place of the distance (TG-8).
+  await AsyncStorage.setItem('@tricigo/drag_hint_seen', '1');
   // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
   await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
@@ -161,6 +164,10 @@ describe('"¿Volver a …?" on the home (TG-83)', () => {
     expect(screenText()).not.toContain(tr('ride.too_close_cta', { ns: 'rider' }));
     // The route pill is there for a trip that can be priced.
     expect(screenText()).toMatch(/\d+\.\d km · ~\d+ min/);
+    const pill = getByText(/\d+\.\d km · ~\d+ min/);
+    const ink = toHex(getComputedStyle(pill).color);
+    const fill = toHex(getComputedStyle(pill.parentElement!).backgroundColor);
+    expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
   }, 30000);
 
   it('away from the last destination, still offers it', async () => {

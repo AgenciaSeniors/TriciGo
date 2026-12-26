@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
+import { AIRPORT_ROUTES, getRouteBySlug } from '../lib/airport-routes';
+import { tripKey } from '../lib/public-fares';
 import { createPublicFaresReader, PUBLIC_FARE_VEHICLES, ZONE_PROBE } from '../lib/public-fares-server';
 
 interface Answer {
@@ -15,7 +17,7 @@ interface Answer {
 }
 
 /** A fake supabase-js client. Each table answers what the test says, and every call is logged. */
-function fakeClient(answers: Record<string, () => Answer | Promise<Answer>>, log: string[]) {
+function fakeClient(answers: Record<string, (args?: Record<string, number>) => Answer | Promise<Answer>>, log: string[]) {
   return {
     rpc(name: string, args: Record<string, number>) {
       const q = {
@@ -27,7 +29,7 @@ function fakeClient(answers: Record<string, () => Answer | Promise<Answer>>, log
           const answer = answers[`rpc:${name}`];
           // A function that is not in the database: PostgREST's 404.
           const missing: Answer = { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } };
-          return Promise.resolve(answer ? answer() : missing).then(resolve, reject);
+          return Promise.resolve(answer ? answer(args) : missing).then(resolve, reject);
         },
       };
       return q;
@@ -80,14 +82,19 @@ const RULE = {
   per_wait_minute_rate_cup: null,
 };
 
-function answers(over: Partial<Record<string, () => Answer | Promise<Answer>>> = {}) {
+function answers(over: Partial<Record<string, (args?: Record<string, number>) => Answer | Promise<Answer>>> = {}) {
   return {
     service_type_configs: () => ({ data: CONFIG, error: null }),
     pricing_rules: () => ({ data: [RULE], error: null }),
     platform_config: () => ({ data: { value: 20 }, error: null }),
     ...over,
-  } as Record<string, () => Answer | Promise<Answer>>;
+  } as Record<string, (args?: Record<string, number>) => Answer | Promise<Answer>>;
 }
+
+/** The same answer for the trip of every airport page. */
+const everyTrip = (rows: unknown[], read: boolean) => Object.fromEntries(AIRPORT_ROUTES.map((r) => [tripKey(r.trip.stop), { rows, read }]));
+const rpcLog = (pickup: { lat: number; lng: number }, dropoff: { lat: number; lng: number }) =>
+  `rpc:get_zone_fare_minimums ${JSON.stringify({ p_pickup_lat: pickup.lat, p_pickup_lng: pickup.lng, p_dropoff_lat: dropoff.lat, p_dropoff_lng: dropoff.lng })}`;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -98,7 +105,7 @@ describe('public fares: what is read', () => {
     const log: string[] = [];
     const read = createPublicFaresReader({ client: () => fakeClient(answers(), log) as never, now: () => 0 });
     const result = await read();
-    expect(result).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+    expect(result).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], tripMinimums: everyTrip([], false) } });
     const vehicles = PUBLIC_FARE_VEHICLES.join(',');
     expect(PUBLIC_FARE_VEHICLES).toEqual(['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort']);
     // The zone read runs alongside the three table reads: the order is not fixed.
@@ -106,12 +113,8 @@ describe('public fares: what is read', () => {
       `service_type_configs select:slug, min_fare_cup, free_wait_minutes, per_wait_minute_rate_cup in:slug=${vehicles} eq:is_active=true`,
       `pricing_rules select:service_type, time_window_start, time_window_end, day_of_week, base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup, per_wait_minute_rate_cup in:service_type=${vehicles} eq:is_active=true is:zone_id=null`,
       'platform_config select:value eq:key=max_billable_wait_minutes',
-      `rpc:get_zone_fare_minimums ${JSON.stringify({
-        p_pickup_lat: ZONE_PROBE.pickup.lat,
-        p_pickup_lng: ZONE_PROBE.pickup.lng,
-        p_dropoff_lat: ZONE_PROBE.dropoff.lat,
-        p_dropoff_lng: ZONE_PROBE.dropoff.lng,
-      })}`,
+      rpcLog(ZONE_PROBE.pickup, ZONE_PROBE.dropoff),
+      ...AIRPORT_ROUTES.map(({ trip: { stop: [lat, lng] } }) => rpcLog({ lat: 22.99803, lng: -82.40797 }, { lat, lng })),
     ].sort());
   });
 
@@ -242,7 +245,7 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
         client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: null, error }) }), []) as never,
         now: () => 0,
       });
-      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], tripMinimums: everyTrip([], false) } });
     }
   });
 
@@ -251,7 +254,31 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
       client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: AIRPORT_ROWS, error: null }) }), []) as never,
       now: () => 0,
     });
-    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS } });
+    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS, tripMinimums: everyTrip(AIRPORT_ROWS, true) } });
+  });
+
+  // The answer for the Capitolio was used for every destination. The server looks at both ends:
+  // with the zone of Playas del Este on, its page would have said less than what is charged.
+  it('asks for each airport trip, and one that fails leaves the others known', async () => {
+    const beach = getRouteBySlug('playas-del-este')!.trip.stop;
+    const miramar = getRouteBySlug('miramar')!.trip.stop;
+    const beachRow = { service_type: 'auto_standard', min_fare_cup: 50000, zone_name: 'Playas del Este' };
+    const read = createPublicFaresReader({
+      client: () => fakeClient(answers({
+        'rpc:get_zone_fare_minimums': (args) => {
+          if (args!.p_dropoff_lat === miramar[0]) return Promise.reject(new TypeError('Network request failed'));
+          return { data: args!.p_dropoff_lat === beach[0] ? [...AIRPORT_ROWS, beachRow] : AIRPORT_ROWS, error: null };
+        },
+      }), []) as never,
+      now: () => 0,
+    });
+    const result = await read();
+    expect(result).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS } });
+    expect(result.ok && result.data.tripMinimums).toEqual({
+      ...everyTrip(AIRPORT_ROWS, true),
+      [tripKey(beach)]: { rows: [...AIRPORT_ROWS, beachRow], read: true },
+      [tripKey(miramar)]: { rows: [], read: false },
+    });
   });
 
   it('drops rows that are not a usable amount', async () => {
@@ -266,22 +293,23 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
       client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': () => ({ data: rows, error: null }) }), []) as never,
       now: () => 0,
     });
-    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS } });
+    expect(await read()).toMatchObject({ ok: true, data: { zoneMinimums: AIRPORT_ROWS, tripMinimums: everyTrip(AIRPORT_ROWS, false) } });
   });
 
   it('(c) an error, a thrown call or a non-array keeps the prices and shows no zone minimum', async () => {
-    const cases: (() => Answer | Promise<Answer>)[] = [
-      () => ({ data: null, error: { code: '42501', message: 'permission denied' } }),
-      () => Promise.reject(new TypeError('Network request failed')),
-      () => ({ data: { not: 'a list' }, error: null }),
-      () => ({ data: [], error: null }),
+    const cases: [() => Answer | Promise<Answer>, boolean][] = [
+      [() => ({ data: null, error: { code: '42501', message: 'permission denied' } }), false],
+      [() => Promise.reject(new TypeError('Network request failed')), false],
+      [() => ({ data: { not: 'a list' }, error: null }), false],
+      // It answered: no minimum applies today.
+      [() => ({ data: [], error: null }), true],
     ];
-    for (const answer of cases) {
+    for (const [answer, asked] of cases) {
       const read = createPublicFaresReader({
         client: () => fakeClient(answers({ 'rpc:get_zone_fare_minimums': answer }), []) as never,
         now: () => 0,
       });
-      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+      expect(await read()).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], tripMinimums: everyTrip([], asked) } });
     }
   });
 
@@ -293,7 +321,7 @@ describe('public fares: zone minimums (get_zone_fare_minimums, 00725)', () => {
     });
     const pending = read();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(await pending).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [] } });
+    expect(await pending).toEqual({ ok: true, data: { configs: CONFIG, rules: [RULE], maxBillableWaitMinutes: 20, zoneMinimums: [], tripMinimums: everyTrip([], false) } });
   });
 
   it('the probe goes from the airport terminal 3 to the Capitolio', () => {

@@ -19,6 +19,8 @@ import {
   waMeLink,
 } from '@tricigo/utils';
 import { useSupportPhone } from '@/lib/useSupportPhone';
+import { useOneAtATime } from '@/lib/useOneAtATime';
+import { TrackNotice } from '../TrackNotice';
 
 interface Props {
   rideId: string;
@@ -28,6 +30,8 @@ interface Props {
   /** When the search started, in ms: searchStartedAtMs(ride). */
   startedAtMs: number;
   sharedRide: boolean;
+  /** Drivers with the card open now: while there is one, "Pedir ayuda" waits (TG-107). */
+  reviewingDriverCount: number;
   /** Re-reads the ride, so an accepted change shows without waiting for the 3 s poll. */
   onChanged: () => void;
 }
@@ -48,7 +52,7 @@ function secondsLeft(proposal: ServiceProposal, nowMs: number): number {
   return Math.floor((new Date(proposal.expires_at).getTime() - nowMs) / 1000);
 }
 
-export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, startedAtMs, sharedRide, onChanged }: Props) {
+export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, startedAtMs, sharedRide, reviewingDriverCount, onChanged }: Props) {
   const { t } = useTranslation('web');
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
@@ -80,7 +84,8 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
 
   const typeName = (slug: string) => t(`rides.service_${slug}`, { defaultValue: slug });
 
-  const respond = async (p: ServiceProposal, accept: boolean) => {
+  const oneAtATime = useOneAtATime();
+  const respond = (p: ServiceProposal, accept: boolean) => oneAtATime(async () => {
     setBusy(true);
     setNotice(null);
     try {
@@ -100,11 +105,11 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const left = proposal ? secondsLeft(proposal, now) : 0;
   const shown = proposal && proposal.id !== answeredId && left > 0 ? proposal : null;
-  const showHelp = searchHelpAvailable(Math.floor((now - startedAtMs) / 1000));
+  const showHelp = searchHelpAvailable(Math.floor((now - startedAtMs) / 1000), reviewingDriverCount);
   const helpText = supportHelpWhatsAppText((line, vars) => t(`track.support_help_whatsapp_${line}`, vars), {
     id: rideId,
     pickup_address: pickupAddress,
@@ -140,119 +145,41 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
     })();
   };
 
-  if (!shown && !showHelp && !notice) return null;
-
   return (
-    <div className="track-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+    <>
       {shown && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.4rem',
-            padding: '0.75rem',
-            borderRadius: '0.75rem',
-            background: 'rgba(255,77,0,0.08)',
-            border: '1px solid var(--primary, #FF4D00)',
-          }}
-        >
-          <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {t('track.support_proposal_title')}
-          </span>
-          <span style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {t('track.support_proposal_body', {
-              type: typeName(shown.to_service_type),
-              price: formatCUP(shown.to_fare_cup),
-            })}
-          </span>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {t('track.support_proposal_before', {
-              type: typeName(shown.from_service_type),
-              price: formatCUP(shown.from_fare_cup),
-            })}
-          </span>
-          {sharedRide && shown.to_service_type !== 'triciclo_basico' && (
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              {t('track.support_proposal_shared_note')}
-            </span>
+        <TrackNotice
+          role="alert"
+          title={t('track.support_proposal_title')}
+          actions={(
+            <>
+              <button type="button" className="track-btn track-btn--primary" disabled={busy} onClick={() => void respond(shown, true)}>
+                {t('track.support_proposal_accept')}
+              </button>
+              <button type="button" className="track-btn" disabled={busy} onClick={() => void respond(shown, false)}>
+                {t('track.support_proposal_reject')}
+              </button>
+            </>
           )}
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-            {t('track.support_proposal_expires', { time: mmss(left) })}
-          </span>
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void respond(shown, false)}
-              style={{
-                flex: 1,
-                padding: '0.6rem',
-                borderRadius: '0.6rem',
-                border: '1px solid var(--border)',
-                background: 'var(--bg-card)',
-                cursor: busy ? 'default' : 'pointer',
-                opacity: busy ? 0.6 : 1,
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-              }}
-            >
-              {t('track.support_proposal_reject')}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void respond(shown, true)}
-              style={{
-                flex: 1,
-                padding: '0.6rem',
-                borderRadius: '0.6rem',
-                border: 'none',
-                background: 'var(--primary, #FF4D00)',
-                color: 'var(--on-primary)',
-                cursor: busy ? 'default' : 'pointer',
-                opacity: busy ? 0.6 : 1,
-                fontSize: '0.82rem',
-                fontWeight: 700,
-              }}
-            >
-              {t('track.support_proposal_accept')}
-            </button>
-          </div>
-        </div>
+        >
+          <p><strong>{t('track.support_proposal_body', { type: typeName(shown.to_service_type), price: formatCUP(shown.to_fare_cup) })}</strong></p>
+          <p>{t('track.support_proposal_before', { type: typeName(shown.from_service_type), price: formatCUP(shown.from_fare_cup) })}</p>
+          {sharedRide && shown.to_service_type !== 'triciclo_basico' && <p>{t('track.support_proposal_shared_note')}</p>}
+          <p>{t('track.support_proposal_expires', { time: mmss(left) })}</p>
+        </TrackNotice>
       )}
+
+      {/* Always in the page, so what it says when an answer arrives is read out. */}
+      <p role="status" className={notice ? 'track-card track-text' : 'sr-only'}>{notice}</p>
 
       {showHelp && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <a
-            href={helpUrl ?? '#'}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onHelpClick}
-            style={{
-              display: 'block',
-              textAlign: 'center',
-              padding: '0.7rem',
-              borderRadius: '0.6rem',
-              border: '1px solid var(--primary, #FF4D00)',
-              background: 'var(--bg-card)',
-              color: 'var(--text-primary)',
-              fontSize: '0.88rem',
-              fontWeight: 700,
-              textDecoration: 'none',
-            }}
-          >
+        <div className="track-card">
+          <a href={helpUrl ?? '#'} target="_blank" rel="noopener noreferrer" onClick={onHelpClick} className="track-btn track-btn--block">
             {helpSent ? t('track.support_help_again') : t('track.support_help_cta')}
           </a>
-          {!helpSent && (
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
-              {t('track.support_help_hint')}
-            </span>
-          )}
+          {!helpSent && <p className="track-text" style={{ marginTop: '0.5rem' }}>{t('track.support_help_hint')}</p>}
         </div>
       )}
-
-      {notice && <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{notice}</span>}
-    </div>
+    </>
   );
 }

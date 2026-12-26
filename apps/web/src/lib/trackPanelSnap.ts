@@ -12,13 +12,13 @@ const ORDER: PanelSnap[] = ['peek', 'half', 'full'];
 export const MAP_ORNAMENT_STRIP_PX = 44;
 
 /** The panel's handle and one usable row of its content (px): track.css draws the same. */
-export const PANEL_HANDLE_PX = 32;
+export const PANEL_HANDLE_PX = 44;
 export const PANEL_ROW_PX = 44;
 const PANEL_FLOOR_PX = PANEL_HANDLE_PX + PANEL_ROW_PX;
 
 /**
  * The lowest the panel may go, as a percentage of the screen: peek, or more where peek
- * would leave less than the handle and one row (TG8-C4-05). track.css: max(76px, …).
+ * would leave less than the handle and one row (TG8-C4-05). track.css: max(88px, …).
  */
 export function panelMinPct(screenPx: number): number {
   if (!(screenPx > 0)) return PANEL_SNAP_PCT.peek;
@@ -27,9 +27,9 @@ export function panelMinPct(screenPx: number): number {
 
 /**
  * The highest the panel may go, as a percentage of the screen: 90, or less where that would
- * cover the ornaments' strip under the header (`headerPx`, --site-top-h). The content comes
+ * cover the ornaments' strip under the header (`headerPx`). The content comes
  * first: where the handle and one row do not fit with the strip, the strip gives way
- * (TG8-C4-05). track.css applies the same rule with max(76px, min(…)).
+ * (TG8-C4-05). track.css applies the same rule with max(88px, min(…)).
  */
 export function panelMaxPct(screenPx: number, headerPx: number): number {
   if (!(screenPx > 0)) return PANEL_SNAP_PCT.full;

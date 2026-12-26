@@ -3,12 +3,12 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
-import { SITE_TOP_VAR } from '@/components/SiteTop';
 import { TrackPanel } from '@/app/track/TrackPanel';
 import { panelMaxPct } from '@/lib/trackPanelSnap';
+import { setHeader } from './support/siteHeader';
 
 afterEach(() => {
-  document.documentElement.style.removeProperty(SITE_TOP_VAR);
+  setHeader(null);
   vi.unstubAllGlobals();
 });
 
@@ -20,7 +20,7 @@ describe('the ride panel drag', () => {
   // TG8-05 round 2: 500/104, 568/120 and 390/68 cap the top stop below 90 %; the drag lands on it.
   it.each([[740, 68], [844, 104], [500, 104], [568, 120], [390, 68], [300, 104]])('stops under the header on a %d px screen with a %d px header', async (screen, header) => {
     vi.stubGlobal('innerHeight', screen);
-    document.documentElement.style.setProperty(SITE_TOP_VAR, `${header}px`);
+    setHeader(header);
     await renderScreen(() => <TrackPanel><p>ride</p></TrackPanel>);
     const handle = document.querySelector('.track-panel-handle')!;
     const panel = document.querySelector('.track-panel') as HTMLElement;

@@ -25,7 +25,7 @@ await vi.hoisted(async () => {
 
 type Covers = { mapHeight: number; top: number; bottom: number };
 const home = vi.hoisted(() => ({
-  ornamentsBottom: [] as Array<Covers | number | undefined>,
+  ornamentCovers: [] as Array<Covers | number | undefined>,
   snapPoints: [] as Array<(string | number)[] | undefined>,
   // The library adds a rest of its own, as tall as the content, up to this (none: all its container).
   contentRestMax: undefined as number | undefined,
@@ -49,7 +49,7 @@ vi.mock('@tricigo/api', async (original) => {
     rideService: { ...actual.rideService, subscribeToRide: vi.fn(() => ({ unsubscribe: vi.fn() })), subscribeToNewRides: vi.fn(() => ({ unsubscribe: vi.fn() })) } };
 });
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (p: { ornamentsBottom?: Covers | number }) => { home.ornamentsBottom.push(p.ornamentsBottom); return null; },
+  RideMapView: (p: { ornamentCovers?: Covers | number }) => { home.ornamentCovers.push(p.ornamentCovers); return null; },
   default: () => null,
 }));
 // The stand-in sheet keeps its snap points; its position comes from the test.
@@ -180,7 +180,7 @@ describe('on the web the sheet reports its panel height (TG8-05)', () => {
 
 describe('the home map keeps the logo above the sheet and under the header (TG8-01, TG8-02)', { timeout: 30_000 }, () => {
   it.each([[0, 24], [24, 44]])('with a %d pt bottom inset and a %d pt top inset, wherever the sheet stops', async (bottomInset) => {
-    home.ornamentsBottom.length = 0;
+    home.ornamentCovers.length = 0;
     home.snapPoints.length = 0;
     const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
     const backend = installFakeSupabase();
@@ -195,7 +195,7 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
     expect(windowH).toBe(800);
     const screenH = windowH - 64 - bottomInset;
     const screen = document.querySelector('[data-testid="bottom-sheet"]')!.parentElement!;
-    await act(async () => { await layoutView(screen, { y: 0, height: screenH }); });
+    await act(async () => { await layoutView(screen.firstElementChild!, { y: 0, height: screenH }); });
     // The floating header: the first child of the screen after the map and the scrim.
     const header = [...screen.children].find((c) => (c as HTMLElement).getAttribute('pointer-events') === 'box-none'
       || getComputedStyle(c as HTMLElement).zIndex === '10') as HTMLElement | undefined;
@@ -207,7 +207,7 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
     expect(home.contentRestMax).toBe(tallest);
     for (const top of [screenH - tallest, 262, 110.4, screenH * 0.55]) {
       await act(async () => { home.move?.(top); await new Promise((r) => setTimeout(r, 120)); });
-      const covers = home.ornamentsBottom.at(-1) as Covers;
+      const covers = home.ornamentCovers.at(-1) as Covers;
       expect(covers).toEqual({ mapHeight: windowH, top: 82, bottom: windowH - Math.round(top) });
       // The logo and the "i" sit inside the map, under the header and over the sheet when there is room.
       const b = placeMapOrnaments(covers);
@@ -218,12 +218,12 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
   });
 });
 
-describe('Expo-web home: the map is the box it fills (TG8-07)', { timeout: 30_000 }, () => {
-  it('uses that box, not the window, and caps the panel', async () => {
+describe('Expo-web home (TG8-07)', { timeout: 30_000 }, () => {
+  it('counts the panel and the tab bar under it, and caps the panel', async () => {
     const os = Platform.OS;
     (Platform as { OS: string }).OS = 'web';
     try {
-      home.ornamentsBottom.length = 0;
+      home.ornamentCovers.length = 0;
       const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
       const backend = installFakeSupabase();
       backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -236,12 +236,11 @@ describe('Expo-web home: the map is the box it fills (TG8-07)', { timeout: 30_00
       const panel = document.querySelector('[data-testid="sheet-web-panel"]') as HTMLElement;
       const screen = panel.parentElement!;
       const mapBox = screen.firstElementChild as HTMLElement;
-      await act(async () => { await layoutView(screen, { y: 0, height: 736 }); });
       await act(async () => { await layoutView(mapBox, { y: 0, height: 736 }); });
       const header = [...screen.children].find((c) => getComputedStyle(c as HTMLElement).zIndex === '10') as HTMLElement;
       await act(async () => { await layoutView(header, { y: 0, height: 82 }); });
       await act(async () => { await layoutView(panel, { y: 110, height: 625.6 }); });
-      expect(home.ornamentsBottom.at(-1)).toEqual({ mapHeight: 736, top: 82, bottom: 625.6 });
+      expect(home.ornamentCovers.at(-1)).toEqual({ mapHeight: 800, top: 82, bottom: 625.6 + 64 });
       expect(panel.style.maxHeight).toBe(`${736 - 82 - MAP_ORNAMENT_STRIP}px`);
     } finally {
       (Platform as { OS: string }).OS = os;

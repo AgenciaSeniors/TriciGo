@@ -11,7 +11,7 @@
 //   - No `new ….Map(…)` (mapbox-gl) outside the helper: every web map is built by
 //     createMapboxWebMap(), which adds the attribution in the same call.
 //   - No CSS (a .css file, or a string or template literal of a .ts/.tsx file)
-//     hides a Mapbox control: display none, visibility hidden or collapse, an
+//     hides a Mapbox control, or the panel's logo and credits over Leaflet: display none, visibility hidden or collapse, an
 //     opacity of zero in any spelling, a width or height of zero, or a scale to
 //     nothing; a `var(--x, 0)` counts as its fallback (TG8-C3-09).
 //   - A computed key that is a literal (`['attributionControl']`) counts as the key,
@@ -28,6 +28,13 @@
 // ============================================================
 
 import ts from 'typescript';
+
+/** What draws the logo and the credits: mapbox-gl's controls and, on the panel's Leaflet maps, the
+ *  credits of Leaflet and the logo of PanelTiles. */
+const CONTROL = /mapboxgl-ctrl|leaflet-control-attribution|panel-map-logo/;
+
+/** The corner of the zoom buttons: MapCorner does not let the ornaments in it. */
+const BUTTONS_CORNER = /\.mapboxgl-ctrl-top-right\b/g;
 
 /** The helper that builds web maps and owns the native ornament props. */
 export const HELPER_FILE = 'packages/utils/src/mapOrnaments.ts';
@@ -188,7 +195,7 @@ export function checkCode(file: string, text: string): string[] {
       const raw = ts.isTemplateExpression(node)
         ? [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join(INTERP)
         : node.text;
-      if (raw.includes('mapboxgl-ctrl')) for (const v of checkCssText(raw)) flag(node, v);
+      if (CONTROL.test(raw)) for (const v of checkCssText(raw)) flag(node, v);
     }
     ts.forEachChild(node, visit);
   };
@@ -210,7 +217,7 @@ export function checkCssText(cssIn: string): string[] {
   const stack: string[] = [];
   let buf = '';
   const declaration = (text: string) => {
-    const path = stack.filter((sel) => /mapboxgl-ctrl/.test(sel));
+    const path = stack.filter((sel) => CONTROL.test(sel.replace(BUTTONS_CORNER, '')));
     if (path.length === 0 || text.trim() === '') return;
     const selector = (path.at(-1) ?? '').replace(/\s+/g, ' ').slice(0, 60);
     if (text.includes(INTERP)) {
@@ -222,7 +229,7 @@ export function checkCssText(cssIn: string): string[] {
     const prop = text.slice(0, i).trim().toLowerCase();
     // A custom property's fallback is the value a page without it gets: `var(--x, 0)` is 0.
     const value = withCalc(withFallbacks(text.slice(i + 1).replace(/!\s*important/i, '').trim().toLowerCase()));
-    const isLogo = /mapboxgl-ctrl-logo/.test(path.join(' '));
+    const isLogo = /mapboxgl-ctrl-logo|panel-map-logo/.test(path.join(' '));
     const hides =
       (prop === 'display' && value === 'none')
       // TG8-C4-06: the logo is its background image; replacing or removing it hides it.
@@ -333,7 +340,7 @@ export function checkCss(file: string, text: string): string[] {
  * Text any rule could match. A file without it is skipped unparsed (the guard
  * reads every source file of the apps); the filter only has to be wide enough.
  */
-const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl|mapbox-gl|\bMap\s*(?:as\b|:)|[{,]\s*Map\s*[,}]/;
+const MAY_MATTER = /MapView|logoEnabled|attributionEnabled|attributionControl|\.\s*Map\b|\[\s*['"`]Map['"`]\s*\]|mapboxgl-ctrl|leaflet-control-attribution|panel-map-logo|mapbox-gl|\bMap\s*(?:as\b|:)|[{,]\s*Map\s*[,}]/;
 
 /** Every violation of one file. */
 export function checkFile(file: string, text: string): string[] {

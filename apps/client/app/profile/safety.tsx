@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Linking, useColorScheme, StyleSheet } from 'react-native';
+import { View, Pressable, Linking, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
-import { useTranslation } from '@tricigo/i18n';
-import { incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { i18n, useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
+import { rideService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
+import { EMERGENCY_RED } from '@/lib/emergencyRed';
 import { logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -18,14 +20,14 @@ import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import type { IncidentReport } from '@tricigo/types';
+import { useThemeStore } from '@/stores/theme.store';
 
 const SAFETY_TIPS = ['tip_1', 'tip_2', 'tip_3', 'tip_4', 'tip_5'] as const;
 
 export default function SafetyCenterScreen() {
   const { t } = useTranslation('common');
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  // The theme of the app, the one `tokens` follows: the phone's can be another.
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const tokens = useTokens();
   const CARD_SHADOW = {
     shadowColor: '#000',
@@ -43,29 +45,18 @@ export default function SafetyCenterScreen() {
   const activeRide = dual ? shareableRides.find((ride) => ride.id === shareRideId) ?? shareableRides[0] : selectedRide;
   // null until the list loads: a failed load must not read as "no contacts".
   const [trustedCount, setTrustedCount] = useState<number | null>(null);
-  const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+  const history = useIncidentHistory(user?.id);
+  const historyError = history.status === 'failed' ? history.error : undefined;
+  // Support resolves a report while the screen stays open.
+  useRefreshOnFocus(history.refresh);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  const loadSafetyData = useCallback(async () => {
-    if (!user) { setLoading(false); return; }
-    setLoading(true);
-
-    await Promise.allSettled([
-      // Load incidents
-      incidentService.getMyIncidents(user.id).then(setIncidents).catch((err) => {
-        logger.error('Error loading incidents', { error: String(err) });
-        Toast.show({ type: 'error', text1: t('errors.safety_load_failed', { ns: 'common' }) });
-      }),
-    ]);
-
-    setLoading(false);
-  }, [user]);
 
   useEffect(() => {
-    loadSafetyData();
-  }, [loadSafetyData]);
+    if (history.status !== 'failed') return;
+    logger.error('Error loading incidents', { error: String(historyError) });
+    Toast.show({ type: 'error', text1: i18n.t('errors.safety_load_failed', { ns: 'common' }) });
+  }, [history.status, historyError]);
 
   // On focus too: the contacts are edited in the next screen of the stack.
   const loadTrustedCount = useCallback(() => {
@@ -106,6 +97,12 @@ export default function SafetyCenterScreen() {
     return t(key, { defaultValue: type });
   };
 
+  // The report still open calls; green says it is closed. Orange is for the main button.
+  const reportStatusStyle = (status: string) =>
+    status === 'resolved' ? { color: isDark ? colors.success.DEFAULT : colors.success.dark }
+    : status === 'dismissed' ? { color: tokens.ink.secondary }
+    : { color: tokens.ink.primary, fontWeight: '700' as const };
+
   const getReportStatusLabel = (status: string) => {
     const key = `safety.report_status_${status}` as const;
     return t(key, { defaultValue: status });
@@ -120,19 +117,10 @@ export default function SafetyCenterScreen() {
           {t('safety.desc')}
         </Text>
 
-        {loading && (
-          <View>
-            <SkeletonListItem />
-            <SkeletonListItem />
-            <SkeletonListItem />
-          </View>
-        )}
-
-        {!loading && (<>
         {/* Emergency Services */}
         <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
           <View className="flex-row items-center mb-3">
-            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: EMERGENCY_RED, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
               <Ionicons name="warning" size={20} color="#FFFFFF" />
             </View>
             <View className="flex-1">
@@ -260,12 +248,19 @@ export default function SafetyCenterScreen() {
             </View>
             <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('safety.my_reports')}</Text>
           </View>
-          {incidents.length === 0 ? (
+          {history.status === 'loading' && <SkeletonListItem />}
+          {history.status === 'failed' && (
+            <View className="gap-2 py-2">
+              <Text variant="bodySmall" accessibilityRole="alert" style={{ color: tokens.ink.secondary }}>{t('errors.safety_load_failed')}</Text>
+              <Button title={t('retry')} variant="outline" size="sm" onPress={history.retry} />
+            </View>
+          )}
+          {history.status === 'loaded' && (history.rows.length === 0 ? (
             <Text variant="caption" style={{ color: tokens.ink.secondary, textAlign: 'center', paddingVertical: 8 }}>
               {t('safety.no_reports')}
             </Text>
           ) : (
-            incidents.slice(0, 5).map((incident) => (
+            history.rows.slice(0, 5).map((incident) => (
               <View key={incident.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.line }}>
                 <View className="flex-1">
                   <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>{getReportTypeLabel(incident.type)}</Text>
@@ -273,14 +268,13 @@ export default function SafetyCenterScreen() {
                     {new Date(incident.created_at).toLocaleDateString('es-CU', { timeZone: cubaTimeZone(incident.created_at) })}
                   </Text>
                 </View>
-                <Text variant="caption" color={incident.status === 'resolved' ? 'accent' : 'secondary'}>
+                <Text variant="caption" style={reportStatusStyle(incident.status)}>
                   {getReportStatusLabel(incident.status)}
                 </Text>
               </View>
             ))
-          )}
+          ))}
         </View>
-        </>)}
       </View>
     </Screen>
   );

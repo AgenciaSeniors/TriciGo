@@ -1,4 +1,4 @@
-import React, { forwardRef, useId } from 'react';
+import React, { forwardRef, useEffect, useId, useImperativeHandle, useRef } from 'react';
 import {
   View,
   TextInput,
@@ -8,6 +8,7 @@ import {
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { hasOwnCountryCode } from '@tricigo/utils';
+import { useOpeningCovers } from './motion/openingCover';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -28,7 +29,7 @@ export interface InputProps extends TextInputProps {
 }
 
 export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
-  ({ label, accessibleName, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, ...props }, ref) => {
+  ({ label, accessibleName, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, autoFocus, ...props }, ref) => {
     const { colorScheme } = useColorScheme();
     // `variant` is an explicit override; without it, follow the active theme.
     const isDark = variant ? variant === 'dark' : colorScheme === 'dark';
@@ -49,7 +50,10 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     const bgColor = isDark ? 'bg-cuban-dark-elev1' : 'bg-white';
     const textColor = isDark ? 'text-white' : 'text-neutral-900';
     const labelColor = isDark ? 'text-neutral-300' : 'text-neutral-700';
-    const hintColor = isDark ? 'text-neutral-400' : 'text-neutral-500';
+    const hintColor = isDark ? 'text-neutral-400' : 'text-cuban-ink-3';
+    // Dark: red-300 (#FCA5A5), the app's error ink on dark, 7.8:1 or more on the navy fields;
+    // error.light is a tint for backgrounds and read as near-white text (TG-100).
+    const errorColor = isDark ? 'text-red-300' : 'text-error-dark';
     // Light: 5.7:1 on the white field (#A3A3A3 was 2.5:1, TG-100).
     // Dark: a cool grey, 5.3:1 on the navy field (#737373 was 3.75:1 on it, TG-101).
     const placeholderColor = isDark ? '#7E8E9E' : colors.text.tertiary;
@@ -59,6 +63,22 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
       : null;
     const labelId = useId();
     const spokenName = label ?? accessibleName;
+
+    // A field that takes the focus as it mounts opens the keyboard, and the
+    // keyboard is drawn over the opening of the app (TG-457). Under it the field
+    // waits, and takes the focus when the opening leaves. `autoFocus` alone
+    // cannot do that: Android only reads it when the field is attached.
+    const inputRef = useRef<TextInput>(null);
+    useImperativeHandle(ref, () => inputRef.current as TextInput, []);
+    const openingCovers = useOpeningCovers();
+    const waitsForOpening = useRef(!!autoFocus && openingCovers);
+    useEffect(() => {
+      if (openingCovers || !waitsForOpening.current) return;
+      waitsForOpening.current = false;
+      // The app takes touches while the opening fades: the person's own field wins.
+      // (react-native-web does not have this function.)
+      if (!TextInput.State.currentlyFocusedInput?.()) inputRef.current?.focus();
+    }, [openingCovers]);
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>
@@ -92,7 +112,8 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             </Text>
           ) : null}
           <TextInput
-            ref={ref}
+            ref={inputRef}
+            autoFocus={autoFocus && !waitsForOpening.current}
             className={`flex-1 text-base ${textColor}`}
             placeholderTextColor={placeholderColor}
             accessibilityLabel={spokenName ?? props.placeholder}
@@ -108,7 +129,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
           {rightIcon && <View className="ml-2">{rightIcon}</View>}
         </View>
         {error ? (
-          <Text className="text-xs text-error mt-1">{error}</Text>
+          <Text className={`text-xs ${errorColor} mt-1`}>{error}</Text>
         ) : null}
         {hint && !error ? (
           <Text className={`text-xs ${hintColor} mt-1`}>{hint}</Text>

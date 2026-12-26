@@ -21,8 +21,9 @@ vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: RIDER, isAuthenticat
 
 const account = { id: ACCOUNT, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
   balance_usd_cents: 0, held_balance_usd_cents: 0, migration_rate: null, anchor_usd_cents: null, unbacked_cup: 2251 };
-const movement = { id: 'payment', type: 'ride_payment', status: 'posted', reference_id: null,
-  description: 'Test payment', created_at: new Date().toISOString(), ledger_entries: [{ account_id: ACCOUNT, amount: -2463 }] };
+// A row of get_my_wallet_movements (00778).
+const movement = { account_id: ACCOUNT, account_type: 'customer_cash', transaction_id: 'payment', txn_type: 'ride_payment',
+  txn_status: 'posted', kind: 'ride', net_amount: -2463, leg_amounts: [-2463], ride_id: null, created_at: new Date().toISOString() };
 const ride = { id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status: 'completed', service_type: 'triciclo_basico',
   ride_mode: 'passenger', payment_method: 'cash', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba',
   pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
@@ -36,7 +37,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_month_ride_value', () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 1, total_fare_cup: 2463 }]));
   backend.onPath('/rest/v1/exchange_rates', () => json(null));
   backend.onPath('/rest/v1/platform_config', () => json(null));
   await backend.signIn(RIDER);
@@ -53,8 +55,8 @@ describe('TG-167 web wallet optional conversions', () => {
   });
   it('keeps a stored migration rate for transactions and unchanged-value text for FX rows', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 970 }]));
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
-      movement, { ...movement, id: 'fx', type: 'fx_revaluation', description: 'FX', ledger_entries: [{ account_id: ACCOUNT, amount: 300 }] },
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([
+      movement, { ...movement, transaction_id: 'fx', txn_type: 'fx_revaluation', kind: 'fx', net_amount: 300, leg_amounts: [300] },
     ]));
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
@@ -95,6 +97,7 @@ it('TG-167 web quote without FX keeps CUP and booking eligibility', async () => 
     ? [{ id: ACCOUNT, slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300,
       per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []));
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Capitolio', address: 'Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Vedado', latitude: 23.1436, longitude: -82.3815 },
   }));
