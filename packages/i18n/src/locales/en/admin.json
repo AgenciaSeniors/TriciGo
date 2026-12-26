@@ -2196,6 +2196,7 @@
     "manual_override": "Manual override",
     "manual_override_desc": "Sets a USD/CUP rate by hand. It changes the CUP fares and the value of dollar-anchored wallets right away. The next automatic sync with elTOQUE, every 15 minutes, replaces it.",
     "set_rate": "Set rate",
+    "super_admin_only": "Only a super admin can set the rate by hand.",
     "rate_saved": "Exchange rate updated successfully",
     "error_invalid_rate": "Enter a valid rate greater than 0",
     "error_rate_out_of_range": "The rate must be between 100 and 5000 CUP per USD",

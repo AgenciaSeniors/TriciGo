@@ -2196,6 +2196,7 @@
     "manual_override": "Ajuste manual",
     "manual_override_desc": "Fija una tasa USD/CUP a mano. Cambia ahora los precios en CUP de las tarifas y el valor de las billeteras ancladas al dólar. La próxima sincronización automática con elTOQUE, cada 15 minutos, la reemplaza.",
     "set_rate": "Establecer tasa",
+    "super_admin_only": "Solo un superadministrador puede cambiar la tasa a mano.",
     "rate_saved": "Tasa de cambio actualizada correctamente",
     "error_invalid_rate": "Ingresa una tasa válida mayor a 0",
     "error_rate_out_of_range": "La tasa debe estar entre 100 y 5000 CUP por USD",
