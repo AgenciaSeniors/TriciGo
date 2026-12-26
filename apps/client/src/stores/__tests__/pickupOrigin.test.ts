@@ -70,18 +70,17 @@ describe('where the pickup comes from', () => {
 describe('the latest position', () => {
   it('keeps the newest measurement and never touches the pickup', () => {
     store().setAutomaticPickup('Prado', CAPITOLIO);
-    const now = Date.now();
-    const newest = { ...HOTEL_NACIONAL, measuredAt: now };
+    const newest = { ...HOTEL_NACIONAL, askedAt: 90_000 };
     store().noteLatestPosition(newest);
-    store().noteLatestPosition({ ...CAPITOLIO, measuredAt: now - 60_000 });
+    store().noteLatestPosition({ ...CAPITOLIO, askedAt: 30_000 });
     store().noteLatestPosition(null);
     expect(store().latestPosition).toEqual(newest);
     expect(pickup()?.location).toEqual(CAPITOLIO);
   });
 
-  it('is forgotten with the account', () => {
-    store().noteLatestPosition({ ...CAPITOLIO, measuredAt: Date.now() });
-    store().resetAll();
+  it.each(['resetAll', 'forgetLatestPosition'] as const)('is forgotten with %s: the account, or a time the app was away', (forget) => {
+    store().noteLatestPosition({ ...CAPITOLIO, askedAt: 1 });
+    store()[forget]();
     expect(store().latestPosition).toBeNull();
   });
 });

@@ -148,7 +148,7 @@ function holdStep(step: Step) {
     } } }));
     // The phone is there too: with the rider somewhere else, the tap asks about the pickup (TG-355).
     const { draft, noteLatestPosition } = useRideStore.getState();
-    noteLatestPosition({ ...draft.pickup!.location, measuredAt: Date.now() });
+    noteLatestPosition({ ...draft.pickup!.location, askedAt: performance.now() });
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () =>
       g.hold(() => json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }])));
   }

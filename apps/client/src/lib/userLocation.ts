@@ -9,8 +9,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { lastKnownFix, newFix } from './latestPosition';
-import { POSITION_RECENT_MS, positionReading } from './positionReading';
+import { newFix, recentPosition } from './latestPosition';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -52,11 +51,11 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
 }
 
 /**
- * Resolve a fresh position, cheapest source first: the OS last-known fix when it is
- * recent (instant when any app touched GPS a moment ago), then an actual fix. An old one
- * is not where the rider is, and "Centrar en mi ubicación" would take the pin to it
- * (TG-355). Each source has a time limit: one that never answered left that button off
- * for good (TG-8). The result is written to the cache.
+ * Resolve a fresh position: the one the app asked for in the last two minutes (instant), then
+ * an actual fix. The position the phone has stored can be hours old and only its date tells,
+ * which a change of the hour makes lie: "Centrar en mi ubicación" would take the pin there
+ * (TG-355). There is a time limit: a phone that never answered left that button off for good
+ * (TG-8). The result is written to the cache.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
@@ -65,12 +64,9 @@ export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    let pos = await withTimeLimit(lastKnownFix({ maxAge: POSITION_RECENT_MS }));
-    // Dated in the future, by another clock: nobody can say it is recent.
-    if (pos && !positionReading(pos, Date.now())) pos = null;
-    if (!pos) pos = await withTimeLimit(newFix({ accuracy }));
-    if (!pos) return null;
-    const { latitude, longitude } = pos.coords;
+    const known = recentPosition() ?? (await withTimeLimit(newFix({ accuracy })))?.coords;
+    if (!known) return null;
+    const { latitude, longitude } = known;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
     const loc = { latitude, longitude };
     void cacheLocation(loc);

@@ -10,6 +10,7 @@
 
 import { act } from 'react';
 import * as Location from 'expo-location';
+import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
@@ -37,6 +38,7 @@ vi.mock('@tricigo/utils', async (original) => ({
 }));
 
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { useRideStore } from '@/stores/ride.store';
 import { themeStore } from '@/stores/theme.store';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
@@ -63,6 +65,7 @@ const isGreenOrBlue = (colour: string) => {
 
 beforeEach(() => {
   resetMapStandIn();
+  useRideStore.getState().forgetLatestPosition();
   geocoder.string = 'Calle 23 e/ L y M, Vedado';
   geocoder.source = 'cross_streets';
   geocoder.answer = null;
@@ -382,7 +385,7 @@ describe('"Confirmar" with the map still moving', () => {
   const locate = () => press(getButton(tr('ride.center_on_me', { ns: 'rider' })));
 
   beforeEach(() => {
-    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() } as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: { ...HOTEL_NACIONAL, accuracy: 10 }, timestamp: Date.now() } as never);
   });
 
   it('on its way to "mi ubicación", from before its first frame: sends where it lands', async () => {
@@ -431,7 +434,7 @@ describe('"Confirmar" with the map still moving', () => {
     expect(sent(onConfirm)).toEqual([HALFWAY]);
   });
 
-  it('a map that never stops does not hold the button for ever', async () => {
+  it('a map that goes on saying the same place has stopped: sends it', async () => {
     const onConfirm = vi.fn();
     await open({ onConfirm });
     await finishStyle();
@@ -441,10 +444,50 @@ describe('"Confirmar" with the map still moving', () => {
     expect(sent(onConfirm)).toEqual([HALFWAY]);
   });
 
+  // Codex, second review of TG-355: the end of the wait was taken for a stop, and a point on the way was sent.
+  it('a map that does not stop: sends nothing, says so, and the next "Confirmar" sends where it stopped', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    vi.mocked(Toast.show).mockClear();
+    const onTheWay = (i: number) => ({ latitude: CAPITOLIO.latitude + i * 0.0002, longitude: CAPITOLIO.longitude - i * 0.0005 });
+    await frame(onTheWay(1));
+    await press(confirmButton());
+    for (let i = 2; i < 50; i++) { await frame(onTheWay(i)); await wait(100); }
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.map_still_moving', { ns: 'rider' })]);
+
+    await frame(HOTEL_NACIONAL);
+    await wait(300);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(confirmButton());
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it('a map that moves again while it says where it is: sends where it stops', async () => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    await frame(HALFWAY);
+    await wait(300);
+    let answer!: (center: [number, number]) => void;
+    mapStandIn.answerCenter = () => new Promise((resolve) => { answer = resolve; });
+    await press(confirmButton());
+    await frame(CAPITOLIO);
+    mapStandIn.answerCenter = null;
+    await act(async () => { answer(at(HALFWAY)); });
+    await wait(50);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
   it('a position that comes after "Confirmar" does not take the map, or the point, somewhere else', async () => {
     const onConfirm = vi.fn();
     let answer!: (v: unknown) => void;
-    vi.mocked(Location.getLastKnownPositionAsync).mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
     await open({ onConfirm });
     await finishStyle();
     await locate();

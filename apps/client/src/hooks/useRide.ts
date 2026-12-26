@@ -450,7 +450,7 @@ export function useRideActions() {
     if (pendingRequestIdRef.current !== null) return; // Request already in flight
 
     const { draft: { pickup: offered }, latestPosition } = useRideStore.getState();
-    if (confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, Date.now())) {
+    if (confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, performance.now())) {
       confirmPickup(offered);
       return;
     }
@@ -469,7 +469,7 @@ export function useRideActions() {
       pendingRequestIdRef.current = null;
       // Keeps the promo code, and has it checked again with the new price.
       const { promoResult: applied } = useRideStore.getState();
-      if (applied) setPromoResult({ ...applied, fareCup: 0 });
+      if (applied) setPromoResult({ ...applied, recheck: true });
       void refreshEstimate();
       return;
     }

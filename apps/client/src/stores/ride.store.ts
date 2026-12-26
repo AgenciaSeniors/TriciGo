@@ -209,6 +209,9 @@ interface PromoResult {
   /** The fare the code was checked against (promoEstimateOf, without the stops), 0 when there was
    *  none. A result kept through a new price says here that it is about another one (isPromoOutdated). */
   fareCup: number;
+  /** The code has to be checked again whatever the fare: the rider was away from the price (the map
+   *  was open, or the price expired), and a code can expire or run out meanwhile. */
+  recheck?: true;
   promotionId?: string;
   error?: string;
 }
@@ -227,15 +230,23 @@ export function promoEstimateOf(state: Pick<RideState, 'draft' | 'allFareEstimat
   return selectedFareOf(state) ?? state.fareEstimate;
 }
 
+type PromoState = Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult'>;
+
 /**
- * The code's result on screen was computed for another fare than the one there is now (TG-355): it
- * is checked again, and nothing is requested with it meanwhile. It is told by the result itself: the
- * booking sheet is built again each time the map closes, and what it remembered of the price before
- * was lost, with the discount of the previous fare left on the new one.
+ * The code's result on screen has to be checked again (TG-355): it was computed for another fare than
+ * the one there is now, or it says so itself (`recheck`). Nothing is requested with it meanwhile. It is
+ * told by the result: the booking sheet is built again each time the map closes, and what it remembered
+ * of the price before was lost, with the discount of the previous fare left on the new one.
  */
-export function isPromoOutdated(state: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult'>): boolean {
+export function isPromoOutdated(state: PromoState): boolean {
   const fareCup = discountBaseCup(promoEstimateOf(state));
-  return state.promoResult !== null && fareCup > 0 && state.promoResult.fareCup !== fareCup;
+  return state.promoResult !== null && fareCup > 0 && (!!state.promoResult.recheck || state.promoResult.fareCup !== fareCup);
+}
+
+/** What the code takes off the fare there is now. The discount of another fare is not one of this. */
+export function promoDiscountOf(state: PromoState): number {
+  const { promoResult } = state;
+  return promoResult?.valid && promoResult.fareCup === discountBaseCup(promoEstimateOf(state)) ? promoResult.discountAmount : 0;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -285,7 +296,7 @@ interface RideState {
 
   // Pre-fetched pickup from GPS on app launch
   prefetchedPickup: LocationDraft | null;
-  /** TG-355: the newest position the phone measured. It never becomes the pickup: it only tells
+  /** TG-355: the newest position the app asked for. It never becomes the pickup: it only tells
    *  whether the rider is still where the app wrote it (pickupNeedsConfirmation). */
   latestPosition: PositionReading | null;
 
@@ -328,6 +339,8 @@ interface RideState {
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
   setAutomaticPickup: (address: string, location: GeoPoint) => void;
   noteLatestPosition: (reading: PositionReading | null) => void;
+  /** Its age cannot be told any more (latestPosition.ts). */
+  forgetLatestPosition: () => void;
   setDropoff: (address: string, location: GeoPoint, notes?: string | null) => void;
   /** Edit ONLY the note of an endpoint. Keeps the fare estimate. */
   setPickupNotes: (notes: string | null) => void;
@@ -590,7 +603,8 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location, automatic: true } }))),
 
   noteLatestPosition: (reading) =>
-    set((s) => ({ latestPosition: newerReading(s.latestPosition, reading, Date.now()) })),
+    set((s) => ({ latestPosition: newerReading(s.latestPosition, reading) })),
+  forgetLatestPosition: () => set({ latestPosition: null }),
 
   setDropoff: (address, location, notes) =>
     set((s) => {

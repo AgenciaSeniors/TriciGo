@@ -15,7 +15,7 @@ import { AccessibilityInfo, Animated, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { cleanupScreens, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -162,6 +162,29 @@ const locate = async () => press(getButton('Centrar en mi ubicación'));
 const openMapOfPickup = async () => press(document.querySelector<HTMLElement>('[aria-label="Ajustar en el mapa"]')!);
 const closeMap = async () => press(document.querySelector<HTMLElement>('[data-icon="Ionicons:arrow-back"]')!);
 
+/** The other way to choose the pickup: Coppelia, typed in the search. */
+async function typePickup() {
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+    id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
+    category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+  }]));
+  await waitFor(() => getButton(REQUEST));
+  await press(getByText(pickup()!.address));
+  await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
+  await press(await waitFor(() => getByText('Coppelia')));
+}
+
+/** From the home, with no position yet: Hotel Nacional, typed in the search. */
+async function searchDestination() {
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+    id: 1, name: 'Hotel Nacional', display_name: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1375, longitude: -82.3964,
+    category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+  }]));
+  await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+  await typeInto(await waitFor(() => getField('¿A dónde vas?')), 'Hotel Nacional');
+  await press(await waitFor(() => getByText('Hotel Nacional')));
+}
+
 async function expectQuestion() {
   await waitFor(() => expect(screenText()).toContain(QUESTION));
   expect(mapIsOpen()).toBe(true);
@@ -202,11 +225,12 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
     await expectQuestion();
   });
 
-  it('a recent reading of the same place: requested, no question', async () => {
+  // Its age is told by a date, and the hour of a phone changes ("the clock of the phone changes", below).
+  it('no new reading: the position the phone had stored is not enough either, whatever its date', async () => {
     phone.last = fix(CAPITOLIO, 30_000);
     await book();
     await request();
-    await expectRequested();
+    await expectQuestion();
   });
 
   it('an old reading, and the phone is still there: requested, no question', async () => {
@@ -220,14 +244,8 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
   it('a pickup chosen in the search is never asked about', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
     phone.now = async () => fix(MIRAMAR);
-    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
-      id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
-      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
-    }]));
     await book();
-    await press(getByText(pickup()!.address));
-    await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
-    await press(await waitFor(() => getByText('Coppelia')));
+    await typePickup();
     await request();
     await expectRequested({ latitude: 23.1390, longitude: -82.36 });
   });
@@ -243,12 +261,12 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
 
     // The form stays open while the rider goes away: the phone says where they are now.
     const { noteLatestPosition } = useRideStore.getState();
-    await act(async () => { noteLatestPosition({ ...MIRAMAR, measuredAt: Date.now() }); });
+    await act(async () => { noteLatestPosition({ ...MIRAMAR, askedAt: performance.now() }); });
     await request();
     await expectQuestion();
     await closeMap();
     await waitFor(() => getButton(REQUEST));
-    await act(async () => { noteLatestPosition({ ...ACROSS_THE_STREET, measuredAt: Date.now() }); });
+    await act(async () => { noteLatestPosition({ ...ACROSS_THE_STREET, askedAt: performance.now() }); });
     await request();
     await expectRequested();
   });
@@ -490,30 +508,118 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     expect(isDisabled(confirmButton())).toBe(true);
     expect(screenText()).toContain('Vuelve y escribe la recogida en el buscador.');
     await closeMap();
-    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
-      id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
-      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
-    }]));
-    await waitFor(() => getButton(REQUEST));
-    await press(getByText(pickup()!.address));
-    await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
-    await press(await waitFor(() => getByText('Coppelia')));
+    await typePickup();
+    await request();
+    await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
+
+  it('without the module of the map it says the other way too, and that way requests', async () => {
+    mapStandIn.missing = true;
+    const said = vi.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    const theOtherWay = 'Sin el mapa no se puede confirmar el punto. Vuelve y escribe la recogida en el buscador.';
+    await waitFor(() => expect(screenText()).toContain('Mapa no disponible'));
+    expect(screenText()).toContain(theOtherWay);
+    expect(said.mock.calls).toEqual([[theOtherWay]]);
+    await press(getButton('Cerrar'));
+    await typePickup();
     await request();
     await expectRequested({ latitude: 23.1390, longitude: -82.36 });
   });
 });
 
-describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30_000 }, () => {
-  it('on the booking map it says the rider moved: "Solicitar" asks', async () => {
-    phone.last = fix(CAPITOLIO, 30_000);
+// Codex, second review of TG-355: what is known of the rider and of the price while the map is open.
+describe('the clock of the phone changes', { timeout: 30_000 }, () => {
+  /** The rider books and stays on the sheet; afterwards the phone does not say where it is. */
+  async function bookAndLoseSignal() {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(CAPITOLIO);
     await book();
-    // A moment ago the phone was at the pickup. The button measures it somewhere else.
-    phone.last = null;
-    phone.now = async () => fix(MIRAMAR);
+    phone.now = never;
+  }
+  /** The time that passes, awake, and then somebody (or the network) changes the hour. */
+  function pass(ms: number, change: number) {
+    vi.advanceTimersByTime(ms);
+    vi.setSystemTime(Date.now() + change);
+  }
+  /** What the phone does with an app that leaves the front, or comes back to it. */
+  async function appIs(state: 'hidden' | 'visible') {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [59, -60], [60, -60], [61, -60], [62, -60], [30, -31], [125, -126], [59, +60],
+  ])('%i minutes later, moved %i minutes: the position is still that old, and it asks', async (minutes, change) => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'], shouldAdvanceTime: true });
+    await bookAndLoseSignal();
+    pass(minutes * MINUTE, change * MINUTE);
+    // The price is as old as the clock says: the question comes before it.
+    await request(/^Solicitar viaje/);
+    await expectQuestion();
+  });
+
+  it('moved while the position is recent: it is still recent, and it does not ask', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'], shouldAdvanceTime: true });
+    await bookAndLoseSignal();
+    pass(30_000, -HOUR);
+    await request();
+    await expectRequested();
+  });
+
+  // The phone's stored position brings only a date, and dates are what a change of hour makes lie.
+  it.each([['back', 61 * MINUTE, -HOUR], ['forward', -59 * MINUTE, +HOUR]])(
+    'the position the phone had stored looks recent after the hour goes %s: it says nothing', async (_way, age, change) => {
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      phone.last = fix(CAPITOLIO, age);
+      await book();
+      vi.setSystemTime(Date.now() + change);
+      await appIs('hidden');
+      await appIs('visible');
+      await request();
+      await expectQuestion();
+    });
+
+  // An Android phone that sleeps stops its uptime too. It cannot sleep with the app in front.
+  it('what was known before the app left the front does not count when it is back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    await bookAndLoseSignal();
+    // One question of before is still waiting for its answer.
+    let late!: (pos: Fix) => void;
+    phone.now = () => new Promise<Fix>((resolve) => { late = resolve; });
+    await appIs('visible');
+    phone.now = never;
+    await appIs('hidden');
+    // An hour and a minute asleep, and the hour goes back: the date says a minute, and the uptime nothing.
+    vi.setSystemTime(Date.now() + MINUTE);
+    await appIs('visible');
+    await act(async () => { late(fix(CAPITOLIO)); });
+    await request();
+    await expectQuestion();
+  });
+
+  it('back in front, a new position counts', async () => {
+    await bookAndLoseSignal();
+    await appIs('hidden');
+    phone.now = async () => fix(ACROSS_THE_STREET);
+    await appIs('visible');
+    await request();
+    await expectRequested();
+  });
+});
+
+describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30_000 }, () => {
+  it('on the booking map it says the rider is still there: "Solicitar" goes on', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    phone.now = async () => fix(ACROSS_THE_STREET);
     await locate();
     await waitFor(() => expect(isDisabled(getButton('Centrar en mi ubicación'))).toBe(false));
     await request();
-    await expectQuestion();
+    await expectRequested();
   });
 
   it('on the question it says the rider is still there: closed, the next tap requests', async () => {
@@ -531,20 +637,19 @@ describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30
   });
 
   it('a phone that answers after the button gave up still counts', async () => {
-    phone.last = fix(CAPITOLIO, 30_000);
+    phone.last = fix(CAPITOLIO, HOUR);
     await book();
-    phone.last = null;
     let answer!: (pos: Fix) => void;
     phone.now = () => new Promise<Fix>((resolve) => { answer = resolve; });
     await locate();
     await waitFor(() => expect(answer).toBeTypeOf('function'));
     // The rider goes on: the button is still turning when the answer comes.
     await openMapOfPickup();
-    await act(async () => { answer(fix(MIRAMAR)); });
+    await act(async () => { answer(fix(ACROSS_THE_STREET)); });
     await closeMap();
     await waitFor(() => getButton(REQUEST));
     await request();
-    await expectQuestion();
+    await expectRequested();
   });
 });
 
@@ -606,6 +711,40 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await waitFor(() => expect(inserts()).toHaveLength(1));
     expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: second, discount_amount_cup: Math.floor(second * 0.1) });
   });
+
+  // 10 % of 1,250 are 125. On a fare of 500 the screen showed −125 and 375 while the code was checked.
+  it('until the code is checked with the new fare, the price is the whole one', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    await request('Solicitar viaje Triciclo · 1,125 CUP');
+    await expectQuestion();
+
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 500, max_passengers: 4 }] : []);
+    });
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', async (req) => {
+      const { p_fare_amount } = req.body as { p_fare_amount: number };
+      await answered;
+      return json({ valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', code: 'AMIGO10', type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
+    });
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => expect(fare()).toBe(500));
+    await waitFor(() => expect(screenText()).toContain('500 CUP'));
+    expect(screenText()).not.toMatch(/125 CUP|375 CUP/);
+
+    await act(async () => { answer(); });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 450 CUP'));
+    expect(screenText()).toMatch(/50 CUP/);
+  });
 });
 
 describe('a code and the booking it was applied to', { timeout: 30_000 }, () => {
@@ -645,6 +784,25 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await waitFor(() => expect(inserts()).toHaveLength(2));
     expect((inserts()[1]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
   });
+
+  // The fare is the same, and that said nothing about the code: it is checked each time the map closes.
+  it.each([['confirmed', confirmOnMap], ['closed', () => closeMap()]])(
+    'expired while the map was open, and the map is %s on the same fare: its discount is not offered any more', async (_how, leaveMap) => {
+      phone.last = fix(CAPITOLIO, HOUR);
+      await book();
+      await applyCode();
+      await request(DISCOUNTED);
+      await expectQuestion();
+      backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'expired' }));
+      await leaveMap();
+      await waitFor(() => expect(screenText()).toContain('Código expirado'));
+      await waitFor(() => getButton(REQUEST));
+      phone.now = async () => fix(CAPITOLIO);
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await request();
+      await expectRequested();
+      expect((inserts()[0]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+    });
 
   it('that could not be checked again says so, not that it is wrong, and asks the whole price', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
@@ -730,15 +888,9 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     let locate!: (pos: Fix) => void;
     const located = new Promise<Fix>((resolve) => { locate = resolve; });
     phone.now = () => located;
-    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
-      id: 1, name: 'Hotel Nacional', display_name: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1375, longitude: -82.3964,
-      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
-    }]));
     await renderScreen(HomeScreen);
     await waitFor(() => getByText('¿A dónde vamos hoy?'));
-    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
-    await typeInto(await waitFor(() => getField('¿A dónde vas?')), 'Hotel Nacional');
-    await press(await waitFor(() => getByText('Hotel Nacional')));
+    await searchDestination();
     await waitFor(() => expect(draft().dropoff?.address).toContain('Hotel Nacional'));
     expect(pickup()).toBeNull();
 
@@ -749,6 +901,25 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     await request();
     await expectRequested();
   });
+});
+
+it('a phone that takes three minutes to find itself: the pickup it fills is not asked about', { timeout: 30_000 }, async () => {
+  const answers: Array<(pos: Fix) => void> = [];
+  phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await searchDestination();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * MINUTE); });
+    expect(pickup()).toBeNull();
+    // Whoever was asking hears it at once: the age of this position is that of the last question.
+    await act(async () => { for (const answer of answers) answer(fix(CAPITOLIO)); });
+    await request();
+    await expectRequested();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('every kind of booking', { timeout: 30_000 }, () => {

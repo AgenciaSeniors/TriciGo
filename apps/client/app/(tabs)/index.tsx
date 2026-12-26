@@ -27,7 +27,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, promoDiscountOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -4186,7 +4186,7 @@ function SelectingView({ openPicker, backFromMap }: {
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  const promoDiscountCup = useRideStore(promoDiscountOf);
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
@@ -4500,16 +4500,19 @@ function SelectingView({ openPicker, backFromMap }: {
     justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
       // TG-355: this form is mounted again when the map closes. A code already applied stays, and is
-      // checked again if the fare changed (promoOutdated).
-      if (justMounted && backFromMap && useRideStore.getState().promoResult?.valid) void refreshEstimate();
-      else requestEstimate();
+      // checked again, also when the fare is the same: it can have expired while the map was open.
+      const applied = useRideStore.getState().promoResult;
+      if (justMounted && backFromMap && applied?.valid) {
+        setPromoResult({ ...applied, recheck: true });
+        void refreshEstimate();
+      } else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
 
   // The code's result was kept through a new price that changed the fare its discount comes from (the
-  // 60 s re-price below, or this sheet coming back from the map): the code is checked again. Until
-  // then the button waits, so nothing is requested with the discount of another fare (TG-355).
+  // 60 s re-price below), or this sheet comes back from the map: the code is checked again. Until
+  // then the button waits, and the discount of another fare is not taken off this one (TG-355).
   // It reads the store as the effects above leave it: one asks for a new price, which is waited for,
   // and another drops the result of a vehicle that is not the chosen one any more.
   const promoOutdated = useRideStore(isPromoOutdated);

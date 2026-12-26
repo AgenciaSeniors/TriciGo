@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { reverseGeocode } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { startPickupFromGps, type LatLng } from '@/lib/pickupFromGps';
-import { lastKnownFix, noteNewFix } from '@/lib/latestPosition';
+import { askNow, lastKnownFix, noteNewFix } from '@/lib/latestPosition';
 
 const toLatLng = (pos: Location.LocationObject): LatLng => ({
   latitude: pos.coords.latitude,
@@ -41,12 +41,12 @@ export function usePickupFromGps(): void {
       watchFirstFix: (onFix) => {
         let subscription: Location.LocationSubscription | null = null;
         let stopped = false;
-        const askedAt = Date.now();
+        const question = askNow();
         Location.watchPositionAsync(
           // No "turn on location" dialog: the rider did not ask for this.
           { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
           (pos) => {
-            noteNewFix(pos, askedAt);
+            noteNewFix(pos, question);
             onFix(toLatLng(pos));
           },
         )

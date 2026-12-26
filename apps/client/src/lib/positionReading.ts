@@ -5,6 +5,10 @@
  * pickup stays as it is until the rider changes it. What the phone measures afterwards is kept
  * apart, here, and only answers one question at the tap on "Solicitar": is the rider still there?
  *
+ * No date is read: the hour of a phone changes, by hand or by the network, and a position measured
+ * 59 minutes ago looked new when it went back one. The age is counted with `performance.now()`, the
+ * uptime of the phone, from the moment the app asked.
+ *
  * Plain functions, so every rule can be tested without a phone.
  */
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
@@ -16,52 +20,36 @@ export const PICKUP_NEAR_M = 150;
 /** While a booking is open, twice inside POSITION_RECENT_MS: a rider who waits is not asked. */
 export const POSITION_REFRESH_MS = 45_000;
 
-/** Two readings of the phone's clock and the GPS's never match to the millisecond. */
-const CLOCK_SLACK_MS = 5_000;
-
 export interface PositionReading extends GeoPoint {
-  /** When the phone measured it, on the phone's clock. */
-  measuredAt: number;
-}
-
-interface PhoneFix {
-  coords: { latitude: number; longitude: number; accuracy?: number | null };
-  timestamp: number;
+  /** When the app asked for it, on `performance.now()`. The phone measured it after that. */
+  askedAt: number;
 }
 
 /**
- * A fix with the moment it was measured, or null when that cannot be known (or the point cannot).
- * One that can be off by more than PICKUP_NEAR_M is no use either: a phone with only its approximate
- * location goes on giving the same point after the rider walked away, as if they were still there.
- *
- * `measuredSince`: the phone measured it after this moment, whatever time the fix carries. A fix can
- * carry the GPS's time while the phone's clock runs an hour ahead, as many do in Cuba: read against
- * the phone's clock, a new position would look an hour old and that rider would be asked every time.
+ * A position the phone measured after `askedAt`, or null when it says nothing: a point that is not one,
+ * or one that can be off by more than PICKUP_NEAR_M. A phone with only its approximate location goes on
+ * giving the same point after the rider walked away, as if they were still there.
  */
-export function positionReading(fix: PhoneFix, now: number, measuredSince?: number): PositionReading | null {
-  const { latitude, longitude } = fix.coords;
+export function positionReading(
+  { coords }: { coords: { latitude: number; longitude: number; accuracy?: number | null } },
+  askedAt: number,
+): PositionReading | null {
+  const { latitude, longitude, accuracy } = coords;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  if ((fix.coords.accuracy ?? 0) > PICKUP_NEAR_M) return null;
-  const at = Math.min(fix.timestamp, now);
-  if (measuredSince !== undefined) {
-    const trusted = fix.timestamp >= measuredSince - CLOCK_SLACK_MS && fix.timestamp <= now + CLOCK_SLACK_MS;
-    return { latitude, longitude, measuredAt: trusted ? at : measuredSince };
-  }
-  // A time still to come is another clock's: the age of this fix is unknown.
-  return fix.timestamp <= now + CLOCK_SLACK_MS ? { latitude, longitude, measuredAt: at } : null;
+  return (accuracy ?? 0) > PICKUP_NEAR_M ? null : { latitude, longitude, askedAt };
 }
 
-/** The newer of the two by when they were measured, not by when they arrived. */
-export function newerReading(
-  current: PositionReading | null,
-  next: PositionReading | null,
-  now: number,
-): PositionReading | null {
-  if (!next) return current;
-  if (!current) return next;
-  // The phone's clock was moved back: the stored time is ahead of it and would hold back every new one.
-  if (current.measuredAt > now + CLOCK_SLACK_MS) return next;
-  return next.measuredAt >= current.measuredAt ? next : current;
+/** The newer of the two by when they were asked, not by when they arrived. */
+export function newerReading(current: PositionReading | null, next: PositionReading | null): PositionReading | null {
+  if (!next || !current) return next ?? current;
+  return next.askedAt >= current.askedAt ? next : current;
+}
+
+/** `now`, on `performance.now()`. An age that cannot be is not a young one. */
+export function isRecentReading(reading: PositionReading | null, now: number): reading is PositionReading {
+  if (!reading) return false;
+  const age = now - reading.askedAt;
+  return age >= 0 && age <= POSITION_RECENT_MS;
 }
 
 /**
@@ -74,6 +62,5 @@ export function pickupNeedsConfirmation(
   now: number,
 ): boolean {
   if (!pickup?.automatic) return false;
-  if (!latest || Math.abs(now - latest.measuredAt) > POSITION_RECENT_MS) return true;
-  return haversineDistance(pickup.location, latest) > PICKUP_NEAR_M;
+  return !isRecentReading(latest, now) || haversineDistance(pickup.location, latest) > PICKUP_NEAR_M;
 }

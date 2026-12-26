@@ -24,42 +24,53 @@ state: the tap either requests the ride or opens the map, and ends there.
    and stays when only the street or the note changes, or when a Moto Deportiva ride is booked again as
    a normal one.
 2. **Later readings live apart**, in `latestPosition`. They never write the pickup. The newer one is
-   the one measured later, in whatever order they arrive (`newerReading`).
+   the one asked for later, in whatever order they arrive (`newerReading`).
 3. **The tap decides, synchronously** (`pickupNeedsConfirmation`, at the top of `confirmRide`). An
    automatic pickup goes ahead only if the latest position is at most 2 minutes old and at most 150 m
    away. A position that can be off by more than those 150 m says nothing and is not noted, so whoever
    gives the app only an approximate location is asked every time. Otherwise `ConfirmLocationScreen` opens on the pickup.
 4. **Confirming** writes a pickup chosen by the rider and goes back to the booking. The fare is asked
    again, and the rider taps "Solicitar" again. **Closing** changes nothing: the next tap asks again.
-5. **Whoever has not moved is not asked.** `useLatestPosition` reads the position when the screen gets
+5. **Whoever has not moved is not asked.** `useLatestPosition` asks the phone when the screen gets
    the focus, when the app comes back to the front, and every 45 s while a booking is open. It never
    asks for the permission.
 
-The mark is a yes or no and not a time: every automatic reading is also noted in `latestPosition`,
-which keeps the time it was measured.
+The mark is a yes or no and not a time: every position the app asks for is also noted in
+`latestPosition`, which keeps the moment of the question.
 
 ## Clocks
 
-Many phones in Cuba run an hour ahead. On Android a fix can carry the GPS's time, so a new one would
-look an hour old and that rider would be asked every time. Android answers `getCurrentPositionAsync`
-with a fix taken at most 3 s before the question, so a new fix whose time falls outside the question
-takes the moment of the question. A cached fix dated in the future says nothing about its age and is
-not noted.
+No date says how old a position is. The hour of a phone changes, by hand or by the network, and a
+position of 59 minutes ago looked new when it went back one (Codex, second review). Many phones in Cuba
+also run an hour ahead of the GPS, whose time a fix can carry.
+
+- **The age is counted from the question**, with `performance.now()`, the uptime of the phone. Android
+  answers `getCurrentPositionAsync` with a fix taken at most 3 s before the question, by its own uptime.
+  iOS can answer with one it had stored, so there a fix dated before the question is not noted.
+- **The position the phone had stored never answers the question.** It brings only a date. It still
+  writes the first pickup, which is asked about unless a new position says the rider is there.
+- **What was known, or asked, before the app left the front is forgotten.** The uptime of an Android
+  phone stands still while it sleeps, and with the app in front it does not sleep. Back in front the
+  phone is asked again. A rider who taps "Solicitar" before it answers is asked.
+
+React Native gives JavaScript no clock that counts while an Android phone sleeps. With one, the last
+point would not be needed; it takes native code, and a new build.
 
 ## Also changed, because the question would be wrong without it
 
 - The prefetched pickup replaced any pickup whose address was only a coordinate. It now replaces only
   one the app wrote: a point confirmed far from any street stays.
 - "Centrar en mi ubicación" took the pin to the last position the phone knew, whatever its age. It now
-  takes one of the last 2 minutes or a new one, and gives up after 15 s on each.
+  takes the one the app asked for in the last 2 minutes or a new one, and gives up after 15 s.
   When none comes, it says so: with no word, the point that stayed looked like the answer.
 - The booking form is mounted again when the map closes, and that dropped an applied promo code. The
-  code stays, and is validated again if the fare changed. Only then: a new booking starts without it,
-  because the code may be spent in the ride before.
+  code stays, and is validated again each time. A new booking starts without it, because the code may be
+  spent in the ride before.
 - A code that could not be checked (no connection) said "Código inválido". It says that it could not be
   checked and asks to apply it again.
 - Without a map there is no "Confirmar", and "Solicitar" would open the same screen for ever. The text
-  there tells the rider to type the pickup in the search, which is never asked about.
+  there tells the rider to type the pickup in the search, which is never asked about. A build without the
+  module of the map says it too.
 - "Finding your address..." was not in the list of texts that are not an address, so in English it could
   be sent as one.
 
@@ -84,6 +95,23 @@ without a map.
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the
    code again, the button waits, and `confirmRide` refuses to send it. This replaces `promoRefresh.ts`.
 
+## The faults of the second review
+
+Codex blocked `d3b122c49` with four more. Each one has a test that fails without its fix.
+
+1. **A change of the hour made an old position young.** See "Clocks".
+2. **"Confirmar" took the end of its 3 s for a stop**, and sent a point on the way. `stopped()` now says
+   whether the map stopped. If it did not, nothing is sent and a message says to confirm once it stops.
+   A map that keeps saying the same place has stopped (`SAME_PLACE_M`), and one that moves again while it
+   answers has not (`isStill`).
+3. **A code that expired while the map was open still lowered the price.** With the same fare it was not
+   checked. The result now carries `recheck`, and the button waits for the answer, as with another fare.
+4. **While the new price was checked, the screen took off the discount of the previous fare** (−125 on a
+   fare of 500). `promoDiscountOf` gives the discount only of the fare it was computed for: until the
+   answer, the whole price.
+
+And without the module of the map, the screen said only "Mapa no disponible".
+
 ## What it covers
 
 - Rides for now, rides for later and packages: same tap, same rule, same sentence. A ride for later
@@ -100,7 +128,8 @@ without a map.
 `src/screens/__tests__/oldPickup.screen.test.tsx` runs the home, the store, `useRide` and the
 confirmation map against a fake backend and a fake phone, over the stand-in map of #2074. The map
 that is still moving is in `confirmLocation.screen.test.tsx`. The rules are also tested alone in
-`positionReading.test.ts`, `pickupOrigin.test.ts`, `promoOutdated.test.ts` and `userLocation.test.ts`.
+`positionReading.test.ts`, `latestPosition.test.ts` (what each platform answers), `pickupOrigin.test.ts`,
+`promoOutdated.test.ts` and `userLocation.test.ts`.
 
 `scheduleRideStaleDraft.screen.test.tsx` moved the automatic pickup 330 m and left the phone behind,
 which is now a reason to ask. Its phone moves too.

@@ -1,22 +1,25 @@
 import { useState } from 'react';
+import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 
 /** Mapbox says the camera changed on every frame it moves: this long without a word, and it has
  *  stopped. A slow phone can take more than a tenth of a second between two frames. */
 const QUIET_MS = 250;
 /** From asking for a trip to its first frame the map has not moved yet, and a slow phone takes its time. */
 const TAKE_OFF_MS = 400;
-/** A map that will not stop does not hold back what waits for it. */
-const PATIENCE_MS = 3_000;
+/** The camera also says it changed when it stays on the same place (a turn, a zoom, the first draw). */
+const SAME_PLACE_M = 1;
 
 export interface MapRest {
-  /** The camera changed. */
-  moved: () => void;
+  /** The camera changed, and this is its middle now, if it said. */
+  moved: (center: GeoPoint | null) => void;
   /** The app sent the camera somewhere, and it takes this long to arrive. */
   sent: (durationMs: number) => void;
   /** A finger on the map ends the trip the app had started. */
   touched: () => void;
-  /** Resolves once the map has stopped: at once when it already has. */
-  stopped: () => Promise<void>;
+  /** The map is not moving now. */
+  isStill: () => boolean;
+  /** Waits for the map to stop, at most this long: false when it did not. */
+  stopped: (patienceMs: number) => Promise<boolean>;
 }
 
 /**
@@ -33,18 +36,25 @@ export function useMapRest(): MapRest {
 function createMapRest(): MapRest {
   let changedAt = -Infinity;
   let landsAt = -Infinity;
+  let place: GeoPoint | null = null;
   const msLeft = () => Math.max(changedAt + QUIET_MS, landsAt) - performance.now();
   return {
-    moved: () => { changedAt = performance.now(); },
+    moved: (center) => {
+      if (place && center && haversineDistance(place, center) < SAME_PLACE_M) return;
+      place = center;
+      changedAt = performance.now();
+    },
     sent: (durationMs) => { landsAt = performance.now() + TAKE_OFF_MS + durationMs; },
     touched: () => { landsAt = -Infinity; },
-    stopped: async () => {
-      const giveUpAt = performance.now() + PATIENCE_MS;
+    isStill: () => msLeft() <= 0,
+    stopped: async (patienceMs) => {
+      const giveUpAt = performance.now() + patienceMs;
       for (let left = msLeft(); left > 0; left = msLeft()) {
         const patience = giveUpAt - performance.now();
-        if (patience <= 0) return;
+        if (patience <= 0) return false;
         await new Promise((resolve) => setTimeout(resolve, Math.min(left, patience)));
       }
+      return true;
     },
   };
 }

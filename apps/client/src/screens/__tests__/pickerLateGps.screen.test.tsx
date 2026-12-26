@@ -17,6 +17,7 @@ vi.mock('@tricigo/utils', async (original) => ({
   reverseGeocodeStructured: async () => ({ street: 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: 'cross_streets' }),
 }));
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { useRideStore } from '@/stores/ride.store';
 
 const WORK: [number, number] = [-82.3829, 23.1428];
 const HERE = { latitude: 23.0540, longitude: -82.3450 };
@@ -24,6 +25,7 @@ const fix = { coords: { ...HERE, altitude: null, accuracy: 10, altitudeAccuracy:
 let answer: (v: unknown) => void;
 beforeEach(async () => {
   resetMapStandIn();
+  useRideStore.getState().forgetLatestPosition();
   await AsyncStorage.clear();
   const late = new Promise((r) => { answer = r; });
   vi.spyOn(Location, 'getLastKnownPositionAsync').mockResolvedValue(null);

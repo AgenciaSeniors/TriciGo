@@ -301,7 +301,7 @@ describe('prices of the vehicles', () => {
       await pending(['triciclo_basico']);
       expect(useRideStore.getState().fareEstimate).toBeNull();
       // The code stays, marked to be checked with the new price.
-      expect(useRideStore.getState().promoResult).toEqual({ ...promoResult, fareCup: 0 });
+      expect(useRideStore.getState().promoResult).toEqual({ ...promoResult, recheck: true });
       expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
 
       await releaseTriciclo();

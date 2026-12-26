@@ -319,6 +319,7 @@
     "move_map": "Move the map to select",
     "confirm_location": "Confirm location",
     "confirm_needs_map": "The point can't be confirmed without the map.",
+    "map_still_moving": "The map is still moving. Confirm once it stops.",
     "loading_map": "Loading map...",
     "location_off_title": "Location off",
     "location_off_body": "Turn on the location permission to center the map on where you are.",

@@ -16,7 +16,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-import { isPromoOutdated, useRideStore } from '@/stores/ride.store';
+import { isPromoOutdated, promoDiscountOf, useRideStore } from '@/stores/ride.store';
 
 type Fare = NonNullable<ReturnType<typeof useRideStore.getState>['fareEstimate']>;
 const store = () => useRideStore.getState();
@@ -54,6 +54,31 @@ describe('a promo result and the fare it was computed for', () => {
     price(2500, 500);
     applied(2000);
     expect(isPromoOutdated(store())).toBe(false);
+  });
+
+  it('is outdated on the same fare too when the rider was away from the price', () => {
+    price(2000);
+    applied(2000);
+    store().setPromoResult({ ...store().promoResult!, recheck: true });
+    expect(isPromoOutdated(store())).toBe(true);
+    // Checked again.
+    applied(2000);
+    expect(isPromoOutdated(store())).toBe(false);
+  });
+
+  it('takes its discount off the fare it was computed for, and off no other', () => {
+    price(1250);
+    applied(1250);
+    expect(promoDiscountOf(store())).toBe(125);
+    price(500);
+    expect(promoDiscountOf(store())).toBe(0);
+    applied(500);
+    expect(promoDiscountOf(store())).toBe(50);
+    store().clearFares();
+    expect(promoDiscountOf(store())).toBe(0);
+    price(500);
+    applied(500, false);
+    expect(promoDiscountOf(store())).toBe(0);
   });
 
   it('there is nothing to check without a result, or without a price', () => {

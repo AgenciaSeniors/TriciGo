@@ -4,6 +4,7 @@ import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
@@ -75,6 +76,9 @@ export function toDisplay(
   const line2 = [s.street, s.municipality, s.province].filter(Boolean).join(', ');
   return line2 ? { line1: s.poiName, line2 } : { line1: s.poiName, line2: noAddress, unresolved: true };
 }
+
+/** How long "Confirmar" waits for a map that goes on moving. */
+const MAP_PATIENCE_MS = 3_000;
 
 const NO_STOPS: never[] = [];
 const NO_OFFSETS = {};
@@ -174,10 +178,12 @@ export function ConfirmLocationScreen({
   // to ask the map which rendered place (if any) the pin is standing on.
   const mapLayoutRef = useRef<{ w: number; h: number } | null>(null);
 
+  // "Solicitar" would open this again and again: who has no map is told the other way.
+  const confirmNeedsMap = confirmHint === 'old_pickup' ? t('ride.old_pickup_no_map') : t('ride.confirm_needs_map');
   // The map took the place of the booking at the tap on "Solicitar": who does not see it is told why.
   const oldPickupPrompt = t('ride.old_pickup_prompt', { defaultValue: 'Puede que ya no estés aquí: confirma el punto de recogida' });
   useEffect(() => {
-    if (confirmHint === 'old_pickup') AccessibilityInfo.announceForAccessibility(oldPickupPrompt);
+    if (confirmHint === 'old_pickup') AccessibilityInfo.announceForAccessibility(MapboxGL ? oldPickupPrompt : confirmNeedsMap);
     // Once, when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -354,6 +360,21 @@ export function ConfirmLocationScreen({
   const canJudge = confirmHint !== 'old_pickup' || (unveiledLoad === load && (hasSettled || !!display));
   const canConfirm = map.ready && canJudge;
 
+  /**
+   * The point where the map stopped, or null when it did not stop in time, or did not say where. The end
+   * of the wait is not a stop: what is under the pin then is a point on the way (Codex, TG-355). The map
+   * can also move again while it answers, and that answer is not where it stopped either.
+   */
+  const askRestingCenter = async (): Promise<GeoPoint | null> => {
+    const giveUpAt = performance.now() + MAP_PATIENCE_MS;
+    while (await rest.stopped(giveUpAt - performance.now())) {
+      const center = await askCenter();
+      if (rest.isStill()) return center;
+    }
+    if (mountedRef.current) Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
+    return null;
+  };
+
   // The confirm button used to be gated on `disabled={isGeocoding ||
   // !address}`, forcing the user to wait out the reverse-geocode (up to
   // 3 retries) before the screen advanced — "avanza pero se demora".
@@ -374,8 +395,7 @@ export function ConfirmLocationScreen({
     // screen right after onConfirm, but when it doesn't (or onConfirm
     // throws) the button used to stay stuck spinning forever.
     try {
-      await rest.stopped();
-      const center = await askCenter();
+      const center = await askRestingCenter();
       if (!center || !mountedRef.current) return;
       // 00537 pin confirmation: confirming without moving the pin keeps the
       // address the user PICKED in search ("Calle 3ra e/ 4 y 2, Vedado") —
@@ -452,9 +472,12 @@ export function ConfirmLocationScreen({
 
   if (!MapboxGL) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? darkColors.background.primary : colors.neutral[100] }}>
-        <Text variant="body" color="secondary">
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24, backgroundColor: isDark ? darkColors.background.primary : colors.neutral[100] }}>
+        <Text variant="body" color="primary" style={{ textAlign: 'center' }}>
           {t('map.unavailable', { defaultValue: 'Mapa no disponible' })}
+        </Text>
+        <Text testID="confirm-reason" variant="bodySmall" color="secondary" style={{ textAlign: 'center', marginTop: 8 }}>
+          {confirmNeedsMap}
         </Text>
         <Button title={t('common.close', { defaultValue: 'Cerrar' })} onPress={onClose} className="mt-4" />
       </View>
@@ -462,8 +485,6 @@ export function ConfirmLocationScreen({
   }
 
   const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
-  // "Solicitar" would open this again and again: who has no map is told the other way.
-  const confirmNeedsMap = confirmHint === 'old_pickup' ? t('ride.old_pickup_no_map') : t('ride.confirm_needs_map');
   // The bar of the phone is over the screen: "Confirmar" goes above it.
   const buttonBottom = Math.max(insets.bottom + 12, 24);
   const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;
@@ -539,8 +560,8 @@ export function ConfirmLocationScreen({
           // move that does not say where leaves "Confirmar" waiting for the map to say it, and the answers asked
           // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
           cameraMoveRef.current += 1;
-          rest.moved();
           const point = mapPoint(state?.properties?.center);
+          rest.moved(point);
           if (point) centerRef.current = point;
           placedRef.current = point !== null;
         }}
