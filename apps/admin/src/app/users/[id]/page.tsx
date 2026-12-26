@@ -8,7 +8,7 @@ import { adminService, reviewService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
-import { getErrorMessage } from '@tricigo/utils';
+import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { personLabel } from '@/components/data/PersonCell';
 import { useOncePerWindow } from '@/hooks/useOncePerWindow';
@@ -61,7 +61,7 @@ const roleBadgeClasses: Record<string, string> = {
 };
 
 function formatCurrency(amount: number): string {
-  return `${Math.round(amount).toLocaleString('es-CU')} TRC`;
+  return formatTRC(amount);
 }
 
 function AdminUserDetailPage() {
@@ -108,7 +108,7 @@ function AdminUserDetailPage() {
       const balance = formatCurrency(result.new_balance);
       showToast('success', result.repeated
         ? t('admin_ops.adjust_repeated', { balance })
-        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo saldo: {{balance}}' }));
       setWalletModalOpen(false);
       // The new balance. Not waited for: the window can be opened again meanwhile.
       refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));
@@ -285,7 +285,7 @@ function AdminUserDetailPage() {
               onClick={() => setWalletModalOpen(true)}
               className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
             >
-              {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+              {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TriciCoin' })}
             </button>
           )}
           {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks).
@@ -454,7 +454,7 @@ function AdminUserDetailPage() {
         {user.role === 'driver' && driverWallet && (
           <div className="mt-4 pt-4 border-t border-line">
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
-              {t('users.work_wallet', { defaultValue: 'Saldo de trabajo (TC)' })}
+              {t('users.work_wallet', { defaultValue: 'Saldo de trabajo (TriciCoin)' })}
             </p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <div className="bg-surface-sunken rounded-lg p-4">

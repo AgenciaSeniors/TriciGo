@@ -413,6 +413,8 @@ export default function CorporateProfileScreen() {
       setCountryMissing(true);
       return;
     }
+    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
+    const isTheirs = () => useAuthStore.getState().user?.id !== userId;
     setRecharging(true);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
@@ -442,8 +444,6 @@ export default function CorporateProfileScreen() {
         intentId: result.intentId,
         amountUsd,
       });
-      // Another account signed in: nothing of this payment is theirs. The server follows it on its own.
-      const isTheirs = () => useAuthStore.getState().user?.id !== userId;
       if (outcome === 'account_changed' || isTheirs()) return;
 
       // 3. Always poll — browser dismissal type is not a reliable signal.
@@ -473,7 +473,7 @@ export default function CorporateProfileScreen() {
         );
       }
     } catch (err) {
-      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
+      if (!isTheirs()) Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setRecharging(false);
     }
