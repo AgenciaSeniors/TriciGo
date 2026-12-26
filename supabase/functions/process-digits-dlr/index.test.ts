@@ -148,20 +148,27 @@ describe('process-digits-dlr', () => {
     ['a delivered text whose row took 11 s', 2, 11_000, true, [503, 503, 503, 200], 'delivered'],
     ['the text of a guest ride, which leaves no row', 2, 0, false, [200], undefined],
   ] as const)('%s', async (_name, status, delay, tracked, want, stored) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // setImmediate stays: signing is real work
+    // setImmediate stays real: signing is real work and takes what it takes. The clock moves only while
+    // the webhook is waiting, so the times below are exact on any machine.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
     Object.assign(env, { DIGITS_PUBLIC_KEY: 'public', DIGITS_SECRET_KEY: 'c3'.repeat(16) });
     const rows = new Map<string, string>();
     let reference = '';
+    let inserting = false;
+    let looks = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       reference = JSON.parse(String(init!.body)).reference;
       return new Response(JSON.stringify({ success: true, data: { id: ID } }), { status: 200 });
     });
     const tracker = { from: () => ({ insert: (row: { request_id: string; status: string }) => new Promise((resolve) => {
+      inserting = true;
       setTimeout(() => { rows.set(row.request_id, row.status); resolve({ error: null }); }, delay);
     }) }) };
     const sending = sendSmsViaDigits({ phone: PHONE, body: 'x' }, tracked ? { tracker: tracker as never } : {});
-    await vi.waitFor(() => expect(reference).not.toBe(''));
+    while (!reference || inserting !== tracked) await turn();
     db.apply = (id) => {
+      looks++;
       if (!rows.has(id)) return noRow;
       rows.set(id, status === 6 ? 'un_delivered' : 'delivered');
       return { data: { outcome: 'advanced', status: rows.get(id) }, error: null };
@@ -171,9 +178,12 @@ describe('process-digits-dlr', () => {
       await vi.advanceTimersByTimeAsync(pause);
       let answered = 0;
       void post(JSON.stringify(receipt({ reference, status }))).then((res) => { answered = res.status; });
-      while (!answered) {
-        await vi.advanceTimersByTimeAsync(50);
-        await new Promise((resolve) => setImmediate(resolve));
+      for (let seen = looks; !answered;) {
+        await turn();
+        if (looks === seen) continue;
+        seen = looks;
+        await turn(); // it has answered, or set the timer of its second look
+        if (!answered) await vi.advanceTimersByTimeAsync(2_000);
       }
       got.push(answered);
       if (answered === 200) break;
