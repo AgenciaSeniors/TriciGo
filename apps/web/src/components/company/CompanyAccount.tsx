@@ -4,8 +4,8 @@
 // it, and what it spent. Each part reads on its own (TG-17): a read that
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
-import { useRef, useState } from 'react';
-import { AppError, CORPORATE_RIDES_CHANGED, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
+import { useEffect, useRef, useState } from 'react';
+import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
 import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
@@ -16,14 +16,18 @@ import { WebSkeleton, WebSkeletonRows } from '@/components/WebSkeleton';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Choices, ManyChoices } from '@/components/ui/Choice';
-import { FieldPair, Fields, SelectField, TextField } from '@/components/ui/Field';
+import { CheckField, FieldPair, Fields, SelectField, TextField } from '@/components/ui/Field';
 import { Card, Figures, Group, List, Row } from '@/components/ui/Group';
 import { Icon } from '@/components/ui/Icon';
 import { CardMessage } from '@/components/ui/StateMessage';
 import styles from '@/components/ui/ui.module.css';
 import { formatProfileDate, formatProfileHour } from '@/lib/profileDate';
 import { useRead } from '@/lib/useRead';
+import { CompanyInvitations } from './CompanyInvitations';
+import { CompanyPlaces } from './CompanyPlaces';
 import { downloadInvoice } from './downloadInvoice';
+import { PersonForm } from './PersonForm';
+import { useBookers } from './useBookers';
 import type { CompanyRecharge } from './useCompanyRecharge';
 
 export type CompanyWithRole = CorporateAccount & { role: CorporateEmployeeRole };
@@ -37,7 +41,8 @@ const STATUS: Record<string, { tone: BadgeTone; key: string }> = {
 const PENDING = { tone: 'amber', key: 'status_pending' } as const;
 /** What the server takes for a company (create-netopia-payment-intent). */
 const USD = { min: 100, max: 10_000 };
-const EMPLOYEES = 500;
+/** The people it shows first, and how many more each "Ver más" brings: as the other lists of the account. */
+const PEOPLE = 20;
 
 export function CompanyAccount({ account, userId, credited, recharged, canPay, recharge, onPolicies }: {
   account: CompanyWithRole;
@@ -55,6 +60,9 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
   const { t } = useTranslation('web');
   const isAdmin = account.role === 'admin';
   const status = STATUS[account.status] ?? PENDING;
+  // A business of the pilot keeps its places, invites its people (00842) and says who asks for
+  // shipments (00843).
+  const pilot = useRead(isAdmin ? account.id : null, businessService.isPilot);
   return (
     <>
       <section aria-labelledby={`company-${account.id}`} className={styles.group}>
@@ -80,7 +88,8 @@ export function CompanyAccount({ account, userId, credited, recharged, canPay, r
         </div>
       </section>
       <PolicyGroup account={account} isAdmin={isAdmin} onSaved={onPolicies} />
-      <Employees account={account} userId={userId} isAdmin={isAdmin} />
+      {pilot.data && <CompanyPlaces accountId={account.id} />}
+      <Employees account={account} userId={userId} isAdmin={isAdmin} pilot={pilot.data} pilotUnread={pilot.failed} />
       {isAdmin && <Month accountId={account.id} userId={userId} since={account.created_at} />}
       {isAdmin && <RecentRides accountId={account.id} />}
     </>
@@ -186,13 +195,16 @@ function PolicyGroup({ account, isAdmin, onSaved }: { account: CompanyWithRole; 
         <PolicyForm account={account} onCancel={() => setEditing(false)} onSaved={(policies) => { onSaved(policies); setEditing(false); setSaved(true); }} />
       ) : (
         <List>
-          <Row
-            title={t('corporate_budget')}
-            detail={account.monthly_budget_trc > 0
-              ? `${pesos(left)} / ${pesos(account.monthly_budget_trc)} ${t('corporate_remaining')}`
-              : t('account.company_no_limit')}
-            meter={account.monthly_budget_trc > 0 ? left / account.monthly_budget_trc : undefined}
-          />
+          {/* What the company has to spend is for who manages it (TG-444); the rest is what somebody needs to know to ride. */}
+          {isAdmin && (
+            <Row
+              title={t('corporate_budget')}
+              detail={account.monthly_budget_trc > 0
+                ? `${pesos(left)} / ${pesos(account.monthly_budget_trc)} ${t('corporate_remaining')}`
+                : t('account.company_no_limit')}
+              meter={account.monthly_budget_trc > 0 ? left / account.monthly_budget_trc : undefined}
+            />
+          )}
           <Row title={t('corporate_per_ride')} detail={account.per_ride_cap_trc > 0 ? formatTRC(account.per_ride_cap_trc) : t('account.company_no_limit')} />
           <Row title={t('corporate_services')} detail={kinds.length > 0 ? kinds.map((kind) => t(`corporate.service_${kind}`)).join(', ') : t('account.company_all_services')} />
           <Row
@@ -304,13 +316,69 @@ function PolicyForm({ account, onCancel, onSaved }: { account: CompanyWithRole; 
   );
 }
 
-function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; userId: string; isAdmin: boolean }) {
+function Employees({ account, userId, isAdmin, pilot, pilotUnread }: {
+  account: CompanyWithRole;
+  userId: string;
+  isAdmin: boolean;
+  /** While nobody knows, there is no button. */
+  pilot: boolean | undefined;
+  /** It cannot be known: the ordinary button. The server refuses it to a business of the pilot (00840). */
+  pilotUnread: boolean;
+}) {
   const { t } = useTranslation('web');
   const { confirm, dialog } = useConfirmDialog();
-  const people = useRead(account.id, (id) => corporateService.getEmployees(id, 0, EMPLOYEES));
+  const people = useRead(account.id, (id) => corporateService.readEmployees(id, PEOPLE, account.role));
+  const bookers = useBookers(pilot ? account.id : null);
+  const [more, setMore] = useState<'idle' | 'busy' | 'failed'>('idle');
+  /** How many people were added or removed here: a list asked before one of them is old when it arrives. */
+  const changes = useRef(0);
+  /** Who was added here. The server lists somebody who comes back by the day they first came, maybe far down. */
+  const added = useRef(new Set<string>());
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Who is on the page when the answer of "Ver más" arrives, not when it was asked. */
+  const shownNow = useRef<CorporateEmployeeWithUser[]>([]);
+  shownNow.current = people.data?.rows ?? [];
+  const moreButton = useRef<HTMLButtonElement>(null);
+  // "Ver más" leaves the page with the last people, and with the focus of who pressed it: this row takes it.
+  const [landOn, setLandOn] = useState<string | null>(null);
+  const landing = useRef<HTMLLIElement>(null);
+  useEffect(() => { landing.current?.focus(); }, [landOn]);
+
+  /** Takes a person out of the list, puts them on top, or both: whoever was there counts once. */
+  const change = (person: CorporateEmployeeWithUser, top: CorporateEmployeeWithUser[]) => {
+    changes.current += 1;
+    people.change((now) => {
+      const others = now.rows.filter((e) => e.id !== person.id);
+      return { rows: [...top, ...others], total: now.total + top.length - (now.rows.length - others.length) };
+    });
+  };
+
+  const showMore = async (shown: number) => {
+    setMore('busy');
+    try {
+      let asked: number;
+      let list: Awaited<ReturnType<typeof corporateService.readEmployees>>;
+      do {
+        asked = changes.current;
+        list = await corporateService.readEmployees(account.id, shown + PEOPLE, account.role);
+      } while (asked !== changes.current);
+      const listed = new Set(list.rows.map((e) => e.id));
+      const before = shownNow.current;
+      // Who was added stays on top until the list reaches them; the whole list needs nobody from here.
+      const rows = [...before.filter((e) => listed.size < list.total && added.current.has(e.id) && !listed.has(e.id)), ...list.rows];
+      people.change(() => ({ ...list, rows }));
+      if (rows.length >= list.total && document.activeElement === moreButton.current) {
+        const known = new Set(before.map((e) => e.id));
+        setLandOn((rows.find((e) => !known.has(e.id)) ?? rows.at(-1))?.id ?? null);
+      }
+      setMore('idle');
+    } catch (err) {
+      console.error('More employees not read:', err);
+      setMore('failed');
+    }
+  };
 
   const remove = async (person: CorporateEmployeeWithUser, name: string) => {
     if (removing) return;
@@ -336,7 +404,9 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
           rides = err.details as unknown as CompanyOpenRides;
         }
       }
-      people.change((now) => now.filter((e) => e.id !== person.id));
+      change(person, []);
+      // Their permission went with them (00843).
+      void bookers.reload();
     } catch (err) {
       console.error('Employee not removed:', err);
       setError(err instanceof AppError ? err.message : t('corporate_employee_remove_error'));
@@ -345,109 +415,105 @@ function Employees({ account, userId, isAdmin }: { account: CompanyWithRole; use
     }
   };
 
+  // An employee reads only their own row (RLS): a count of it would say that nobody else works there.
+  const refused = people.data?.rows.find((person) => person.user_id === bookers.refused);
+  const title = isAdmin && people.data ? t('account.company_employees_count', { total: people.data.total }) : t('corporate_employees_section');
   return (
-    <Group title={t('corporate_employees_section')}>
-      {dialog}
-      {people.failed ? (
-        <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
-      ) : !people.data ? (
-        <WebSkeletonRows count={2} />
-      ) : people.data.length === 0 ? (
-        <CardMessage>{t('corporate_no_employees')}</CardMessage>
-      ) : (
-        <List>
-          {people.data.map((person) => {
-            const phone = formatPhoneForDisplay(person.users?.phone);
-            const name = person.users?.full_name || phone || t('corporate_role_employee');
-            const isBoss = person.role === 'admin';
-            // Who created the company pays with their wallet: nobody removes them (00675).
-            const canRemove = isAdmin && person.user_id !== userId && person.user_id !== account.created_by;
-            return (
-              <Row
-                key={person.id}
-                icon="person"
-                title={name}
-                detail={phone && phone !== name ? phone : undefined}
-                state={isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
-                end={canRemove && (
-                  <IconButton icon="trash" label={t('account.company_remove', { name })} busy={removing === person.id} onClick={() => { void remove(person, name); }} />
-                )}
-              />
-            );
-          })}
-        </List>
-      )}
-      {error && <FormMessage tone="error">{error}</FormMessage>}
-      {isAdmin && people.data && (
-        <div className={styles.after}>
-          {adding
-            ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
-              setAdding(false);
-              // At once and by the number that was typed; the read brings the name.
-              people.change((now) => [...now.filter((e) => e.id !== person.id), person]);
-              void people.reload();
-            }} />
-            : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
-        </div>
-      )}
-    </Group>
+    <>
+      <Group title={title}>
+        {dialog}
+        {people.failed ? (
+          <WebErrorState compact title={t('account.company_employees_error')} onRetry={people.reload} retrying={people.busy} />
+        ) : !people.data ? (
+          <WebSkeletonRows count={2} />
+        ) : people.data.total === 0 ? (
+          <CardMessage>{t('corporate_no_employees')}</CardMessage>
+        ) : people.data.rows.length > 0 && (
+          <List>
+            {people.data.rows.map((person) => {
+              const phone = formatPhoneForDisplay(person.users?.phone);
+              const name = person.users?.full_name || phone || t('corporate_role_employee');
+              const isBoss = person.role === 'admin';
+              // Who created the company pays with their wallet: nobody removes them (00675).
+              const canRemove = isAdmin && person.user_id !== userId && person.user_id !== account.created_by;
+              return (
+                <Row
+                  key={person.id}
+                  ref={person.id === landOn ? landing : undefined}
+                  icon="person"
+                  title={name}
+                  detail={phone && phone !== name ? phone : undefined}
+                  state={(isBoss || bookers.list) && (
+                    <>
+                      {isBoss && <Badge tone="orange">{t('corporate_role_admin')}</Badge>}
+                      {bookers.list && (
+                        <CheckField
+                          id={`can-book-${person.id}`}
+                          label={t('business_people.can_book')}
+                          name={t('business_people.can_book_label', { name })}
+                          checked={bookers.list.includes(person.user_id)}
+                          onChange={(allowed) => { void bookers.allow(person.user_id, allowed); }}
+                        />
+                      )}
+                    </>
+                  )}
+                  end={canRemove && (
+                    <IconButton icon="trash" label={t('account.company_remove', { name })} busy={removing === person.id} onClick={() => { void remove(person, name); }} />
+                  )}
+                />
+              );
+            })}
+          </List>
+        )}
+        {people.data && people.data.rows.length < people.data.total && (
+          <>
+            {more === 'failed' && <FormMessage tone="error">{t('account.company_employees_more_error')}</FormMessage>}
+            <div className={styles.after}>
+              <Button ref={moreButton} wide busy={more === 'busy'} onClick={() => { void showMore(people.data!.rows.length); }}>{t('account.company_employees_more')}</Button>
+            </div>
+          </>
+        )}
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        {refused && <FormMessage tone="error">{t('business_people.can_book_error', { name: refused.users?.full_name || formatPhoneForDisplay(refused.users?.phone) || t('corporate_role_employee') })}</FormMessage>}
+        {bookers.failed && <WebErrorState compact title={t('business_people.can_book_load_error')} onRetry={bookers.reload} retrying={bookers.busy} />}
+        {people.data && bookers.list?.length === 0 && <p className={styles.groupNote}>{t('business_people.can_book_none')}</p>}
+        {isAdmin && people.data && (pilot === false || pilotUnread) && (
+          <div className={styles.after}>
+            {adding
+              ? <AddEmployee accountId={account.id} userId={userId} onCancel={() => setAdding(false)} onAdded={(person) => {
+                setAdding(false);
+                added.current.add(person.id);
+                change(person, [person]);
+              }} />
+              : <Button wide onClick={() => setAdding(true)}><Icon name="plus" size={18} />{t('corporate_add_employee')}</Button>}
+          </div>
+        )}
+      </Group>
+      {pilot && <CompanyInvitations account={account} onJoined={() => { changes.current += 1; void people.reload(); void bookers.reload(); }} />}
+    </>
   );
 }
 
 function AddEmployee({ accountId, userId, onCancel, onAdded }: { accountId: string; userId: string; onCancel: () => void; onAdded: (person: CorporateEmployeeWithUser) => void }) {
   const { t } = useTranslation('web');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<CorporateEmployeeRole>('employee');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<{ field: boolean; text: string } | null>(null);
-
-  const add = async () => {
-    if (sending || !phone.trim()) return;
-    setSending(true);
-    setError(null);
-    try {
-      const person = await corporateService.addEmployee(accountId, phone.trim(), role, userId);
-      onAdded({ ...person, users: { full_name: '', phone: phone.trim() } });
-    } catch (err) {
-      console.error('Employee not added:', err);
-      const reason = err instanceof Error ? err.message : '';
-      setError(reason === 'USER_NOT_FOUND'
-        ? { field: true, text: t('corporate_employee_not_found') }
-        : reason === 'EMPLOYEE_ALREADY_EXISTS'
-          ? { field: true, text: t('corporate_employee_exists') }
-          : { field: false, text: err instanceof AppError ? err.message : t('account.save_error') });
-      setSending(false);
-    }
-  };
-
   return (
-    <Card padded>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <Fields>
-          <TextField
-            id={`employee-${accountId}`}
-            label={t('corporate_employee_phone')}
-            type="tel"
-            autoComplete="off"
-            readOnly={sending}
-            value={phone}
-            onChange={(e) => { setPhone(e.target.value); setError(null); }}
-            placeholder={t('phone_field.placeholder')}
-            error={error?.field ? error.text : null}
-          />
-          <Choices
-            label={t('corporate_employee_role')}
-            options={(['employee', 'admin'] as const).map((value) => ({ value, label: t(`corporate_role_${value}`) }))}
-            value={role}
-            onChange={setRole}
-            disabled={sending}
-          />
-          {error && !error.field && <FormMessage tone="error">{error.text}</FormMessage>}
-          <FormButton type="submit" disabled={!phone.trim()} busy={sending}>{t(sending ? 'corporate_adding' : 'corporate_add_employee')}</FormButton>
-          <Button wide onClick={onCancel}>{t('corporate_cancel')}</Button>
-        </Fields>
-      </form>
-    </Card>
+    <PersonForm
+      id={`employee-${accountId}`}
+      phoneLabel={t('corporate_employee_phone')}
+      submit={t('corporate_add_employee')}
+      submitting={t('corporate_adding')}
+      onCancel={onCancel}
+      send={async (phone, role) => onAdded(await corporateService.addEmployee(accountId, phone, role, userId))}
+      errorOf={(err) => {
+        console.error('Employee not added:', err);
+        const reason = err instanceof Error ? err.message : '';
+        return reason === 'USER_NOT_FOUND'
+          ? { field: true, text: t('corporate_employee_not_found') }
+          : reason === 'EMPLOYEE_ALREADY_EXISTS'
+            ? { field: true, text: t('corporate_employee_exists') }
+            : { field: false, text: err instanceof AppError ? err.message : t('account.save_error') };
+      }}
+    />
   );
 }
 

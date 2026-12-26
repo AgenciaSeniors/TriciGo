@@ -3,6 +3,7 @@ export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './vehicleRequirements';
+export * from './vehicleSeats';
 export * from './ride-config';
 export * from './cuba-geo';
 export * from './geo';
