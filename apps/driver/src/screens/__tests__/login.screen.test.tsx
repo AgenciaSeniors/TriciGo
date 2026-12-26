@@ -21,7 +21,7 @@ import {
   queryAllButtons,
   renderScreen,
   screenText,
-  typeInto,
+  typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -302,6 +302,14 @@ describe('driver login: the photo of the header', () => {
     expect(header.style.paddingBottom).toBe('38.5%');
     expect(photo.getAttribute('aria-label')).toBeNull();
     expect(header.textContent).toContain(tr('auth.driver_tagline'));
+  });
+
+  // The keyboard opened by itself and covered "Enviar código", Google and Apple on an iPhone 17.
+  it('opens with every way in to choose from, and no keyboard over them', async () => {
+    await renderScreen(LoginScreen);
+    await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('gives the status bar the colour of the sky only after scrolling', async () => {

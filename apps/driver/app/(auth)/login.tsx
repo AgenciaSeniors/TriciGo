@@ -246,7 +246,6 @@ export default function LoginScreen() {
               value={phone}
               onChangeText={handlePhoneChange}
               variant="dark"
-              autoFocus
               accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
             />
             <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
