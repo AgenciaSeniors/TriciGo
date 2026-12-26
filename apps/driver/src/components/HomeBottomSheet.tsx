@@ -622,16 +622,10 @@ function SheetContent({
           variant="danger"
           icon="warning-outline"
           message={t('home.ineligible_banner')}
-          // The message tells the driver to recharge; until now it gave them
-          // no way to get there, on the one screen where they are blocked
-          // from working. The eligibility check refetches on focus, so
-          // returning from the Wallet clears the banner on its own.
-          //
-          // `home.ineligible_recharge` already existed — written and
-          // translated into es/en/pt, and referenced by nothing. The label
-          // for this button was authored; the button was never built.
-          actionLabel={t('home.ineligible_recharge')}
-          onActionPress={() => router.push('/(tabs)/wallet')}
+          // Support, not a recharge: only an admin puts and takes away this mark (00833), and nothing here
+          // says why, so the text gives no reason (TG-120).
+          actionLabel={t('home.ineligible_support')}
+          onActionPress={() => router.push('/profile/help')}
           palette={palette}
         />
       ),

@@ -11,7 +11,9 @@
 import { act, createElement, type ReactNode } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, queryAllByText, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, screenText, renderScreen, waitFor, queryAllByText } from '@tricigo/screen-test/dom';
+import { sideMargin } from '@tricigo/screen-test/brand-layout';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
@@ -459,6 +461,7 @@ describe('TG-122 driver credit movements', () => {
     const retry = 'No se pudo cargar el historial. Reintentar';
     await waitFor(() => expect(screenText()).toContain(retry));
     expect(screenText()).not.toContain('Sin transacciones');
+    expect(sideMargin(getByText(retry))).toBe(SCREEN_GUTTER);
     expect(backend.requests.some(req => req.path.includes('get_my_wallet_transactions'))).toBe(false);
     backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
     await press(getButton(retry));

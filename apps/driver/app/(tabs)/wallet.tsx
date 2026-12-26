@@ -38,7 +38,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage, movementNote, movementNoteLines } from '@tricigo/utils';
-import { colors, cubanLight, cubanDark, darkColors } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
@@ -387,7 +387,7 @@ function WalletView({ userId }: { userId?: string }) {
     return (
       <View
         style={{
-          marginHorizontal: 16,
+          marginHorizontal: SCREEN_GUTTER,
           marginBottom: 8,
           backgroundColor: palette.bg.elev1,
           borderRadius: 14,
@@ -517,8 +517,9 @@ function WalletView({ userId }: { userId?: string }) {
       <Screen
         bg="cuban"
         statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+        padded={false}
       >
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
             {t('wallet.balance_title', { defaultValue: 'TriciCoin' })}
           </Text>
@@ -558,7 +559,9 @@ function WalletView({ userId }: { userId?: string }) {
     <Screen
       bg="cuban"
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
+      padded={false}
     >
+      {/* TG-104 R1-01: the cream page runs to the edges; the list carries the 20 pt gutter. */}
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <FlatList
           data={transactions}
@@ -575,7 +578,7 @@ function WalletView({ userId }: { userId?: string }) {
           }
           contentContainerStyle={{ paddingBottom: 32 }}
           ListHeaderComponent={
-            <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: 16 }}>
               {/* Header — title + export CSV */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                 <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
@@ -833,7 +836,7 @@ function WalletView({ userId }: { userId?: string }) {
             </View>
           }
           ListEmptyComponent={historyError ? null :
-            <View style={{ paddingHorizontal: 16 }}>
+            <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions_title', { defaultValue: 'Sin transacciones' })}
@@ -843,7 +846,7 @@ function WalletView({ userId }: { userId?: string }) {
           }
           ListFooterComponent={
             historyError ? (
-              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ padding: 16 }}>
+              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ paddingVertical: 16, paddingHorizontal: SCREEN_GUTTER }}>
                 <Text style={{ color: palette.ink.primary }}>{t('wallet.history_retry')}</Text>
               </Pressable>
             ) : transactions.length > 0 && hasMore ? (

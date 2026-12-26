@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { cmsService, type CmsContent } from '@tricigo/api/services/cms';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -64,7 +64,9 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
     if (cmsBody) {
       return (
         <ScrollView
-          className="flex-1 px-5"
+          className="flex-1"
+          // On the web the screen has the side margin already.
+          style={Platform.OS === 'web' ? undefined : { paddingHorizontal: SCREEN_GUTTER }}
           contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}
           showsVerticalScrollIndicator={false}
         >
@@ -139,7 +141,7 @@ export function LegalDocument({ slug, defaultTitle }: LegalDocumentProps) {
 
   return (
     <Screen bg="cuban" padded={false} edges={cmsBody ? SCREEN_EDGES_NO_BOTTOM : undefined}>
-      <View className="pt-4 px-4">
+      <View style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
         <ScreenHeader title={headerTitle} onBack={() => router.back()} />
       </View>
       {body}

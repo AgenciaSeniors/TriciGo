@@ -37,7 +37,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: 'super_admin', loading: false }) }));
+const panel = vi.hoisted(() => ({ role: 'super_admin' }));
+vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
 vi.mock('@/lib/useAdminUser', () => ({
   useAdminUser: () => ({ user: null, userId: 'admin-1', email: 'a@example.com', loading: false }),
 }));
@@ -80,6 +81,7 @@ const table = (path: string, rows: unknown[]) =>
   });
 
 beforeEach(async () => {
+  panel.role = 'super_admin';
   writes = [];
   backend = installFakeSupabase();
   table('/rest/v1/', []);
@@ -132,6 +134,18 @@ describe('switches', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('exchange rate: only a super admin is offered to change it (00866)', async () => {
+    table('/rest/v1/exchange_rates', [
+      { id: 'x-1', usd_cup_rate: 600, source: 'eltoque_api', fetched_at: new Date().toISOString(), is_current: true },
+    ]);
+    panel.role = 'admin';
+    await open(ExchangeRatePage);
+    expect(screenText()).toContain('600 CUP');
+    expect(screenText()).toContain(at('exchange_rate.super_admin_only'));
+    expect(document.querySelector('input[type="number"]')).toBeNull();
+    expect(screenText()).not.toContain(at('exchange_rate.set_rate'));
   });
 
   // The text the server sends, from the newest migration that writes it.

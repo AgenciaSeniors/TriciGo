@@ -30,7 +30,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
@@ -227,8 +227,8 @@ export default function PerformanceScreen() {
 
   if (!driverId) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -248,8 +248,8 @@ export default function PerformanceScreen() {
 
   if (!current || current.status === 'loading') {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -264,8 +264,8 @@ export default function PerformanceScreen() {
 
   if (current.status === 'error') {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -289,8 +289,8 @@ export default function PerformanceScreen() {
 
   if (!snapshot) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -308,8 +308,8 @@ export default function PerformanceScreen() {
   const cancellationOverPolicy = snapshot.cancellationRate > 0.15;
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}
         onBack={() => router.back()}
@@ -438,8 +438,15 @@ export default function PerformanceScreen() {
 }
 
 const styles = StyleSheet.create({
+  // TG-104: the cream page runs to the edges; the 20 pt gutter and the header's
+  // top space are inside it, the same in every state of the screen.
+  page: {
+    flex: 1,
+    paddingHorizontal: SCREEN_GUTTER,
+    paddingTop: SCREEN_HEADER_TOP,
+  },
   body: {
-    padding: 16,
+    paddingTop: 16,
     paddingBottom: 40,
   },
   centered: {

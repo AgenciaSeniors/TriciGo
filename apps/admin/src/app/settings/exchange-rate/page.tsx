@@ -8,6 +8,7 @@ import type { ExchangeRate } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useBriefly } from '@/hooks/useBriefly';
+import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 /** "+12.5", "-3" or "0": how much the rate moves, so that an extra digit stands out. */
 function percentChange(from: number, to: number): string {
@@ -18,6 +19,8 @@ function percentChange(from: number, to: number): string {
 
 export default function ExchangeRatePage() {
   const { t } = useTranslation('admin');
+  // The server accepts a rate set by hand only from a super admin (00866).
+  const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
   const [currentRate, setCurrentRate] = useState<ExchangeRate | null>(null);
   const [history, setHistory] = useState<ExchangeRate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,7 +123,7 @@ export default function ExchangeRatePage() {
                 </div>
                 <div className="text-ink-muted">
                   <p className="text-sm">1 USD = {Number(currentRate.usd_cup_rate).toLocaleString('es-CU')} CUP</p>
-                  <p className="text-sm">1 TRC = 1 CUP</p>
+                  <p className="text-sm">1 TriciCoin = 1 CUP</p>
                   <p className="text-xs text-ink-subtle mt-1">
                     {t('exchange_rate.source')}: {currentRate.source === 'eltoque_api' ? 'ElToque API' : t('exchange_rate.manual')}
                   </p>
@@ -157,6 +160,10 @@ export default function ExchangeRatePage() {
           <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
             <h2 className="text-lg font-bold mb-4">{t('exchange_rate.manual_override')}</h2>
             <p className="text-sm text-ink-muted mb-4">{t('exchange_rate.manual_override_desc')}</p>
+            {!superAdminLoading && !isSuperAdmin && (
+              <p className="text-sm font-medium text-ink">{t('exchange_rate.super_admin_only')}</p>
+            )}
+            {isSuperAdmin && (
             <div className="flex items-center gap-3">
               <span className="text-sm text-ink-muted whitespace-nowrap">1 USD =</span>
               <input
@@ -179,6 +186,7 @@ export default function ExchangeRatePage() {
                 {saving ? t('common.saving') : t('exchange_rate.set_rate')}
               </button>
             </div>
+            )}
             {savedMsg && (
               <p className="text-sm text-green-700 dark:text-green-600 mt-2 flex items-center gap-1">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -9,7 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, spacing } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import Constants from 'expo-constants';
 
 // Read the version from the build instead of hardcoding it. This was
@@ -42,7 +42,7 @@ export default function AboutScreen() {
       edges={SCREEN_EDGES_NO_BOTTOM}
       className="pt-4"
       // The paper reaches both edges: inside a padded Screen it left a white strip on each side (TG-7).
-      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: spacing[5], paddingBottom: insets.bottom }}
+      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}
     >
       <ProfileScreenHeader
         title={t('profile.about_title')}

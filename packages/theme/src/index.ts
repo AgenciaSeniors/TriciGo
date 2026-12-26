@@ -1,8 +1,8 @@
 export { readableTextOn } from './readableTextOn';
 export { colors, darkColors, driverDarkColors, driverLightColors, driverMapDarkColors, driverStandardLightColors, cubanLight, cubanDark, subtleText } from './colors';
 export type { ColorToken, DarkColorToken, DriverDarkColorToken, DriverLightColorToken, DriverMapDarkColorToken, DriverStandardLightColorToken, CubanToken } from './colors';
-export { fontFamily, fontWeight, fontSize, lineHeight, textVariants } from './typography';
-export { spacing, borderRadius, shadows } from './spacing';
+export { fontFamily, fontWeight, fontSize, lineHeight, textVariants, screenTitleText, sectionLabelText } from './typography';
+export { spacing, borderRadius, shadows, layout, SCREEN_GUTTER, SCREEN_HEADER_TOP } from './spacing';
 export { brand } from './brand';
 export { createThemeStore } from './theme-store';
 export type { ThemeMode, ThemeState, ContextMode } from './theme-store';

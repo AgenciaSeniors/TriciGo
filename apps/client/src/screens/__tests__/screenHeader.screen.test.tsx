@@ -5,8 +5,8 @@
 // sub-screen it was the brightest thing on the screen. In dark it now takes the
 // navy surface and cream ink of the passenger's Safety, Devices, Help and About
 // screens (cubanDark); light keeps its look; the `light` prop (a header over a
-// fixed dark background) keeps its translucent white. It is also a 44 pt touch
-// target now, without moving the title on either axis.
+// fixed dark background) keeps its translucent white. Since TG-104 it is a 44 pt
+// circle with the title on a 44 pt line in the brand title type.
 //
 // The screen tests' nativewind stub is always light, so the scheme is mocked
 // here. react-native-web ignores className: the colors and sizes checked are the
@@ -15,7 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { colors, cubanDark } from '@tricigo/theme';
-import { getButton, renderScreen } from '@tricigo/screen-test/dom';
+import { getButton, getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 
 const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
@@ -92,30 +92,42 @@ describe('ScreenHeader back button', () => {
     expect(rgba(arrow)).toEqual([255, 255, 255, 1]);
   });
 
-  // jsdom has no layout, so the row is worked out from the button's styles: it is
-  // as tall as its tallest child, margins included, and centers each one
-  // (items-center). The old button was 40 by 40 with a 12 pt gap: a one-line title
-  // (h3, 32 pt) started 52 pt in and 4 pt down, in a 40 pt row.
-  // `touchTop` is where the touch target starts in the row: never above it, where
-  // a ScrollView cuts it off when the header is the first thing in it.
-  it.each([
-    ['a one-line title', 32, { x: 52, y: 4, rowHeight: 40, touchTop: 0 }],
-    ['a title with a subtitle (caption, 16 pt)', 32 + 16, { x: 52, y: 0, rowHeight: 48, touchTop: 4 }],
-  ])('is a 44 pt touch target and leaves %s where it was', async (_what, textHeight, before) => {
+  // TG-104: one header for both apps. The back button is a 44 pt circle (it was a
+  // 40 pt circle in a 44 pt touch target), and the title sits on a 44 pt line
+  // beside it, 52 pt in, whatever the screen. jsdom has no layout, so the line is
+  // read from the inline styles the component sets.
+  it('is a 44 pt circle with the title on a 44 pt line beside it', async () => {
     const { button, circle } = await renderHeader();
     const pt = (v: string) => parseFloat(v) || 0;
-    const { width, height, marginTop, marginRight, marginBottom, marginLeft } = button.style;
-    expect(pt(width)).toBeGreaterThanOrEqual(44);
-    expect(pt(height)).toBeGreaterThanOrEqual(44);
-    expect([pt(circle.width), pt(circle.height)]).toEqual([40, 40]);
+    expect([pt(button.style.width), pt(button.style.height)]).toEqual([44, 44]);
+    expect([pt(circle.width), pt(circle.height)]).toEqual([44, 44]);
+    expect(pt(button.style.marginTop) + pt(button.style.marginBottom)).toBe(0);
+    const line = button.parentElement as HTMLElement;
+    expect(pt(line.style.minHeight)).toBe(44);
+    expect(line.style.alignItems).toBe('center');
+    expect(pt(button.style.width) + pt(button.style.marginRight)).toBe(52);
+  });
 
-    const buttonRoom = pt(marginTop) + pt(height) + pt(marginBottom);
-    const rowHeight = Math.max(buttonRoom, textHeight);
-    expect({
-      x: pt(marginLeft) + pt(width) + pt(marginRight),
-      y: (rowHeight - textHeight) / 2,
-      rowHeight,
-      touchTop: (rowHeight - buttonRoom) / 2 + pt(marginTop),
-    }).toEqual(before);
+  it('draws the title in the screen title type (Bricolage, 24 pt)', async () => {
+    await renderHeader();
+    const title = getByText('Seguridad');
+    expect(title.style.fontFamily).toContain('BricolageGrotesque_700Bold');
+    expect(title.style.fontSize).toBe('24px');
+  });
+
+  it('keeps the title on the same line with or without a subtitle', async () => {
+    await renderScreen(ScreenHeader, { title: 'Chat', subtitle: 'ABC 123', onBack: () => undefined });
+    const line = getButton('Volver').parentElement as HTMLElement;
+    expect(line.contains(getByText('Chat'))).toBe(true);
+    expect(line.contains(getByText('ABC 123'))).toBe(false);
+  });
+
+  it('leaves 24 pt under itself unless the screen asks for another space', async () => {
+    const outer = () => getButton('Volver').parentElement!.parentElement as HTMLElement;
+    const first = await renderScreen(ScreenHeader, { title: 'Seguridad', onBack: () => undefined });
+    expect(outer().style.marginBottom).toBe('24px');
+    await first.unmount();
+    await renderScreen(ScreenHeader, { title: 'Seguridad', onBack: () => undefined, marginBottom: 0 });
+    expect(outer().style.marginBottom).toBe('0px');
   });
 });

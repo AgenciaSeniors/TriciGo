@@ -80,6 +80,28 @@ function expectNotConfirmed() {
   expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeNull();
 }
 
+// The header gives a long subject two lines, and it can have 100 characters: it goes on the page too. A short one can
+// also need more than two, by its letters and the text size, so nothing limits it (cross review of TG-104).
+it.each([
+  'Necesito revisar el cobro del viaje del martes porque pagué dos veces en efectivo',
+  'REEMBOLSO NO PROCESADO',
+])('lets the whole subject be read, with the reply at hand: %s', async (subject) => {
+  const whole = () => Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
+    .filter((el) => el.textContent === subject && !el.style.webkitLineClamp && getComputedStyle(el).webkitLineClamp !== '2').length;
+  ticket = { ...ticket, subject };
+  messagesReply = (req) => restRowsResponse(req, []);
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText(NO_MESSAGES));
+  expect(whole()).toBe(1);
+  expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeTruthy();
+});
+
+it('does not say a short subject twice', async () => {
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText(NO_MESSAGES));
+  expect(screenText().split('PRUEBA QA')).toHaveLength(2);
+});
+
 describe('the ticket detail never claims what it could not read', () => {
   it('ticket read 503, messages OK', async () => {
     ticketReply = unavailable;
