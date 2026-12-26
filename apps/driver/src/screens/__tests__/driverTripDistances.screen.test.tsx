@@ -1337,7 +1337,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
 
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_title', D)), WAIT_MS);
-    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 CUP`);
+    // TG-109: the sheet leads with the cash to collect, and the other two figures go below it.
+    expect(screenText()).toContain('COBRAS EN EFECTIVO~2,500 CUPComisión~375 CUPTe quedan~2,125 CUP');
     expect(getButton(tr('trip.finish_cancel_anyway', D))).toBeTruthy();
   });
 
@@ -1356,7 +1357,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(getButton(tr('trip.finish_confirm_yes', D))).toBeTruthy(), WAIT_MS);
     // In the trip's unit, as every screen of the trip (TG-102).
-    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 TriciCoin`);
+    expect(screenText()).toContain('TE QUEDAN~2,125 TriciCoinCobras en efectivo~0 CUPComisión~375 TriciCoin');
     await press(getButton(tr('trip.finish_confirm_yes', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_rejected_title', D)), WAIT_MS);
     await press(getButton(tr('trip.finish_back', D)));
@@ -1701,7 +1702,8 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
 // the driver's TriciCoin balance, CUP in cash or mixed. In CUP the same number follows in
 // TriciCoin. Both are the CUP field, never estimated_fare_trc, which holds USD cents on rides from before 00379 (466 for 4,568).
 describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 30_000 }, () => {
-  const earned = () => screenText().match(/Vas a ganar([\d,]+ (?:TriciCoin|CUP))/)?.[1];
+  // TG-109: «Te quedan», one of the three figures above the step action.
+  const earned = () => document.querySelector('[data-testid="driver-payment-net"]')?.textContent;
   it.each([
     ['tricicoin', { payment_method: 'tricicoin', estimated_fare_trc: 4568 }, 'TriciCoin'],
     ['tricicoin with a legacy estimated_fare_trc', { payment_method: 'tricicoin', estimated_fare_trc: 466 }, 'TriciCoin'],
@@ -1713,10 +1715,10 @@ describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 3
     useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('accepted', { estimated_fare_cup: 4568, ...fields } as Partial<Ride>) });
     await renderScreen(DriverTripView);
-    await waitFor(() => expect(earned()).toMatch(new RegExp(`^[\\d,]+ ${unit}$`)));
-    const number = earned()!.split(' ')[0];
-    expect(screenText().match(/~([\d,]+) TriciCoin/)?.[1]).toBe(unit === 'CUP' ? number : undefined);
-    expect(screenText()).not.toMatch(/\b396\b/);
+    await waitFor(() => expect(earned()).toBe(`Te quedan~3,883 ${unit}`));
+    // Cash is always in CUP: a trip that goes to the TriciCoin balance says that there is none.
+    expect(screenText().replace(/Cobras en efectivo~?0 CUP/g, '')).not.toMatch(unit === 'CUP' ? /\d TriciCoin/ : /\d CUP/);
+    expect(screenText()).not.toMatch(/\b(?:396|466)\b/);
   });
 });
 

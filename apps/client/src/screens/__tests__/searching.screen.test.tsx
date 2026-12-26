@@ -145,7 +145,10 @@ describe('the rider waits for a driver', () => {
     await waitSeconds(4);
     const other = unit === 'CUP' ? 'TriciCoin' : 'CUP';
     for (const amount of ['4,268', '4,568', '5,100']) expect.soft(screenText()).toContain(`${amount} ${unit}`);
-    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    // How it is paid (TG-109): what leaves the balance is said in TriciCoin, also on a split ride.
+    const paymentLine = document.querySelector('[data-testid="ride-payment-line"]')?.textContent ?? '';
+    expect(paymentLine).toContain(pays.payment_method === 'cash' ? 'Pago en efectivo: ~4,268 CUP' : 'Pago con tu saldo: ~4,268 TriciCoin');
+    expect(screenText().replace(paymentLine, '')).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   it('calls the cancel action Cancelar envío when searching for a delivery', async () => {
