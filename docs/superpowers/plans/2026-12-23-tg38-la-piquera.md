@@ -622,6 +622,15 @@ Both are in one branch now. Where they did the same thing in two ways:
 | The amounts of a trip | neither knew the rule that `master` brought the day before (TG-102): they are in the currency of that trip. The greeting said that a trip paid in cash left TriciCoin |
 | The button on the home | the home of `master` measures its sheet since TG-110: the button is placed with the others of the map (`homeAssistantBottom`), and is not drawn where it would touch the header or the banner of the zones with demand |
 
+In the afternoon `master` brought 29 more commits, and four of them touched this:
+
+| In `master` | Here |
+| --- | --- |
+| The Mapbox logo and its "i" sit on the left edge, over the sheet, and follow it while it moves (TG-8) | the button follows it too, over the logo. It reads the place of the sheet from the same store (`useHomeMapCovers`), so the home is not drawn again with each movement |
+| A trip of several people is offered only to a vehicle with seats for them, and a parcel to one that carries it (00861) | `_assistant_trips` counts the requests around with the same rule, `_chosen_vehicle_carries`. 00801 refuses to be applied before 00861 |
+| Nobody is suspended for a negative balance any more (00833), and the home says "Escribir a soporte" | the guide about going online said "Recargar TriciCoin". It names the button that is there |
+| One back button and one margin for every screen (TG-104), and the title of the panel's pages | the screens of the assistant and its two pages of the panel have them |
+
 ### What the real model showed (2026-12-25)
 
 On the reviewers' computer, Mistral Small 3.2 was asked 100 questions of drivers, first free to write and then with a
