@@ -83,7 +83,7 @@ import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
+import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
@@ -1948,8 +1948,14 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
       .maybeSingle());
+    // A link with an id that is not a uuid (22P02) names no ride: asking again would not find it.
+    if (rideError?.code === '22P02') return null;
     if (rideError) throw rideError;
-    if (!ride) return null;
+    if (!ride) {
+      // Without a session the server shows no ride to anybody: that says nothing of this one.
+      if (!(await currentCallerId(supabase))) throw new AuthError();
+      return null;
+    }
 
     const rideData = transformRideCoordinates(ride);
     const unresolved = new Set<RideDetailGroup>();
@@ -2834,6 +2840,8 @@ export const rideService = {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    // An id that is not a uuid names no ride, as in getRideWithDriver.
+    if (error?.code === '22P02') return null;
     if (error) throw error;
     return data as RidePricingSnapshot | null;
   },
@@ -3395,8 +3403,34 @@ export const rideService = {
 
   // ==================== TIPS ====================
 
+  /** The tip that the ride has, 0 without one. It throws when it cannot be read. */
+  async getRideTip(rideId: string): Promise<number> {
+    const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
+    if (error) throw error;
+    return Number(data.tip_amount) || 0;
+  },
+
   /**
-   * Add a tip to a completed ride (100% to driver, no commission).
+   * Whether the server takes one tip per ride, so that sending it again charges nothing (00818). false
+   * until that is applied, and when it cannot be asked.
+   */
+  async takesOneTipPerRide(): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('one_tip_per_ride');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Add a tip to a completed ride (100% to driver, no commission). A screen uses `giveTip`: this charges
+   * on every call until 00818.
+   *
+   * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
+   * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
+   * with what was charged in `details.amount`, and charges nothing. The messages are for a screen that
+   * does not know the code yet.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
@@ -3405,8 +3439,16 @@ export const rideService = {
       p_from_user_id: fromUserId,
       p_amount: amount,
     });
+    if (error?.details === 'tip_already_sent') {
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
+    }
+    if (error?.message === 'Insufficient balance for tip') {
+      throw new AppError('No tienes saldo para esa propina.', 'TIP_NO_BALANCE', 400);
+    }
     if (error) throw error;
-    return data as string;
+    // Without the id of the tip nobody knows how it ended, as when the answer is lost.
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió.');
+    return data;
   },
 
   /**

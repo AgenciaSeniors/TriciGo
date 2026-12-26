@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
@@ -26,9 +27,11 @@ import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { EmptyState } from '@tricigo/ui/EmptyState';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
-import { useRideStops } from '@/hooks/useRideStops';
+import { useRideStops, useStopPoints } from '@/hooks/useRideStops';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
@@ -46,7 +49,13 @@ type LostItemRead =
   | { state: 'idle' | 'loading' | 'failed' | 'retrying' }
   | { state: 'loaded'; item: LostItem | null };
 
+/** One page for each ride: another id in the same place never keeps what was read of the one before. */
 export default function RideDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RideDetail key={id} />;
+}
+
+function RideDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
@@ -55,6 +64,7 @@ export default function RideDetailScreen() {
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
   const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
+  const waypointLocations = useStopPoints(stops);
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -110,8 +120,14 @@ export default function RideDetailScreen() {
       setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
     }
   }, []);
-  const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
+  /** The trail the map draws, with the ride it is of. */
+  const [trail, setTrail] = useState<{ rideId: string; points: { latitude: number; longitude: number }[] | null } | null>(null);
   const [loading, setLoading] = useState(true);
+  // P34: the read got no answer. That is not a ride that does not exist.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const askedFor = useRef<string | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -142,12 +158,21 @@ export default function RideDetailScreen() {
     const readSeq = lostReadSeq;
     const proof = deliveryRead;
     setDelivery(null);
+    // Nothing of the ride before is shown as this one's while it is read, or if it cannot be.
+    // The same ride asked for again keeps its page, with its button turning.
+    if (askedFor.current !== id) {
+      askedFor.current = id;
+      setLoading(true);
+      setLoadFailed(false);
+    }
+    setRide((held) => (held?.id === id ? held : null));
 
     async function load() {
       try {
         const rideData = await rideService.getRideWithDriver(id);
         if (!cancelled) {
           setRide(rideData);
+          setLoadFailed(false);
 
           // Fetch dispute status if exists
           if (rideData && (rideData.status === 'completed' || rideData.status === 'disputed')) {
@@ -173,29 +198,16 @@ export default function RideDetailScreen() {
           if (rideData?.id === id && rideData.ride_mode === 'cargo') {
             void readDelivery(id);
           }
-
-          // Fetch route location events for completed rides
-          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
-            try {
-              const events = await locationService.getRideLocationEvents(id);
-              // TG-82: the trip part of the trail, framed by the pickup and
-              // dropoff pins, with only drawable points.
-              if (!cancelled) {
-                setRouteCoords(buildRideDetailRoute(
-                  rideData.pickup_location,
-                  rideData.dropoff_location,
-                  events as RideLocationEvent[],
-                ));
-              }
-            } catch {
-              // Silently fail — route data is optional
-            }
-          }
         }
       } catch (err) {
-        logger.error('Error loading ride detail', { error: String(err) });
+        // An error of the server is an object: String() says nothing of it.
+        logger.error('Error loading ride detail', { error: err instanceof Error ? err.message : JSON.stringify(err) });
+        if (!cancelled) setLoadFailed(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     }
 
@@ -204,9 +216,14 @@ export default function RideDetailScreen() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      lastRead.current++;
       proof.current = null;
     };
-  }, [id, readLostItem, readDelivery]);
+  }, [id, attempt, readLostItem, readDelivery]);
+  const loadAgain = useCallback(() => {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   // Read again what is on screen. A failure keeps it, and only the last read
   // counts: an older one would bring back a canceled ride.
@@ -224,6 +241,19 @@ export default function RideDetailScreen() {
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
+  // TG-82: the trip part of the trail, framed by the pickup and dropoff pins, with only drawable points.
+  const trailEnds = ride?.id === id && (rideStatus === 'completed' || rideStatus === 'canceled') ? ride : null;
+  const hasTrail = trailEnds !== null;
+  useEffect(() => {
+    if (!id || !trailEnds) return;
+    return askUntilAnswered(
+      () => locationService.getRideLocationEvents(id),
+      (events) => setTrail({ rideId: id, points: buildRideDetailRoute(trailEnds.pickup_location, trailEnds.dropoff_location, events as RideLocationEvent[]) }),
+    );
+    // A ride that is over does not move: read again, it brings the same ends in a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasTrail]);
+  const routeCoords = trail?.rideId === id ? trail.points : null;
   const driverUserId = ride?.driver_user_id ?? null;
   const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
   const { checkAgain: checkReviewAgain } = review;
@@ -236,20 +266,32 @@ export default function RideDetailScreen() {
   // back, once a first read has finished, so a return arranged meanwhile shows.
   const lostReadDone = lostRead.state === 'loaded' || lostRead.state === 'failed';
   const completedShipment = ride?.id === id && ride?.ride_mode === 'cargo' && rideStatus === 'completed';
+  const missed = !ride && loadFailed && !retrying;
+  // The connection came back while the first question waited to fail: it is asked once more.
+  const backMeanwhile = useRef(false);
+  useEffect(() => {
+    if (!missed || !backMeanwhile.current) return;
+    backMeanwhile.current = false;
+    loadAgain();
+  }, [missed, loadAgain]);
   const readAgain = useCallback(() => {
+    if (missed) loadAgain();
     const proof = deliveryRead.current;
     if (completedShipment && proof?.id === id && proof.state === 'failed') void readDelivery(id);
     checkReviewAgain();
     if (id && rideStatus === 'completed' && lostReadDone) void readLostItem(id, 'refresh');
     if (driverMissing) refreshRide();
-  }, [checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
+  }, [missed, loadAgain, checkReviewAgain, id, completedShipment, readDelivery, driverMissing, rideStatus, lostReadDone, readLostItem, refreshRide]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
   useEffect(() => {
-    if (isConnected && !wasConnected.current) readAgain();
+    const cameBack = isConnected && !wasConnected.current;
     wasConnected.current = isConnected;
-  }, [isConnected, readAgain]);
+    if (!cameBack) return;
+    backMeanwhile.current = !ride && !missed;
+    readAgain();
+  }, [isConnected, readAgain, ride, missed]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -270,12 +312,24 @@ export default function RideDetailScreen() {
     );
   }
 
-  if (!ride) {
+  // While it is asked for again, until everything is read, as the first time: a ride with its dispute
+  // still on its way offered to report a problem.
+  if (!ride || retrying) {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
           <ScreenHeader title="" onBack={() => router.back()} />
-          <Text variant="body" color="tertiary">{t('ride.not_found')}</Text>
+          {loadFailed || retrying ? (
+            <ErrorState
+              icon="cloud-offline-outline"
+              title={tc('errors.ride_load_failed')}
+              description={tc('errors.ride_load_failed_desc')}
+              onRetry={loadAgain}
+              retrying={retrying}
+            />
+          ) : (
+            <EmptyState icon="search-outline" title={t('ride.not_found')} />
+          )}
         </View>
       </Screen>
     );
@@ -373,6 +427,7 @@ export default function RideDetailScreen() {
           pickupLocation={ride.pickup_location}
           dropoffLocation={ride.dropoff_location}
           routeCoordinates={routeCoords}
+          waypointLocations={waypointLocations}
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
