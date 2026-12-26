@@ -227,13 +227,16 @@ $p$]);
 -- 00639 counted as missing whatever the balance did not have. Now somebody pays that number, and the balance says it
 -- wrong: it is revalued once a night, and the refund takes dollars at the rate of now. So for a rider it is counted
 -- in the dollars behind the wallet, which are always up to date:
---   * the refund takes the dollars that the recharge put in (its own credit says how many; before 00860, the ones of
---     the card: the 5 recharges of riders paid until 2026-12-26 were credited at the rate they were asked at);
+--   * the refund takes the dollars that the recharge put in. Its own credit says how many; one credited before 00860,
+--     its TriciCoin at the rate there was then (exchange_rates keeps all of them since March);
 --   * if they are not all there, the rest comes out of the promotions and gifts of the balance (unbacked_cup), and what
 --     is still missing is owed;
+--   * the balance gives back the part of it that those dollars were. It is at the rate of the last night, and not at the
+--     one of now: at that one, a recharge returned untouched left some TriciCoin that nothing backed, or took them from
+--     a promotion, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'e090eaef40ffdfcc6b6ab4261b14ca7a', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'fb58a584e13849a7efbcd30e3aee27c4', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -245,9 +248,11 @@ BEGIN
 $p$,
 $p$  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,$p$,
 $p$  v_orig_usd_cents := COALESCE(
-                               -- 00860: only the credit of a rider's recharge says it.
-                               (SELECT (metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric
-                                  FROM ledger_transactions WHERE id = v_intent.transaction_id),
+                               -- 00860: what a rider's recharge put behind the wallet.
+                               (SELECT COALESCE((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric,
+                                                v_intent.amount_cup / NULLIF((SELECT er.usd_cup_rate FROM exchange_rates er
+                                                  WHERE er.created_at <= lt.created_at ORDER BY er.created_at DESC LIMIT 1), 0) * 100)
+                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id AND v_account_type = 'customer_cash'),
                                v_intent.amount_usd * 100,$p$,
 $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
@@ -268,10 +273,12 @@ $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_befo
     v_missing_cup := ROUND(GREATEST(v_orig_usd_cents - v_anchor, 0) / 100.0 * v_rate_today)::int;
     v_shortfall := GREATEST(v_missing_cup - v_unbacked, 0);
     IF v_shortfall = 1 THEN v_shortfall := 0; END IF;  -- a rounding
+    -- The part of the balance that those dollars were (all of it that is not promotions, if none is left), and what
+    -- the promotions give.
+    v_debit_cup := LEAST(v_bal_before, LEAST(v_missing_cup, v_unbacked)
+      + ROUND(GREATEST(v_bal_before - v_unbacked, 0) * CASE WHEN v_orig_usd_cents < v_anchor THEN v_orig_usd_cents / v_anchor ELSE 1 END)::int);
     v_anchor := GREATEST(v_anchor - v_orig_usd_cents, 0);
     v_unbacked := GREATEST(v_unbacked - v_missing_cup, 0);
-    -- Something is owed: the wallet gave all it had, whatever the balance said. If not, never more than the balance.
-    v_debit_cup := CASE WHEN v_shortfall > 0 THEN v_bal_before ELSE LEAST(v_debit_cup, v_bal_before) END;
     v_metadata := jsonb_set(v_metadata || jsonb_build_object('refund_debited_cup', v_debit_cup),
       '{anchor_directives,0,unbacked_cup_delta}', to_jsonb(-v_missing_cup));
     IF v_shortfall > 0 THEN v_metadata := v_metadata || jsonb_build_object('refund_shortfall_cup', v_shortfall); END IF;

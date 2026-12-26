@@ -120,6 +120,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUN
 
 CREATE FUNCTION public.get_current_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE(nullif(current_setting('app.test_rate', true), '')::numeric, 1000) $$;
+-- The history of the rate. Production keeps all of it (15,091 rows since 2026-03-11, read on 2026-12-26).
+CREATE TABLE public.exchange_rates (id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, source text, usd_cup_rate numeric,
+  fetched_at timestamptz, is_current boolean DEFAULT false, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public.get_fresh_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS $$ SELECT public.get_current_exchange_rate() $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'not-a-key'::text $$;
 CREATE TABLE stub.http_calls (jobname text, body jsonb);

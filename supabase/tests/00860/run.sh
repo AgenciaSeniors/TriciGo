@@ -41,14 +41,21 @@ fi
 fresh
 if [ "$MIG" != none ]; then
   # Before the migration: one returned untouched on a day the dollar went up (00639 wrote 400 as missing, and
-  # nobody had spent them), and one credited that will be returned after it.
+  # nobody had spent them), and three credited that will be returned after it, two of them at another rate than the
+  # one they were asked at (one with a promotion in the balance).
   db -c "SELECT stub.wallet('before'), stub.recharge('old before', 'before', 40), stub.paid('old before'), stub.wallet('late'), stub.recharge('old late', 'late', 40), stub.paid('old late')" \
-     -c "SET app.test_rate = 1010" -c "SELECT stub.returned('old before')" >/dev/null || exit 2
+     -c "INSERT INTO public.exchange_rates (usd_cup_rate, created_at) VALUES (1000, now() - interval '1 day'), (1010, clock_timestamp())" \
+     -c "SET app.test_rate = 1010" -c "SELECT stub.returned('old before')" \
+     -c "SELECT stub.wallet('late2'), stub.recharge('old late2', 'late2', 40), stub.paid('old late2'), stub.wallet('late3', 7000, 7000), stub.recharge('old late3', 'late3', 40), stub.paid('old late3')" \
+     -c "INSERT INTO public.exchange_rates (usd_cup_rate, created_at) VALUES (1000, clock_timestamp())" >/dev/null || exit 2
   check "H0 what 00639 wrote" "$(value "SELECT metadata ->> 'refund_shortfall_cup' FROM public.ledger_transactions WHERE reference_id = stub.id('old before') AND type = 'refund'")" 400
   for pass in 1 2; do apply "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }; done
   check "H1 what 00639 wrote is not turned into a debt" "$(value "SELECT public._recharge_shortfall(stub.id('before'))")" 0
   db -c "SELECT stub.spend('late', 10000), stub.returned('old late')" >/dev/null || exit 2
   check "H2 one credited before the migration and returned after it owes what was spent" "$(value "SELECT stub.balance('late') || ' ' || public._recharge_shortfall(stub.id('late'))")" "0 10000"
+  db -c "SET app.test_rate = 1010" -c "SELECT stub.returned('old late2'), stub.returned('old late3')" >/dev/null || exit 2
+  check "H3 credited before it at another rate, and returned untouched: nothing is owed" "$(value "SELECT stub.balance('late2') || ' ' || public._recharge_shortfall(stub.id('late2'))")" "0 0"
+  check "H4 and the promotion stays whole" "$(value "SELECT balance || ' ' || unbacked_cup || ' ' || public._recharge_shortfall(user_id) FROM public.wallet_accounts WHERE user_id = stub.id('late3')")" "7000 7000 0"
   want=$(value "$BODIES") || exit 2
   while IFS='|' read -r type ref meta kind group; do
     case "$type" in ''|'#'*) continue;; esac

@@ -45,7 +45,9 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
    dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
    be the ones of the card: a recharge asked at 1000 and paid at 1010 brings 40,000 TriciCoin for 40 dollars, which are
-   39.60. That difference is not something the person spent. It stays with TriciGo.
+   39.60. That difference is not something the person spent. It stays with TriciGo. For one credited before 00860, they
+   are its TriciCoin at the rate there was at that moment, from `exchange_rates`. The balance gives back the part of it
+   that those dollars were, so what is left is at once what it was before the recharge.
 8. **The dollars of a recharge that covered another one are not in the wallet any more.** If it is returned and there is a
    promotion in the balance, the refund takes it from there, and `unbacked_cup` goes down with it. Without that, the
    revaluation of the night gave the promotion back and nobody owed anything. The refund writes what is left behind the
@@ -98,5 +100,6 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
   round of Codex are there: another rate between the request and the payment, before and after the night, a refund that
   takes 0 from the balance, and the time of the call running out.
 - 1,151 refunds in 700 random histories (recharges, rides, gifts, rates up and down, nights): the wallet and what is
-  owed always lose exactly what the recharge had put in, and nobody owes while something is left in the wallet.
+  owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and no
+  balance stays without something behind it.
 - Tests of the four functions, the service, the shared helpers and the two screens.

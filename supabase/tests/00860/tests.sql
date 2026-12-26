@@ -42,13 +42,13 @@ SELECT pg_temp.eq('R7 returned untouched on a day the dollar went up: nothing is
 SELECT stub.returned('old sara');
 SELECT pg_temp.eq('R8 10 dollars were spent: that is what is owed, at the rate of the refund', stub.balance('sara') || ' ' || pg_temp.owed('sara'), '0 10100');
 SELECT stub.returned('old uma');
-SELECT pg_temp.eq('R9 and the promotion they had is still all theirs', (SELECT unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('uma') FROM public.wallet_accounts WHERE user_id = stub.id('uma')), '7000 0.00 0');
+SELECT pg_temp.eq('R9 and the promotion they had is still all theirs', (SELECT balance || ' ' || unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('uma') FROM public.wallet_accounts WHERE user_id = stub.id('uma')), '7000 7000 0.00 0');
 RESET app.test_rate;
 SET app.test_rate = 990;
 SELECT stub.wallet('vera'), stub.recharge('old vera', 'vera', 40), stub.paid('old vera');
 SET app.test_rate = 663.7;
 SELECT stub.returned('old vera');
-SELECT pg_temp.eq('R10 on a day it went down nothing is owed either', pg_temp.owed('vera'), '0');
+SELECT pg_temp.eq('R10 on a day it went down nothing is owed either, and nothing stays that no dollar backs', stub.balance('vera') || ' ' || pg_temp.owed('vera'), '0 0');
 RESET app.test_rate;
 
 -- With a promotion in the balance, and 10 dollars of the recharge spent.
@@ -141,6 +141,30 @@ SELECT pg_temp.eq('T2 and the promotion they had stays whole',
 SELECT pg_temp.eq('T3 the same with one that covered another: they owe what they owed', stub.balance('zulema') || ' ' || pg_temp.owed('zulema'), '0 20000');
 RESET app.test_rate;
 
+-- The rate moves twice: between the request and the payment, and before the refund. Nothing was spent, so the balance
+-- is at once the one from before the recharge, and the night does not change it.
+CREATE FUNCTION pg_temp.untouched(p_paid text, p_returned text, p_promo integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.wallet('still', p_promo, p_promo), stub.recharge('old still', 'still', 40);
+  PERFORM set_config('app.test_rate', p_paid, false); PERFORM stub.paid('old still');
+  PERFORM set_config('app.test_rate', p_returned, false); PERFORM stub.returned('old still');
+  v := stub.balance('still') || ' ' || pg_temp.owed('still');
+  PERFORM public.revalue_anchored_wallets();
+  v := v || ' then ' || stub.balance('still');
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+SELECT pg_temp.eq(format('T8 asked at 1000, paid at %s, returned at %s with a promotion of %s', p, r, m), pg_temp.untouched(p, r, m), format('%s 0 then %s', m, m))
+  FROM unnest(ARRAY['1010', '990', '1000']) p, unnest(ARRAY['1000', '1010', '970']) r, unnest(ARRAY[0, 7000]) m;
+
+-- Two recharges, one returned on a day the rate moved: the balance loses the half that it was, and the night puts the
+-- other one at the rate of that day, as with any balance.
+SELECT stub.wallet('tamara'), stub.recharge('old tamara', 'tamara', 40), stub.paid('old tamara'), stub.recharge('other tamara', 'tamara', 40), stub.paid('other tamara');
+SET app.test_rate = 1010;
+SELECT stub.returned('old tamara');
+SELECT pg_temp.eq('T9 one of two is returned', (SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('tamara') FROM public.wallet_accounts WHERE user_id = stub.id('tamara')), '40000 4000.00 0');
+RESET app.test_rate;
+
 -- The balance is revalued once a night. What is owed cannot depend on whether it already was, up or down.
 CREATE FUNCTION pg_temp.returned_before_and_after(p_rate text, OUT before text, OUT after text) LANGUAGE plpgsql AS $$
 BEGIN
@@ -206,7 +230,7 @@ SELECT pg_temp.eq('L2 what was covered is what was taken', (SELECT sum((to_jsonb
   (SELECT -sum(e.amount) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.reference_type = 'recharge_shortfall')::bigint);
 
 SELECT pg_temp.eq('L3 the balance of every rider is what is behind it: the night changes nothing', (SELECT string_agg(w.user_id::text, ' ') FROM public.wallet_accounts w
-   WHERE w.account_type = 'customer_cash' AND abs(w.balance - (w.anchor_usd_cents / 100 * 1000 + w.unbacked_cup)) > 1 AND w.user_id <> ALL (ARRAY[stub.id('uma'), stub.id('vera')])), NULL);
+   WHERE w.account_type = 'customer_cash' AND abs(w.balance - (w.anchor_usd_cents / 100 * 1000 + w.unbacked_cup)) > 1), NULL);
 
 -- ── Who can do what ──────────────────────────────────────────
 CREATE TEMP TABLE seen (k text, v text); GRANT ALL ON seen TO PUBLIC;
