@@ -171,6 +171,18 @@ describe('with both ends chosen', { timeout: 30_000 }, () => {
     expect(logo(800).bottom).toBe(440 - 8 - 32 - MAP_ORNAMENT_MARGIN);
   });
 
+  it('a hint of two lines that did not fit does not take the distance with it', async () => {
+    await AsyncStorage.removeItem('@tricigo/drag_hint_seen');
+    // The hint is there for seven seconds; here, for less than one.
+    const later = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => later(run, ms === 7000 ? 700 : ms)) as typeof setTimeout);
+    const sheet = await bookingOn(700, 332);
+    await place(sheet, 440, 260);
+    await place(await find('drag-hint'), 440 - 8 - 78, 78);
+    expect([at('drag-hint'), at('route-distance')]).toEqual([null, null]);
+    await find('route-distance');
+  });
+
   it('three stops on a phone of 568: the sheet leaves them their strip', async () => {
     const sheet = await bookingOn(568, 304);
     // It was 240, which left them 24 points.

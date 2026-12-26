@@ -4625,10 +4625,11 @@ function SelectingView({ openPicker }: {
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
   // What covers the map now, measured: the Mapbox logo and the "i" go in what is left free. The
   // distance, or the hint, is over the sheet only where it leaves them their strip.
-  const [overSheetHeight, setOverSheetHeight] = useState(28);
+  const [distanceHeight, setDistanceHeight] = useState(28);
+  const [hintHeight, setHintHeight] = useState(28);
   const [pickupPanelHeight, setPickupPanelHeight] = useState<number | null>(null);
   const mapTop = raisedLayout?.hideCard ? topInset : topBarBottom;
-  const overSheetTop = mapHeight != null && sheetTop != null ? sheetTop - 8 - overSheetHeight : null;
+  const overSheetTop = mapHeight != null && sheetTop != null ? sheetTop - 8 - (showDragHint ? hintHeight : distanceHeight) : null;
   const overSheetFits = overSheetTop == null || mapTop == null || overSheetTop - mapTop >= MAP_ORNAMENT_STRIP;
   const showsHint = !searchingField && showDragHint && overSheetFits;
   const showsDistance = !searchingField && !showDragHint && overSheetFits && !tooClose
@@ -4643,7 +4644,6 @@ function SelectingView({ openPicker }: {
       asksPickup && mapHeight != null && pickupPanelHeight != null && mapHeight - pickupPanelHeight,
     ]),
   };
-  const measureOverSheet = (e: { nativeEvent: { layout: { height: number } } }) => setOverSheetHeight(e.nativeEvent.layout.height);
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
@@ -4904,7 +4904,7 @@ function SelectingView({ openPicker }: {
           place of the distance for its seven seconds: at the top it was behind the
           address card, and under the card it was on the destination (TG-8). */}
       {showsHint && (
-        <View testID="drag-hint" onLayout={measureOverSheet} pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+        <View testID="drag-hint" onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)} pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
@@ -5011,7 +5011,7 @@ function SelectingView({ openPicker }: {
           for this trip yet, no pill: the store drops another trip's prices. */}
       {showsDistance && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View testID="route-distance" onLayout={measureOverSheet} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-distance" onLayout={(e) => setDistanceHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
