@@ -161,7 +161,7 @@ export default function LostItemReportScreen() {
         <TextInput
           className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl px-4 py-3 text-base min-h-[120px] mb-6"
           placeholder={t('lost_found.description_placeholder')}
-          placeholderTextColor={isDark ? darkColors.text.tertiary : '#999'}
+          placeholderTextColor={isDark ? darkColors.text.tertiary : colors.text.tertiary}
           style={isDark ? { color: darkColors.text.primary, backgroundColor: cubanDark.bg.elev1 } : undefined}
           value={description}
           onChangeText={setDescription}

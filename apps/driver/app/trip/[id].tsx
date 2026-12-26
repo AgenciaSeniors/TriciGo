@@ -322,14 +322,14 @@ function TripDetail() {
           <View className="flex-row items-start mb-3" accessible={true} accessibilityLabel={t('a11y.pickup_address', { ns: 'common', address: ride.pickup_address })}>
             <View className="w-3 h-3 rounded-full border-4 border-neutral-950 mt-1 mr-3" />
             <View className="flex-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.pickup_address')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.pickup_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.pickup_address}</Text>
             </View>
           </View>
           <View className="flex-row items-start" accessible={true} accessibilityLabel={t('a11y.dropoff_address', { ns: 'common', address: ride.dropoff_address })}>
             <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
             <View className="flex-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.dropoff_address')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.dropoff_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.dropoff_address}</Text>
             </View>
           </View>
@@ -433,19 +433,19 @@ function TripDetail() {
           <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
             <View className="flex-row gap-6">
               <View accessible={true} accessibilityLabel={t('a11y.stat_distance', { ns: 'common', value: `${((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km` })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.distance')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.distance')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km
                 </Text>
               </View>
               <View accessible={true} accessibilityLabel={t('a11y.stat_duration', { ns: 'common', value: `${Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min` })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.duration')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.duration')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min
                 </Text>
               </View>
               <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.payment')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.payment')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {paymentLabel}
                 </Text>
@@ -482,7 +482,7 @@ function TripDetail() {
             <Text variant="label" color="primary" className="mb-1">
               {t('dispute.status_' + dispute.status)}
             </Text>
-            <Text variant="caption" color="primary" className="opacity-50">
+            <Text variant="caption" color="secondary">
               {dispute.reason} · {t('dispute.responded')}
             </Text>
           </Card>
@@ -522,7 +522,7 @@ function TripDetail() {
               <Text variant="label" color="primary" className="mb-1">
                 📦 {t(`lost_found.status_${lostItem.status}`)}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {lostItem.description.slice(0, 60)}{lostItem.description.length > 60 ? '…' : ''}
               </Text>
             </Card>
@@ -568,24 +568,24 @@ function TripDetail() {
         {/* Timestamps */}
         <Card theme="light" variant="filled" padding="md" className="bg-white">
           <View className="flex-row justify-between mb-1">
-            <Text variant="caption" color="primary" className="opacity-50">{t('trip.created')}</Text>
+            <Text variant="caption" color="secondary">{t('trip.created')}</Text>
             <Text variant="caption" color="primary">{formatTimestamp(ride.created_at, 'absolute')}</Text>
           </View>
           {ride.accepted_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.accepted')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.accepted')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.accepted_at, 'absolute')}</Text>
             </View>
           )}
           {ride.completed_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.completed_at')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.completed_at')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.completed_at, 'absolute')}</Text>
             </View>
           )}
           {ride.canceled_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.canceled_at')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.canceled_at')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.canceled_at, 'absolute')}</Text>
             </View>
           )}

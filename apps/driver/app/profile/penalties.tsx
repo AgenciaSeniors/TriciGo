@@ -84,7 +84,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
               ? t(`penalties.reason_${item.reason}`, { defaultValue: item.reason.replace(/_/g, ' ') })
               : t('penalties.cancellation', { defaultValue: 'Cancelación de viaje' })}
           </Text>
-          <Text variant="caption" color="primary" className="opacity-50 mt-0.5">
+          <Text variant="caption" color="secondary" className="mt-0.5">
             {new Date(item.created_at).toLocaleDateString('es-CU', {
               day: 'numeric',
               month: 'short',
@@ -140,7 +140,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
                 </Text>
               </View>
             </View>
-            <Text variant="caption" color="primary" className="opacity-50 mt-2">
+            <Text variant="caption" color="secondary" className="mt-2">
               {t('penalties.description', { defaultValue: 'Las penalidades se aplican por cancelaciones frecuentes o tardías. Mantén una baja tasa de cancelación para evitarlas.' })}
             </Text>
           </Card>
@@ -162,7 +162,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
             ) : (
               <View className="items-center py-12">
                 <Ionicons name="checkmark-circle-outline" size={48} color={midnightEmber.screen.text.secondary} />
-                <Text variant="body" color="primary" className="opacity-30 mt-3">
+                <Text variant="body" color="secondary" className="mt-3">
                   {t('penalties.no_penalties', { defaultValue: 'No tienes penalidades' })}
                 </Text>
               </View>

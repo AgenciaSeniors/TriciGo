@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, type ViewProps, type ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { cubanDark } from '@tricigo/theme';
 
 export interface CardProps extends ViewProps {
   variant?: 'elevated' | 'outlined' | 'filled' | 'surface';
@@ -25,10 +26,10 @@ const variantClasses = {
 
 /** Inline dark styles for forceDark mode (bypasses NativeWind class system) */
 const forceDarkStyles: Record<string, ViewStyle> = {
-  elevated: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-  outlined: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
-  filled: { backgroundColor: '#1a1a2e' },
-  surface: { backgroundColor: '#1a1a2e', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
+  elevated: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
+  outlined: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  filled: { backgroundColor: cubanDark.bg.elev1 },
+  surface: { backgroundColor: cubanDark.bg.elev1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
 };
 
 const paddingClasses = {

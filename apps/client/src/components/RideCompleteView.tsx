@@ -1045,7 +1045,7 @@ export function RideCompleteView() {
                         </Text>
                         <Text
                           variant="caption"
-                          className={isSel ? 'text-white/90' : 'text-neutral-500 dark:text-neutral-400'}
+                          className={isSel ? 'text-white/90' : 'text-neutral-600 dark:text-neutral-400'}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
                           {formatRideAmount(activeRide, amount)}

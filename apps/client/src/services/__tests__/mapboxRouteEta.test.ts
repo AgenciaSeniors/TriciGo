@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { vehicleTripMinutes } from '@tricigo/utils';
+import { routeFixture, routePlace } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
 import { getRouteETA } from '../mapbox.service';
+
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('@tricigo/api', () => ({ isVehicleRoutesOn: async () => flag.on }));
 
 // TG-71: the minutes to the dropoff go through the stops still pending.
 
@@ -24,6 +28,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -85,6 +90,61 @@ describe('getRouteETA', () => {
     })));
     expect(await getRouteETA({ lat: 23.16, lng: -82.36 }, DROPOFF, [STOP], 'auto_standard')).toEqual({
       durationMinutes: vehicleTripMinutes(5500, 'auto_standard'), distanceKm: 5.5, nextStopMinutes: null,
+    });
+  });
+
+  // TG-89: the car's minutes through the tunnel are not a tricycle's; useETA has the way round.
+  describe('across the bay', () => {
+    const car = routeFixture('habana-vieja', 'morro', 'today');
+    const urls: string[] = [];
+    const eta = (service: 'triciclo_basico' | 'auto_standard') => getRouteETA(routePlace('habana-vieja'), routePlace('morro'), [], service);
+    beforeEach(() => {
+      vi.resetModules();
+      urls.length = 0;
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        urls.push(url);
+        return { ok: true, json: async () => ({ routes: [{ duration: car.duration_s, distance: car.distance_m, geometry: { coordinates: car.coordinates.map(([lat, lng]) => [lng, lat]) } }] }) };
+      }));
+    });
+
+    it('leaves the answer to the way round only while the switch is on', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      flag.on = true;
+      expect(await eta('triciclo_basico')).toBeNull();
+      await eta('triciclo_basico');
+      expect(urls).toHaveLength(1); // the answer is kept too: the screen asks at every position
+      flag.on = false;
+      vi.setSystemTime(Date.now() + 31_000);
+      expect((await eta('triciclo_basico'))?.distanceKm).toBe(3.7);
+      expect(urls[1]).toContain('overview=false'); // off, the request is the one of always
+    });
+
+    // Codex on #2076, eighth round: a line nobody can check was read as allowed.
+    it.each<[string, [number, number][] | undefined, boolean]>([
+      ['no line', undefined, false],
+      ['a line with a hole', [car.coordinates[0]!, [23.2, -82.345], car.coordinates.at(-1)!], false],
+      ['the way round', routeFixture('habana-vieja', 'morro', 'allowed').coordinates, true],
+    ])('with %s', async (_name, line, answers) => {
+      const { getRouteETA: fresh } = await import('../mapbox.service'); // nothing kept from the case before
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ routes: [{
+        duration: 900, distance: 14_300, ...(line && { geometry: { coordinates: line.map(([lat, lng]) => [lng, lat]) } }),
+      }] }) })));
+      const ask = (service: 'triciclo_basico' | 'auto_standard') => fresh(routePlace('habana-vieja'), routePlace('morro'), [], service);
+      flag.on = true;
+      expect((await ask('triciclo_basico'))?.distanceKm ?? null).toBe(answers ? 14.3 : null);
+      expect((await ask('auto_standard'))?.distanceKm).toBe(14.3);
+      flag.on = false;
+      expect((await ask('triciclo_basico'))?.distanceKm).toBe(14.3);
+    });
+
+    it('asks for the line only when it needs it', async () => {
+      flag.on = true;
+      expect((await eta('auto_standard'))?.distanceKm).toBe(3.7);
+      expect(urls[0]).toContain('overview=false');
+      await eta('triciclo_basico');
+      expect(urls[1]).toContain('overview=full');
+      await getRouteETA(DRIVER, DROPOFF, [], 'moto_standard');
+      expect(urls[2]).toContain('overview=false');
     });
   });
 });

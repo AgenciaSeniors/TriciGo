@@ -10,7 +10,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { requiredDocumentTypes, vehicleChangeNeedsReview } from '@tricigo/utils';
 import type { DocumentType, Vehicle } from '@tricigo/types';
@@ -304,7 +304,7 @@ export default function EditVehicleScreen() {
 
         {loading ? (
           <View className="items-center py-20">
-            <Text variant="body" color="primary" className="opacity-50">...</Text>
+            <Text variant="body" color="secondary">...</Text>
           </View>
         ) : (
           <>
@@ -324,7 +324,7 @@ export default function EditVehicleScreen() {
                   {t('profile.verification_photos', { defaultValue: 'Fotos de verificación' })}
                 </Text>
               </View>
-              <Text variant="caption" color="primary" className="opacity-40 mb-4">
+              <Text variant="caption" color="secondary" className="mb-4">
                 {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
               </Text>
 
@@ -339,7 +339,7 @@ export default function EditVehicleScreen() {
               ))}
 
               {shownErrors.photos ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{shownErrors.photos}</Text>
               ) : null}
             </Card>
 

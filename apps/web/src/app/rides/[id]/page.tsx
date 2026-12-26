@@ -381,6 +381,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                       dropoffLat={dLat}
                       dropoffLng={dLng}
                       vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
+                      service={ride.service_type}
                       rideStatus={ride.status}
                       inPage
                       trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}

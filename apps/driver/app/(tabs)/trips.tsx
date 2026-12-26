@@ -86,8 +86,8 @@ const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nu
 // The status pill of a trip card. Completed and canceled keep the colors they
 // had; a disputed trip (completed, under review) gets amber.
 const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string; textDark: string }> = {
-  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
-  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  completed: { tint: '#22C55E', text: '#166534', textDark: '#4ADE80' },
+  canceled: { tint: '#EF4444', text: '#B91C1C', textDark: '#FCA5A5' },
   disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
 };
 
@@ -616,7 +616,7 @@ function NativeTripsScreen() {
                   {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {driverRideAmount(item, chargedCup)}
                 </Text>
                 {(item.tip_amount ?? 0) > 0 && (
-                  <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
+                  <Text style={{ color: TRIP_STATUS_COLORS.completed[isDark ? 'textDark' : 'text'], fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                     {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{driverRideAmount(item, item.tip_amount ?? 0)}
                   </Text>
                 )}
