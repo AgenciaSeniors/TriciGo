@@ -139,4 +139,13 @@ describe.each(['light', 'dark'] as const)('with the %s theme saved', (theme) => 
       expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  // TG-466. The amount was the brand orange, 3.33:1 on the white card.
+  it('the amount of a return_arranged report with a fee keeps 4.5:1', async () => {
+    const arranged = { ...report, status: 'return_arranged', driver_found: true, return_fee_cup: 125 };
+    backend.onPath(path, (req) => restRowsResponse(req, [arranged]));
+    const { nw } = await open('125 CUP');
+    const m = ratioOf(getByText('125 CUP'), nw, theme);
+    expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
+  });
 });
