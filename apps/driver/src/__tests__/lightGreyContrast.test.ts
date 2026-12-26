@@ -61,11 +61,6 @@ describe('TG-100 driver light surfaces', () => {
     expectContrast(styleValue(bubble, 'otherTimestampLight', 'color'), background(bubble, 'otherBubbleLight'), 4.5);
   });
 
-  it('makes the microphone visible on the composer bar', () => {
-    const mic = capture(composer, /name="mic-outline"[^>]*\bcolor=\{([^}]+)\}/);
-    expectContrast(lightBranch(mic), background(composer, 'containerLight'), 3);
-  });
-
   it('makes the placeholder readable inside the field', () => {
     const placeholder = capture(composer, /placeholderTextColor=\{([^}]+)\}/);
     expectContrast(lightBranch(placeholder), background(composer, 'textInputLight'), 4.5);

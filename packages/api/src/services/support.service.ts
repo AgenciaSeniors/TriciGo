@@ -13,6 +13,15 @@ import type {
 import { resolveSupportPhones, SUPPORT_PHONES_CONFIG_KEY, SUPPORT_WHATSAPP_PHONES } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { validate, createTicketSchema } from '../schemas';
+import { AppError, AuthError, NetworkError, isPostgrestTransportError, isServerUnavailable, isTokenRefused } from '../errors';
+
+/** Nothing answered, or the API could not run it: not a rejection. Any other error, as it came. */
+function classified(error: { code: string; message: string }, status: number) {
+  if (isPostgrestTransportError(error)) return new NetworkError();
+  if (isTokenRefused(error)) return new AuthError();
+  if (isServerUnavailable(error, status)) return new AppError(error.message, 'SERVER_UNAVAILABLE', 503);
+  return error;
+}
 
 const PANEL_TICKET_SELECT = '*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)';
 
@@ -28,8 +37,9 @@ export const supportService = {
    * union (or a malformed id) from being written verbatim and then rendering
    * as unknown in the admin filters and label map.
    *
-   * With an `id` chosen by the caller, sending the same ticket again (its answer
-   * was lost) returns the one that was already there instead of opening another.
+   * `id` makes the call safe to repeat (TG-334): when the first request was
+   * saved and only its answer was lost, the second one finds the ticket
+   * instead of opening another. Throws NetworkError when nothing answered.
    */
   async createTicket(params: {
     id?: string;
@@ -41,10 +51,10 @@ export const supportService = {
   }): Promise<SupportTicket> {
     const validParams = validate(createTicketSchema, params);
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
       .from('support_tickets')
       .insert({
-        ...(validParams.id ? { id: validParams.id } : null),
+        ...(validParams.id && { id: validParams.id }),
         user_id: validParams.user_id,
         ride_id: validParams.ride_id ?? null,
         category: validParams.category,
@@ -53,13 +63,14 @@ export const supportService = {
       })
       .select()
       .single();
-    if (error?.code === '23505' && validParams.id) {
-      const { data: sent, error: readError } = await supabase.from('support_tickets').select('*').eq('id', validParams.id).single();
-      if (readError) throw readError;
-      return sent as SupportTicket;
+    if (!error) return data as SupportTicket;
+    if (validParams.id && error.code === '23505') {
+      const saved = await supabase.from('support_tickets').select('*').eq('id', validParams.id).maybeSingle();
+      // The ticket is probably there: failing to read it back is not a rejection of the ticket.
+      if (saved.error) throw classified(saved.error, saved.status);
+      if (saved.data) return saved.data as SupportTicket;
     }
-    if (error) throw error;
-    return data as SupportTicket;
+    throw classified(error, status);
   },
 
   /**

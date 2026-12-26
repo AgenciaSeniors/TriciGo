@@ -204,6 +204,18 @@ describe('the vehicle selected before a tap', () => {
     getButton(/^Solicitar viaje Auto/);
   }, 30000);
 
+  it('sharing is choosing the Triciclo: saying that one person less goes does not change it for the Moto', async () => {
+    useRideStore.getState().setPassengerCount(2);
+    await chooseHotelNacional();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo/));
+    await press(shareSwitch());
+    const seats = getByText('¿Cuántos van contigo?').parentElement!;
+    await press(Array.from(seats.querySelectorAll('*')).find((el) => !el.children.length && el.textContent === '−')!.closest('[tabindex]')!);
+    await sleep(0);
+    expect(useRideStore.getState().draft).toMatchObject({ passengerCount: 1, shareRide: true, serviceType: 'triciclo_basico' });
+    getButton(/^Solicitar viaje Triciclo/);
+  }, 30000);
+
   it('while the other prices are on their way the button prices nothing: the selection may still move', async () => {
     const release = hold('moto_standard');
     await renderScreen(HomeScreen);
@@ -458,8 +470,11 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     useRideStore.getState().setFlowStep('searching');
 
     await renderScreen(HomeScreen);
-    await press(await waitFor(() => getButton('Cambiar a Moto')));
-    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(1));
+    const change = await waitFor(() => getButton('Cambiar a Moto'));
+    // The map of the search reads them too (TG-8).
+    const read = requests('/rest/v1/rpc/get_ride_waypoints_with_coords').length;
+    await press(change);
+    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(read + 1));
     await sleep(100);
     expect(requests('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
     expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', activeRide: { id: moto.id } });

@@ -199,19 +199,6 @@ describe('inside the registration', () => {
     backend.onPath('/rest/v1/driver_profiles', (request) => restRowsResponse(request, [{ id: PROFILE, user_id: USER, status }]));
     useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status } as never });
   };
-  it('a rejected application says why, in the words of the team', async () => {
-    application('rejected');
-    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ status: 'rejected', reason: 'La circulación está vencida' }));
-    await renderScreen(PendingScreen);
-    await waitFor(() => expect(screenText()).toContain('La circulación está vencida'));
-    expect(backend.requests.some((request) => request.path.startsWith('/rest/v1/admin_actions'))).toBe(false);
-  });
-  it('and without the function the screen is the one of always', async () => {
-    application('rejected');
-    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
-    await renderScreen(PendingScreen);
-    await waitFor(() => getButton(tr('onboarding.resubmit_docs')));
-  });
   it.each([
     ['under_review', 'assistant.entry_register'], ['rejected', 'assistant.entry_register'],
     ['suspended', 'assistant.entry_account'],   // it was approved: it has no registration to ask about

@@ -22,12 +22,25 @@ export const router = {
   canGoBack: vi.fn(() => true),
 };
 
+/** What useNavigation() returns. isFocused: false plays a screen left open under another one. */
+export const navigation = {
+  isFocused: vi.fn(() => true),
+  goBack: vi.fn(),
+  setOptions: vi.fn(),
+  addListener: vi.fn(() => () => {}),
+};
+
+export function useNavigation() {
+  return navigation;
+}
+
 export function useRouter() {
   return router;
 }
 
+/** As in the real one, a param that the link repeats is another array in each render. */
 export function useLocalSearchParams<T = Record<string, string>>(): T {
-  return searchParams as T;
+  return Object.fromEntries(Object.entries(searchParams).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value])) as T;
 }
 
 export const useGlobalSearchParams = useLocalSearchParams;

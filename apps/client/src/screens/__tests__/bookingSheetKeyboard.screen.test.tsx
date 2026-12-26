@@ -15,13 +15,14 @@
 // ============================================================
 
 import { act } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Keyboard, Platform, TextInput, type View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, getField, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -276,14 +277,17 @@ describe('the booking sheet on Android while the keyboard is open', { timeout: 3
     await expectInView(field);
   });
 
-  it('stays under the status bar on a short phone', async () => {
+  // The notice of the connection takes that space over the whole screen.
+  it.each([['the status bar', true, STATUS_BAR], ['the offline notice, that has it already', false, 0]])('stays under %s on a short phone', async (_what, online, top) => {
+    setOnlineStatus(online);
+    onTestFinished(() => setOnlineStatus(true));
     phone = 569;
     closedHeight = phone / 2;
     const field = await openPromoField();
     scrollToTheEndOfTheList(field);
     await focus(field);
     await keyboard('keyboardDidShow');
-    expect(sheetBox()).toEqual({ top: STATUS_BAR, bottom: phone - KEYBOARD_HEIGHT });
+    expect(sheetBox()).toEqual({ top, bottom: phone - KEYBOARD_HEIGHT });
     await expectInView(field);
   });
 

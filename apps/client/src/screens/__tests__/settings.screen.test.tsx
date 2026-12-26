@@ -13,15 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Notifications from 'expo-notifications';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
+import { getSupabaseClient } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import ProfileScreen from '../../../app/(tabs)/profile';
 import SettingsScreen from '../../../app/profile/settings';
+import '@/lib/chatOutbox';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 
 const flags = vi.hoisted(() => ({ recurring: false, preferences: false }));
@@ -272,10 +275,39 @@ describe('rider preferences', () => {
 // TG-150: the driver's button did nothing on Android (it relied on the iOS-only Alert.prompt). The
 // rider's asks with Alert.alert, which works on both. These tests run as Android.
 describe('rider settings: Eliminar cuenta', () => {
+  const ME = '11111111-1111-4111-8111-111111111471';
+  const OTHER = '22222222-2222-4222-8222-222222222471';
+  const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+
+  // Codex, chat-queue-everywhere-v4 (B1): the account was deleted and its messages stayed on the phone.
+  it.each([
+    { reads: 'fail for a moment', ms: 100, deleted: true },
+    { reads: 'keep failing', ms: 60_000, deleted: false },
+  ])('the reads of the session $reads: the messages go away only with the account', async ({ ms, deleted }) => {
+    const waiting = (senderId: string) => ['@tricigo/chat_outgoing_queue', senderId, 'ride-1', 'local-1'].join(':');
+    await AsyncStorage.multiSet([ME, OTHER].map((senderId) => [
+      waiting(senderId),
+      JSON.stringify({ localId: 'local-1', rideId: 'ride-1', senderId, body: 'Ya llego', queuedAt: 1 }),
+    ] as [string, string]));
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true }));
+    await backend.signIn({ id: ME });
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    backend.failSessionReads(ms);
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+
+    expect(deletions()).toHaveLength(deleted ? 1 : 0);
+    const kept = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('@tricigo/chat_outgoing_queue:'));
+    expect(kept.sort()).toEqual((deleted ? [OTHER] : [ME, OTHER]).map(waiting));
+    if (!deleted) expect(Alert.alert).toHaveBeenLastCalledWith(tr('errors.generic_title'), tr('profile.delete_account_error'));
+  });
+
   it('asks first, and confirming deletes the account once', async () => {
     backend.onPath('/auth/v1/', () => json({}));
     backend.onFunction('delete-account', () => json({ success: true }));
-    const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+    await backend.signIn({ id: ME });
     await renderScreen(SettingsScreen);
 
     await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
@@ -289,6 +321,86 @@ describe('rider settings: Eliminar cuenta', () => {
     const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
     await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
     expect(deletions()).toHaveLength(1);
+    expect(deletions()[0]!.body).toEqual({});
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex, chat-queue-everywhere-v5 (B1).
+  it.each([
+    { meanwhile: 'nobody else signs in', next: ME, stays: false },
+    { meanwhile: 'another person signs in', next: OTHER, stays: true },
+  ])('$meanwhile: only the deleted account goes to the login', async ({ next, stays }) => {
+    const signedIn = async (id: string) => {
+      await backend.signIn({ id });
+      useAuthStore.setState({ user: { id } as never, isAuthenticated: true });
+    };
+    backend.onFunction('delete-account', async () => {
+      if (next !== ME) await signedIn(next);
+      return json({ success: true });
+    });
+    await signedIn(ME);
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    expect(useAuthStore.getState().isAuthenticated).toBe(stays);
+    expect((await getSupabaseClient().auth.getSession()).data.session?.user.id).toBe(stays ? next : undefined);
+    useAuthStore.getState().reset();
+  });
+});
+
+// Apple wants its permission revoked when the account is deleted: the server needs a code of Apple's sheet.
+describe('rider settings: Eliminar cuenta, for an account with Apple', () => {
+  const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+  type AlertButton = { style?: string; onPress?: () => void };
+
+  /** Taps "Eliminar cuenta" and confirms. Does not wait for the deletion: the Apple step can stop it. */
+  async function confirmDeletion(apple = 'revoked') {
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true, apple }));
+    await backend.signIn({ id: '11111111-1111-4111-8111-111111111111', providers: ['phone', 'apple'] });
+    await renderScreen(SettingsScreen);
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+  }
+  async function tapInAlert(style: string) {
+    const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as AlertButton[];
+    await act(async () => void buttons.find((b) => b.style === style)!.onPress!());
+    await flush();
+  }
+
+  it('sends the code of the Apple sheet, with no other question', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion();
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({ apple: { code: 'c.0.abc', app: 'client' } });
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how to remove TriciGo from Apple when the server could not', async () => {
+    vi.mocked(AppleAuthentication.isAvailableAsync).mockResolvedValueOnce(true);
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValueOnce({ authorizationCode: 'c.0.abc' } as never);
+    await confirmDeletion('failed');
+    await waitFor(() => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_after')), 3000);
+    expect(deletions()).toHaveLength(1);
+  });
+
+  it('without a code, says how to remove TriciGo from Apple, and deletes only if confirmed', async () => {
+    await confirmDeletion();
+    await waitFor(
+      () => expect(Alert.alert).toHaveBeenLastCalledWith(tr('profile.apple_revoke_title'), tr('profile.apple_revoke_msg'), expect.any(Array), expect.any(Object)),
+      3000,
+    );
+    await tapInAlert('cancel');
+    expect(deletions()).toHaveLength(0);
+
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(4), 3000);
+    await tapInAlert('destructive');
+    await waitFor(() => expect(deletions()).toHaveLength(1), 3000);
+    expect(deletions()[0]!.body).toEqual({});
   });
 });
 

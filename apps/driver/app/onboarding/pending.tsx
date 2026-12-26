@@ -8,7 +8,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { assistantService, authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
+import { authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -132,15 +132,15 @@ function ApplicationStatus({ userId }: { userId?: string }) {
           return;
         }
         setDriverStatus(profile.status);
-        if (profile.status !== 'rejected') setRejectionReason(null);
         setSuspensionReason(profile.status === 'suspended'
           ? (profile as { suspended_reason?: string }).suspended_reason ?? null : null);
-        if (profile.status === 'rejected') {
-          // The team's reason, from the driver's own application (00801). It read admin_actions, which
-          // a driver cannot read, so it never showed. If this read fails, the one on screen stays.
-          const application = await assistantService.getMyApproval();
-          if (current()) setRejectionReason(application?.reason ?? null);
+        if (profile.status !== 'rejected') {
+          setRejectionReason(null);
+          return;
         }
+        // A read that fails keeps the reason on screen (the catch below).
+        const reason = await driverService.getMyRejectionReason();
+        if (current()) setRejectionReason(reason);
       } catch {
         // Keep the previous application on screen until a successful read.
       } finally {

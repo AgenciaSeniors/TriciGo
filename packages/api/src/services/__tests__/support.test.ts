@@ -72,29 +72,6 @@ describe('supportService', () => {
       ).rejects.toEqual(err);
     });
 
-    // The caller may choose the id: sending the same ticket again does not open another one.
-    describe('with an id', () => {
-      const ticket = { id: UUID.RIDE_1, user_id: UUID.USER_1, category: 'payment_issue' as const, subject: 'Charge issue' };
-      const insertThatFails = (code: string) => {
-        const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: null, error: { code, message: 'duplicate key value' } }) }) }));
-        mockFrom.mockReturnValueOnce({ insert });
-        return insert;
-      };
-      it('sends it, and brings the ticket that was already there', async () => {
-        const insert = insertThatFails('23505');
-        const eq = vi.fn(() => ({ single: async () => ({ data: { ...ticket, status: 'open' }, error: null }) }));
-        mockFrom.mockReturnValueOnce({ select: () => ({ eq }) });
-        await expect(supportService.createTicket(ticket)).resolves.toMatchObject({ id: ticket.id, status: 'open' });
-        expect(insert).toHaveBeenCalledWith(expect.objectContaining({ id: ticket.id }));
-        expect(eq).toHaveBeenCalledWith('id', ticket.id);
-      });
-      it('any other error is still an error', async () => {
-        insertThatFails('42501');
-        await expect(supportService.createTicket(ticket)).rejects.toMatchObject({ code: '42501' });
-        expect(mockFrom).toHaveBeenCalledTimes(1);
-      });
-    });
-
     // createTicket validates with createTicketSchema before touching the DB.
     // `support_tickets.category` is free TEXT with no CHECK constraint, so
     // without this gate a category outside the TicketCategory union would be

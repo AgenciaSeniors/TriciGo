@@ -34,12 +34,16 @@ export default function TabLayout() {
               paddingTop: 8,
               height: 60 + insets.bottom,
             },
+        // A name has 72 points in a bar of 360: with large text they read "Mis via…" and "TriciCo…".
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',
           fontSize: 11,
           fontWeight: '600',
         },
-        animation: 'fade',
+        // Not 'fade': two quick taps cut it halfway and left the second tab empty,
+        // with only the background, until the person changed tabs again (TG-13).
+        animation: 'none',
       })}
     >
       <Tabs.Screen
