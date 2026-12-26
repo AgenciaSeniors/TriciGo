@@ -231,14 +231,20 @@ function IncomingRideCardInner({
   // TG-109: the ride the money figures read. TG-36: what the passenger pays has the discount taken
   // off, and what stays counts the part of it the platform pays back (driverExpectedFare).
   const paymentRide = useMemo(() => ({ ...ride, estimated_fare_cup: quotedCup }), [ride, quotedCup]);
-  const { fareCup, keepsCup: netEarnings, coveredCup } = useMemo(
+  const { fareCup, subsidyCup } = useMemo(
     () => driverExpectedFare(paymentRide, commissionRate),
+    [paymentRide, commissionRate],
+  );
+  // Null when what stays is not known here: a company's shipment, which may be of the business pilot
+  // and keep another commission (driverPaymentView). The offer then says only the fare.
+  const netEarnings = useMemo(
+    () => driverPaymentView(paymentRide, commissionRate)?.netCup ?? null,
     [paymentRide, commissionRate],
   );
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
-    if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
+    if (netEarnings === null || !straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
     const perKm = netEarnings / straightLinePickupKm;
     if (perKm >= 80) return 'great';
     if (perKm >= 40) return 'good';
@@ -522,10 +528,11 @@ function IncomingRideCardInner({
              the commission, with the names every trip screen uses ("Cobras en efectivo", "Comisión",
              "Te quedan"). The headline used to be the fare alone ("TARIFA TOTAL"), which on a cash
              ride never said what the driver keeps. Surge and raise pills sit under it. */}
-        {driverPaymentView(paymentRide, commissionRate) ? (
+        {netEarnings !== null ? (
           <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" part="figures" />
         ) : (
-          // A way to pay the three figures do not cover: the fare, never an offer with no amount.
+          // What stays is not known, or a way to pay the three figures do not cover: the fare, never
+          // an offer with no amount.
           <View testID="offer-fare" accessible accessibilityLabel={`${t('trip.total_fare')}: ${driverRideAmount(ride, fareCup)}`} style={{ marginBottom: 12 }}>
             <RNText style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.secondary, marginBottom: 4 }}>{t('trip.total_fare')}</RNText>
             <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>{driverRideAmount(ride, fareCup)}</RNText>
@@ -572,9 +579,11 @@ function IncomingRideCardInner({
           </View>
         )}
 
-        {coveredCup > 0 && (
+        {/* What TriciGo pays for the discount, with its commission taken off: that is what adds up
+             with the three figures. The offer's notification says the discount itself (00821). */}
+        {netEarnings !== null && subsidyCup > 0 && (
           <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, coveredCup) })}
+            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, subsidyCup) })}
           </RNText>
         )}
 

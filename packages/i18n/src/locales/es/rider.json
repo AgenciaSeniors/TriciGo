@@ -836,6 +836,7 @@
     "driver_profile_vehicle": "Vehículo",
     "finish_title": "¿Llegaste a tu destino?",
     "finish_body": "{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.",
+    "finish_body_no_amount": "{{driverName}} dice que el viaje terminó.",
     "finish_cash_fallback": "Si no respondes en un minuto, el conductor puede cerrar el viaje y cobrarlo en efectivo.",
     "finish_yes": "Sí, llegué",
     "finish_no": "No, todavía no",

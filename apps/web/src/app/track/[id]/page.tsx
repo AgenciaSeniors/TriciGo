@@ -15,7 +15,7 @@ import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { mergeRideDetail, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
-import { finishCashFallbackApplies, formatRideAmount } from '@tricigo/utils';
+import { finishCanCharge, finishCashFallbackApplies, formatRideAmount } from '@tricigo/utils';
 import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
 import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
@@ -928,6 +928,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   const rideNow: RideCancelExpectation = { status: ride.status, driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null };
   const finishRequest = !isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`);
+  const finishDriverName = ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'El conductor' });
   const signalLost = driverActive && (driverStuck || driverPos.isStale || !driverPos.position);
   const otp = !isTerminal ? deliveryDetails?.delivery_otp : null;
 
@@ -1027,14 +1028,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
               )}
             >
               <p>
-                {t('track.finish_body', {
-                  driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'El conductor' }),
-                  // TG-109: an estimate until the ride closes, in the ride's own unit.
-                  amount: formatRideAmount(ride, riderExpectedFareCup(ride)),
-                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}, más la espera si la hubo.',
-                })}
+                {finishCanCharge(ride, splitRows ?? null)
+                  ? t('track.finish_body', {
+                    driverName: finishDriverName,
+                    // TG-109: an estimate until the ride closes, in the ride's own unit.
+                    amount: formatRideAmount(ride, riderExpectedFareCup(ride)),
+                    defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}, más la espera si la hubo.',
+                  })
+                  : t('track.finish_body_no_amount', { driverName: finishDriverName })}
               </p>
-              {finishCashFallbackApplies(ride) && <p><strong>{t('track.finish_cash_fallback')}</strong></p>}
+              {finishCashFallbackApplies(ride, splitRows ?? null) && <p><strong>{t('track.finish_cash_fallback')}</strong></p>}
               {finishFailed && <p role="alert" className="track-error">{t('track.finish_error', { defaultValue: 'No se pudo enviar tu respuesta. Prueba de nuevo.' })}</p>}
             </TrackNotice>
           )}

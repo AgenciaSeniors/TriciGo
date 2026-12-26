@@ -41,19 +41,20 @@ import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
 import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
+import { SubsidyUnreadNotice } from '../earnings/SubsidyUnreadNotice';
 import { DriverPaymentLine } from './DriverPaymentLine';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tripSheetMapTopInset, tripSheetTopInset, tripSummarySnapPoints } from '@/utils/tripSheet';
 
 /** One line of the driver's money. A screen reader hears the words and the amount together. */
-function MoneyRow({ label, amount, strong = false }: { label: string; amount: string; strong?: boolean }) {
+function MoneyRow({ label, amount, said = amount, strong = false }: { label: string; amount: string; said?: string; strong?: boolean }) {
   const variant = strong ? 'body' : 'bodySmall';
   const fontWeight = strong ? '700' as const : undefined;
   return (
     <View
       accessible
-      accessibilityLabel={`${label}: ${amount}`}
+      accessibilityLabel={`${label}: ${said}`}
       style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}
     >
       <Text variant={variant} style={{ color: strong ? midnightEmber.map.text.primary : midnightEmber.map.text.secondary, fontWeight, flexShrink: 1 }}>
@@ -87,7 +88,8 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const activeTrip: (Ride & { commission_amount?: number | null }) | null = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const { clearCompletedTrip } = useDriverRideActions();
-  const readMoney = useDriverFareMoney(activeTrip);
+  const moneyRead = useDriverFareMoney(activeTrip);
+  const readMoney = moneyRead.value;
   const [rideWithRider, setRideWithRider] = useState<RideWithRider | null>(null);
   const [showRating, setShowRating] = useState(true);
   // BUG-222: show excess-distance justification modal first if driver
@@ -191,6 +193,9 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
     subsidyCup: readMoney ? readMoney.subsidyCup : discounted ? null : 0,
   };
   const income = activeTrip.final_fare_cup == null ? null : driverFare(activeTrip, money);
+  // The subsidy could not be read: a dash and "Reintentar", as the history, Ganancias and Mis viajes.
+  // It keeps asking on its own.
+  const subsidyUnread = money.subsidyCup == null && moneyRead.failed;
   const mixed = paidMixed(activeTrip);
   // When there is no cash to ask for, say so. With TriciCoin only once the server says what the
   // wallet paid: it can fall short and leave a part in cash (00637), and the row starts at 0 and 0.
@@ -374,9 +379,11 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
             />
           ))}
           {income.commissionCup == null && <MoneyRow label={t('trip.platform_commission')} amount={t('common:loading')} />}
-          {income.keepsCup != null && (
+          {(income.keepsCup != null || subsidyUnread) && (
             <View style={{ borderTopWidth: 1, borderTopColor: midnightEmber.map.line.default, paddingTop: 10, marginTop: 4 }}>
-              <MoneyRow label={t('trip.you_keep')} amount={fareAmount(income.keepsCup, unit)} strong />
+              {income.keepsCup != null
+                ? <MoneyRow label={t('trip.you_keep')} amount={fareAmount(income.keepsCup, unit)} strong />
+                : <MoneyRow label={t('trip.you_keep')} amount="—" said={t('earnings.amount_unread')} strong />}
             </View>
           )}
           <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
@@ -384,6 +391,9 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 TriciCoin balance, whatever the payment method (confirmed with the user, 2026-05-24). */}
             {t('trip.commission_deducted', { defaultValue: 'La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
+          {subsidyUnread && (
+            <SubsidyUnreadNotice color={midnightEmber.map.text.primary} forceDark retrying={moneyRead.retrying} onRetry={moneyRead.retry} />
+          )}
         </View>}
 
         {/* Tip received */}

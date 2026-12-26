@@ -10,8 +10,8 @@
 // ============================================================
 
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { advance, getButton, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -151,5 +151,44 @@ describe('web "¿Llegaste a tu destino?"', () => {
     expect(isBelow(lines()[0]!, getButton(wt('track.arrival_destination_yes')))).toBe(true);
     expect(isBelow(lines()[0]!, getButton(wt('track.arrival_destination_no')))).toBe(true);
     expect(isBelow(pickup(), lines()[0]!)).toBe(true);
+  });
+});
+
+// Codex, second round on #1474 (R1-03): driver_finish_ride answers split_not_supported (00697) once
+// somebody accepted to split the ride, so neither the whole fare nor the cash can be promised.
+describe('web "¿Llegaste a tu destino?" on a split ride', { timeout: 30_000 }, () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const split = (accepted: boolean) => ({
+    id: '55555555-5555-4555-8555-555555555555', ride_id: RIDE_ID, user_id: '66666666-6666-4666-8666-666666666666',
+    share_pct: 50, accepted_at: accepted ? new Date().toISOString() : null, payment_status: 'pending', created_at: new Date().toISOString(),
+  });
+  const driverName = wt('track.finish_driver_fallback');
+  // A split ride is told in CUP (formatRideAmount).
+  const full = () => wt('track.finish_body', { driverName, amount: formatCUP(1544) });
+
+  it('a pending invite accepted during the wait: the amount and the cash leave the notice', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let accepted = false;
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [split(accepted)]));
+    await showFinishCard({ is_split: true, finish_requested_at: new Date().toISOString() });
+    await waitFor(() => expect(screenText()).toContain(full()));
+    expect(screenText()).toContain(wt('track.finish_cash_fallback'));
+
+    accepted = true;
+    await advance(20_000);
+    await waitFor(() => expect(screenText()).not.toContain(wt('track.finish_cash_fallback')));
+    expect(screenText()).not.toContain(full());
+    expect(screenText()).toContain(wt('track.finish_body_no_amount', { driverName }));
+    expect(getButton(wt('track.finish_yes'))).toBeTruthy();
+  });
+
+  it('while the invites were not read, nothing is promised', async () => {
+    backend.onPath('/rest/v1/ride_splits', () => json({ message: 'timeout' }, { status: 500 }));
+    await showFinishCard({ is_split: true });
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(true));
+    expect(screenText()).toContain(wt('track.finish_body_no_amount', { driverName }));
+    expect(screenText()).not.toContain(full());
+    expect(screenText()).not.toContain(wt('track.finish_cash_fallback'));
   });
 });

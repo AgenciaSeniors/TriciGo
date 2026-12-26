@@ -53,7 +53,7 @@ import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
-import { finishCashFallbackApplies, isChargedSplit } from '@tricigo/utils';
+import { finishCanCharge, finishCashFallbackApplies, isChargedSplit } from '@tricigo/utils';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -440,7 +440,7 @@ export function RideActiveView() {
   // The store coordinates reads across all screens and preserves mutations.
   // A failed read is tried again, and until one of this ride lands the payment
   // line waits: it would say the whole fare as the rider's (TG-109).
-  const { splitsRead } = useRideSplitsRead(activeRide);
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -1148,8 +1148,8 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          amount={formatRideAmount(activeRide, riderExpectedFareCup(activeRide))}
-          cashIfUnanswered={finishCashFallbackApplies(activeRide)}
+          amount={finishCanCharge(activeRide, splitsRead ? splits : null) ? formatRideAmount(activeRide, riderExpectedFareCup(activeRide)) : null}
+          cashIfUnanswered={finishCashFallbackApplies(activeRide, splitsRead ? splits : null)}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.

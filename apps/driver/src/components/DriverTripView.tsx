@@ -917,8 +917,9 @@ export function DriverTripView() {
 
   // TG-36: what the passenger pays, with the discount taken off.
   const expectedFareCup = driverExpectedFare(activeTrip, commissionRate).fareCup;
-  // TG-447: a shipment of the pilot keeps its own commission, so the server says what stays.
-  const moneyRide = { ...activeTrip, driver_share_cup: parcel?.driver_share_cup };
+  // TG-447: a shipment of the pilot keeps its own commission, so the server says what stays. Until it
+  // answers, or if it does not say how much, that is not known (undefined) and is left out.
+  const moneyRide = { ...activeTrip, driver_share_cup: parcel ? parcel.driver_share_cup ?? undefined : parcelCase.known ? null : undefined };
 
   // Completed state
   if (activeTrip.status === 'completed') {

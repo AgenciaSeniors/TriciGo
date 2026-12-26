@@ -41,7 +41,7 @@ describe("the offer card says what the offer's push says", () => {
       const ride = rideOf(c);
       // TG-109: the card says what stays, the cash to collect and the commission; the push, the fare
       // they come from. In cash that fare is what the driver collects.
-      const { fareCup, keepsCup } = driverExpectedFare(ride, 0.15);
+      const { fareCup, keepsCup, coveredCup, subsidyCup } = driverExpectedFare(ride, 0.15);
       expect(driverRideAmount(ride, fareCup)).toBe(c.fare);
       await renderScreen(IncomingRideCard, { ...props, ride });
       if (['cash', 'tricicoin', 'mixed', 'corporate'].includes(c.payment_method!)) {
@@ -50,8 +50,11 @@ describe("the offer card says what the offer's push says", () => {
       } else {
         await waitFor(() => expect(document.querySelector('[data-testid="offer-fare"]')?.getAttribute('aria-label')).toBe(`Tarifa total: ${c.fare}`));
       }
-      if (c.paid_back) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: c.paid_back }));
-      else expect(screenText()).not.toContain('Lo paga TriciGo');
+      // The push says the discount TriciGo pays back; the card, what of it reaches the driver, so its
+      // figures add up (TG-109).
+      expect(coveredCup ? driverRideAmount(ride, coveredCup) : '').toBe(c.paid_back);
+      if (c.paid_back) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: driverRideAmount(ride, subsidyCup) }));
+      else expect(screenText()).not.toContain('los paga TriciGo');
     });
 
   it('covers the four ways to pay, with and without a promotion', () => {

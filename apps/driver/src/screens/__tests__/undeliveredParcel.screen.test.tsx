@@ -5,7 +5,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rideService, type DriverParcel } from '@tricigo/api';
 import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { DriverProfile, Ride } from '@tricigo/types';
 import { DriverTripView } from '@/components/DriverTripView';
@@ -124,6 +124,28 @@ describe('every other ride works as today', () => {
     expect(queryAllButtons(cancel())).toHaveLength(1);
     expect(screenText()).toContain('1,700');
     expect(screenText()).not.toContain('2,125'); // 2,500 less the general 15%
+  });
+
+  // R1-02 (Codex, second round on #1474): 2,000 with a general 10 % and the 15 % of the pilot.
+  it('until the server says what stays, the general commission is not used', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: '0.10' }]));
+    let release: () => void = () => {};
+    server.hold = new Promise<void>((resolve) => { release = resolve; });
+    server.row = row({ state: 'to_pickup' });
+    await mount({ status: 'accepted', estimated_fare_cup: 2_000 });
+    expect(calls('get_driver_parcel')).toHaveLength(1);
+    expect(screenText()).not.toMatch(/1,[78]00/);
+    release();
+    await settle();
+    expect(screenText()).toContain('1,700');
+    expect(screenText()).not.toContain('1,800');
+  });
+
+  it('a shipment of a company that is not in the pilot has the general commission, once the server says so', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: '0.10' }]));
+    server.row = null;
+    await mount({ status: 'accepted', estimated_fare_cup: 2_000 });
+    expect(screenText()).toContain('1,800');
   });
 });
 

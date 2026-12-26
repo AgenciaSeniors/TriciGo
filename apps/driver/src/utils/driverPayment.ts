@@ -72,7 +72,12 @@ export interface DriverPaymentInput {
   partner_discount_cup?: number | null;
   /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
   corporate_account_id?: string | null;
-  /** What stays with the driver, said by the server: a shipment of the business pilot keeps its own commission (TG-447). */
+  ride_mode?: string | null;
+  /**
+   * What stays with the driver, said by the server: a shipment of the business pilot keeps its own
+   * commission (TG-447). Null when the server said the ride is not of the pilot; undefined while
+   * nobody asked, as in an offer.
+   */
   driver_share_cup?: number | null;
   wallet_ratio?: number | null;
   wallet_amount_cup?: number | null;
@@ -172,6 +177,10 @@ export function driverPaymentView(
     };
   }
 
+  // A company's shipment may be of the business pilot, with its own commission (00848), and nothing in
+  // the ride says so: until the server answers, the general rate could promise more than what stays.
+  const shareUnknown = ride.driver_share_cup === undefined && ride.ride_mode === 'cargo' && ride.corporate_account_id != null;
+
   // A discount can take the whole fare (a 100 % promo): the rider pays nothing and the driver
   // still has the subsidy, so only a ride with no estimate has nothing to say.
   if (whole(ride.estimated_fare_cup) <= 0) return null;
@@ -182,7 +191,7 @@ export function driverPaymentView(
     fixed: false,
     fareCup,
     ...paidParts(ride, kind, fareCup, false),
-    ...(commissionRate == null
+    ...(commissionRate == null || shareUnknown
       ? { commissionCup: null, subsidyCup: null, netCup: null }
       // A company with its own rate pays a lower commission and a lower fare (the server does not say
       // which before the charge); what the driver keeps is the same at either rate.

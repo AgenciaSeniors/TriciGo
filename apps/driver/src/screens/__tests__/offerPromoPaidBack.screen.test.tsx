@@ -2,7 +2,8 @@
 // (TG-102), in the ride's unit and in Eduardo's words of 23/12: "+500 CUP de promoción, los paga
 // TriciGo". The line and the amount are TG-36's (home.offer_discount_covered, driverExpectedFare):
 // a promo code's or a partner place's discount, never the shared-ride one, as complete_ride_and_pay
-// does (00481, 00560, 00347).
+// does (00481, 00560, 00347). The amount is what reaches the driver, the discount less its commission,
+// so the figures of the card add up (TG-109); the notification says the discount itself (00821).
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ride } from '@tricigo/types';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -39,26 +40,27 @@ describe('the offer card of a ride with a promo', () => {
   it('says what TriciGo pays under the figures', async () => {
     await show({});
     expect(figures()).toEqual(['TE QUEDAN~2,125 CUP', 'Cobras en efectivo~2,000 CUP', 'Comisión~300 CUP']);
-    expect(screenText()).toContain(paidByTriciGo('500 CUP'));
+    expect(screenText()).toContain(paidByTriciGo('425 CUP'));
   });
 
   it('names TriciCoin on a ride paid with TriciCoin', async () => {
     await show({ payment_method: 'tricicoin' });
     // The cash is always in CUP, and here there is none.
     expect(figures()).toEqual(['TE QUEDAN~2,125 TriciCoin', 'Cobras en efectivo~0 CUP', 'Comisión~300 TriciCoin']);
-    expect(screenText()).toContain(paidByTriciGo('500 TriciCoin'));
+    expect(screenText()).toContain(paidByTriciGo('425 TriciCoin'));
     expect(screenText().replace('Cobras en efectivo~0 CUP', '')).not.toMatch(/\d CUP/);
   });
 
   it('counts only the promo on a shared ride with a promo', async () => {
     await show({ discount_amount_cup: 800, shared_ride_discount_cup: 300 });
     expect(figures()).toEqual(['TE QUEDAN~1,870 CUP', 'Cobras en efectivo~1,700 CUP', 'Comisión~255 CUP']);
-    expect(screenText()).toContain(paidByTriciGo('500 CUP'));
+    expect(screenText()).toContain(paidByTriciGo('425 CUP'));
   });
 
   it('counts a partner place discount, which TriciGo also pays back', async () => {
     await show({ promo_code_id: null, discount_amount_cup: 250, partner_discount_cup: 250 });
-    expect(screenText()).toContain(paidByTriciGo('250 CUP'));
+    // 2,250 − 338 + 213 = 2,125.
+    expect(screenText()).toContain(paidByTriciGo('213 CUP'));
   });
 
   it('promises nothing for the shared-ride discount alone', async () => {

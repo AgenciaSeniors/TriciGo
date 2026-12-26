@@ -212,15 +212,27 @@ describe('driverPaymentView — nothing to say', () => {
 });
 
 describe('a shipment of the business pilot keeps its own commission (TG-447)', () => {
-  const shipment = { status: 'accepted', payment_method: 'corporate', corporate_account_id: 'c1', estimated_fare_cup: 2500 };
+  const shipment = { status: 'accepted', payment_method: 'corporate', ride_mode: 'cargo', corporate_account_id: 'c1', estimated_fare_cup: 2500 };
 
   it('says what the server says stays, not the general commission', () => {
     expect(driverPaymentView({ ...shipment, driver_share_cup: 1700 }, 0.15))
       .toMatchObject({ cashCup: 0, commissionCup: null, subsidyCup: 0, netCup: 1700 });
   });
 
-  it.each([[null], [undefined]])('with %s it is any other company ride', (driver_share_cup) => {
-    expect(driverPaymentView({ ...shipment, driver_share_cup }, 0.15)?.netCup).toBe(2125);
+  it('once the server says it is not of the pilot (null), it is any other company ride', () => {
+    expect(driverPaymentView({ ...shipment, driver_share_cup: null }, 0.15)?.netCup).toBe(2125);
+  });
+
+  // R1-02 (Codex, second round on #1474): the general rate promised more than what stays.
+  it.each(['searching', 'accepted'])('%s, and nobody said it yet: neither what stays nor a commission', (status) => {
+    expect(driverPaymentView({ ...shipment, status }, 0.1)).toMatchObject({ fareCup: 2500, cashCup: 0, commissionCup: null, netCup: null });
+  });
+
+  it.each([
+    ['a passenger of a company', { ride_mode: 'passenger' }],
+    ['a personal shipment', { corporate_account_id: null, payment_method: 'cash' }],
+  ])('%s does not wait for anybody', (_name, over) => {
+    expect(driverPaymentView({ ...shipment, ...over }, 0.1)?.netCup).toBe(2250);
   });
 
   it('once charged, what was charged is what counts', () => {

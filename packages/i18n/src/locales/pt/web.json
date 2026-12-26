@@ -828,6 +828,7 @@
     "finish_title_guest": "{{name}} já chegou ao destino?",
     "finish_title_ride": "Quem viaja já chegou ao destino?",
     "finish_body": "{{driverName}} diz que a viagem terminou. Se você confirmar, são cobrados cerca de {{amount}}, mais a espera, se houve.",
+    "finish_body_no_amount": "{{driverName}} diz que a viagem terminou.",
     "finish_cash_fallback": "Se você não responder em um minuto, o motorista pode encerrar a viagem e cobrá-la em dinheiro.",
     "finish_yes": "Sim, cheguei",
     "finish_no": "Não, ainda não",

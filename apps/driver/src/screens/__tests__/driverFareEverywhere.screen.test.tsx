@@ -305,8 +305,9 @@ describe('the offer says what the driver will charge', () => {
   }) as unknown as Ride;
   it.each([
     ['early morning, in cash', '~2,460 CUP', '~369 CUP', '~2,091 CUP', null],
-    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part.
-    ['with a promotion, in TriciCoin', '~0 CUP', '~225 TriciCoin', '~1,700 TriciCoin', '500 TriciCoin'],
+    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part of the 500: 425,
+    // so 1,500 − 225 + 425 = 1,700.
+    ['with a promotion, in TriciCoin', '~0 CUP', '~225 TriciCoin', '~1,700 TriciCoin', '425 TriciCoin'],
     // Nobody makes up the shared-ride discount: the driver finds other passengers.
     ['shared ride', '~1,738 CUP', '~261 CUP', '~1,477 CUP', null],
   ])('%s: %s in cash', async (name, cash, commission, net, covered) => {

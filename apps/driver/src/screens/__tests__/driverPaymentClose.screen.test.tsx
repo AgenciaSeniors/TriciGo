@@ -206,6 +206,38 @@ describe("a rider's discount: what TriciGo pays for it", () => {
     expect(screenText()).toContain(`${tr('trip.promo_subsidy', D)}+${formatCUP(900)}`);
     expect(screenText()).toContain(`${tr('trip.you_keep', D)}${formatCUP(2610 + 900)}`);
   }, 15000);
+
+  // R1-05 (Codex, second round on #1474): it said nothing at all about what stays.
+  it('could not be read: a dash and "Reintentar", as the history, and it also asks on its own', async () => {
+    let failing = true;
+    let asked = 0;
+    backend.onPath('/rest/v1/ledger_transactions', () => {
+      asked += 1;
+      return failing ? json({ message: 'timeout' }, { status: 500 })
+        : json([{ idempotency_key: `promo_subsidy:${RIDE_ID}`, ledger_entries: [{ amount: 850 }] }]);
+    });
+    await finish(
+      'cash',
+      completed({ final_fare_cup: 3071, final_fare_trc: 3071, commission_amount: 461, driver_earnings: 2610, wait_time_charge_cup: 0 }),
+      { discount_amount_cup: 1000 },
+    );
+    const keeps = tr('trip.you_keep', D);
+    await waitFor(() => expect(screenText()).toContain(`${keeps}—`));
+    expect(document.querySelector(`[aria-label="${keeps}: ${tr('earnings.amount_unread', D)}"]`)).toBeTruthy();
+    expect(screenText()).toContain(tr('earnings.subsidy_unread', D));
+    expect(cell('commission')).toContain(formatCUP(461));
+    expect(screenText()).not.toContain(formatCUP(2610));
+
+    // On its own, without a tap.
+    const before = asked;
+    await waitFor(() => expect(asked).toBeGreaterThan(before), 8000);
+    expect(screenText()).toContain(`${keeps}—`);
+
+    failing = false;
+    await press(getButton(tr('common.retry', D)));
+    await waitFor(() => expect(screenText()).toContain(`${keeps}${formatCUP(2610 + 850)}`), 1500);
+    expect(document.querySelector('[data-testid="subsidy-unread"]')).toBeNull();
+  }, 20000);
 });
 
 describe('an answer lost on the way', () => {

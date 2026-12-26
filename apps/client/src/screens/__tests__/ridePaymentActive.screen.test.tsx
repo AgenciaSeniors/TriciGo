@@ -16,12 +16,14 @@
 // driver's position, the Mapbox ETA and the ETA hook.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { AppState } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { advance, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { rideService } from '@tricigo/api';
+import { rideService, setOnlineStatus } from '@tricigo/api';
 import { formatCUP, formatTRC } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -485,5 +487,108 @@ describe('a ride whose discount takes the whole fare', () => {
     await showActive(ride(status, { payment_method, wallet_ratio: 0.5, discount_amount_cup: 1544 }));
     expect(paymentLine().textContent).toContain(rt(key, values));
     expect(paymentLine().textContent).toMatch(/Monto estimado/);
+  });
+});
+
+// Codex, second round on #1474: what the server knows and no event brings.
+describe('the invites change while the live connection says nothing', { timeout: 30_000 }, () => {
+  const row = (id: string, share_pct: number, accepted: boolean) => ({
+    id, ride_id: RIDE_ID, user_id: `u-${id}`, share_pct, amount_trc: null, payment_status: 'pending',
+    accepted_at: accepted ? new Date().toISOString() : null, created_at: new Date().toISOString(),
+  });
+  const PENDING = [row('s1', 50, false), row('s2', 25, false)];
+  const ACCEPTED = [row('s1', 50, true), row('s2', 25, false)];
+  let rows: unknown[];
+  let failing: boolean;
+  let front: Set<(state: string) => void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    rows = PENDING;
+    failing = false;
+    front = new Set();
+    backend.onPath('/rest/v1/ride_splits', (req) => failing ? json({ message: 'timeout' }, { status: 500 }) : restRowsResponse(req, rows));
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      front.add(listener);
+      return { remove: () => { front.delete(listener); } };
+    }) as never);
+  });
+  afterEach(() => {
+    setOnlineStatus(true);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** The payment line and "Tu parte" say the same amount. */
+  const says = (amount: number) => waitFor(() => {
+    expect(paymentLine().textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(amount) }));
+    expect(elementWithText(rt('ride.split_estimated_share')).parentElement?.textContent)
+      .toBe(`${rt('ride.split_estimated_share')}${formatCUP(amount)}`);
+  });
+
+  it('one accepts and then withdraws: the line and the part follow, with the ride quiet (R1-01)', async () => {
+    await showActive(ride('in_progress', { payment_method: 'tricicoin', is_split: true }));
+    await says(1544);
+    rows = ACCEPTED;
+    await advance(20_000);
+    await says(772);
+    rows = [PENDING[1]];
+    await advance(20_000);
+    await says(1544);
+  });
+
+  it('it reads at once when the app comes back to the front and when the connection comes back (R1-01)', async () => {
+    await showActive(ride('in_progress', { payment_method: 'tricicoin', is_split: true }));
+    await says(1544);
+    const start = Date.now();
+    rows = ACCEPTED;
+    await act(async () => { for (const listener of [...front]) listener('active'); });
+    await says(772);
+
+    setOnlineStatus(false);
+    await advance(2_000);
+    rows = [PENDING[1]];
+    setOnlineStatus(true);
+    await advance(2_000);
+    await says(1544);
+    // Before the read that comes every 20 s.
+    expect(Date.now() - start).toBeLessThan(18_000);
+  });
+
+  // driver_finish_ride answers split_not_supported (00697) once somebody accepted.
+  const finishing = () => ride('in_progress', { payment_method: 'tricicoin', is_split: true, finish_requested_at: new Date().toISOString() });
+  // A split ride is told in CUP (formatRideAmount).
+  const full = rt('ride.finish_body', { driverName: 'QA Moto', amount: cup(1544) });
+  const noAmount = rt('ride.finish_body_no_amount', { driverName: 'QA Moto' });
+
+  it('"Ya terminé" with a pending invite that is accepted during the wait: no whole fare and no cash (R1-03)', async () => {
+    await showActive(finishing());
+    await waitFor(() => expect(screenText()).toContain(full));
+    expect(screenText()).toContain(rt('ride.finish_cash_fallback'));
+    rows = ACCEPTED;
+    await advance(20_000);
+    await waitFor(() => expect(screenText()).not.toContain(rt('ride.finish_cash_fallback')));
+    expect(screenText()).not.toContain(full);
+    expect(screenText()).toContain(noAmount);
+
+    // A yes reaches the driver; it does not close the ride.
+    backend.onPath('/rest/v1/rpc/rider_respond_ride_finish', () => json({ status: 'confirmed' }));
+    await press(getButton(rt('ride.finish_yes')));
+    await waitFor(() => expect(vi.mocked(Toast.show)).toHaveBeenCalled());
+    const said = vi.mocked(Toast.show).mock.calls.map(([options]) => (options as { text1?: string }).text1);
+    expect(said).toEqual([rt('ride.finish_thanks_no')]);
+  });
+
+  it('"Ya terminé" while the invites could not be read promises nothing, and then what they say (R1-03)', async () => {
+    failing = true;
+    await showActive(finishing());
+    await waitFor(() => expect(screenText()).toContain(noAmount));
+    await flush();
+    expect(screenText()).not.toContain(full);
+    expect(screenText()).not.toContain(rt('ride.finish_cash_fallback'));
+    failing = false;
+    await advance(4_000);
+    await waitFor(() => expect(screenText()).toContain(full));
+    expect(screenText()).toContain(rt('ride.finish_cash_fallback'));
   });
 });
