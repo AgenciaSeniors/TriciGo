@@ -64,7 +64,9 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
+import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -261,6 +263,9 @@ function IncomingRideCardInner({
 
   // The synchronous ref coalesces taps; the server offer clock keeps running during the request.
   const [accepting, setAccepting] = useState(false);
+  // «Aceptar viaje» cannot be tapped: no signal, or the last accept has no answer yet.
+  const acceptOff = !accepting && (!reachable || (!!notice && !notice.verified));
+  const off = buttonDisabledColors.dark;
   const acceptingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => () => { mountedRef.current = false; }, []);
@@ -441,6 +446,7 @@ function IncomingRideCardInner({
 
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
+  const passengers = ridePassengers(ride);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -501,6 +507,14 @@ function IncomingRideCardInner({
             <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: bar.last }} />
           </Animated.View>
         </View>
+
+        {/* How many people travel decides whether to accept (TG-478): above the part that scrolls,
+             so it is in view with any text size. */}
+        {passengers !== null && (
+          <View testID="offer-passengers" style={{ flexDirection: 'row', flexShrink: 0, marginBottom: 10 }}>
+            <Chip icon="person-outline" label={t('home.passenger_count', { count: passengers })} variant="accent" />
+          </View>
+        )}
 
         {/* With large text the card can be taller than the screen: the offer scrolls and the two
              buttons stay in view. */}
@@ -578,7 +592,8 @@ function IncomingRideCardInner({
           </RNText>
         )}
 
-        {/* ── META LINE: trip stats + rating en una sola tira ── */}
+        {/* ── META LINE: trip stats + rating en una sola tira ──
+             The spaces inside a figure do not break: at 360 dp «4.2» and «KM» were on different lines. */}
         <RNText style={{
           ...midnightEmber.text.meta,
           color: midnightEmber.map.text.secondary,
@@ -604,11 +619,12 @@ function IncomingRideCardInner({
                 })
               : null,
             riderRating != null
-              ? `★ ${riderRating.toFixed(1)}`
+              ? `★\u00a0${riderRating.toFixed(1)}`
               : null,
           ]
             .filter(Boolean)
-            .join('  •  ')}
+            .join('  •  ')
+            .replace(/(\d) (?=\S)/g, '$1\u00a0')}
         </RNText>
 
         {/* ── Pickup → Dropoff en superficie anidada (route block) ── */}
@@ -829,12 +845,14 @@ function IncomingRideCardInner({
             </RNText>
           </Pressable>
 
-          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1. */}
+          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1.
+              Off (no signal, or an accept to check) it is grey like every other button: in full
+              orange it looked ready to tap (TG-113). While it accepts it keeps its colour. */}
           <Pressable
             style={{
               flexGrow: 1000,
               flexShrink: 1,
-              backgroundColor: midnightEmber.accent[500],
+              backgroundColor: acceptOff ? off.fill : midnightEmber.accent[500],
               borderRadius: midnightEmber.radius.card,
               paddingVertical: 8,
               minHeight: 52,
@@ -842,13 +860,13 @@ function IncomingRideCardInner({
               justifyContent: 'center',
               flexDirection: 'row',
               gap: 8,
-              ...midnightEmber.shadow.glow,
+              ...(acceptOff ? null : midnightEmber.shadow.glow),
               opacity: accepting ? 0.75 : 1,
             }}
             onPress={handleAccept}
-            disabled={accepting || !reachable || !!notice && !notice.verified}
+            disabled={accepting || acceptOff}
             accessibilityRole="button"
-            accessibilityState={{ disabled: accepting || !reachable || !!notice && !notice.verified, busy: accepting }}
+            accessibilityState={{ disabled: accepting || acceptOff, busy: accepting }}
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
@@ -857,13 +875,13 @@ function IncomingRideCardInner({
           >
             {accepting
               ? <ActivityIndicator size="small" color={midnightEmber.map.text.inverse} style={{ flexShrink: 0, marginHorizontal: -1 }} />
-              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
+              : <Ionicons name="checkmark" size={18} color={acceptOff ? off.label : midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
             <RNText
               // While it accepts, the shorter label keeps the width of the one tapped, so the buttons stay where they were.
               onLayout={(e) => { if (!accepting) acceptLabelWidth.current = e.nativeEvent.layout.width; }}
               style={{
                 ...midnightEmber.text.buttonLg,
-                color: midnightEmber.map.text.inverse,
+                color: acceptOff ? off.label : midnightEmber.map.text.inverse,
                 flexShrink: 1,
                 minWidth: accepting ? acceptLabelWidth.current : 0,
                 textAlign: 'center',
@@ -923,6 +941,8 @@ interface ChipProps {
 
 function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
+  // The brown of the brand on this orange is 3.8:1, below the 4.5:1 a small text needs.
+  const ink = isAccent ? midnightEmber.map.text.onAccent : midnightEmber.map.text.secondary;
   return (
     <View
       style={{
@@ -945,7 +965,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
         <Ionicons
           name={icon}
           size={13}
-          color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+          color={ink}
         />
       )}
       {image && (
@@ -959,7 +979,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
       {label && (
         <RNText style={{
           ...midnightEmber.text.caption,
-          color: isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary,
+          color: ink,
         }}>
           {label}
         </RNText>

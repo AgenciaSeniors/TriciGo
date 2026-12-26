@@ -161,7 +161,7 @@ export interface RecoveryDeps {
   /** Now on the server's clock (auto_offline_at is server time; phones can be an hour off). */
   nowMs(): number;
   /**
-   * Something the driver must fix before going online (location permission, negative balance),
+   * Something the driver must fix before going online (location permission, a suspended account),
    * or null. Reconnecting past it would only fail or put an unusable driver in the matching.
    */
   blockedReason(): Promise<string | null>;

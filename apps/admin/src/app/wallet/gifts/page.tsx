@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Gift, Plus } from 'lucide-react';
 import { adminService } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { TRICICOIN_NAME, formatTRC, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { WalletTransfer } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
@@ -16,6 +16,7 @@ import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useOncePerWindow } from '@/hooks/useOncePerWindow';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
 const countAll = (signal: AbortSignal) => adminService.getGiftsTotal({ tab: 'all' }, signal);
@@ -130,16 +131,18 @@ export default function GiftsPage() {
     });
   };
 
+  const giftOnce = useOncePerWindow(sendOpen, 'gift');
   const handleSendGift = async (args: { toUserId: string; amount: number; note: string }) => {
     setSending(true);
     try {
-      await adminService.sendGift(args.toUserId, args.amount, args.note);
-      showToast('success', t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
+      const { repeated } = await giftOnce((requestId) => adminService.sendGift(args.toUserId, args.amount, args.note, requestId));
+      showToast('success', repeated ? t('gifts.send_repeated') : t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
       setSendOpen(false);
-      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
+      // After an error too: the gift may be done all the same.
+      refresh();
       setSending(false);
     }
   };
@@ -197,7 +200,7 @@ export default function GiftsPage() {
       {
         id: 'amount',
         header: t('gifts.col_amount', { defaultValue: 'Monto' }),
-        cell: (g) => <span className="font-medium text-ink">{formatCUP(g.amount)}</span>,
+        cell: (g) => <span className="whitespace-nowrap font-medium text-ink">{formatTRC(g.amount)}</span>,
         align: 'right',
         mono: true,
         width: '140px',
@@ -269,8 +272,8 @@ export default function GiftsPage() {
         />
         <KpiCard
           label={t('gifts.kpi_volume', { defaultValue: 'Volumen activo' })}
-          value={stats ? formatCUP(stats.volume_cup).replace('CUP', '').trim() : unavailable}
-          unit={stats ? 'CUP' : undefined}
+          value={stats ? formatTriciCoinNumber(stats.volume_cup) : unavailable}
+          hint={stats ? TRICICOIN_NAME : undefined}
           tone="primary"
         />
         <KpiCard label={t('gifts.kpi_7d', { defaultValue: 'Últimos 7 días' })} value={stats ? String(stats.gifts_7d) : unavailable} />

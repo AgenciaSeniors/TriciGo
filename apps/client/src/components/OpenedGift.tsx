@@ -117,6 +117,7 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
           onPress={() => { triggerHaptic('light'); retry(); }}
           disabled={looking}
           accessibilityRole="button"
+          accessibilityLabel={t('retry')}
           aria-busy={looking}
           style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', opacity: looking ? 0.5 : 1 }}
         >

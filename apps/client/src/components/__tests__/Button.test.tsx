@@ -11,7 +11,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen } from '@tricigo/screen-test/dom';
 import { Button, buttonDisabledColors, type ButtonProps } from '@tricigo/ui/Button';
-import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 import { blend, contrast, toHex } from '../../__tests__/contrast';
 
 const AA = 4.5;
@@ -61,9 +61,68 @@ describe('disabled colours', () => {
       expect(contrast(buttonDisabledColors.dark.label, bg), bg).toBeGreaterThanOrEqual(AA);
     }
   });
+
+  // TG-101: it was #262626 with a #404040 outline, loose greys on navy pages. The driver's pages are
+  // near black and a disabled button must not be harder to find there either.
+  const DARK_SURFACES = {
+    paper: cubanDark.bg.paper, elev1: cubanDark.bg.elev1, elev2: cubanDark.bg.elev2,
+    driverCanvas: midnightEmber.map.bg.canvas, driverSurface: midnightEmber.map.bg.surface,
+    driverElevated: midnightEmber.map.bg.elevated, signUp: '#0d0d1a', signUpCard: '#1a1a2e',
+  };
+
+  it.each(Object.entries(DARK_SURFACES))('the dark fill and outline are seen on %s at least as well as the greys they replace', (_name, bg) => {
+    expect(contrast(buttonDisabledColors.dark.fill, bg)).toBeGreaterThan(contrast('#262626', bg));
+    expect(contrast(buttonDisabledColors.dark.border, bg)).toBeGreaterThan(contrast('#404040', bg));
+  });
+
+  it.each(['fill', 'border'] as const)('the dark %s is a navy, not a grey', (part) => {
+    const [r, , b] = [1, 3, 5].map((i) => parseInt(buttonDisabledColors.dark[part].slice(i, i + 2), 16));
+    expect(b! - r!).toBeGreaterThanOrEqual(16);
+  });
+
+  it('a disabled button is still told from one that works', () => {
+    for (const on of [colors.primary[500], colors.neutral[100], colors.error.DEFAULT]) {
+      expect(contrast(buttonDisabledColors.dark.fill, on), on).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(buttonDisabledColors.dark.border, colors.primary[500])).toBeGreaterThan(2);
+  });
 });
 
 describe('<Button disabled>', () => {
+  it('applies labelColor inline on an enabled button', async () => {
+    await renderScreen(Harness, { labelColor: colors.brand.black });
+    expect(toHex(parts().label.style.color)).toBe(colors.brand.black.toLowerCase());
+    expect(parts().labelColor).toBe(colors.brand.black.toLowerCase());
+  });
+
+  it.each([false, true])('keeps the disabled palette over labelColor (forceDark=%s)', async (forceDark) => {
+    await renderScreen(Harness, { disabled: true, forceDark, labelColor: colors.brand.black });
+    const dc = buttonDisabledColors[forceDark ? 'dark' : 'light'];
+    expect(parts().labelColor).toBe(dc.label.toLowerCase());
+    expect(toHex(parts().fill.backgroundColor)).toBe(dc.fill.toLowerCase());
+  });
+
+  it('keeps labelColor on the label and the spinner while loading (the fill does not change)', () => {
+    const children = React.Children.toArray(
+      pressableProps({ title: 'Enviar', loading: true, disabled: true, labelColor: colors.brand.black }).children as React.ReactNode,
+    ) as React.ReactElement<{ className?: string; style?: { color?: string }; color?: string }>[];
+    expect(children[0]!.props.color).toBe(colors.brand.black);
+    expect(children.at(-1)!.props.style).toEqual({ color: colors.brand.black });
+    const plain = React.Children.toArray(
+      pressableProps({ title: 'Enviar', loading: true, disabled: true }).children as React.ReactNode,
+    ) as React.ReactElement<{ style?: unknown; color?: string }>[];
+    // Black on the brand's orange since TG-399.
+    expect(plain[0]!.props.color).toBe(colors.neutral[950]);
+    expect(plain.at(-1)!.props.style).toBeUndefined();
+  });
+
+  it('keeps the primary label class and has no inline override without labelColor', () => {
+    const children = React.Children.toArray(pressableProps({ title: 'Enviar' }).children as React.ReactNode);
+    const label = children.at(-1) as React.ReactElement<{ className: string; style?: unknown }>;
+    expect(label.props.className).toBe('text-base font-bold text-neutral-950 text-center');
+    expect(label.props.style).toBeUndefined();
+  });
+
   it('is grey with a readable label, at full opacity, and ignores a press', async () => {
     const onPress = vi.fn();
     await renderScreen(Harness, { disabled: true, onPress });

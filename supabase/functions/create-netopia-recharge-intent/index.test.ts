@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supabase';
 
 // No session is required: the authoritative recipient is resolved by the real handler.
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], getUser: vi.fn(), rpc: vi.fn(), upload: vi.fn() }));
+const db = vi.hoisted(() => ({ unreadable: undefined as string | undefined, tables: {} as Record<string, Row[]>, queries: [] as Query[], getUser: vi.fn(), rpc: vi.fn(), upload: vi.fn() }));
 const limiter = vi.hoisted(() => ({
   rateLimit: vi.fn(),
   rateLimitResponse: (ms: number) => new Response(JSON.stringify({ error: 'Too many requests. Try again later.', retryAfterSec: Math.ceil(ms / 1000) }), { status: 429 }),
@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
-  db.queries = [];
+  db.queries = []; db.unreadable = undefined;
   db.tables = {
     users: [{ id: RECIPIENT, role: 'customer' }],
     wallet_accounts: [
@@ -72,6 +72,23 @@ describe('create-netopia-recharge-intent handler', () => {
     db.tables.users[0].role = role;
     db.tables.wallet_accounts.find(row => row.account_type === (role === 'driver' ? 'tricicoin' : 'customer_cash'))!.is_frozen = true;
     await rejected(409, 'recipient_wallet_frozen');
+  });
+  // Cross-review of TG-470, R1-01 and R1-02: with no answer the payment went on, to the wallet of a passenger or to a
+  // frozen one.
+  it.each([['the role', 'users'], ['the wallet', 'wallet_accounts']])('charges nothing when %s of the recipient cannot be read', async (_what, table) => {
+    db.tables.users[0].role = 'driver';
+    db.unreadable = table;
+    await rejected(503, 'recipient_unavailable');
+  });
+  it('charges nothing to an account with no role', async () => {
+    db.tables.users = [];
+    await rejected(503, 'recipient_unavailable');
+  });
+  it('a driver whose wallet does not exist yet gets it with this recharge', async () => {
+    db.tables.users[0].role = 'driver';
+    db.tables.wallet_accounts = [];
+    expect((await call()).status).toBe(200);
+    expect(db.queries.find(q => q.table === 'payment_intents' && q.op === 'insert')?.values).toMatchObject({ user_id: RECIPIENT, recharge_type: 'tricicoin' });
   });
   it.each([[19.99, 'amount_too_low'], [500.01, 'amount_too_high']] as const)('rejects amount %s', async (amount, error) => {
     await rejected(400, error, { amount_usd: amount });

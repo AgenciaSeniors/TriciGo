@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { configureStorage, createStorageAdapter, authService, customerService, didAuthStorageReadFail } from '@tricigo/api';
+import { configureStorage, createStorageAdapter, authService, customerService, storedSessionUserId } from '@tricigo/api';
 import { identifyUser, resetAnalytics, logger, realEmail } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -52,6 +52,12 @@ async function readCachedUser(): Promise<User | null> {
  */
 type HydrateReason = 'session_missing' | 'transient_error';
 
+/** Whether a user of this id may be shown: the session's, or any while no session is known. Signed out (null), nobody. */
+function fitsSession(userId: string): boolean {
+  const { sessionUserId } = useAuthStore.getState();
+  return sessionUserId === undefined || sessionUserId === userId;
+}
+
 /**
  * Rehydrate the session UI from the offline cache, or reset() only when there
  * is genuinely nothing to show. Keeps the passenger in the app on a network
@@ -64,28 +70,73 @@ async function hydrateFromCacheOrReset(
   reason: HydrateReason,
 ): Promise<void> {
   if (!isMounted()) return;
+  // While the phone's storage answers, somebody can sign in or out, or a load can end: what this
+  // one was going to do is old then, also when that load is of the same account.
+  const start = useAuthStore.getState();
+  let account = start.sessionUserId;
+  const superseded = () => {
+    const { user, sessionUserId } = useAuthStore.getState();
+    return !isMounted() || sessionUserId !== account
+      || (user !== null && user !== start.user && fitsSession(user.id));
+  };
   // A null session is only "keep the cached UI" when the store could not be
   // READ (locked keychain, keystore failure). When it answered "nothing here"
   // the session is genuinely gone, and rendering the cached passenger would run
   // every request as role `anon` (the 2026-09-21 driver-app incident). Only a
   // missing session is judged this way; a transient error with a session
   // present keeps the old behaviour.
-  if (reason === 'session_missing' && !didAuthStorageReadFail()) {
-    logger.warn('[Auth] no session in storage and the read succeeded: signing out the cached UI');
-    await clearAuthCache();
-    if (isMounted()) reset();
-    return;
+  // GoTrue also answers "no session" for one that expired and could not be renewed: the app opened
+  // without internet an hour later. That one is still on the phone, and says whose it is (TG-501).
+  if (reason === 'session_missing' || account === undefined) {
+    const stored = await storedSessionUserId();
+    if (superseded()) return;
+    if (reason === 'session_missing' && stored === null) {
+      logger.warn('[Auth] no session in storage and the read succeeded: signing out the cached UI');
+      await clearAuthCache();
+      if (!superseded()) reset();
+      return;
+    }
+    if (stored && account === undefined) {
+      account = stored;
+      useAuthStore.setState({ sessionUserId: stored });
+    }
   }
   // Already showing a signed-in user → stay put.
-  if (useAuthStore.getState().user) return;
+  // One of another account than the session's is not kept, here or from the cache: a failed load of
+  // the new account must not leave the previous one's data on screen (as in the driver app, TG-481).
+  if (start.user && fitsSession(start.user.id)) return;
   const cached = await readCachedUser();
-  if (isMounted() && cached) {
+  if (superseded()) return;
+  if (cached && fitsSession(cached.id)) {
     setUser(cached);
     identifyUser(cached.id, { email: realEmail(cached.email) ?? undefined });
     customerService.ensureProfile(cached.id).catch(() => { /* offline — best effort */ });
     return;
   }
-  if (isMounted()) reset();
+  // Signed in, and nothing of the account on this phone: never the login. It waits, and
+  // AccountUnread asks again (TG-501). The login is for when nobody is signed in.
+  if (account) useAuthStore.getState().waitForAccount();
+  else reset();
+}
+
+/**
+ * Reads the account again while it could not be read. Without a limit of our own, unlike the first
+ * read: on a line that takes 14 seconds, a limit of 8 would never let anybody in.
+ */
+export async function retryAccount(): Promise<void> {
+  const { accountUnread, sessionUserId } = useAuthStore.getState();
+  if (!accountUnread || !sessionUserId) return;
+  try {
+    const user = await authService.getUserById(sessionUserId);
+    const now = useAuthStore.getState();
+    if (!user || !now.accountUnread || now.sessionUserId !== sessionUserId) return;
+    now.setUser(user);
+    identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
+    void cacheUser(user);
+    customerService.ensureProfile(user.id).catch(() => { /* best effort */ });
+  } catch {
+    // Still no answer: it is asked again. A session that ended arrives as SIGNED_OUT.
+  }
 }
 
 // Use SecureStore on native, localStorage on web
@@ -224,7 +275,7 @@ export function useAuthInit() {
                 5000,
                 'fetchUserDirectWeb',
               );
-              if (mounted && user) {
+              if (mounted && user && fitsSession(user.id)) {
                 logger.info('[Auth] Web fast-path: session restored from localStorage');
                 setAuthProvider(providerOf(parsed.user));
                 setUser(user);
@@ -242,14 +293,19 @@ export function useAuthInit() {
       }
 
       // ── STANDARD PATH (native + web fallback) ──
+      let asked: string | undefined;
+      // Somebody signed out, or in with another account, while this one's row was read: neither its
+      // answer nor its failure counts any more.
+      const isOld = () => !!asked && !fitsSession(asked);
       try {
         const session = await withTimeout(authService.getSession(), 8000, 'getSession');
         if (session && mounted) {
           setAuthProvider(providerOf(session.user));
-          const userId = session.user?.id;
-          const user = userId
-            ? await withTimeout(authService.getUserById(userId), 8000, 'getUserById')
+          asked = session.user?.id;
+          const user = asked
+            ? await withTimeout(authService.getUserById(asked), 8000, 'getUserById')
             : await withTimeout(authService.getCurrentUser(), 8000, 'getCurrentUser');
+          if (isOld()) return;
           if (mounted) setUser(user);
           if (user) {
             identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
@@ -267,6 +323,7 @@ export function useAuthInit() {
           await hydrateFromCacheOrReset(setUser, reset, () => mounted, 'session_missing');
         }
       } catch (err) {
+        if (isOld()) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         if (errMsg.includes('Lock broken') || errMsg.includes('timed out')) {
           logger.warn(`[Auth] SDK init failed (${errMsg}), trying direct fetch...`);
@@ -283,7 +340,7 @@ export function useAuthInit() {
                     5000,
                     'fetchUserDirectWeb-fallback',
                   );
-                  if (mounted && user) {
+                  if (mounted && user && fitsSession(user.id)) {
                     setUser(user);
                     cacheUser(user);
                     return;
@@ -308,6 +365,9 @@ export function useAuthInit() {
     const { data: { subscription } } = authService.onAuthStateChange(
       (event, session) => {
         if (!mounted) return;
+        // The account changes here, before its row loads (only a store write: no SDK call).
+        const sessionUserId = event === 'SIGNED_OUT' ? null : (session as { user?: { id?: string } } | null)?.user?.id;
+        if (sessionUserId !== undefined) useAuthStore.setState({ sessionUserId });
         if (event === 'SIGNED_OUT') {
           resetAnalytics();
           reset();
@@ -339,12 +399,16 @@ export function useAuthInit() {
           // waits for _notifyAllSubscribers → circular deadlock.
           setTimeout(async () => {
             if (!mounted) return;
+            const userId = (session as any).user?.id;
+            // An answer, or a failure, about an account that is no longer the session's is dropped.
+            const isOld = () => !!userId && !fitsSession(userId);
+            if (isOld()) return;
             try {
               setAuthProvider(providerOf((session as any).user));
-              const userId = (session as any).user?.id;
               const user = userId
                 ? await authService.getUserById(userId)
                 : await authService.getCurrentUser();
+              if (isOld()) return;
               if (mounted) setUser(user);
               if (user) {
                 identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
@@ -354,6 +418,7 @@ export function useAuthInit() {
               // Network/transient failure — never eject on a blip. Keep the
               // passenger in the app via the cache (a real invalidation arrives
               // as a separate SIGNED_OUT event).
+              if (isOld()) return;
               await hydrateFromCacheOrReset(setUser, reset, () => mounted, 'transient_error');
             }
           }, 0);

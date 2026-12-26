@@ -13,11 +13,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
+import { decideDefaultService, defaultSelectionState, pickDefaultService } from '../defaultService';
 import { tabBarHidden, tabBarHeight } from '../tabBar';
-import { MAP_PICKUP_SIZE, maxSharedOccupied, shareRideDiscount, type GeoPoint } from '@tricigo/utils';
+import { fitsPassengers, MAP_PICKUP_SIZE, MAX_SEATS, maxSharedOccupied, noRoomReason, SERVICE_SEATS, shareRideDiscount, type GeoPoint } from '@tricigo/utils';
 import { bookingMapPadding, bookingSheetLayout, bookingSheetMaxHeight, keyboardSheetMaxHeight, MAP_STRIP, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
+import riderEs from '../../../../../packages/i18n/src/locales/es/rider.json';
+import riderEn from '../../../../../packages/i18n/src/locales/en/rider.json';
+import riderPt from '../../../../../packages/i18n/src/locales/pt/rider.json';
 
 /** What does not scroll in the sheet: the handle, "Solicitar viaje" and the padding, with no notice over the button. */
 const BUTTON_ONLY = 96;
@@ -38,7 +41,14 @@ describe('pickDefaultService', () => {
     expect(pickDefaultService({ prices, lastUsed: null, passengers: 2 })).toBe('auto_standard');
     expect(pickDefaultService({ prices, lastUsed: 'moto_standard', passengers: 2 })).toBe('auto_standard');
     expect(pickDefaultService({ prices, lastUsed: null, passengers: 4 })).toBe('auto_standard');
-    expect(pickDefaultService({ prices, lastUsed: null, passengers: 5 })).toBeNull();
+    expect(pickDefaultService({ prices, lastUsed: null, passengers: 7 })).toBeNull();
+  });
+
+  it('five and six people only fit in a triciclo, whatever was used last (TG-478)', () => {
+    for (const passengers of [5, 6]) {
+      expect(pickDefaultService({ prices, lastUsed: null, passengers })).toBe('triciclo_basico');
+      expect(pickDefaultService({ prices, lastUsed: 'auto_confort', passengers })).toBe('triciclo_basico');
+    }
   });
 
   it('a last vehicle without a price for this trip falls back to the cheapest', () => {
@@ -59,8 +69,8 @@ describe('pickDefaultService', () => {
     expect(pickDefaultService({ prices: { triciclo_basico: 1250, auto_standard: 1250 }, lastUsed: null, passengers: 2 })).toBe('triciclo_basico');
   });
 
-  it('the triciclo has three seats, as its card says', () => {
-    expect(SERVICE_SEATS.triciclo_basico).toBe(3);
+  it('the triciclo takes six people, as its card says', () => {
+    expect(SERVICE_SEATS.triciclo_basico).toBe(6);
   });
 });
 
@@ -102,7 +112,42 @@ describe('defaultSelectionState: what the default lets the booking request', () 
   const base = { chosen: false, decided: true, selected: 'moto_standard', passengers: 1 } as const;
 
   it("the rider's own choice is requestable, whatever the default would say", () => {
-    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait', passengers: 2 })).toBe('ready');
+    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait' })).toBe('ready');
+    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait', selected: 'auto_standard', passengers: 4 })).toBe('ready');
+  });
+
+  it('a vehicle the rider chose without room for everyone is not requestable (TG-478)', () => {
+    const chosen = { ...base, chosen: true, decision: 'moto_standard' } as const;
+    expect(defaultSelectionState({ ...chosen, passengers: 2 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'moto_deportiva', passengers: 2 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'moto_deportiva' })).toBe('ready');
+    expect(defaultSelectionState({ ...chosen, selected: 'auto_standard', passengers: 5 })).toBe('no_room');
+    expect(defaultSelectionState({ ...chosen, selected: 'triciclo_basico', passengers: 6 })).toBe('ready');
+    expect(defaultSelectionState({ ...chosen, selected: 'mensajeria', passengers: 6 })).toBe('ready');
+  });
+
+  it('more people than any vehicle takes: no price to wait for, chosen or not (TG-478)', () => {
+    expect(defaultSelectionState({ ...base, decided: false, decision: 'wait', passengers: 7 })).toBe('no_room');
+    expect(defaultSelectionState({ ...base, chosen: true, decision: null, selected: 'triciclo_basico', passengers: 7 })).toBe('no_room');
+  });
+
+  it('says whose seats fall short, and the texts carry the seats of SERVICE_SEATS (TG-478)', () => {
+    expect(noRoomReason('moto_standard', 1)).toBeNull();
+    expect(noRoomReason('moto_standard', 3)).toBe('moto');
+    expect(noRoomReason('moto_deportiva', 2)).toBe('moto');
+    expect(noRoomReason('auto_standard', 5)).toBe('auto');
+    expect(noRoomReason('auto_confort', 6)).toBe('auto');
+    expect(noRoomReason('triciclo_basico', 6)).toBeNull();
+    expect(noRoomReason('triciclo_basico', 7)).toBe('any');
+    // A triciclo holds the maximum: it never falls short on its own. Both cars share one text.
+    expect(SERVICE_SEATS.triciclo_basico).toBe(MAX_SEATS);
+    expect(SERVICE_SEATS.auto_confort).toBe(SERVICE_SEATS.auto_standard);
+    for (const rider of [riderEs, riderEn, riderPt]) {
+      expect(rider.ride.no_room_moto).toContain(` ${SERVICE_SEATS.moto_standard} `);
+      expect(rider.ride.no_room_auto).toContain(` ${SERVICE_SEATS.auto_standard} `);
+      expect(rider.service_desc.triciclo_basico).toContain(` ${SERVICE_SEATS.triciclo_basico} `);
+      expect(rider.ride.no_room_any).toContain(` ${MAX_SEATS} `);
+    }
   });
 
   it('decided for this trip and these people, and it fits: requestable, even while prices refresh', () => {
@@ -316,8 +361,8 @@ describe('bookingMapPadding', () => {
       [640, 216, 136, true, 320],
       [640, 240, 158, true, 320],
       [800, 332, 280, true, 400], // 200 %
-      [640, 332, 280, true, 320],
-      [800, 480, 280, true, 400], // 200 % and stops
+      [640, 332, 280, true, 264], // the Mapbox logo keeps its strip under the addresses (logoStrip.test.ts)
+      [800, 480, 280, true, 276], // 200 % and stops
     ])('%i tall, addresses to %i and a notice of %i: in the list %s, a sheet of %i', (mapHeight, topReserved, notice, noticeInList, maxHeight) => {
       expect(bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 24, line: 0, notice })).toEqual({ maxHeight, noticeInList });
     });
@@ -327,15 +372,30 @@ describe('bookingMapPadding', () => {
     });
 
     // The line says that there is no connection, or why a tap failed: it comes and goes.
-    it('the line over the button does not choose the place of the notice, and the sheet makes room for it', () => {
-      const at = (mapHeight: number, topReserved: number, notice: number, line: number) =>
-        bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 48, line, notice });
-      for (const line of [0, 24, 64, 96]) {
-        expect(at(740, 216, 136, line).noticeInList).toBe(false);
-        expect(at(800, 332, 280, line).noticeInList).toBe(true);
-        // The button and the line are always on the screen, with something of the list.
-        expect(at(800, 332, 280, line).maxHeight).toBeGreaterThanOrEqual(BUTTON_ONLY + 48 + line + 72);
-      }
+    describe('the line over the button', () => {
+      const at = (mapHeight: number, topReserved: number, notice: number, line: number, foreseen: { offlineLine?: number; inListAlready?: boolean } = {}) =>
+        bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY, line, notice, ...foreseen });
+
+      it('counts: with it the notice over the button left 64 points of list, and the logo 8 under the sheet', () => {
+        // Codex, TG8-R1-03.
+        expect(at(640, 292, 136, 24)).toEqual({ maxHeight: 640 - 292 - 44, noticeInList: true });
+        // Without it there is room for all, just. It will come, so the notice is already in its place.
+        expect(at(640, 292, 136, 0)).toEqual({ maxHeight: 304, noticeInList: false });
+        expect(at(640, 292, 136, 0, { offlineLine: 24 })).toEqual({ maxHeight: 304, noticeInList: true });
+        expect(at(740, 216, 200, 0)).toEqual({ maxHeight: 370, noticeInList: false });
+        expect(at(740, 216, 200, 0, { offlineLine: 24 })).toEqual({ maxHeight: 370, noticeInList: true });
+        expect(at(740, 216, 200, 24, { offlineLine: 24 })).toEqual({ maxHeight: 370, noticeInList: true });
+      });
+
+      it('where there is room for all of it the notice stays over the button', () => {
+        for (const line of [0, 24, 48]) expect(at(800, 216, 136, line, { offlineLine: 24 })).toEqual({ maxHeight: 400, noticeInList: false });
+      });
+
+      it('a notice that a line has moved does not come back when the line goes', () => {
+        expect(at(740, 216, 200, 60).noticeInList).toBe(true);
+        expect(at(740, 216, 200, 0, { inListAlready: true }).noticeInList).toBe(true);
+        expect(at(740, 216, 0, 0, { inListAlready: true }).noticeInList).toBe(false);
+      });
     });
   });
 

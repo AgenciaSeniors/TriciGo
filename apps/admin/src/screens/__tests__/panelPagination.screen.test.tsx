@@ -114,12 +114,11 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
     expect(requestedPage(table, 0, 51)).toBe(true);
   });
 
-  it.each([20, 21])('uses a lookahead and lists every rule once with %i pricing rules', async (count) => {
+  it.each([20, 21])('lists every rule once with %i pricing rules, all of one read', async (count) => {
     serveRows('pricing_rules', rules.slice(0, count));
     const { container } = await renderPanel(PricingPage);
     const rows = () => pricingRows(container);
     await waitFor(() => expect(rows()).toHaveLength(20));
-    expect(requestedPage('pricing_rules', 0, 21)).toBe(true);
     expect(isDisabled(next())).toBe(count === 20);
     expect(rows().some((row) => row.textContent?.includes('Zona de prueba 21'))).toBe(false);
 
@@ -127,7 +126,7 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
       await press(next());
       await waitFor(() => expect(rows()).toHaveLength(1));
       expect(rows()[0]?.textContent).toContain('Zona de prueba 21');
-      expect(requestedPage('pricing_rules', 20, 21)).toBe(true);
+      expect(backend.requests.filter((req) => req.path.includes('/pricing_rules'))).toHaveLength(1);
       expect(isDisabled(next())).toBe(true);
       expect(isDisabled(previous())).toBe(false);
     }

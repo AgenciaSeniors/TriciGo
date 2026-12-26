@@ -9,8 +9,9 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SectionLabel } from '@tricigo/ui/SectionLabel';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
 import { formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
@@ -52,21 +53,22 @@ export default function SupportScreen() {
   return (
     <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom }}>
-        <View className="pt-4 pb-8">
+        {/* TG-104 R1-03: the header line sits SCREEN_HEADER_TOP below the safe area. */}
+        <View className="pb-8" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             title={t('support.title', { defaultValue: 'Soporte' })}
             onBack={() => router.back()}
           />
 
           {/* Contact methods */}
-          <Text variant="caption" color="tertiary" className="mt-5 mb-2 uppercase tracking-wider font-semibold">
+          <SectionLabel style={{ marginTop: 20 }}>
             {t('support.contact_us', { defaultValue: 'Contáctanos' })}
-          </Text>
+          </SectionLabel>
           {contactMethods.map((method) => (
             <Pressable
               key={`${method.label}-${method.description}`}
               onPress={method.onPress}
-              className="flex-row items-center py-4 border-b border-neutral-100 dark:border-neutral-800"
+              className="flex-row items-center py-4 border-b border-neutral-100 dark:border-cuban-dark-border"
             >
               <View
                 style={{
@@ -88,7 +90,7 @@ export default function SupportScreen() {
           {/* Help center link */}
           <Pressable
             onPress={() => router.push('/profile/help')}
-            className="flex-row items-center py-4 border-b border-neutral-100 dark:border-neutral-800"
+            className="flex-row items-center py-4 border-b border-neutral-100 dark:border-cuban-dark-border"
           >
             <View
               style={{
@@ -111,16 +113,15 @@ export default function SupportScreen() {
           </Pressable>
 
           {/* FAQ */}
-          <Text variant="caption" color="tertiary" className="mt-6 mb-2 uppercase tracking-wider font-semibold">
+          <SectionLabel style={{ marginTop: 24 }}>
             {t('support.faq_title', { defaultValue: 'Preguntas frecuentes' })}
-          </Text>
+          </SectionLabel>
           <Card variant="outlined" padding="none" className="overflow-hidden">
             {FAQ_ITEMS.map((item, idx) => (
               <View key={idx}>
                 <Pressable
                   onPress={() => setExpandedIdx(expandedIdx === idx ? null : idx)}
-                  className="flex-row items-center justify-between px-4 py-3.5"
-                  style={idx > 0 ? { borderTopWidth: 1, borderTopColor: '#f3f4f6' } : undefined}
+                  className={`flex-row items-center justify-between px-4 py-3.5 ${idx > 0 ? 'border-t border-neutral-100 dark:border-cuban-dark-border' : ''}`}
                 >
                   <Text variant="bodySmall" className="flex-1 pr-2 font-medium">
                     {t(item.qKey, { defaultValue: item.defaultQ })}

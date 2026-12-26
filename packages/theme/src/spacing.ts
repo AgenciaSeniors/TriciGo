@@ -65,3 +65,24 @@ export const shadows = {
     elevation: 10,
   },
 } as const;
+
+/**
+ * Screen layout (TG-104). The side margin of every screen of both apps is the
+ * rider home's 20 pt: `<Screen padded>` uses it, and a screen that lays out its
+ * own container uses it instead of a number of its own.
+ */
+export const SCREEN_GUTTER = 20;
+
+/**
+ * Space between the safe area's top and the shared header's line (TG-104 R1-03),
+ * so a screen title sits at the same height on every screen. 14 pt is what `pt-4`
+ * gives on the phone (NativeWind's rem is 14 pt), the top space most screens with
+ * the shared header already had. A screen sets it inline, never on top of a second
+ * safe-area inset.
+ */
+export const SCREEN_HEADER_TOP = 14;
+
+export const layout = {
+  screenGutter: SCREEN_GUTTER,
+  screenHeaderTop: SCREEN_HEADER_TOP,
+} as const;

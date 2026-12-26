@@ -12,9 +12,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Animated, AppState } from 'react-native';
-import { advance, renderScreen, screenText, waitFor, isDisabled, press } from '@tricigo/screen-test/dom';
+import { router } from 'expo-router';
+import { advance, getButton, renderScreen, screenText, waitFor, isDisabled, press } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { i18n } from '@tricigo/i18n';
 import * as Notifications from 'expo-notifications';
 import NetInfo from '@react-native-community/netinfo';
 import { colors, cubanLight } from '@tricigo/theme';
@@ -137,9 +139,32 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     expect(footer.contains(notices()[0]!)).toBe(false);
   });
 
-  it('when the button is off for lack of balance, the reason is the first notice', async () => {
+  it('when the button is off because the account is suspended, that is the first notice', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
     expect(notices()[0]!.textContent).toContain(tr('home.ineligible_banner', D));
+  });
+
+  // Only an admin suspends (00833), with any balance, and the app is not told why (cross-review c8 of TG-120, R1-04).
+  it.each(['es', 'en', 'pt'])('in %s, that notice does not blame the balance', (lng) => {
+    const text = i18n.t('driver:home.ineligible_banner', { lng });
+    expect(text).toMatch(/suspen/i);
+    expect(text).not.toMatch(/saldo|balance|negativ/i);
+  });
+
+  // TG-120: the flag comes from driver_cash, a wallet that no recharge credits (00300, 00367). A driver
+  // who paid was still suspended, so the notice sends to support and never asks for a payment.
+  it.each(['es', 'en', 'pt'])('the suspension notice goes to support and asks for no payment (%s)', async (language) => {
+    await act(async () => { await i18n.changeLanguage(language); });
+    try {
+      await renderScreen(Sheet, { ...props, isIneligible: true });
+      const notice = notices()[0]!;
+      expect(notice.textContent).toMatch(/soporte|support|suporte/i);
+      expect(notice.textContent).not.toMatch(/recarg|top.?up|tricigo\.com/i);
+      await press(getButton(i18n.t('driver:home.ineligible_support')));
+      expect(router.push).toHaveBeenLastCalledWith('/profile/help');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
   });
 });
 

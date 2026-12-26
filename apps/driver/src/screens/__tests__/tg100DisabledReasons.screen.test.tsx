@@ -36,7 +36,7 @@ it('lists empty vehicle fields and enables Next when they are filled', async () 
   });
   const details = ['vehicle_make', 'vehicle_model', 'vehicle_year', 'vehicle_color', 'plate_number'];
   expectReason(title, missing('vehicle_type', ...details, 'max_passengers'));
-  expect(getComputedStyle(getButton(title)).backgroundColor).toBe('rgb(38, 38, 38)');
+  expect(getComputedStyle(getButton(title)).backgroundColor).toBe('rgb(35, 40, 57)');
 
   await press(getByText(driver('onboarding.moto')));
   expectReason(title, missing(...details));
@@ -60,7 +60,7 @@ it('asks for all four delivery code digits on the dark card', async () => {
   await renderScreen(DeliveryPhotoSheet, { rideId: 'ride-1', onPhotoUploaded: noop });
   const title = driver('trip.validate_otp');
   expectReason(title, driver('trip.otp_must_be_4_digits'));
-  expect(getComputedStyle(getButton(title)).backgroundColor).toBe('rgb(38, 38, 38)');
+  expect(getComputedStyle(getButton(title)).backgroundColor).toBe('rgb(35, 40, 57)');
   await typeInto(getField(driver('trip.otp_input_a11y')), '123');
   expectReason(title, driver('trip.otp_must_be_4_digits'));
   await typeInto(getField(driver('trip.otp_input_a11y')), '1234');

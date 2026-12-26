@@ -185,6 +185,34 @@ describe('web /book, a ride for later', () => {
     expect(() => getButton('Quitar')).toThrow();
   });
 
+  // Codex, 0cdf9ebc7, R2: the first request was saved and its answer lost; without the code it is asked again.
+  it('the ride of a first try whose answer was lost: the list is told which one it is', async () => {
+    const saved: Record<string, unknown>[] = [];
+    let lost = true;
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({
+      valid: true, promotion_id: '55555555-5555-4555-8555-555555555555', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125,
+    }));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') saved.push({ ...(req.body as object), status: 'searching', created_at: new Date().toISOString() });
+      if (lost) throw new TypeError('Failed to fetch');
+      return req.path.includes('id=eq.') ? restRowsResponse(req, saved) : emptyRestResponse(req);
+    });
+    await typeInto(field()!, `${DAY}T10:30`);
+    await bookButton();
+    await typeInto(getField('Ingresa tu código'), 'DIEZ');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(getRequestButton().textContent).toContain('1,125'), WAIT_MS);
+    await press(await bookButton());
+    await waitFor(() => expect(saved).toHaveLength(1), WAIT_MS);
+    lost = false;
+    await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT_MS);
+    await press(getButton('Quitar'));
+    await press(await bookButton());
+    const at = saved[0]!.scheduled_at as string;
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/rides?kept=${encodeURIComponent(at)}`), WAIT_MS);
+    expect(saved).toHaveLength(1);
+  });
+
   it('an hour too close, or none, is said and not sent', async () => {
     await typeInto(field()!, scheduleToField(new Date(Date.now() + 10 * 60_000)));
     await press(await bookButton());

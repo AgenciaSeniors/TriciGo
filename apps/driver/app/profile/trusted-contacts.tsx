@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Switch } from '@tricigo/ui/Switch';
@@ -14,23 +14,29 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
 import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
-import { useAuthStore } from '@/stores/auth.store';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
 
 const MAX_CONTACTS = 5;
 
+/** One list per account: with another one signed in, nothing of the one before is left (TG-481). */
 export default function TrustedContactsScreen() {
+  const userId = useAuthStore(signedInUserId);
+  return <ContactList key={userId} userId={userId} />;
+}
+
+function ContactList({ userId }: { userId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
-  const user = useAuthStore((s) => s.user);
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,51 +46,65 @@ export default function TrustedContactsScreen() {
   // Only the newest read writes the screen: one that ends later, with rows or
   // with a failure, is from before (TG-390).
   const latestRead = useRef(0);
-  const loadContacts = useCallback(async () => {
-    if (!user) return;
+  const lastRead = useRef<'pending' | 'ok' | 'failed'>('pending');
+  const hasList = useRef(false);
+  /** quiet: nobody asked for it, so its failure does not take away the list that is there. */
+  const loadContacts = useCallback(async (quiet = false) => {
+    if (!userId) return;
     const read = ++latestRead.current;
+    lastRead.current = 'pending';
     try {
-      const data = await trustedContactService.getContacts(user.id);
+      const data = await trustedContactService.getContacts(userId);
       if (read !== latestRead.current) return;
+      lastRead.current = 'ok';
+      hasList.current = true;
       setContacts(data);
       setError(null);
     } catch (err) {
-      if (read === latestRead.current) setError(readErrorKey(err, 'driver/trusted_contacts'));
+      if (read !== latestRead.current) return;
+      lastRead.current = 'failed';
+      if (!(quiet && hasList.current)) setError(readErrorKey(err, 'driver/trusted_contacts'));
     } finally {
       if (read === latestRead.current) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [user]);
+  }, [userId]);
 
-  useEffect(() => {
-    loadContacts();
-  }, [loadContacts]);
+  // On arrival, and each time the screen or the app comes back.
+  useRefreshOnFocus(() => { void loadContacts(true); });
 
   const handleRefresh = useCallback(() => {
-    if (!user) return;
+    if (!userId) return;
     setRefreshing(true);
     void loadContacts();
-  }, [user, loadContacts]);
+  }, [userId, loadContacts]);
 
-  // A switch or a delete just changed the list: a read that started before it
-  // holds the old one (TG-390).
-  const retireReads = () => {
-    latestRead.current += 1;
-    setLoading(false);
-    setRefreshing(false);
+  // TG-481: a write waits for the server, and its question for a tap. By then another account can be
+  // signed in: nothing of this one is sent, shown or said.
+  const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
+
+  // A change the server confirmed. A read that started before it holds the old list: it is dropped,
+  // and asked again, because it can also bring what this change does not (TG-390, TG-481).
+  const applyWrite = (change: (now: TrustedContact[]) => TrustedContact[]) => {
+    if (!signedIn()) return;
+    setContacts(change);
+    if (lastRead.current !== 'ok') void loadContacts(true);
   };
+
+  // The order of getContacts: the emergency ones first, then the oldest.
+  const handleAdded = (added: TrustedContact) => applyWrite((now) =>
+    [...now.filter((c) => c.id !== added.id), added].sort((a, b) => Number(b.is_emergency) - Number(a.is_emergency)));
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
-      retireReads();
-      setContacts((prev) => prev.map((c) => (c.id === contact.id ? updated : c)));
+      applyWrite((now) => now.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+      if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
     }
   };
 
@@ -98,12 +118,12 @@ export default function TrustedContactsScreen() {
           text: t('delete'),
           style: 'destructive',
           onPress: async () => {
+            if (!signedIn()) return;
             try {
               await trustedContactService.deleteContact(contact.id);
-              retireReads();
-              setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+              applyWrite((now) => now.filter((c) => c.id !== contact.id));
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+              if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
             }
           },
         },
@@ -114,13 +134,13 @@ export default function TrustedContactsScreen() {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
           <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); loadContacts(); }} />
         </View>
@@ -129,8 +149,8 @@ export default function TrustedContactsScreen() {
   }
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
         showsVerticalScrollIndicator={false}
@@ -141,7 +161,7 @@ export default function TrustedContactsScreen() {
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
@@ -197,7 +217,13 @@ export default function TrustedContactsScreen() {
                       </View>
                     </View>
 
-                    <Pressable className="ml-2 p-2" onPress={() => handleDelete(contact)} hitSlop={8}>
+                    <Pressable
+                      className="ml-2 p-2"
+                      onPress={() => handleDelete(contact)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('delete')}, ${contact.name}`}
+                    >
                       <Ionicons name="trash-outline" size={18} color={midnightEmber.screen.text.tertiary} />
                     </Pressable>
                   </View>
@@ -214,7 +240,7 @@ export default function TrustedContactsScreen() {
             />
           )}
 
-          {contacts.length < MAX_CONTACTS && (
+          {userId && contacts.length < MAX_CONTACTS && (
             <Button
               title={t('trusted_contacts.add_contact')}
               variant="outline"
@@ -228,12 +254,12 @@ export default function TrustedContactsScreen() {
 
       {/* Parity port: same AddContactSheet shape as the rider's, themed
           for Midnight Ember. Closes the "Próximamente" stub. */}
-      {user && (
+      {userId && (
         <AddContactSheet
           visible={showAddSheet}
           onClose={() => setShowAddSheet(false)}
-          userId={user.id}
-          onAdded={loadContacts}
+          userId={userId}
+          onAdded={handleAdded}
         />
       )}
       </View>

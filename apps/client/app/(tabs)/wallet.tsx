@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
@@ -49,7 +49,7 @@ import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -88,6 +88,32 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/client/wallet';
 /** Recharge chips, in USD. */
 const RECHARGE_PRESETS_USD = [20, 50, 100, 200] as const;
 
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 92;
+const QUICK_ACTION_STYLE = {
+  flexGrow: 1,
+  flexShrink: 1,
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderRadius: 20,
+  overflow: 'hidden',
+  minHeight: 96,
+  paddingVertical: 18,
+  paddingHorizontal: 12,
+} as const;
+
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/**
+ * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
+ * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ * It scales the content, from the Pressable's children function: the button's box stays in a
+ * plain style object, because on iPhone a style function lost the size, border and fill of
+ * other buttons (TG-150; pressableShape.test.ts).
+ */
+const QUICK_ACTION_PRESSED_SCALE = 0.96;
+
 /**
  * The chips of the history, in screen order. The server filters (00778), so a chip shows every
  * movement of its kind and not only the ones already loaded (TG-122).
@@ -108,18 +134,12 @@ const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
 
-/** The margin of `Screen padded` (px-4) on a phone, where NativeWind counts 14 points to the rem. */
-const GUTTER = 14;
+/** The margin of `Screen padded`: it goes inside the list, so nothing cuts the shadow of a card (P30). */
+const GUTTER = SCREEN_GUTTER;
 
-// "Recargar" and "Regalar", half the bar each. A plain object: in the function form of a Pressable's
-// style this layout can be dropped, and the halves shrink to their words.
-const QUICK_ACTION_HALF = { flex: 1 } as const;
-const QUICK_ACTION = {
-  width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 18, paddingHorizontal: 12, minHeight: 96,
-} as const;
 /** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
-const ON_ORANGE = colors.neutral[950];
-const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
+const ON_ORANGE = colors.brand.black;
+const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3, textAlign: 'center' } as const;
 
 /** A wallet nothing is known about yet. */
 const NO_BALANCE = {
@@ -129,6 +149,26 @@ const NO_BALANCE = {
   anchorUsdCents: null,
   unbackedCup: null,
 };
+
+/**
+ * The dollars said of a movement at today's rate, or 0 when its row says none: an FX row keeps its
+ * value, "≈ $0.00" says nothing, and before Wallet v2 no row had them.
+ */
+function movementUsd(movement: WalletMovement, availableUsdCents: number | null, rate: number | null): number {
+  if (availableUsdCents == null || movement.kind === 'fx' || !isUsableUsdCupRate(rate)) return 0;
+  const usd = trcToUsd(Math.abs(movement.net_amount), rate);
+  return usd >= 0.005 ? usd : 0;
+}
+
+/** Where the rate comes from: elTOQUE's terms ask to be named (TG-489). */
+function RateSource({ color, style }: { color: string; style?: TextStyle }) {
+  const { t } = useTranslation('common');
+  return (
+    <Text style={{ fontSize: 12, color, ...style }}>
+      {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+    </Text>
+  );
+}
 
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
   const lastPress = useRef(0);
@@ -207,7 +247,7 @@ function WebWalletScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Recharge state
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id so each recharge
   // txn can render a "Descargar comprobante" button.
@@ -477,7 +517,7 @@ function WebWalletScreen() {
                   className={`px-4 py-2 rounded-full border ${
                     activeFilter === opt.key
                       ? 'bg-primary-500 border-primary-500'
-                      : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                      : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                   }`}
                   accessibilityRole="radio"
                   accessibilityLabel={opt.label}
@@ -533,13 +573,17 @@ function WebWalletScreen() {
             )
           ) : (
             <View className="mb-6">
+              {rateFromElToque
+                && movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) && (
+                <RateSource color={colors.neutral[500]} style={{ marginBottom: 4 }} />
+              )}
               {movements.map((movement) => {
                 // The net of the transaction on this wallet, never 0 (00778).
                 const amount = movement.net_amount;
                 const isCredit = amount > 0;
                 // TG-102: one rate per screen. The stamped migration rate priced the rows at
                 // one rate while the balance used today's: every figure uses today's read.
-                const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
+                const usdEq = movementUsd(movement, balance.availableUsdCents, exchangeRate);
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = movement.payment_intent_id ? receiptByPiId.get(movement.payment_intent_id) : null;
                 const canDownload = !!receipt?.pdf_storage_path;
@@ -549,7 +593,7 @@ function WebWalletScreen() {
                 const note = movementNote(movement, title);
                 const Row = ride ? Pressable : View;
                 return (
-                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
                     <Row
                       className="flex-row items-center"
                       {...(ride && {
@@ -589,7 +633,7 @@ function WebWalletScreen() {
                             <Text variant="caption" color="tertiary">
                               {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                             </Text>
-                          ) : usdEq >= 0.005 && (
+                          ) : usdEq > 0 && (
                             <Text variant="caption" color="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
                               ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                             </Text>
@@ -638,7 +682,7 @@ function WebWalletScreen() {
           )}
 
           {/* ─── Recharge Section ─── */}
-          <View className="bg-neutral-50 dark:bg-neutral-900 rounded-2xl p-5 mb-6">
+          <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-2xl p-5 mb-6">
             <Text variant="h4" className="mb-1">
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
@@ -681,7 +725,11 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const giftLabelColor = isDark ? darkColors.text.tertiary : tokens.ink.subtle;
   const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
   const words = rowWords(fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
@@ -690,8 +738,7 @@ function NativeWalletScreen() {
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
     useNetopiaCheckout();
 
-  // Cuban Modern premium shadows (mirror driver wallet). Orange-tinted on the
-  // hero + CTA to reinforce brand; neutral on transaction cards.
+  // Orange-tinted balance card shadow and neutral transaction card shadows.
   const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
   const HERO_SHADOW = {
     shadowColor: '#FF4D00',
@@ -699,16 +746,6 @@ function NativeWalletScreen() {
     shadowOpacity: isDark ? 0.28 : 0.16,
     shadowRadius: 24,
     elevation: 12,
-  };
-  // Unified neutral shadow for the Recargar+Regalar segmented bar. NOT orange:
-  // the bar is half warm (orange) + half cool (dusk), so a neutral elevation
-  // reads cleaner than a colored halo.
-  const QUICK_ACTIONS_SHADOW = {
-    shadowColor: '#1A1414',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: isDark ? 0.4 : 0.16,
-    shadowRadius: 14,
-    elevation: 6,
   };
   const CARD_SHADOW = {
     shadowColor: '#000',
@@ -818,7 +855,7 @@ function NativeWalletScreen() {
   // Processing guard to prevent double-submit across all wallet actions
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -1311,7 +1348,7 @@ function NativeWalletScreen() {
     const amount = item.net_amount;
     const isCredit = amount > 0;
     // TG-102: today's rate, the same read as the balance (one rate per screen).
-    const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
+    const usdEq = movementUsd(item, balance.availableUsdCents, exchangeRate);
     // Wallet v2 PR 4: only a recharge by card has a receipt.
     const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
@@ -1379,7 +1416,7 @@ function NativeWalletScreen() {
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2 }}>
                       {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                     </Text>
-                  ) : usdEq >= 0.005 && (
+                  ) : usdEq > 0 && (
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2, ...TABULAR }}>
                       ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                     </Text>
@@ -1488,6 +1525,13 @@ function NativeWalletScreen() {
   }`;
   const heroHasHeld = balance.held > 0;
   const heldUsd = isUsableUsdCupRate(exchangeRate) ? trcToUsd(balance.held, exchangeRate) : 0;
+  // elTOQUE's terms ask to be named: once in the page, under the first dollars it prices (TG-489).
+  // With no balance those are the held ones, or the ones of the movements.
+  const rateSourceAt = !rateFromElToque ? null
+    : balanceKind !== 'unknown' && heroSubtitle ? 'balance'
+    : heldUsd >= 0.005 ? 'held'
+    : movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) ? 'movements'
+    : null;
   const heroHeldText = heldUsd >= 0.005
     ? `${formatTriciCoin(balance.held)} ≈ ${formatUSD(heldUsd)}`
     : formatTriciCoin(balance.held);
@@ -1632,6 +1676,7 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {rateSourceAt === 'balance' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 14 }} />}
                       {heroNotice && (
                         <Text
                           accessibilityLiveRegion="polite"
@@ -1659,40 +1704,37 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {rateSourceAt === 'held' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 12 }} />}
                     </View>
                   </View>
                 </View>
               </AnimatedCard>
 
-              {/* Quick actions — Recargar + Regalar as ONE continuous 50/50 segmented
-                  bar (warm orange half + cool dusk half meeting flush, no gap), inset
-                  like the balance card. Two-View technique (mirrors the hero card):
-                  outer View carries the shadow (no overflow); inner View clips the two
-                  gradients into one rounded bar (overflow:'hidden'). RN can't have both
-                  overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
-                  TriciCoin can be sent to another active TriciGo user but stays
-                  spend-only (rides), never cashed out. */}
-              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: noGiftBalance ? 8 : 24, ...QUICK_ACTIONS_SHADOW }}>
-                <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
+              <View style={{ alignSelf: 'stretch', marginBottom: noGiftBalance ? 8 : 24 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
                   <Pressable
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={QUICK_ACTION_HALF}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{
+                      ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
+                      backgroundColor: colors.brand.orange,
+                    }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     {({ pressed }) => (
-                      <LinearGradient
-                        colors={[colors.brand.orange, tokens.accent.warm]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                        }}
                       >
                         <Ionicons name="add-circle" size={28} color={ON_ORANGE} />
                         <Text style={{ ...QUICK_ACTION_LABEL, color: ON_ORANGE }}>
                           {t('wallet.recharge')}
                         </Text>
-                      </LinearGradient>
+                      </View>
                     )}
                   </Pressable>
 
@@ -1702,29 +1744,29 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={QUICK_ACTION_HALF}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{
+                      ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
+                      // Switched off it has its own flat colour, as every disabled button: at 45 % its name did not read.
+                      backgroundColor: noGiftBalance ? disabledColors.fill : tokens.bg.elev2,
+                    }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    {({ pressed }) => noGiftBalance ? (
-                      // Its own flat colour: see-through, the bar's shadow was a grey box over it.
-                      <View style={{ ...QUICK_ACTION, backgroundColor: disabledColors.fill }}>
-                        <Ionicons name="gift" size={28} color={disabledColors.label} />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: disabledColors.label }}>
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </View>
-                    ) : (
-                      <LinearGradient
-                        colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
-                      >
-                        <Ionicons name="gift" size={28} color="#FFFFFF" />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </LinearGradient>
+                    {({ pressed }) => (
+                      <>
+                        {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: tokens.accent.orangeGlow }} />}
+                        <View
+                          style={{
+                            alignItems: 'center',
+                            transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                          }}
+                        >
+                          <Ionicons name="gift" size={28} color={noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor} />
+                          <Text style={{ ...QUICK_ACTION_LABEL, color: noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor }}>
+                            {t('wallet.gift', { defaultValue: 'Regalar' })}
+                          </Text>
+                        </View>
+                      </>
                     )}
                   </Pressable>
                 </View>
@@ -1809,6 +1851,7 @@ function NativeWalletScreen() {
                   </View>
                 </ScrollView>
               </View>}
+              {rateSourceAt === 'movements' && <RateSource color={tokens.ink.secondary} style={{ marginBottom: 8 }} />}
             </View>
           }
           style={{ flex: 1 }}
@@ -1909,7 +1952,7 @@ function NativeWalletScreen() {
                 className={`flex-1 mx-1 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
-                    : 'bg-neutral-100 dark:bg-neutral-800'
+                    : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text
@@ -1940,7 +1983,7 @@ function NativeWalletScreen() {
             const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
-              <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
                   {t('wallet.recharge_preview_charge', {
                     defaultValue: 'Pagas ${{charge}} USD (incluye ${{fee}} de comisión)',
@@ -1955,6 +1998,11 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>}
+                {cupCredited !== null && rateFromElToque && (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
+                    {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                  </Text>
+                )}
                 {issue && (
                   <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
                     {issue === 'below_min'

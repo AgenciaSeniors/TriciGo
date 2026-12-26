@@ -15,7 +15,7 @@ import { compressImage } from '@/lib/compressImage';
 import { uploadDisputeEvidence } from '@/lib/disputeEvidence';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuth } from '@/lib/useAuth';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
@@ -199,7 +199,7 @@ export default function DisputeFormScreen() {
             <Pressable
               key={r}
               onPress={() => setReason(r)}
-              className={`px-4 py-3 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${
+              className={`px-4 py-3 flex-row items-center border-b border-neutral-100 dark:border-cuban-dark-border ${
                 reason === r ? 'bg-primary-500/10' : ''
               }`}
             >
@@ -221,10 +221,10 @@ export default function DisputeFormScreen() {
         {/* Description */}
         <Text variant="label" className="mb-2">{t('dispute.description_label')}</Text>
         <TextInput
-          className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-4 py-3 text-base min-h-[120px] mb-4"
+          className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl px-4 py-3 text-base min-h-[120px] mb-4"
           placeholder={t('dispute.description_placeholder')}
           placeholderTextColor={isDark ? darkColors.text.secondary : colors.neutral[600]}
-          style={isDark ? { color: darkColors.text.primary, backgroundColor: darkColors.background.secondary } : undefined}
+          style={isDark ? { color: darkColors.text.primary, backgroundColor: cubanDark.bg.elev1 } : undefined}
           value={description}
           onChangeText={setDescription}
           multiline
@@ -268,7 +268,7 @@ export default function DisputeFormScreen() {
               <Pressable
                 onPress={pickImage}
                 style={{ width: EVIDENCE_PHOTO, height: EVIDENCE_PHOTO, marginTop: evidenceUris.length > 0 ? EVIDENCE_TILE.paddingTop : 0 }}
-                className="rounded-lg border-2 border-dashed border-neutral-300 dark:border-neutral-600 items-center justify-center bg-neutral-50 dark:bg-neutral-800"
+                className="rounded-lg border-2 border-dashed border-neutral-300 dark:border-cuban-dark-border items-center justify-center bg-neutral-50 dark:bg-cuban-dark-elev1"
                 accessibilityRole="button"
                 accessibilityLabel={t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
               >

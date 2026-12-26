@@ -94,3 +94,46 @@ describe('driver store: the shift survives a system drop', () => {
     expect(useDriverStore.getState().isOnline).toBe(false);
   });
 });
+
+// Two drivers can use the same phone (TG-501): the approval of the one who left never opens
+// the app for the one who enters.
+describe('driver store: everything in it belongs to one account', () => {
+  beforeEach(() => {
+    useDriverStore.getState().reset();
+  });
+
+  it('drops the previous account before the new one shows, and closes the gate', () => {
+    useDriverStore.getState().bindOwner('user-1');
+    useDriverStore.getState().setProfile(ONLINE_ROW);
+
+    useDriverStore.getState().bindOwner('user-2');
+
+    expect(useDriverStore.getState()).toMatchObject({ profile: null, isOnline: false, isProfileLoaded: false });
+  });
+
+  it('also when the previous account had no profile yet: «no profile» was about that one', () => {
+    useDriverStore.getState().bindOwner('user-1');
+    useDriverStore.getState().setProfile(null);
+
+    useDriverStore.getState().bindOwner('user-2');
+
+    expect(useDriverStore.getState().isProfileLoaded).toBe(false);
+  });
+
+  it('does not take a profile of another account that arrives late', () => {
+    useDriverStore.getState().bindOwner('user-2');
+
+    useDriverStore.getState().setProfile(ONLINE_ROW);
+
+    expect(useDriverStore.getState()).toMatchObject({ profile: null, isOnline: false, isProfileLoaded: false });
+  });
+
+  it('keeps what is there when the same account is set again', () => {
+    useDriverStore.getState().bindOwner('user-1');
+    useDriverStore.getState().setProfile(ONLINE_ROW);
+
+    useDriverStore.getState().bindOwner('user-1');
+
+    expect(useDriverStore.getState()).toMatchObject({ profile: { user_id: 'user-1' }, isOnline: true, isProfileLoaded: true });
+  });
+});

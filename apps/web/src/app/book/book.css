@@ -294,6 +294,11 @@
   color: var(--text-secondary);
 }
 
+.book-service-full {
+  color: var(--ride-canceled-text);
+  font-weight: 600;
+}
+
 .book-service-action {
   min-width: 44px;
   min-height: 44px;
@@ -430,14 +435,25 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin-top: 0.5rem;
+  gap: 0.25rem 1rem;
+}
+
+.book-seats .book-label {
+  margin: 0;
 }
 
 .book-seats > div {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
+}
+
+.book-seats output {
+  min-width: 1.5rem;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
 }
 
 /* ── Delivery ── */
@@ -480,6 +496,11 @@
 
 .booking-cta-notices > * {
   margin-bottom: 0.6rem;
+}
+
+/* A message sets its own margins, with none below: it stuck to the choices. */
+.booking-cta-notices:has(> p:last-child) {
+  padding-bottom: 0.6rem;
 }
 
 /* One line, whatever the name: a long one takes two lines in its own button. */

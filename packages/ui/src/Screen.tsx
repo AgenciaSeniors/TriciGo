@@ -6,10 +6,13 @@ import {
   type ViewProps,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
-import { cubanDark } from '@tricigo/theme';
+import { cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
 import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
+import { useHeldStatusBarIcons } from './statusBarIcons';
+
+const GUTTER = { paddingHorizontal: SCREEN_GUTTER } as const;
 
 /**
  * Safe-area edges for a screen whose content handles the bottom itself: its own
@@ -39,7 +42,7 @@ export interface ScreenProps extends ViewProps {
    * - `dark` / `mapDark` / `lightPrimary`: legacy fixed palettes.
    */
   bg?: 'white' | 'neutral' | 'dark' | 'mapDark' | 'lightPrimary' | 'cuban';
-  /** Add horizontal padding */
+  /** Add the screen's side margin (SCREEN_GUTTER, 20 pt) */
   padded?: boolean;
   /**
    * Safe-area edges to pad. All four by default. A screen whose content pads
@@ -55,7 +58,7 @@ export interface ScreenProps extends ViewProps {
 const bgClasses = {
   white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
-  dark: 'bg-[#0d0d1a]',
+  dark: 'bg-cuban-dark-paper',
   mapDark: 'bg-[#0a0a0f]',
   lightPrimary: 'bg-[#F8FAFC]',
   cuban: 'bg-cuban-paper dark:bg-cuban-dark-paper',
@@ -77,11 +80,15 @@ export function Screen({
   useRevealFocusedField(scrollRef, contentRef);
   const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
+  // TG-104: one side margin for every screen of both apps, the home's 20 pt.
+  // Inline, so a class on the screen cannot win over it by stylesheet order.
+  const { style, ...viewProps } = props;
   const content = (
     <View
       ref={contentRef}
-      className={`flex-1 ${padded ? 'px-4' : ''} ${className ?? ''}`}
-      {...props}
+      className={`flex-1 ${className ?? ''}`}
+      style={[padded ? GUTTER : null, style]}
+      {...viewProps}
     >
       {children}
     </View>
@@ -95,6 +102,7 @@ export function Screen({
   const isDark = colorScheme === 'dark';
 
   const insets = useSafeAreaInsets();
+  const heldIcons = useHeldStatusBarIcons();
 
   // TG-99: a scroll screen leaves the bottom edge to its content, which ends
   // with the inset. A fixed layout keeps the edge, so a button at its foot stays
@@ -105,7 +113,7 @@ export function Screen({
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
-    statusBarBg = '#111111';
+    statusBarBg = cubanDark.bg.paper;
     resolvedBarStyle = 'light-content';
   } else if (bg === 'mapDark') {
     statusBarBg = '#0a0a0f';
@@ -121,7 +129,7 @@ export function Screen({
   return (
     <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={safeEdges}>
       <StatusBar
-        barStyle={resolvedBarStyle}
+        barStyle={heldIcons ?? resolvedBarStyle}
         backgroundColor={statusBarBg}
       />
       {scroll ? (

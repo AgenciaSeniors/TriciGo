@@ -24,9 +24,11 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
 import PartnerPhotoCropper from '@/components/PartnerPhotoCropper';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { RecordPagination } from '@/components/panel/RecordRides';
 import ServiceTypesPage from '@/app/settings/service-types/page';
 import ZonesPage from '@/app/settings/zones/page';
+import LiveMapPage from '@/app/live-map/page';
 
 const LONG_NAME = 'María de los Ángeles Fernández-Villaverde Rodríguez de la Caridad';
 const LONG_MAIL = 'mariadelosangelesfernandezvillaverderodriguez@correoelectronico.example';
@@ -81,6 +83,7 @@ function List({ state }: { state: string }) {
   return (
     <div className="flex flex-col gap-5">
       <AdminBreadcrumb items={[{ label: 'Conductores', href: '/drivers' }, { label: LONG_NAME }]} />
+      <PageTitle eyebrow="Gente · cuenta">{LONG_NAME}</PageTitle>
       <div className={KPI_GRID}>
         <KpiCard label="Viajes completados" value="2,501,934" unit="CUP" icon={Car} delta={12.5} hint="frente a los últimos 7 días" />
         <KpiCard label="Choferes aprobados" value="No disponible" tone="success" icon={Users} delta={-10} deltaUnit="points" />
@@ -201,6 +204,7 @@ function History() {
 }
 
 const PAGES: Record<string, ComponentType> = {
+  'live-map': LiveMapPage,
   windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';

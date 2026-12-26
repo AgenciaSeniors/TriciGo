@@ -11,6 +11,7 @@
  *  - it stops under the header (topInset), and every height is in pixels of the room below it;
  *  - the camera's bottom padding and the recenter button follow the sheet's real height.
  */
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
 
 /** gorhom's handle. */
 export const HOME_SHEET_HANDLE_H = 24;
@@ -154,7 +155,7 @@ export function homeMapControlsBottom({
  *
  * TG-110 m2 B6: the recenter button shares the right edge with the round buttons of the right
  * column (`columnBottom`, homeMapControlsBottom). When the sheet rises so far that the button
- * would reach them, it moves to the left edge, where nothing else is touchable below the header.
+ * would reach them, it moves to the left, beside the Mapbox logo and its "i" (TG-8).
  */
 export function homeMapInsets({
   windowH,
@@ -173,26 +174,27 @@ export function homeMapInsets({
   return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
 }
 
-/** The assistant's button (AssistantPill), and the row of Mapbox's logo and "i", which goes at the recenter button's height (TG-8). */
+/** The assistant's button (AssistantPill). */
 export const HOME_ASSISTANT_H = 52;
-const ATTRIBUTION_H = 24;
 
 /**
- * Where the assistant's button goes on the left edge (TG-38): over the row of the map's attribution, or over the
- * recenter button when it moved to this side. `ceiling` is the window y where what is above on that edge ends: the
- * header, or the banner of the zones with demand. null: it does not fit between the two and is not drawn, because Help
- * and the wallet have it too.
+ * Where the assistant's button goes on the left edge of the home (TG-38): over the Mapbox logo and its "i", wherever
+ * the sheet leaves them (`covers`: what the map places them with, TG-8), and over the recenter button when that one
+ * moved beside them. null: it does not fit under what covers the top of the map, and it is not drawn, because Help and
+ * the wallet have it too.
  *
  * It is a `bottom` of the home's container, which ends where the tab bar starts. The map and `recenterBottom` go to
  * the end of the window, under that bar.
  */
 export function homeAssistantBottom({
-  windowH, containerH, recenterBottom, recenterSide, ceiling,
-}: { windowH: number; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left'; ceiling: number }): number | null {
-  const fromWindow = recenterBottom + (recenterSide === 'left' ? RECENTER_H : ATTRIBUTION_H) + RECENTER_GAP;
+  covers, containerH, recenterBottom, recenterSide,
+}: { covers: { mapHeight: number; top: number; bottom: number }; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left' }): number | null {
+  const { mapHeight, top } = covers;
+  const logoTop = placeMapOrnaments(covers) + MAP_ORNAMENT_HEIGHT;
+  const fromWindow = Math.max(logoTop, recenterSide === 'left' ? recenterBottom + RECENTER_H : 0) + RECENTER_GAP;
   // While the window's height is not known (0) there is nothing to fit it against.
-  if (windowH > 0 && windowH - fromWindow - HOME_ASSISTANT_H < ceiling + RECENTER_GAP) return null;
-  return fromWindow - Math.max(0, windowH - containerH);
+  if (mapHeight > 0 && mapHeight - fromWindow - HOME_ASSISTANT_H < top + RECENTER_GAP) return null;
+  return fromWindow - Math.max(0, mapHeight - containerH);
 }
 
 /**
