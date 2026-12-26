@@ -224,7 +224,7 @@ export function BottomSheet({
         >
           {/* Handle bar (decorative: dropped while the keyboard needs the room) */}
           {!keyboardUp && (
-            <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-neutral-700 self-center mb-4" />
+            <View className="w-10 h-1 rounded-full bg-neutral-300 dark:bg-white/20 self-center mb-4" />
           )}
           {/* Keep the same scroll parent with or without the IME. Adding it
               on keyboardDidShow would remount the focused field (TG-405). iOS too:
