@@ -9,6 +9,7 @@ import {
   completedSplitBreakdown,
   inviteeShareTrc,
   requesterOwnPayment,
+  settledSplitFare,
 } from '../fareSplit';
 import type { Ride, RideSplit } from '@tricigo/types';
 
@@ -319,6 +320,18 @@ describe('requesterOwnPayment — the wallet and cash the requester paid (TG-111
       .toEqual({ walletCup: 1000, cashCup: 3569 });
     expect(requesterOwnPayment(ride({ wallet_amount_cup: 1000, cash_amount_cup: 3569 }), []))
       .toEqual({ walletCup: 1000, cashCup: 3569 });
+  });
+
+  it('is unknown while the two parts of a mixed ride are not on the row (TG-109)', () => {
+    for (const over of [{ wallet_amount_cup: 0, cash_amount_cup: 0 }, { wallet_amount_cup: null, cash_amount_cup: null }] as Partial<Ride>[]) {
+      expect(requesterOwnPayment(ride({ is_split: false, ...over }), null)).toBeNull();
+      expect(requesterOwnPayment(ride(over), [split()])).toBeNull();
+      expect(settledSplitFare(ride(over), [split()])).toBeNull();
+    }
+  });
+
+  it('the accepted rows lead over the mark of the ride (TG-109)', () => {
+    expect(requesterOwnPayment(ride({ is_split: false }), [split()])).toEqual({ walletCup: 1000, cashCup: 1284 });
   });
 
   it('is unknown while an invitee accepted and was not charged yet', () => {

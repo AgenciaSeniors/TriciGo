@@ -116,14 +116,14 @@ describe('web /track: the payment line (TG-109)', () => {
   it('a cash ride on the way: the method and "~", with the estimate note', async () => {
     await showRide();
     await waitFor(() => expect(line()).not.toBeNull());
-    expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1544) }));
+    expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: `~${formatCUP(1544)}` }));
     expect(line()?.textContent).toContain(rt('ride_payment.note_estimate'));
   });
 
   it('at the destination: "Paga ~1,544 CUP en efectivo", announced', async () => {
     await showRide({ status: 'arrived_at_destination' });
     await waitFor(() => expect(line()).not.toBeNull());
-    expect(line()?.textContent).toContain(rt('ride_payment.arrived_cash', { amount: formatCUP(1544) }));
+    expect(line()?.textContent).toContain(rt('ride_payment.arrived_cash', { amount: `~${formatCUP(1544)}` }));
     expect(line()?.getAttribute('role')).toBe('status');
   });
 
@@ -133,14 +133,14 @@ describe('web /track: the payment line (TG-109)', () => {
   ])('%s at the destination keeps the neutral wording', async (_name, over) => {
     await showRide({ status: 'arrived_at_destination', ...over });
     await waitFor(() => expect(line()).not.toBeNull());
-    expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1544) }));
-    expect(line()?.textContent).not.toContain(rt('ride_payment.arrived_cash', { amount: formatCUP(1544) }));
+    expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: `~${formatCUP(1544)}` }));
+    expect(line()?.textContent).not.toContain(rt('ride_payment.arrived_cash', { amount: `~${formatCUP(1544)}` }));
   });
 
   it('a TriciCoin ride: from the balance, in TriciCoin, and what happens if it falls short', async () => {
     await showRide({ payment_method: 'tricicoin' });
     await waitFor(() => expect(line()).not.toBeNull());
-    expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) }));
+    expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(1544)}` }));
     expect(line()?.textContent).toContain(rt('ride_payment.note_wallet_short'));
   });
 
@@ -185,7 +185,7 @@ describe('web /track: the payment line (TG-109)', () => {
 
     release();
     await waitFor(() => expect(line()).not.toBeNull());
-    expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) }));
+    expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(772)}` }));
   });
 
   it('an invitee who accepts mid-step: the line and the split card say the same part', async () => {
@@ -194,13 +194,13 @@ describe('web /track: the payment line (TG-109)', () => {
     let accepted = false;
     backend.onPath('/rest/v1/ride_splits', () => json([splitRow(accepted)]));
     await showRide({ status: 'driver_en_route', payment_method: 'tricicoin', is_split: true });
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) })));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(1544)}` })));
 
     accepted = true;
     await advance(20_000);
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(772)}` })));
     // The split card reads the same list, in master's label and CUP format (TG-84).
-    expect(screenText()).toContain(`${rt('ride.split_estimated_share')} ${formatCUP(772)}`);
+    expect(screenText()).toContain(`${rt('ride.split_estimated_share')} ~${formatCUP(772)}`);
   }, 30000);
 
   it('a first read of the splits that fails is retried, then the line shows', async () => {
@@ -256,7 +256,7 @@ describe('web /track: a split ride that closes with the page open (R1-01)', () =
     vi.useFakeTimers({ shouldAdvanceTime: true });
     backend.onPath('/rest/v1/ride_splits', () => json([splitRow(false)]));
     await showRide({ payment_method: 'tricicoin', is_split: true });
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) })));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(1544)}` })));
   }
   /** The driver charges the ride; the page learns it in its own 3 s read. */
   async function close() {
@@ -305,17 +305,51 @@ describe('web /track: a split ride that closes with the page open (R1-01)', () =
   }, 30_000);
 });
 
+// Codex, third round on #1474.
+describe('web /track: an amount is confirmed, estimated or not said', () => {
+  const paid = { status: 'completed', completed_at: new Date().toISOString(), final_fare_cup: 1485, final_fare_trc: 1485 };
+
+  it("a company's shipment: its price, never that the company was charged it (R1-01)", async () => {
+    await showRide({ ...paid, payment_method: 'corporate', ride_mode: 'cargo', corporate_account_id: '88888888-8888-4888-8888-888888888888' });
+    await waitFor(() => expect(line()?.textContent).toBe('Lo paga tu empresa'));
+    expect(document.querySelector('.track-fare')?.textContent).toBe(`${rt('ride.split_ride_total')}${formatCUP(1485)}`);
+    expect(screenText()).not.toMatch(/cobrado/i);
+  });
+
+  it('a passenger of a company: what the company was charged (00447)', async () => {
+    await showRide({ ...paid, payment_method: 'corporate', corporate_account_id: '88888888-8888-4888-8888-888888888888' });
+    await waitFor(() => expect(line()?.textContent).toBe(rt('ride_payment.closed_corporate', { amount: formatCUP(1485) })));
+    expect(document.querySelector('.track-fare')?.textContent).toContain(tr('fare_detail.total_charged', { ns: 'common' }));
+  });
+
+  it.each(['accepted', 'in_progress', 'arrived_at_destination'])('%s: an accepted invite leads over an older mark of the ride, in the line and in "Tu parte" (R1-02)', async (status) => {
+    backend.onPath('/rest/v1/ride_splits', () => json([splitRow(true)]));
+    await showRide({ status, payment_method: 'tricicoin', is_split: false });
+    const key = status === 'arrived_at_destination' ? 'ride_payment.arrived_tricicoin' : 'ride_payment.before_tricicoin';
+    await waitFor(() => expect(line()?.textContent).toContain(rt(key, { amount: `~${formatTRC(772)}` })));
+    expect(screenText()).toContain(`${rt('ride.split_estimated_share')} ~${formatCUP(772)}`);
+    expect(screenText()).not.toContain(formatTRC(1544));
+  });
+
+  it.each([[0, 0], [null, null], [1000, 0]])('mixed parts of %s and %s that do not make the fare are not said (R1-04)', async (wallet, cash) => {
+    await showRide({ ...paid, payment_method: 'mixed', tip_amount: 100, wallet_amount_cup: wallet, cash_amount_cup: cash });
+    await waitFor(() => expect(screenText()).toContain(formatCUP(1585)));
+    expect(line()).toBeNull();
+    expect(screenText()).not.toMatch(/\b0 (CUP|TriciCoin)/);
+  });
+});
+
 describe('web /track: what the line says at the edges', () => {
   // R1-03: 00187 leaves it completed, with no final fare and no completed_at.
   it.each(['cash', 'tricicoin', 'mixed'])('a %s ride closed without a charge asks for nothing', async (payment_method) => {
     await showRide({ status: 'completed', payment_method, completed_at: null });
     expect(line()).toBeNull();
-    expect(screenText()).not.toContain(rt('ride_payment.arrived_cash', { amount: formatCUP(1544) }));
+    expect(screenText()).not.toContain(rt('ride_payment.arrived_cash', { amount: `~${formatCUP(1544)}` }));
   });
 
   // R1-05: the wait at the pickup can still add to a fare the discount left at 0.
   it('a discount of the whole fare keeps the method and "~0"', async () => {
     await showRide({ discount_amount_cup: 1544 });
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: formatCUP(0) })));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: `~${formatCUP(0)}` })));
   });
 });

@@ -280,6 +280,7 @@
     "collect_cash": "Te llevas",
     "net_earnings": "Te llevas",
     "commission_deducted": "La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)",
+    "commission_unread": "No se pudo leer la comisión de este viaje. Sin ese dato no se sabe cuánto te queda.",
     "tc_equivalent": "(= {{tc}} TriciCoin)",
     "step_accepted": "Aceptado",
     "step_en_route": "En camino",

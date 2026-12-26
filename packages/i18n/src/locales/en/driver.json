@@ -280,6 +280,7 @@
     "collect_cash": "You take",
     "net_earnings": "You take",
     "commission_deducted": "The commission is deducted from your TriciCoin balance (1 CUP = 1 TriciCoin)",
+    "commission_unread": "Couldn't read the commission of this trip. Without it, what you keep isn't known.",
     "tc_equivalent": "(= {{tc}} TriciCoin)",
     "step_accepted": "Accepted",
     "step_en_route": "En route",

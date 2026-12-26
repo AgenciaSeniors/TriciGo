@@ -48,12 +48,12 @@ describe("the offer card says what the offer's push says", () => {
         await waitFor(() => expect(figure('net')).toContain(`~${driverRideAmount(ride, keepsCup)}`));
         if (c.payment_method === 'cash') expect(figure('cash')).toContain(`~${c.fare}`);
       } else {
-        await waitFor(() => expect(document.querySelector('[data-testid="offer-fare"]')?.getAttribute('aria-label')).toBe(`Tarifa total: ${c.fare}`));
+        await waitFor(() => expect(document.querySelector('[data-testid="offer-fare"]')?.getAttribute('aria-label')).toBe(`Tarifa total: unos ${c.fare}`));
       }
       // The push says the discount TriciGo pays back; the card, what of it reaches the driver, so its
       // figures add up (TG-109).
       expect(coveredCup ? driverRideAmount(ride, coveredCup) : '').toBe(c.paid_back);
-      if (c.paid_back) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: driverRideAmount(ride, subsidyCup) }));
+      if (c.paid_back) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: `~${driverRideAmount(ride, subsidyCup)}` }));
       else expect(screenText()).not.toContain('los paga TriciGo');
     });
 

@@ -45,7 +45,6 @@ async function confirmSheet(payment_method: string, opts: { phase?: 'confirm' | 
       fromCancel={false}
       pickupAddress="El Capitolio"
       dropoffAddress="Hotel Nacional"
-      fareCup={2600}
       ride={{ ...ride(payment_method), corporate_account_id: opts.corporate ? 'c0000000-0000-0000-0000-000000000001' : null }}
       commissionRate={0.15}
       rideShortCode="33333333"

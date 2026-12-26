@@ -85,7 +85,7 @@ describe('the offer card money', () => {
     // Without it the figures do not add up: 1950 − 293 + 553 = 2210. The 650 of the discount pay their
     // own commission, so next to the three figures they gave 2307. One sentence says it, not two.
     expect(1950 - 293 + 553).toBe(2210);
-    expect(screenText()).toContain(tr('home.offer_discount_covered', { ...D, amount: formatCUP(553) }));
+    expect(screenText()).toContain(tr('home.offer_discount_covered', { ...D, amount: `~${formatCUP(553)}` }));
     expect(screenText()).not.toContain(formatCUP(650));
     expect(screenText()).not.toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
   });
@@ -125,7 +125,9 @@ describe('the offer of a shipment a company pays', () => {
   it('says the fare, never what stays nor a commission', async () => {
     await showOffer(offer(shipment));
     await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/platform_config'))).toBe(true));
-    expect(fare()?.getAttribute('aria-label')).toBe(`${tr('trip.total_fare', D)}: ${formatTRC(2000)}`);
+    // An estimate, and it says so to whoever reads it and to whoever hears it (R1-05, third round).
+    expect(fare()?.textContent).toContain(`~${formatTRC(2000)}`);
+    expect(fare()?.getAttribute('aria-label')).toBe(`${tr('trip.total_fare', D)}: unos ${formatTRC(2000)}`);
     for (const figure of ['cash', 'commission', 'net'] as const) expect(cell(figure)).toBe('');
     expect(screenText()).not.toMatch(/1[.,\s]?(800|700)/);
     expect(screenText()).not.toContain(tr('trip_payment.net', D).toUpperCase());

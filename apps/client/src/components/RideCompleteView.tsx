@@ -13,7 +13,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, isCompanyChargeUnknown, sayFigure, confirmedFigure, estimatedFigure, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -404,15 +404,12 @@ export function RideCompleteView() {
   // before 00379: "475 TriciCoin" for 4,308), in the ride's unit (formatRideAmount).
   const fareCup = riderChargedTotal(activeRide);
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
-  // How the requester paid, said once under the amount by RidePaymentLine (TG-109). A split with
-  // invitees shows it in its own card; one with no invitee left is the requester's alone. While
-  // the splits are unread or an invitee is still being charged it is not known, and the line waits
-  // rather than say an invitee's cash as the requester's (TG-111 B1).
-  const ownPaymentKnown = !splitBreakdown && requesterOwnPayment(activeRide, splitsRead ? splits : null) != null;
   // TG-109: until the server writes final_fare_cup the figure is the estimate, and says so.
-  const fareDisplay = (activeRide.final_fare_cup == null ? '~' : '') + (activeRide.is_split
-    ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
-    : formatRideAmount(activeRide, fareCup));
+  const shownCup = splitBreakdown?.requesterTrc ?? fareCup;
+  const fareDisplay = sayFigure(
+    activeRide.final_fare_cup == null ? estimatedFigure(shownCup) : confirmedFigure(shownCup),
+    (cup) => (splitBreakdown || activeRide.is_split ? formatCUP(cup) : formatRideAmount(activeRide, cup)),
+  )!;
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
   const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
@@ -741,7 +738,8 @@ export function RideCompleteView() {
       )}
 
       {/* Fare */}
-      {activeRide.is_split && (
+      {/* A company's shipment too: this is its price, not what the company was charged (TG-109). */}
+      {(splitBreakdown || activeRide.is_split || isCompanyChargeUnknown(activeRide)) && (
         <Text variant="caption" color="secondary">
           {splitBreakdown ? t('ride.split_your_share') : t('ride.split_ride_total')}
         </Text>
@@ -782,8 +780,9 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      {/* TG-109: what the server recorded, not that the cash changed hands. */}
-      {ownPaymentKnown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
+      {/* TG-109: how the requester paid, said once: what the server recorded, not that the cash changed
+          hands. A split with invitees says it in its own card, below. */}
+      {!splitBreakdown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
       {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
       <View className="w-full mb-4">
         <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={rideAmountsInTriciCoin(activeRide)} />

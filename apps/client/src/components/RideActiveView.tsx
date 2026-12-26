@@ -10,7 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -1601,7 +1601,7 @@ export function RideActiveView() {
         // pre-discount fare struck through next to it.
         // TG-102 R1-02: in the ride's unit, from the CUP fields (the *_trc ones
         // hold USD cents on rides from before 00379).
-        const fareDisplay = formatRideAmount(activeRide, riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), (cup) => formatRideAmount(activeRide, cup))!;
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
@@ -1682,7 +1682,7 @@ export function RideActiveView() {
                     {t('ride.split_estimated_share')}
                   </Text>
                   <Text variant="bodySmall" className="font-bold">
-                    {splitsRead ? formatCUP(requesterShareTrc(fareTrc, splits.filter(isChargedSplit))) : '—'}
+                    {sayFigure(requesterShareFigure(activeRide, splitsRead ? splits : null), formatCUP) ?? '—'}
                   </Text>
                 </View>
                 {/* TG-109: the server charges only accepted invites; a pending part stays the rider's. */}
@@ -1707,7 +1707,7 @@ export function RideActiveView() {
                       </Text>
                     </View>
                     <Text variant="bodySmall" className="font-bold">
-                      ~{formatCUP(splitAmountTrc(fareTrc, split.share_pct))}
+                      {sayFigure(estimatedFigure(splitAmountTrc(fareTrc, split.share_pct)), formatCUP)}
                     </Text>
                   </View>
                 ))}

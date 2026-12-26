@@ -1,10 +1,9 @@
 /**
  * The ride's money for the driver, with the same three figures and the same
  * names on every screen, from the offer to the close (TG-109): "Cobras en
- * efectivo", "Comisión" and "Te quedan". Before the server charges the ride
- * every figure is an estimate and carries "~"; after, only what the server
- * recorded is shown: a commission or a subsidy that was not read leaves its
- * figure out (TG-36), never a "~".
+ * efectivo", "Comisión" and "Te quedan". driverPaymentView says what is known of
+ * each one: an estimate carries "~", what the server recorded does not, and what
+ * is not known is left out (TG-36). Nothing here decides it.
  *
  * `lead` makes one figure big (the offer leads with what stays, the close with
  * the cash to collect); the other two sit below it. Without it the three sit
@@ -18,10 +17,11 @@ import React from 'react';
 import { View, Text as RNText, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, formatTRC, type DriverFareMoney } from '@tricigo/utils';
+import { formatCUP, formatTRC, sayFigure, type DriverFareMoney } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import {
   driverPaymentView,
+  spokenFigure,
   type DriverPaymentInput,
   type DriverPaymentView,
 } from '@/utils/driverPayment';
@@ -109,21 +109,10 @@ export function DriverPaymentLine({
   const view = driverPaymentView(ride, commissionRate, money);
   if (!view) return null;
 
-  const format = (figure: Figure, amount: number) =>
-    figure !== 'cash' && inCredit(view) ? formatTRC(amount) : formatCUP(amount);
-  const amountOf: Record<Figure, number | null> = {
-    cash: view.cashCup,
-    commission: view.commissionCup,
-    net: view.netCup,
-  };
-  // Until the ride is charged every figure is an estimate, also at 0: a short balance (00637) or an
-  // unanswered "Ya terminé" (00697) turns a TriciCoin ride into cash, and the wait charged at the
-  // close adds to a fare a discount left at 0. A company never pays in cash, so its 0 is exact.
-  const isApprox = (figure: Figure) => !view.fixed && !(figure === 'cash' && view.kind === 'corporate');
-  const shown = (figure: Figure) => `${isApprox(figure) ? '~' : ''}${format(figure, amountOf[figure] ?? 0)}`;
-  const spoken = (figure: Figure) => isApprox(figure)
-    ? t('trip_payment.approx_spoken', { amount: format(figure, amountOf[figure] ?? 0), defaultValue: 'unos {{amount}}' })
-    : format(figure, amountOf[figure] ?? 0);
+  const format = (figure: Figure) => (cup: number) =>
+    figure !== 'cash' && inCredit(view) ? formatTRC(cup) : formatCUP(cup);
+  const shown = (figure: Figure) => sayFigure(view[figure], format(figure)) ?? '';
+  const spoken = (figure: Figure) => spokenFigure(t, view[figure], format(figure)) ?? '';
   const labels: Record<Figure, string> = {
     cash: past
       ? t('trip_payment.cash_past', { defaultValue: 'Cobraste en efectivo' })
@@ -134,10 +123,10 @@ export function DriverPaymentLine({
 
   const all: Figure[] = ['cash', 'commission', 'net'];
   // What was not read is left out, not said as 0.
-  const order = all.filter((f) => amountOf[f] != null);
+  const order = all.filter((f) => view[f].certainty !== 'unknown');
   if (order.length === 0) return null;
   const wanted: Figure | null = lead === 'auto'
-    ? ((view.cashCup ?? 0) > 0 ? 'cash' : 'net')
+    ? ((view.cash.cup ?? 0) > 0 ? 'cash' : 'net')
     : lead ?? null;
   const leadFigure = wanted && !order.includes(wanted) ? (order[0] ?? null) : wanted;
   const rest = leadFigure ? order.filter((f) => f !== leadFigure) : order;
@@ -150,7 +139,7 @@ export function DriverPaymentLine({
     } else if (view.kind === 'tricicoin') {
       noteLines.push(t('trip_payment.note_tricicoin', { defaultValue: 'Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.' }));
     } else if (view.kind === 'mixed') {
-      noteLines.push(t('trip_payment.note_mixed', { amount: `~${formatTRC(view.walletCup ?? 0)}`, defaultValue: 'El resto, {{amount}}, lo paga con su saldo.' }));
+      noteLines.push(t('trip_payment.note_mixed', { amount: sayFigure(view.wallet, formatTRC), defaultValue: 'El resto, {{amount}}, lo paga con su saldo.' }));
     } else {
       noteLines.push(t('trip_payment.note_corporate', { defaultValue: 'Paga la empresa: no le cobres.' }));
     }
@@ -158,9 +147,9 @@ export function DriverPaymentLine({
       noteLines.push(t('trip_payment.note_estimate', { defaultValue: 'Aproximado: el monto final sale al finalizar y puede sumar la espera.' }));
     }
   }
-  if ((view.subsidyCup ?? 0) > 0 && (part === 'all' || part === 'pinned')) {
+  if ((view.subsidy.cup ?? 0) > 0 && (part === 'all' || part === 'pinned')) {
     noteLines.push(t('trip_payment.note_promo', {
-      amount: `${view.fixed ? '' : '~'}${formatTRC(view.subsidyCup ?? 0)}`,
+      amount: sayFigure(view.subsidy, formatTRC),
       defaultValue: 'Incluye {{amount}} de subsidio de la promoción.',
     }));
   }

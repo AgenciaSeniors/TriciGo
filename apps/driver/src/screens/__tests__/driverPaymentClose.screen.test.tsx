@@ -259,6 +259,48 @@ describe('an answer lost on the way', () => {
   });
 });
 
+// Codex, third round on #1474 (R1-06): "Cargando…" for as long as the screen was open.
+describe('the commission is not on the server yet', () => {
+  const closed = () => useDriverRideStore.setState({
+    activeTrip: { ...atDestination('cash'), status: 'completed', final_fare_cup: 4071 } as unknown as Ride,
+  });
+  const commission = tr('trip.platform_commission', D);
+  const keeps = tr('trip.you_keep', D);
+
+  it('while it is read it says it is loading; read without one, a dash and "Reintentar"', async () => {
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => { release = resolve; });
+    let ready = false;
+    backend.onPath('/rest/v1/ride_pricing_snapshots', async () => {
+      await answered;
+      return json(ready ? [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 611 }]
+        : [{ ride_id: RIDE_ID, snapshot_type: 'estimate', commission_rate: 0.15, commission_amount: 611 }]);
+    });
+    closed();
+    await renderScreen(() => <TripCompleteView />);
+    await waitFor(() => expect(screenText()).toContain(`${commission}${tr('loading', { ns: 'common' })}`));
+    expect(screenText()).not.toContain(tr('trip.commission_unread', D));
+
+    release();
+    await waitFor(() => expect(screenText()).toContain(`${commission}—`));
+    expect(screenText()).toContain(`${keeps}—`);
+    expect(screenText()).toContain(tr('trip.commission_unread', D));
+    // Said as what is missing, not as a promotion, and never the one of the estimate.
+    expect(screenText()).not.toContain(tr('earnings.subsidy_unread', D));
+    expect(screenText()).not.toContain(tr('loading', { ns: 'common' }));
+    expect(screenText()).not.toContain(formatCUP(611));
+    expect(cell('cash')).toContain(formatCUP(4071));
+    expect(cell('commission')).toBe('');
+    expect(cell('net')).toBe('');
+
+    ready = true;
+    await press(getButton(tr('common.retry', D)));
+    await waitFor(() => expect(cell('commission')).toContain(formatCUP(611)));
+    expect(cell('net')).toContain(formatCUP(3460));
+    expect(screenText()).not.toContain(tr('trip.commission_unread', D));
+  }, 15_000);
+});
+
 describe('a tip', () => {
   it('adds to what stays and says so', async () => {
     // Closed by support or "Ya terminé": the commission comes from the charge the server recorded.

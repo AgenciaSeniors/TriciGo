@@ -268,8 +268,10 @@ describe('while the commission is not known', () => {
       await renderScreen(TripCompleteView);
       await flush();
       expect(amountOf('Tarifa total')).toBe(3800);
-      expect(getByText('Comisión TriciGo').parentElement!.textContent).toBe('Comisión TriciGoCargando...');
-      expect(screenText()).not.toMatch(/15 ?%|570|Te quedas con/);
+      expect(getByText('Comisión TriciGo').parentElement!.textContent).toBe('Comisión TriciGo—');
+      expect(getByText('Te quedas con').parentElement!.textContent).toBe('Te quedas con—');
+      expect(getByText('Reintentar')).toBeTruthy();
+      expect(screenText()).not.toMatch(/15 ?%|570|3,?230/);
       fails = false;
       await vi.advanceTimersByTimeAsync(2_100);
       await flush();
@@ -307,7 +309,7 @@ describe('the offer says what the driver will charge', () => {
     ['early morning, in cash', '~2,460 CUP', '~369 CUP', '~2,091 CUP', null],
     // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part of the 500: 425,
     // so 1,500 − 225 + 425 = 1,700.
-    ['with a promotion, in TriciCoin', '~0 CUP', '~225 TriciCoin', '~1,700 TriciCoin', '425 TriciCoin'],
+    ['with a promotion, in TriciCoin', '~0 CUP', '~225 TriciCoin', '~1,700 TriciCoin', '~425 TriciCoin'],
     // Nobody makes up the shared-ride discount: the driver finds other passengers.
     ['shared ride', '~1,738 CUP', '~261 CUP', '~1,477 CUP', null],
   ])('%s: %s in cash', async (name, cash, commission, net, covered) => {

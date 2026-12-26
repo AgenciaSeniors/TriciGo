@@ -10,7 +10,7 @@ import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { rideService, serverNowMs } from '@tricigo/api';
-import { formatRideAmount, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
+import { formatRideAmount, isCompanyChargeUnknown, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
@@ -196,7 +196,8 @@ export function fireRideStatusEffects(
 
     // Never final_fare_trc: rides completed before 00379 hold USD cents there (TG-102).
     const fare = ride.final_fare_cup;
-    if (fare && fare > 0) {
+    // TG-109: of a company's shipment only the price is known, not what the company was charged.
+    if (fare && fare > 0 && !isCompanyChargeUnknown(ride)) {
       Toast.show({
         type: 'success',
         text1: i18next.t('ride.payment_confirmed_title', { ns: 'rider' }),

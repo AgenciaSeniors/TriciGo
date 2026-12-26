@@ -59,7 +59,7 @@ import {
   fetchMultiStopRoute,
   deriveReceiptNo,
   driverFare,
-  paidMixed,
+  chargedMixed,
   rideCharge,
   rideFareBreakdown,
   rideFareRecord,
@@ -4226,7 +4226,7 @@ export const rideService = {
       distanceM: ride.actual_distance_m ?? ride.estimated_distance_m ?? 0,
       durationS: ride.actual_duration_s ?? ride.estimated_duration_s ?? 0,
       paymentMethod: ride.payment_method,
-      paid: paidMixed(ride),
+      paid: chargedMixed(ride),
       exchangeRateUsdCup: ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null,
     };
 

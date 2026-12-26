@@ -9,11 +9,11 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { useSupportPhones } from '@tricigo/api';
-import { formatCUP, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { formatCUP, orderSupportPhones, primarySupportPhone, sayFigure, supportWhatsAppUrl } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { FinishRidePhase } from '@/hooks/finishRidePhase';
-import type { DriverPaymentInput } from '@/utils/driverPayment';
+import { expectedFareFigure, type DriverPaymentInput } from '@/utils/driverPayment';
 import { DriverPaymentLine } from './DriverPaymentLine';
 
 interface FinishRideSheetProps {
@@ -25,7 +25,6 @@ interface FinishRideSheetProps {
   fromCancel: boolean;
   pickupAddress: string;
   dropoffAddress: string;
-  fareCup: number;
   /** TG-109: the ride, for the three money figures (what to collect, the commission, what stays). */
   ride: DriverPaymentInput;
   commissionRate: number;
@@ -109,7 +108,7 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                 {p.cashAllowed ? (
                   // TG-109: an estimate: the fallback keeps a wait the driver marked (00697), which
                   // the agreed price does not have yet.
-                  <Button title={t('trip.finish_collect_cash', { defaultValue: 'Cobrar {{amount}} en efectivo', amount: `~${formatCUP(p.fareCup)}` })}
+                  <Button title={t('trip.finish_collect_cash', { defaultValue: 'Cobrar {{amount}} en efectivo', amount: sayFigure(expectedFareFigure(p.ride), formatCUP) })}
                     fullWidth size="lg" forceDark disabled={!p.cashAvailable || paymentDisabled} loading={p.busy}
                     onPress={p.onCollectCash} />
                 ) : (

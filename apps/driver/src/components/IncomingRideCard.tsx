@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { driverRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { driverRideAmount, fetchRoute, haversineDistance, jitterLocation, sayFigure, triggerHaptic, isCargoRide, cubaTimeZone, type MoneyFigure } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -67,7 +67,7 @@ import { offerVehicle } from '@/utils/offerVehicle';
 import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
-import { driverPaymentView } from '@/utils/driverPayment';
+import { driverPaymentView, expectedFareFigure, spokenFigure } from '@/utils/driverPayment';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -229,18 +229,15 @@ function IncomingRideCardInner({
   }, [ride, driverCustomRateCup, serviceConfig]);
 
   // TG-109: the ride the money figures read. TG-36: what the passenger pays has the discount taken
-  // off, and what stays counts the part of it the platform pays back (driverExpectedFare).
+  // off, and what stays counts the part of it the platform pays back. driverPaymentView says which
+  // figures are known: of a company's shipment, which may be of the business pilot and keep another
+  // commission, not what stays. The offer then says only the fare.
   const paymentRide = useMemo(() => ({ ...ride, estimated_fare_cup: quotedCup }), [ride, quotedCup]);
-  const { fareCup, subsidyCup } = useMemo(
-    () => driverExpectedFare(paymentRide, commissionRate),
-    [paymentRide, commissionRate],
-  );
-  // Null when what stays is not known here: a company's shipment, which may be of the business pilot
-  // and keep another commission (driverPaymentView). The offer then says only the fare.
-  const netEarnings = useMemo(
-    () => driverPaymentView(paymentRide, commissionRate)?.netCup ?? null,
-    [paymentRide, commissionRate],
-  );
+  const payment = useMemo(() => driverPaymentView(paymentRide, commissionRate), [paymentRide, commissionRate]);
+  const netEarnings = payment?.net.cup ?? null;
+  const fare = payment?.fare ?? expectedFareFigure(paymentRide);
+  const inRideUnit = (cup: number) => driverRideAmount(ride, cup);
+  const spoken = (figure: MoneyFigure) => spokenFigure(t, figure, inRideUnit) ?? t('earnings.amount_unread');
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
@@ -533,9 +530,9 @@ function IncomingRideCardInner({
         ) : (
           // What stays is not known, or a way to pay the three figures do not cover: the fare, never
           // an offer with no amount.
-          <View testID="offer-fare" accessible accessibilityLabel={`${t('trip.total_fare')}: ${driverRideAmount(ride, fareCup)}`} style={{ marginBottom: 12 }}>
+          <View testID="offer-fare" accessible accessibilityLabel={`${t('trip.total_fare')}: ${spoken(fare)}`} style={{ marginBottom: 12 }}>
             <RNText style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.secondary, marginBottom: 4 }}>{t('trip.total_fare')}</RNText>
-            <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>{driverRideAmount(ride, fareCup)}</RNText>
+            <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>{sayFigure(fare, inRideUnit) ?? '—'}</RNText>
           </View>
         )}
         {(surgePercent > 0 || (ride.fare_raise_cup ?? 0) > 0) && (
@@ -581,11 +578,14 @@ function IncomingRideCardInner({
 
         {/* What TriciGo pays for the discount, with its commission taken off: that is what adds up
              with the three figures. The offer's notification says the discount itself (00821). */}
-        {netEarnings !== null && subsidyCup > 0 && (
-          <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, subsidyCup) })}
+        {payment?.subsidy.cup ? (
+          <RNText
+            accessibilityLabel={t('home.offer_discount_covered', { amount: spoken(payment.subsidy) })}
+            style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}
+          >
+            {t('home.offer_discount_covered', { amount: sayFigure(payment.subsidy, inRideUnit) })}
           </RNText>
-        )}
+        ) : null}
 
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
         <RNText style={{

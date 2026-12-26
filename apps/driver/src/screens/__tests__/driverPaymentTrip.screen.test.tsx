@@ -154,6 +154,15 @@ describe('the money on the trip screen', () => {
     expect(screenText()).toContain(tr('trip_payment.note_corporate', D));
   });
 
+  // Codex, third round on #1474 (R1-03): the rate of the company applies whatever the method (00537), so
+  // before the charge its commission is not known; what stays is the same with either rate.
+  it.each(['cash', 'tricicoin', 'mixed'])('a company ride paid with %s: no commission until it is charged', async (payment_method) => {
+    await showTrip({ status: 'in_progress', payment_method, wallet_ratio: 0.5, corporate_account_id: 'c0000000-0000-0000-0000-000000000001' } as Partial<Ride>);
+    expect(document.querySelector('[data-testid="driver-payment-commission"]')).toBeNull();
+    expect(cell('net')).toContain('~2,210');
+    expect(cell('cash')).toContain({ cash: '~2,600', tricicoin: '~0', mixed: '~1,300' }[payment_method]!);
+  });
+
   it('a promo code: less cash, the same that stays, and on the way already what TriciGo adds', async () => {
     await showTrip({ status: 'in_progress', discount_amount_cup: 650, promo_code_id: 'a1000000-0000-0000-0000-000000000001' });
     expect(cell('cash')).toContain(`~${formatCUP(1950)}`);

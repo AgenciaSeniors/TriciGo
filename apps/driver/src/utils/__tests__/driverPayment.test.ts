@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PAID_FARE_RIDES, readCup } from '@tricigo/screen-test/fare-rides';
-import { driverPaymentPhase, driverPaymentView, validCommissionRate } from '../driverPayment';
+import { driverPaymentPhase, driverPaymentView as view, validCommissionRate } from '../driverPayment';
 
 const base = { estimated_fare_cup: 2600, discount_amount_cup: 0 };
+/** The amounts of a view alone. What is known of each one, and so how it is said, is in paymentTable.screen.test.tsx. */
+const driverPaymentView = (...args: Parameters<typeof view>) => {
+  const v = view(...args);
+  return v && {
+    phase: v.phase, kind: v.kind, fixed: v.fixed, fareCup: v.fare.cup, cashCup: v.cash.cup, walletCup: v.wallet.cup,
+    commissionCup: v.commission.cup, subsidyCup: v.subsidy.cup, netCup: v.net.cup,
+  };
+};
 /** What the server recorded about a charged ride: its commission and no subsidy. */
 const money = (commissionCup: number | null, subsidyCup: number | null = 0) => ({ commissionCup, commissionRate: 0.15, subsidyCup });
 

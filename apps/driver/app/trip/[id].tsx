@@ -14,7 +14,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
+import { chargedMixed, driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -278,7 +278,7 @@ function TripDetail() {
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
   const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: driverRideAmount(ride, income.keepsCup) } : null;
-  const mixed = paid ? paidMixed(ride) : null;
+  const mixed = paid ? chargedMixed(ride) : null;
   const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
   // The three figures have their own label (DriverPaymentLine), read before this one.
   const fareCardLabel = [

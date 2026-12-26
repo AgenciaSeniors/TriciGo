@@ -670,6 +670,17 @@ export function receiptPayment(language: FareLanguage, method: string, paid?: Pa
 
 // ── End of the shared breakdown ──
 
+/**
+ * paidMixed, once the server wrote the two parts. Both columns start at 0, so until then the row reads
+ * "0 from the balance, 0 in cash" of a fare that was charged. The parts are of the fare, without the tip:
+ * unless they add up to it they are not known, and null says so (TG-109).
+ */
+export function chargedMixed(ride: Parameters<typeof paidMixed>[0] & { final_fare_cup?: number | null }): PaidMixed | null {
+  const paid = paidMixed(ride);
+  if (!paid || ride.final_fare_cup == null) return null;
+  return wholeCup(ride.wallet_amount_cup) + wholeCup(ride.cash_amount_cup) === wholeCup(ride.final_fare_cup) ? paid : null;
+}
+
 /** What a price shows: its lines, their sum and the reasons already inside them. */
 export interface FareBreakdown {
   kind: RideChargeKind;

@@ -196,7 +196,7 @@ it('no part is said until a read of the splits lands: the guest already accepted
   await renderScreen(FareSplitSheet, { visible: true, onClose: () => {}, rideId: RIDE_ID, estimatedFareTrc: FARE_TRC });
   const label = tr('ride.split_estimated_share', { ns: 'rider' });
   await waitFor(() => expect(screenText()).toContain(`${label}—`));
-  expect(screenText()).not.toContain(`${label}${formatCUP(FARE_TRC)}`);
+  expect(screenText()).not.toContain(`${label}~${formatCUP(FARE_TRC)}`);
   answer();
-  await waitFor(() => expect(screenText()).toContain(`${label}${formatCUP(850)}`));
+  await waitFor(() => expect(screenText()).toContain(`${label}~${formatCUP(850)}`));
 });

@@ -121,7 +121,7 @@ it('the detail of a TriciCoin ride with the old cancellation fee: in TriciCoin',
 describe('"Ya terminé el viaje"', () => {
   const props = {
     visible: true, busy: false, cashAvailable: true, cashAllowed: true, fromCancel: false, pickupAddress: 'El Capitolio',
-    dropoffAddress: 'Hotel Nacional', fareCup: 2500, rideShortCode: 'e1000000',
+    dropoffAddress: 'Hotel Nacional', rideShortCode: 'e1000000',
     onConfirm: () => {}, onCollectCash: () => {}, onClose: () => {}, onCancelAnyway: () => {},
   };
   const paid = (payment_method: string) => ({ ride: { status: 'in_progress', payment_method, estimated_fare_cup: 2500, wallet_ratio: 0.4 }, commissionRate: 0.15 });

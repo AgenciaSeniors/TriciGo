@@ -19,7 +19,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, fareFigure, sayFigure, getErrorMessage, requesterOwnPayment, settledSplitFare, isCompanyChargeUnknown, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -570,13 +570,13 @@ function RideDetail() {
                 : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
                 : splitFare ? t('ride.split_your_share')
                 : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
-                : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
+                : ride.is_split || isCompanyChargeUnknown(ride) ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
             {fare.kind !== 'not_charged' && <View className="items-end" style={{ flexShrink: 0, maxWidth: '65%' }}>
               {/* TG-102 R1-04: one line; on a narrow phone or with large text it shrinks to fit
                   instead of breaking the value from its unit. */}
               <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : fmtAmount(fareCup)}
+                {sayFigure(fareFigure(fare.kind, splitFare?.requesterTrc ?? fareCup), splitFare || ride.is_split ? formatCUP : fmtAmount)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de

@@ -275,6 +275,16 @@ describe('fireRideStatusEffects — completed', () => {
     expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
   });
 
+  // R1-01 (Codex, third round on #1474): of a company's shipment only its price is known. A business of
+  // the pilot is charged what was reserved and the rest waits for its answer (00849).
+  it("shows no payment toast for a company's shipment, and does for its passengers", () => {
+    const paid = { status: 'completed', payment_method: 'corporate', final_fare_cup: 1485 } as const;
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'cargo' }));
+    expect(toastShow).not.toHaveBeenCalled();
+    fireRideStatusEffects('in_progress', makeRide({ ...paid, ride_mode: 'passenger' }));
+    expect(lastToast()?.text1).toBe('ride.payment_confirmed_title');
+  });
+
   // A zero/absent fare means nothing was charged — inventing a receipt toast
   // for it would confuse the rider.
   it('shows no payment toast when there is no fare', () => {

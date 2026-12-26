@@ -17,9 +17,8 @@ import { useThemeStore } from '@/stores/theme.store';
 interface RidePaymentLineProps {
   ride: RidePaymentInput & { ride_mode?: string | null; requester_rides_along?: boolean | null };
   /**
-   * The ride's fare splits: with invitees the rider pays their own part. Null while the
-   * splits of a split ride have not been read: the line waits rather than say the whole
-   * fare as the rider's (TG-109).
+   * The ride's fare splits: with invitees the rider pays their own part. Null while they have
+   * not been read: the rule then says nothing of a split ride (TG-109).
    */
   splits?: ReadonlyArray<RidePaymentSplit> | null;
 }
@@ -38,11 +37,11 @@ const ICONS: Record<RidePaymentKind, React.ComponentProps<typeof Ionicons>['name
 export function RidePaymentLine({ ride, splits = [] }: RidePaymentLineProps) {
   const { t } = useTranslation('rider');
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
-  if (ride.is_split === true && splits == null) return null;
-  const view = ridePaymentView(ride, splits ?? []);
-  if (!view) return null;
   // The rule and the texts are shared with the web ride page (@tricigo/utils, ridePayment.ts).
-  const { main, notes } = ridePaymentTexts(view, isDeliveryRide(ride) || ride.requester_rides_along === false);
+  const view = ridePaymentView(ride, splits);
+  const texts = view && ridePaymentTexts(view, isDeliveryRide(ride) || ride.requester_rides_along === false);
+  if (!texts) return null;
+  const { main, notes } = texts;
   const mainText = t(main.key, main.values);
   const noteTexts = notes.map((note) => t(note.key, note.values));
   const label = [mainText, ...noteTexts].join(' ');

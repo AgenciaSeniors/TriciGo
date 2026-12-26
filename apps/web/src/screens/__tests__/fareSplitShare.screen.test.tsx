@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { formatCUP } from '@tricigo/utils';
+import { formatCUP, requesterShareFigure } from '@tricigo/utils';
 import { FareSplitCard } from '@/app/track/[id]/FareSplitCard';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 
@@ -31,7 +31,8 @@ function Card() {
       rideId={RIDE_ID}
       rideStatus="in_progress"
       userId={USER_ID}
-      estimatedFareTrc={3000}
+      estimatedFareCup={3000}
+      yourShare={requesterShareFigure({ estimated_fare_cup: 3000 }, splits ?? null)}
       canInvite
       splits={splits ?? []}
       reload={reload}
@@ -54,14 +55,14 @@ describe('the web split card says what the requester will pay', () => {
     ];
     await renderScreen(Card);
     // 3000 − ROUND(3000 × 33.33 %) = 3000 − 1000.
-    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ${formatCUP(2000)}`));
+    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ~${formatCUP(2000)}`));
     expect(screenText()).toContain(tr('ride.split_pending_note', { ns: 'rider' }));
   });
 
   it('everyone accepted: no note', async () => {
     rows = [split('a0000000-0000-4000-8000-00000000000a', true)];
     await renderScreen(Card);
-    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ${formatCUP(2000)}`));
+    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ~${formatCUP(2000)}`));
     expect(screenText()).not.toContain(tr('ride.split_pending_note', { ns: 'rider' }));
   });
 });

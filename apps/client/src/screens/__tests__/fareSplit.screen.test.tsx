@@ -35,7 +35,7 @@ describe('fare split screens', { timeout: 30_000 }, () => {
     await renderScreen(() => <FareSplitSheet visible rideId={RIDE} estimatedFareTrc={4569} onClose={() => {}} />);
     // TG-109: a pending invite stays the requester's until it is accepted (00616), so "Tu parte
     // estimada" is the whole fare and the note says why; the invitee's row shows their ~2,285.
-    await waitFor(() => expect(screenText()).toContain('Tu parte estimada4,569 CUP'));
+    await waitFor(() => expect(screenText()).toContain('Tu parte estimada~4,569 CUP'));
     expect(screenText()).toContain('Lo que no se acepte antes de que termine el viaje lo pagas tú.');
     expect(screenText()).toContain('La tarifa se divide en partes iguales.');
     expect(screenText()).toContain('La otra persona tiene que aceptar la invitación.');

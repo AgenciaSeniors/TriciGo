@@ -44,7 +44,6 @@ import {
   navigationLegFor,
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
-  driverExpectedFare,
   waitStartsAt,
   logger,
   usablePosition,
@@ -915,8 +914,6 @@ export function DriverTripView() {
 
   if (!activeTrip) return null;
 
-  // TG-36: what the passenger pays, with the discount taken off.
-  const expectedFareCup = driverExpectedFare(activeTrip, commissionRate).fareCup;
   // TG-447: a shipment of the pilot keeps its own commission, so the server says what stays. Until it
   // answers, or if it does not say how much, that is not known (undefined) and is left out.
   const moneyRide = { ...activeTrip, driver_share_cup: parcel ? parcel.driver_share_cup ?? undefined : parcelCase.known ? null : undefined };
@@ -1910,7 +1907,6 @@ export function DriverTripView() {
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareCup={expectedFareCup}
         ride={activeTrip}
         commissionRate={commissionRate}
         rideShortCode={activeTrip.id.slice(0, 8)}

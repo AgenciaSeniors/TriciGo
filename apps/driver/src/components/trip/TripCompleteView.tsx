@@ -26,7 +26,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
-  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, generateReceiptHTML, paidMixed, triggerHaptic,
+  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, chargedMixed, generateReceiptHTML, triggerHaptic,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
@@ -193,14 +193,18 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
     subsidyCup: readMoney ? readMoney.subsidyCup : discounted ? null : 0,
   };
   const income = activeTrip.final_fare_cup == null ? null : driverFare(activeTrip, money);
-  // The subsidy could not be read: a dash and "Reintentar", as the history, Ganancias and Mis viajes.
-  // It keeps asking on its own.
-  const subsidyUnread = money.subsidyCup == null && moneyRead.failed;
-  const mixed = paidMixed(activeTrip);
+  // Reading it is not the same as not knowing it. Once a read failed, or came back without the
+  // commission or the subsidy, "Cargando…" would never end: a dash and "Reintentar", as the history,
+  // Ganancias and Mis viajes. After a failure it also asks again on its own.
+  const readEnded = moneyRead.failed || readMoney != null;
+  const commissionUnread = money.commissionCup == null && readEnded;
+  const subsidyUnread = money.subsidyCup == null && readEnded;
+  const moneyUnread = commissionUnread || subsidyUnread;
+  const mixed = chargedMixed(activeTrip);
   // When there is no cash to ask for, say so. With TriciCoin only once the server says what the
   // wallet paid: it can fall short and leave a part in cash (00637), and the row starts at 0 and 0.
   const paidWithTricicoin = income != null
-    && (mixed ? mixed.cashCup === 0 && mixed.walletCup >= income.fareCup : activeTrip.payment_method === 'tricicoin');
+    && (mixed ? mixed.cashCup === 0 : activeTrip.payment_method === 'tricicoin');
 
   // BUG-291: defensive display clamp. If actual_distance_m landed on a
   // garbage value (e.g. corrupt GPS samples summed to thousands of km)
@@ -378,8 +382,10 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 : row.amount}
             />
           ))}
-          {income.commissionCup == null && <MoneyRow label={t('trip.platform_commission')} amount={t('common:loading')} />}
-          {(income.keepsCup != null || subsidyUnread) && (
+          {income.commissionCup == null && (commissionUnread
+            ? <MoneyRow label={t('trip.platform_commission')} amount="—" said={t('earnings.amount_unread')} />
+            : <MoneyRow label={t('trip.platform_commission')} amount={t('common:loading')} />)}
+          {(income.keepsCup != null || moneyUnread) && (
             <View style={{ borderTopWidth: 1, borderTopColor: midnightEmber.map.line.default, paddingTop: 10, marginTop: 4 }}>
               {income.keepsCup != null
                 ? <MoneyRow label={t('trip.you_keep')} amount={fareAmount(income.keepsCup, unit)} strong />
@@ -391,8 +397,8 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
                 TriciCoin balance, whatever the payment method (confirmed with the user, 2026-05-24). */}
             {t('trip.commission_deducted', { defaultValue: 'La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
-          {subsidyUnread && (
-            <SubsidyUnreadNotice color={midnightEmber.map.text.primary} forceDark retrying={moneyRead.retrying} onRetry={moneyRead.retry} />
+          {moneyUnread && (
+            <SubsidyUnreadNotice text={commissionUnread ? t('trip.commission_unread') : undefined} color={midnightEmber.map.text.primary} forceDark retrying={moneyRead.retrying} onRetry={moneyRead.retry} />
           )}
         </View>}
 

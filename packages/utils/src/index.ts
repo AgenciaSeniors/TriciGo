@@ -14,6 +14,7 @@ export * from './navigation';
 export * from './tripLeg';
 export * from './fareCalculator';
 export * from './farePresentation';
+export * from './moneyFigure';
 export * from './ridePayment';
 export * from './serverRounding';
 export * from './ledger';
@@ -293,6 +294,8 @@ export type {
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
   InviteeFareInput,
+  OwnPaymentRide,
+  OwnPaymentSplit,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';

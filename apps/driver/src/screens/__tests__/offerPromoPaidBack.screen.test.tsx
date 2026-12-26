@@ -27,7 +27,7 @@ beforeEach(() => {
   installFakeSupabase().onPath('/rest/v1/', (req) => emptyRestResponse(req));
 });
 
-const paidByTriciGo = (amount: string) => `+${amount} de promoción, los paga TriciGo`;
+const paidByTriciGo = (amount: string) => `+~${amount} de promoción, los paga TriciGo`;
 
 async function show(ride: Partial<Ride> & Record<string, unknown>) {
   await renderScreen(IncomingRideCard, { ...props, ride: { ...RIDE, ...ride } as Ride });
@@ -41,6 +41,8 @@ describe('the offer card of a ride with a promo', () => {
     await show({});
     expect(figures()).toEqual(['TE QUEDAN~2,125 CUP', 'Cobras en efectivo~2,000 CUP', 'Comisión~300 CUP']);
     expect(screenText()).toContain(paidByTriciGo('425 CUP'));
+    // An estimate until the charge, as the three figures, and it is heard as one (TG-109).
+    expect(document.querySelector('[aria-label="+unos 425 CUP de promoción, los paga TriciGo"]')).toBeTruthy();
   });
 
   it('names TriciCoin on a ride paid with TriciCoin', async () => {

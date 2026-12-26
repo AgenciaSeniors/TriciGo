@@ -122,7 +122,7 @@ describe.each([
 
   it('a ride in progress shows the estimate with the discount, not a final fare', async () => {
     const text = await show(Page, { status: 'in_progress', payment_method: 'mixed' });
-    expect(tight(text)).toContain('Tarifaestimada3,612CUP');
+    expect(tight(text)).toContain('Tarifaestimada~3,612CUP');
     for (const gone of ['Tarifa final', 'Total final', 'Pago mixto']) expect(text).not.toContain(gone);
   });
 
@@ -181,8 +181,8 @@ describe('web tracking splits', { timeout: 30_000 }, () => {
       status: 'in_progress', payment_method: 'tricicoin', is_split: true,
       estimated_fare_cup: 4569, estimated_fare_trc: 4569, discount_amount_cup: 0,
     });
-    await waitFor(() => expect(tight(screenText())).toContain('Tuparteestimada2,284CUP'));
-    expect(screenText()).toContain('2,285 CUP');
+    await waitFor(() => expect(tight(screenText())).toContain('Tuparteestimada~2,284CUP'));
+    expect(screenText()).toContain('~2,285 CUP');
     expect(screenText()).not.toContain('50%');
     expect([...document.querySelectorAll('button')].map((button) => button.textContent?.trim())).not.toContain('Invitar');
   });

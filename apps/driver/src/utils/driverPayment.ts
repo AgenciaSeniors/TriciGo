@@ -25,9 +25,22 @@
 // added only at completion, a stop added during the trip and the rider's raise
 // change the fare, and on a TriciCoin ride a short balance turns the rest into
 // cash (00637). Only final_fare_cup on a completed ride is fixed.
+//
+// Each figure is confirmed, estimated ("~") or unknown (moneyFigure.ts), and that is decided here, never
+// on a screen. What is unknown, and so is not said:
+//   - before the charge, the commission of a ride with a company account, however it is paid: the
+//     server charges the company's own rate (00537), which the ride does not carry. What stays is the
+//     same at either rate, so it is said;
+//   - in an offer, also what stays from a company's shipment: one of the business pilot keeps 15 % and
+//     its own share (00848), and nothing in the ride says that it is of the pilot;
+//   - after the charge, a commission or a subsidy that was not read, and what depends on it;
+//   - the two parts of a mixed ride until they are on the row (chargedMixed).
 // ============================================================
 
-import { driverExpectedFare, driverFare, roundLikeServer, type DriverFareMoney } from '@tricigo/utils';
+import {
+  chargedMixed, confirmedFigure, driverExpectedFare, driverFare, estimatedFigure, roundLikeServer, sayFigure, UNKNOWN_FIGURE,
+  type DriverFareMoney, type MoneyFigure,
+} from '@tricigo/utils';
 
 /** Where the ride is: an offer still searching, on the way, at the destination, or closed. */
 export type DriverPaymentPhase = 'offer' | 'before' | 'arrived' | 'closed';
@@ -40,21 +53,18 @@ export interface DriverPaymentView {
   kind: DriverPaymentKind;
   /** True only once the server fixed the amounts (final_fare_cup on a closed ride). */
   fixed: boolean;
-  /** What the rider pays for the ride (the fare), in CUP. */
-  fareCup: number;
-  /**
-   * What the driver collects from the rider in cash, in CUP. Null on a charged mixed ride whose two
-   * parts are not on the row yet: both columns start at 0, and a 0 would say "no cash".
-   */
-  cashCup: number | null;
+  /** What is paid for the ride (the fare). */
+  fare: MoneyFigure;
+  /** What the driver collects from the rider in cash. */
+  cash: MoneyFigure;
   /** What the rider pays of the fare from the TriciCoin balance (1 TriciCoin = 1 CUP). */
-  walletCup: number | null;
-  /** TriciGo's commission on the fare. Null while the rate, or on a charged ride the server's commission, is not known. */
-  commissionCup: number | null;
-  /** What TriciGo adds to the driver's credit for the rider's discount. Null when it was not read. */
-  subsidyCup: number | null;
-  /** What stays: the fare less the commission, plus the subsidy and the tip. Null when one of them is. */
-  netCup: number | null;
+  wallet: MoneyFigure;
+  /** TriciGo's commission on the fare. */
+  commission: MoneyFigure;
+  /** What TriciGo adds to the driver's credit for the rider's discount. */
+  subsidy: MoneyFigure;
+  /** What stays: the fare less the commission, plus the subsidy and the tip. */
+  net: MoneyFigure;
 }
 
 /** The ride columns the payment figures read. Loose, so tests and partial rows fit. */
@@ -70,7 +80,7 @@ export interface DriverPaymentInput {
   /** With one of these two TriciGo pays the driver back the rest of the discount (00560). */
   promo_code_id?: string | null;
   partner_discount_cup?: number | null;
-  /** A company account: the rider confirms "Ya terminé" even on a cash ride (00697). */
+  /** A company account, also on a ride the rider pays: the commission is the company's (00537). */
   corporate_account_id?: string | null;
   ride_mode?: string | null;
   /**
@@ -111,35 +121,48 @@ export function driverPaymentPhase(status: string | null | undefined): DriverPay
   return null;
 }
 
-function whole(n: number | null | undefined): number {
-  const value = Number(n);
-  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
-}
-
 /** A rate the server would use: 0, a negative or 1 and above fall back to 15 % (00494). */
 export function validCommissionRate(rate: number | null | undefined): number {
   const value = Number(rate);
   return Number.isFinite(value) && value > 0 && value < 1 ? value : DEFAULT_COMMISSION_RATE;
 }
 
+/** Nothing, and it will not change: a company that pays never leaves cash to collect. */
+const NOTHING = confirmedFigure(0);
+
 /** How much of the fare is cash and how much comes from the balance. */
-function paidParts(ride: DriverPaymentInput, kind: DriverPaymentKind, fareCup: number, fixed: boolean): Pick<DriverPaymentView, 'cashCup' | 'walletCup'> {
-  if (kind === 'cash') return { cashCup: fareCup, walletCup: 0 };
-  if (kind === 'tricicoin') return { cashCup: 0, walletCup: fareCup };
-  if (kind === 'corporate') return { cashCup: 0, walletCup: 0 };
+function paidParts(ride: DriverPaymentInput, kind: DriverPaymentKind, fareCup: number, fixed: boolean): Pick<DriverPaymentView, 'cash' | 'wallet'> {
+  const figure = fixed ? confirmedFigure : estimatedFigure;
+  if (kind === 'corporate') return { cash: NOTHING, wallet: NOTHING };
+  if (kind === 'cash') return { cash: figure(fareCup), wallet: figure(0) };
+  // Until the charge its 0 in cash is an estimate too: a short balance (00637) or an unanswered
+  // "Ya terminé" (00697) turns it into cash.
+  if (kind === 'tricicoin') return { cash: figure(0), wallet: figure(fareCup) };
   if (fixed) {
-    const cashCup = whole(ride.cash_amount_cup);
-    const walletCup = whole(ride.wallet_amount_cup);
-    return cashCup + walletCup >= fareCup ? { cashCup, walletCup } : { cashCup: null, walletCup: null };
+    return chargedMixed(ride)
+      ? { cash: confirmedFigure(ride.cash_amount_cup ?? 0), wallet: confirmedFigure(ride.wallet_amount_cup ?? 0) }
+      : { cash: UNKNOWN_FIGURE, wallet: UNKNOWN_FIGURE };
   }
   // complete_ride_and_pay: wallet = ROUND(fare × wallet_ratio), the rest in cash.
   const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
   const walletCup = roundLikeServer(fareCup * ratio);
-  return { cashCup: fareCup - walletCup, walletCup };
+  return { cash: estimatedFigure(fareCup - walletCup), wallet: estimatedFigure(walletCup) };
+}
+
+/** The fare of a ride the server has not charged, however it is paid: also for a method the figures do not cover. */
+export function expectedFareFigure(ride: DriverPaymentInput): MoneyFigure {
+  return Number(ride.estimated_fare_cup) > 0
+    ? estimatedFigure(driverExpectedFare(ride, DEFAULT_COMMISSION_RATE).fareCup)
+    : UNKNOWN_FIGURE;
+}
+
+/** What the server recorded, or unknown when it was not read. */
+function recorded(cup: number | null): MoneyFigure {
+  return cup == null ? UNKNOWN_FIGURE : confirmedFigure(cup);
 }
 
 /**
- * The three figures for this ride, or null when there is nothing true to say
+ * The figures for this ride, or null when there is nothing true to say
  * (a canceled ride, an unknown method, no fare, a disputed ride never charged,
  * a charged one of which nothing was read).
  *
@@ -164,39 +187,43 @@ export function driverPaymentView(
     const read = money ?? NOT_READ;
     const { fareCup, commissionCup, keepsCup } = driverFare(ride, read);
     const parts = paidParts(ride, kind, fareCup, true);
-    if (parts.cashCup == null && commissionCup == null) return null;
+    if (parts.cash.certainty === 'unknown' && commissionCup == null) return null;
     return {
       phase,
       kind,
       fixed: true,
-      fareCup,
+      fare: confirmedFigure(fareCup),
       ...parts,
-      commissionCup,
-      subsidyCup: read.subsidyCup == null ? null : whole(read.subsidyCup),
-      netCup: keepsCup,
+      commission: recorded(commissionCup),
+      subsidy: recorded(read.subsidyCup),
+      net: recorded(keepsCup),
     };
   }
 
-  // A company's shipment may be of the business pilot, with its own commission (00848), and nothing in
-  // the ride says so: until the server answers, the general rate could promise more than what stays.
-  const shareUnknown = ride.driver_share_cup === undefined && ride.ride_mode === 'cargo' && ride.corporate_account_id != null;
-
   // A discount can take the whole fare (a 100 % promo): the rider pays nothing and the driver
   // still has the subsidy, so only a ride with no estimate has nothing to say.
-  if (whole(ride.estimated_fare_cup) <= 0) return null;
-  const { fareCup, commissionCup, subsidyCup, keepsCup } = driverExpectedFare(ride, validCommissionRate(commissionRate));
-  return {
-    phase,
-    kind,
-    fixed: false,
-    fareCup,
-    ...paidParts(ride, kind, fareCup, false),
-    ...(commissionRate == null || shareUnknown
-      ? { commissionCup: null, subsidyCup: null, netCup: null }
-      // A company with its own rate pays a lower commission and a lower fare (the server does not say
-      // which before the charge); what the driver keeps is the same at either rate.
-      : ride.driver_share_cup != null
-        ? { commissionCup: null, subsidyCup: 0, netCup: whole(ride.driver_share_cup) }
-        : { commissionCup: kind === 'corporate' ? null : commissionCup, subsidyCup, netCup: keepsCup }),
-  };
+  const fare = expectedFareFigure(ride);
+  if (fare.certainty === 'unknown') return null;
+  const { commissionCup, subsidyCup, keepsCup } = driverExpectedFare(ride, validCommissionRate(commissionRate));
+  const view = (rest: Pick<DriverPaymentView, 'commission' | 'subsidy' | 'net'>): DriverPaymentView =>
+    ({ phase, kind, fixed: false, fare, ...paidParts(ride, kind, fare.cup, false), ...rest });
+
+  const ofCompany = ride.corporate_account_id != null || kind === 'corporate';
+  if (ride.driver_share_cup != null) return view({ commission: UNKNOWN_FIGURE, subsidy: NOTHING, net: estimatedFigure(ride.driver_share_cup) });
+  const shareUnknown = ofCompany && ride.ride_mode === 'cargo' && ride.driver_share_cup === undefined;
+  if (commissionRate == null || shareUnknown) return view({ commission: UNKNOWN_FIGURE, subsidy: UNKNOWN_FIGURE, net: UNKNOWN_FIGURE });
+  return view({
+    commission: ofCompany ? UNKNOWN_FIGURE : estimatedFigure(commissionCup),
+    subsidy: estimatedFigure(subsidyCup),
+    net: estimatedFigure(keepsCup),
+  });
+}
+
+type Translate = (key: string, opts?: Record<string, unknown>) => string;
+
+/** What a screen reader says of a figure: "unos 2,600 CUP" for an estimate, instead of "~". Null when it is not known. */
+export function spokenFigure(t: Translate, figure: MoneyFigure, format: (cup: number) => string): string | null {
+  return figure.certainty === 'estimated'
+    ? t('driver:trip_payment.approx_spoken', { amount: format(figure.cup) })
+    : sayFigure(figure, format);
 }

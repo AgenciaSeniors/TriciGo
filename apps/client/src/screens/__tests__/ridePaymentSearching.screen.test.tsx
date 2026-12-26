@@ -81,29 +81,29 @@ async function showSearching(overrides: Record<string, unknown>) {
 describe('the searching screen says the amount and the method', () => {
   it('cash', async () => {
     const text = await showSearching({});
-    expect(text).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1544) }));
+    expect(text).toContain(rt('ride_payment.before_cash', { amount: `~${formatCUP(1544)}` }));
     expect(text).toContain(rt('ride_payment.note_estimate'));
   });
 
   it('TriciCoin', async () => {
     const text = await showSearching({ payment_method: 'tricicoin' });
-    expect(text).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) }));
+    expect(text).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(1544)}` }));
     expect(text).toContain(rt('ride_payment.note_wallet_short'));
   });
 
   it('mixed', async () => {
     const text = await showSearching({ payment_method: 'mixed', wallet_ratio: 0.5 });
-    expect(text).toContain(rt('ride_payment.before_mixed', { wallet: formatTRC(772), cash: formatCUP(772) }));
+    expect(text).toContain(rt('ride_payment.before_mixed', { wallet: `~${formatTRC(772)}`, cash: `~${formatCUP(772)}` }));
   });
 
   it('a company ride', async () => {
     const text = await showSearching({ payment_method: 'corporate' });
-    expect(text).toContain(rt('ride_payment.before_corporate', { amount: formatCUP(1544) }));
+    expect(text).toContain(rt('ride_payment.before_corporate', { amount: `~${formatCUP(1544)}` }));
   });
 
   it('the rider\'s raise is in the figure (00708 puts it in estimated_fare_cup)', async () => {
     const text = await showSearching({ estimated_fare_cup: 1698, estimated_fare_trc: 1698, fare_raise_cup: 154 });
-    expect(text).toContain(rt('ride_payment.before_cash', { amount: formatCUP(1698) }));
+    expect(text).toContain(rt('ride_payment.before_cash', { amount: `~${formatCUP(1698)}` }));
   });
 });
 
@@ -118,7 +118,7 @@ describe('a split ride back in the search', () => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
     useRideStore.setState({ activeRide: { ...RIDE, payment_method: 'tricicoin', is_split: true } as never, flowStep: 'searching' });
     await renderScreen(HomeScreen);
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(772)}` })));
   });
 
   it('shows no line while the splits could not be read, and the part once a retry lands', async () => {
@@ -130,7 +130,7 @@ describe('a split ride back in the search', () => {
     await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(true));
     expect(line()).toBeNull();
     failing = false;
-    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })), 8000);
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(772)}` })), 8000);
   }, 15_000);
 });
 
@@ -144,7 +144,7 @@ describe('a split ride being searched: the part follows the invites', () => {
     let rows = [invite(null)];
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, rows));
     const says = (amount: number) => waitFor(() => expect(document.querySelector('[data-testid="ride-payment-line"]')?.textContent)
-      .toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(amount) })));
+      .toContain(rt('ride_payment.before_tricicoin', { amount: `~${formatTRC(amount)}` })));
     useRideStore.setState({ activeRide: { ...RIDE, payment_method: 'tricicoin', is_split: true } as never, flowStep: 'searching' });
     await renderScreen(HomeScreen);
     await says(1544);

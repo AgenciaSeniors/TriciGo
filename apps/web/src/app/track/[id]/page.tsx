@@ -9,13 +9,13 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
+import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, settledSplitFare, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { mergeRideDetail, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
-import { finishCanCharge, finishCashFallbackApplies, formatRideAmount } from '@tricigo/utils';
+import { estimatedFigure, fareFigure, finishCanCharge, finishCashFallbackApplies, formatRideAmount, isCompanyChargeUnknown, requesterShareFigure, sayFigure } from '@tricigo/utils';
 import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
 import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
@@ -107,7 +107,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const guest = useRideGuestLabel(ride, userId, true);
   const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
   const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
-    && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
+    && (ride.is_split || canInvite || (ride.payment_method === 'tricicoin' && (ride.status === 'in_progress' || ride.status === 'arrived_at_destination')))
     ? ride.id
     : undefined;
   const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, ride?.status, 20_000);
@@ -884,13 +884,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // TG-123: "charged" only for a ride that was charged; TG-36: and what the price is made of.
   const fare = rideFareBreakdown(ride, fareRecord);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
-  // TG-109: the payment line is the requester's. While the ride is on, a split ride waits for the
-  // splits (one list, useRideSplitRows), or it would show the whole fare as the requester's part.
-  // Once closed it says how they paid only when that is known: with invitees, their own part only,
-  // never an invitee's cash (TG-111).
-  const showPaymentLine = isRequester && (isTerminal
-    ? requesterOwnPayment(ride, splitRows ?? null) != null
-    : !ride.is_split || splitRows !== undefined);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1073,9 +1066,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
             </TrackNotice>
           )}
 
-          {/* What the rider pays and how, while the ride is on (TG-109). Under the questions, so
-              their answers stay in view. */}
-          {showPaymentLine && !isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? []} />}
+          {/* What the rider pays and how, while the ride is on (TG-109): the requester's line. What it
+              says, and when it says nothing, is ridePaymentView's. Under the questions, so their
+              answers stay in view. */}
+          {isRequester && !isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? null} />}
 
           {/* ── While it searches ── */}
           {ride.status === 'searching' && !ride.driver_id && ride.driver_redispatch_at && (
@@ -1341,13 +1335,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 {fare.kind === 'not_charged' ? t('common:ride_charge.not_charged')
                   : fare.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
                   : splitFare ? t('rider:ride.split_your_share')
-                  : fare.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
+                  // TG-109: the price of a company's shipment is not what the company was charged for it.
+                  : fare.kind === 'charged' && (ride.is_split || isCompanyChargeUnknown(ride)) ? t('rider:ride.split_ride_total')
                   : fare.kind === 'charged' ? t('common:fare_detail.total_charged')
                   : t('common:fare_detail.total_estimated')}
               </span>
               {/* The charged amount includes the tip (parity with rides/[id]). */}
               {fare.kind !== 'not_charged' && (
-                <span className="track-fare-amount" aria-live="polite">{formatCUP(splitFare?.requesterTrc ?? fare.totalCup)}</span>
+                <span className="track-fare-amount" aria-live="polite">{sayFigure(fareFigure(fare.kind, splitFare?.requesterTrc ?? fare.totalCup), formatCUP)}</span>
               )}
             </div>
             {splitFare && (
@@ -1362,11 +1357,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
               <p className="track-row"><span>{t('book.payment_method', { defaultValue: 'Método de pago' })}</span><strong>{paymentLabel}</strong></p>
             )}
             {!isTerminal && guest.isGuest && ride.payment_method === 'cash' && (
-              <p className="track-text">{t('guest_ride.payer_cash', { price: formatCUP(riderExpectedFareCup(ride)) })}</p>
+              <p className="track-text">{t('guest_ride.payer_cash', { price: sayFigure(estimatedFigure(riderExpectedFareCup(ride)), formatCUP) })}</p>
             )}
             {/* How it was paid, once closed (TG-109): what the server recorded, with the mixed split
                 that complete_ride_and_pay computes. On a split ride it is the requester's own part. */}
-            {showPaymentLine && isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? []} />}
+            {isRequester && isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? null} />}
             {/* Distance and time of the ride that was made. The distance is capped at 1.3 times the
                 estimate (or 100 km), so a corrupt GPS sample never shows "24.000 km" (BUG-291). */}
             {isCompleted && ride.actual_distance_m != null && (() => {
@@ -1385,7 +1380,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
               rideId={ride.id}
               rideStatus={ride.status}
               userId={userId}
-              estimatedFareTrc={riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride)}
+              estimatedFareCup={riderExpectedFareCup(ride)}
+              yourShare={requesterShareFigure(ride, splitRows ?? null)}
               canInvite={canInvite}
               splits={splitRows ?? []}
               reload={reloadSplits}

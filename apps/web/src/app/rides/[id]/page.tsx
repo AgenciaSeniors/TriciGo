@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { rideService, exchangeRateService, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideFareBreakdown, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, requesterOwnPayment, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideFareBreakdown, fareFigure, sayFigure, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, requesterOwnPayment, isCompanyChargeUnknown, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
@@ -548,12 +548,12 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {splitFare ? t('ride.split_your_share')
-                          : isCharged && ride.is_split ? t('ride.split_ride_total')
+                          : isCharged && (ride.is_split || isCompanyChargeUnknown(ride)) ? t('ride.split_ride_total')
                           : isCharged ? t('common:fare_detail.total_charged') : t('common:fare_detail.total_estimated')}
                       </span>
                       <div style={{ textAlign: 'right' }}>
                         <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {formatCUP(displayCup)}
+                          {sayFigure(fareFigure(fare.kind, displayCup), formatCUP)}
                         </span>
                         <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                           {splitFare

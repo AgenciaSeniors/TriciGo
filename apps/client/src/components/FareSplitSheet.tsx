@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService, contactPhoneSchema } from '@tricigo/api';
-import { formatCUP, equalSplitSharePct, isChargedSplit, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
+import { estimatedFigure, formatCUP, equalSplitSharePct, isChargedSplit, requesterShareFigure, sayFigure, splitAmountTrc, UNKNOWN_FIGURE, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -42,7 +42,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   // On a split ride no part is said until a read of its splits lands: the whole fare would read as
   // the requester's, with an invitee who already accepted.
   const unread = useRideStore((s) => s.activeRide?.is_split === true && s.splitsRead?.rideId !== rideId);
-  const myShare = unread ? null : requesterShareTrc(estimatedFareTrc, splits.filter(isChargedSplit));
+  const myShare = unread ? UNKNOWN_FIGURE : requesterShareFigure({ estimated_fare_cup: estimatedFareTrc }, splits);
   const somePending = splits.some((split) => !isChargedSplit(split));
 
   // Read the splits again each time the sheet opens: an invitee who declined
@@ -171,7 +171,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.estimated_fare')}
           </Text>
           <Text variant="body" color="accent" className="font-bold">
-            {formatCUP(estimatedFareTrc)}
+            {sayFigure(estimatedFigure(estimatedFareTrc), formatCUP)}
           </Text>
         </View>
         <View className="flex-row justify-between items-center mt-1">
@@ -179,7 +179,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.split_estimated_share')}
           </Text>
           <Text variant="body" className="font-bold">
-            {myShare == null ? '—' : formatCUP(myShare)}
+            {sayFigure(myShare, formatCUP) ?? '—'}
           </Text>
         </View>
         {somePending && (
@@ -203,7 +203,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
                 }
               </Text>
               <Text variant="bodySmall">
-                ~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}
+                {sayFigure(estimatedFigure(splitAmountTrc(estimatedFareTrc, split.share_pct)), formatCUP)}
               </Text>
             </View>
           </View>
