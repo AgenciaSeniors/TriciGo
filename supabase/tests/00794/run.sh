@@ -35,7 +35,8 @@ apply() { # $1 file; only an error the server raised counts as refused (psql exi
   return "$rc"
 }
 note() { DB="$MAIN" db -c "INSERT INTO rehearsal._t_fail VALUES (\$n\$$1\$n\$, NULL)" >/dev/null || { echo "could not write rehearsal._t_fail"; exit 2; }; }
-TMP="$(mktemp)"
+TMP="$(mktemp)" || { echo "could not create temporary file" >&2; exit 2; }
+trap 'rm -f "$TMP" "$TMP.err"' EXIT
 
 fresh "$MAIN"
 if [ "$MIG" != none ]; then
@@ -90,7 +91,6 @@ fi
 
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}
-rm -f "$TMP" "$TMP.err"
 admin -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 if [ -n "$fails" ]; then
   while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
