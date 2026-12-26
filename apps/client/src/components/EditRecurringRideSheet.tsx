@@ -133,7 +133,7 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
                   isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
-                <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}>
                   {t(`recurring.${DAY_KEYS[day - 1]}`)}
                 </Text>
               </View>

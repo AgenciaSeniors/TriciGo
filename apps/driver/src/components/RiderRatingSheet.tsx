@@ -179,7 +179,7 @@ export function RiderRatingSheet({
         <Text variant="body" color="inverse" className="mt-2 font-semibold">
           {riderName}
         </Text>
-        <Text variant="caption" color="inverse" className="opacity-50 mt-1">
+        <Text variant="caption" color="inverse" className="opacity-70 mt-1">
           {t('ride.rate_rider_subtitle', { defaultValue: '¿Cómo fue tu experiencia con este pasajero?' })}
         </Text>
       </View>

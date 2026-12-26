@@ -190,7 +190,7 @@ export default function RidePreferencesScreen() {
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.quiet_mode')}
                 </Text>
-                <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
                   {t('preferences.quiet_mode_desc')}
                 </Text>
               </View>
@@ -266,7 +266,7 @@ export default function RidePreferencesScreen() {
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.conversation_ok')}
                 </Text>
-                <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
                   {t('preferences.conversation_ok_desc')}
                 </Text>
               </View>
@@ -288,7 +288,7 @@ export default function RidePreferencesScreen() {
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.luggage_trunk')}
                 </Text>
-                <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
                   {t('preferences.luggage_trunk_desc')}
                 </Text>
               </View>
@@ -310,7 +310,7 @@ export default function RidePreferencesScreen() {
                 <Text className="text-base font-medium text-neutral-900 dark:text-neutral-100">
                   {t('preferences.accessibility_title')}
                 </Text>
-                <Text className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <Text className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
                   {t('preferences.accessibility_desc')}
                 </Text>
               </View>
@@ -349,7 +349,7 @@ export default function RidePreferencesScreen() {
                     >
                       {t(opt.labelKey)}
                     </Text>
-                    <Text className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                    <Text className="text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">
                       {t(opt.descKey)}
                     </Text>
                   </View>
