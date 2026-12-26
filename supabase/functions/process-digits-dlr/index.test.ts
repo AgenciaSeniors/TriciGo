@@ -62,6 +62,16 @@ describe('process-digits-dlr', () => {
     }]);
   });
 
+  it('takes the example of their documentation, byte for byte', async () => {
+    env.DIGITS_WEBHOOK_SECRET = Array.from({ length: 64 }, (_, i) => (i % 16).toString(16)).join(''); // 0 to f, four times
+    const example = String.raw`{"messageId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","reference":"login-8842","phone":"\u002B34600123456","status":2,"statusText":"Delivered","reason":"TEXT_DELIVERED","segments":1,"price":0.065,"date":"2026-11-14T10:05:03.4815162Z"}`;
+    expect(example).toHaveLength(232);
+    const theirs = '+2cU69DEwNonQFy1F1hBY8FhJyxMnxgTxQFEWxRkxqk=';
+    expect((await post(example, theirs)).status).toBe(200);
+    expect(db.calls[0]).toMatchObject({ p_message_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6', p_status: 2, p_date: '2026-11-14T10:05:03.4815162Z' });
+    expect((await post(example.replace('0.065', '0.066'), theirs)).status).toBe(401);
+  });
+
   it.each([
     ['no signature', (b: string) => [b, null]],
     ['an empty one', (b: string) => [b, '']],
