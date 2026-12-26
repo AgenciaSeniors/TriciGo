@@ -176,7 +176,8 @@ export function ScheduleRideRow({ value, onChange, onWheelShown }: Props) {
           )}
           <Text
             variant="caption"
-            style={{ marginTop: 6, color: problem ? colors.error.DEFAULT : tokens.ink.secondary }}
+            color={problem ? 'error' : undefined}
+            style={[{ marginTop: 6 }, !problem && { color: tokens.ink.secondary }]}
             accessibilityLiveRegion="polite"
           >
             {problem

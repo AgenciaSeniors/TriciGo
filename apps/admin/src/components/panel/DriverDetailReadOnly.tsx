@@ -58,7 +58,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
   }
 
   const { profile: p, documents, scoreEvents, churn, churnUnavailable } = data;
-  // acceptance_rate is already a percentage (0-100): the trigger rounds 100 * accepted / offered.
+  // acceptance_rate is already a percentage (0-100); null until he has 5 offers answered or expired (00853).
   const pct = (v: number | null) => (v == null ? '—' : `${Math.round(Number(v))}%`);
   const vehicle = [
     p.vehicle_type ? labelFor(t, VEHICLE_TYPE_LABEL, p.vehicle_type) : null,

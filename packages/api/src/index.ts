@@ -200,6 +200,7 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,

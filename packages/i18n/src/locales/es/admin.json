@@ -7,6 +7,7 @@
     "user_record": "Ver ficha de usuario"
   },
   "gifts": {
+    "note_hint": "La persona lee este texto con su regalo: no escribas datos de otras personas ni notas internas.",
     "summary_all": "Todos los regalos"
   },
   "guest_ride": {
@@ -2466,6 +2467,15 @@
     "no_businesses": "No hay cuentas corporativas",
     "reject_reason": "Motivo del rechazo",
     "suspend_reason": "Motivo de la suspensión",
+    "suspend_cancels_one": "{{count}} viaje sin conductor se cancela, y avisamos a quien lo pidió.",
+    "suspend_cancels_many": "{{count}} viajes sin conductor se cancelan, y avisamos a quienes los pidieron.",
+    "suspend_cancels_other": "{{count}} viajes sin conductor se cancelan, y avisamos a quienes los pidieron.",
+    "suspend_pays_one": "{{count}} viaje con conductor sigue, y lo paga la empresa.",
+    "suspend_pays_many": "{{count}} viajes con conductor siguen, y los paga la empresa.",
+    "suspend_pays_other": "{{count}} viajes con conductor siguen, y los paga la empresa.",
+    "suspend_no_rides": "No tiene viajes en curso ni programados.",
+    "suspend_rides_loading": "Contando sus viajes…",
+    "suspend_rides_failed": "No pudimos contar sus viajes. Si la suspendes, los que no tienen conductor se cancelan y los demás los paga la empresa.",
     "not_found": "Empresa no encontrada",
     "pending_drivers_one": "{{count}} conductor por revisar",
     "pending_drivers_other": "{{count}} conductores por revisar",
@@ -3613,6 +3623,7 @@
     "done_release": "El viaje volvió a buscar conductor",
     "done_advance": "Viaje actualizado",
     "done_complete": "Viaje terminado: se cobró {{total}}",
+    "error_company_stopped_paying": "La empresa ya no paga este viaje, así que no se le puede dar a otro conductor.",
     "error_ride_changed": "El viaje cambió mientras lo mirabas. Revisa los datos y vuelve a intentarlo.",
     "error_amount_changed": "El monto cambió mientras lo mirabas. Revisa los datos y vuelve a intentarlo.",
     "error_ride_not_releasable": "Este viaje ya no se puede devolver a búsqueda.",
@@ -3779,6 +3790,7 @@
     "checking": "Revisando tu cuenta…"
   },
   "admin_ops": {
+    "reason_hint": "La persona lee este texto en su historial: no escribas datos de otras personas ni notas internas. También queda en la auditoría y se envía al correo del equipo.",
     "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
     "adjust_wallet_btn": "Ajustar saldo TC"
   },
