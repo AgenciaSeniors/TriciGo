@@ -454,13 +454,13 @@ BEGIN
   FOR r, k, o IN SELECT a, b, c.x FROM unnest(ARRAY[1000, 900, 1100]) a, unnest(ARRAY[false, true]) b, (VALUES (ARRAY[' r1', ' r2']), (ARRAY[' r2', ' r1'])) c(x) LOOP
     w := format('G32 %s %s%s', r, k, o[1]); PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000);
     IF k THEN PERFORM stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50); g := stub.gift(w || ' friend', w, 30000); END IF;
-    PERFORM stub.recharge(w, w || ' r1', 50); IF k THEN PERFORM stub.ungift(g); END IF; PERFORM stub.recharge(w, w || ' r2', 20);
+    PERFORM stub.recharge(w, w || ' r1', 50); IF k THEN PERFORM pg_temp.undoes(g); END IF; PERFORM stub.recharge(w, w || ' r2', 20);
     PERFORM stub.returned(w || o[1]); PERFORM stub.rate(r); PERFORM stub.night(); PERFORM stub.returned(w || o[2]);
     INSERT INTO beside VALUES (w || ' first', pg_temp.shows(w) || ' ' || pg_temp.behind(w), '-30000 30000 0.000000 0 30000');
   END LOOP;
   FOREACH what IN ARRAY ARRAY['commission', 'ride_payment', 'adjustment'] LOOP
     w := 'G33 ' || what; PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50);
-    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', 50); PERFORM stub.ungift(g); PERFORM stub.rate(900);
+    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', 50); PERFORM pg_temp.undoes(g); PERFORM stub.rate(900);
     IF what = 'adjustment' THEN PERFORM stub.adjust(w, -20000); ELSE PERFORM stub.move(w, -20000, what); END IF; PERFORM stub.night();
     INSERT INTO beside VALUES (w, stub.balance(w)::text, '0');
   END LOOP;
@@ -473,7 +473,7 @@ DECLARE w text; g uuid; n integer; x integer; ends text;
 BEGIN
   FOR w, n, x, ends IN VALUES ('G33 below zero', 20, -5000, '-17000'), ('G33 a little above', 31, -1000, '-2100'), ('G33 past it', 31, -4000, '-5100') LOOP
     PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50);
-    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', n); PERFORM stub.ungift(g); PERFORM stub.rate(900); PERFORM stub.move(w, x);
+    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', n); PERFORM pg_temp.undoes(g); PERFORM stub.rate(900); PERFORM stub.move(w, x);
     PERFORM stub.night(); INSERT INTO beside VALUES (w, stub.balance(w)::text, ends);
   END LOOP;
 END
@@ -487,7 +487,7 @@ SELECT stub.open(w || ' friend', 'customer_cash'), stub.open(w, k) FROM (VALUES 
 SELECT stub.recharge('G34b', 'G34b r0', 10); SELECT stub.move('G34b', -10000, 'ride_payment'); SELECT stub.returned('G34b r0');
 SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G34','G34b','G34c','G34d']) w; INSERT INTO gift_34 SELECT w, stub.gift(w, w || ' friend', 30000) FROM unnest(ARRAY['G34','G34b','G34c','G34d']) w;
 SELECT stub.returned(w || ' r') FROM unnest(ARRAY['G34','G34b','G34d']) w;
-CREATE FUNCTION pg_temp.owes(p_who text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_who) || ' ' || public._recharge_shortfall(stub.id(p_who)) $$;
+CREATE FUNCTION pg_temp.owes(p_who text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN stub.balance(p_who) || ' ' || public._recharge_shortfall(stub.id(p_who)); EXCEPTION WHEN undefined_function THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.is('G34 they owe what the gift took', pg_temp.owes('G34') || ', ' || pg_temp.owes('G34b') || ', ' || pg_temp.shows('G34d'), '0 30000, 0 40000, -30000 30000');
 SELECT pg_temp.undoes(id) FROM gift_34;
 SELECT pg_temp.is('G34 taken back, it covers that', pg_temp.owes('G34') || ' ' || pg_temp.behind('G34'), '0 0 0.000000 0 0');
