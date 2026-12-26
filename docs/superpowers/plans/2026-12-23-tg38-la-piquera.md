@@ -646,6 +646,16 @@ passenger assistant it was written next to:
   no vuelvas a pagar: una persona del equipo la busca." and "El saldo TriciCoin sirve para pagar la comisión de tus
   viajes, también de los que cobras en efectivo."
 
+An independent read of the joined code, on 2026-12-26, found what those rules had left open:
+
+- A reading named next to an opening, to "I don't know" or to a screen was not made, and that was all that the driver
+  read. It is made first, unless one of the sentences already answers.
+- An opening next to an id that does not exist was taken as an answer. It gets the correction, like any other id.
+- The button to report brought the last trip, whatever the answer was about ("two days online and no offers"). It comes
+  only when the answer is about a trip, with that one, and not to who was reported ("un pasajero me reportó").
+- "Se resuelve recargando" could go next to "no vuelvas a pagar". Who has already paid is not told how to pay, by any
+  sentence.
+
 **Not fixed, because they need a phone:** whether the keyboard of an iPhone covers the field of a card,
 whether TalkBack reads an answer twice, and the title at 360 px. In the panel, a link of the menu still
 leaves the form without asking.
