@@ -1,7 +1,7 @@
 // TG-155: a /settings page that could not read its data says so and offers to try again. It never
 // says there is nothing there, never shows a default as if it had been read, and never offers a
 // switch whose state it does not know. What an earlier read brought stays on screen.
-import type { ComponentProps, ComponentType } from 'react';
+import { act, type ComponentProps, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
@@ -35,6 +35,7 @@ import { AdminToastProvider } from '@/components/ui/AdminToast';
 const at = (key: string, opts: Record<string, unknown> = {}) => tr(key, { ns: 'admin', ...opts });
 const open = (Page: ComponentType) => renderScreen(() => <AdminToastProvider><Page /></AdminToastProvider>);
 
+const sleep = (ms: number) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 const BROKEN = 'La lectura falló en la prueba';
 /** The read-failed notice, not a toast: the one with «Reintentar» in it. */
 const notice = () => [...document.querySelectorAll('[role="alert"]')]
@@ -310,6 +311,113 @@ describe('a later read that fails keeps what the earlier one brought (TG-155)', 
     await waitFor(() => expect(notice()).toBeTruthy());
     expect(screenText()).toContain('1.70x');
     expect(screenText()).toContain(at('weather.manual_turn_off'));
+  });
+
+  // Codex on #2123: these five said something of before as if it were now.
+  it('/settings/weather: rain declared by hand ends on time, also while nothing can be read', async () => {
+    broken = false;
+    const until = new Date(Date.now() + 1_500).toISOString();
+    rows = [
+      { key: 'weather_surge_enabled', value: 'true' }, { key: 'weather_surge_multiplier', value: '1' },
+      { key: 'weather_manual_surge_until', value: until }, { key: 'weather_manual_surge_multiplier', value: 1.7 },
+    ];
+    serve('platform_config');
+    await open(WeatherPage);
+    await waitFor(() => expect(screenText()).toContain('1.70x'));
+    broken = true;
+    await press(getButton(at('panel_settings.refresh')));
+    await waitFor(() => expect(notice()).toBeTruthy());
+    await waitFor(() => expect(screenText()).toContain('1.00x'), 5_000);
+    expect(screenText()).not.toContain('Recargo por mal tiempo activo');
+    expect(queryAllButtons(at('weather.manual_turn_off'))).toHaveLength(0);
+    expect(queryAllButtons(at('weather.manual_turn_on'))).toHaveLength(1);
+  });
+
+  it('/settings/pricing: a matrix that cannot be read says so, and has no other price for a rule of the list', async () => {
+    broken = false;
+    rows = [RULE];
+    const matrixOnly = (path: string) => !path.includes('service_type=eq.');
+    backend.onPath('/rest/v1/pricing_rules', (req) => (broken && matrixOnly(req.path)
+      ? json({ message: BROKEN }, { status: 400 }) : restRowsResponse(req, rows)));
+    await open(PricingPage);
+    await waitFor(() => expect(screenText()).toContain('1,111'));
+    rows = [{ ...RULE, base_fare_cup: 4444 }];
+    broken = true;
+    await press(getButton('Moto'));
+    await waitFor(() => expect(screenText()).toContain(at('common.load_error')));
+    expect(screenText()).toContain('4,444');
+    expect(screenText()).not.toContain('1,111');
+    broken = false;
+    await press(getButton(at('common.retry')));
+    await waitFor(() => expect(screenText()).not.toContain(at('common.load_error')));
+    expect(screenText()).toContain('4,444');
+  });
+
+  it('/settings/pricing: after the first rule, a read that fails does not say there are none', async () => {
+    broken = false;
+    serve('pricing_rules');
+    backend.onPath('/rest/v1/rpc/get_fresh_exchange_rate', () => json(500));
+    await open(PricingPage);
+    await waitFor(() => expect(screenText()).toContain(at('pricing.no_rules')));
+    await press(getButton(`+ ${at('pricing.create_rule')}`));
+    broken = true;
+    await press(getButton(at('common.create')));
+    await waitFor(() => expect(notice()).toBeTruthy());
+    expect(screenText()).not.toContain(at('pricing.no_rules'));
+    broken = false;
+    rows = [RULE];
+    await press(getButton(at('common.retry')));
+    await waitFor(() => expect(screenText()).toContain('3,333'));
+  });
+
+  it('/settings/feature-flags: after the first flag, a read that fails does not say there are none', async () => {
+    broken = false;
+    serve('feature_flags');
+    await open(FeatureFlagsPage);
+    await waitFor(() => expect(screenText()).toContain(at('feature_flags.no_flags')));
+    await press(getButton(at('feature_flags.add_flag')));
+    await typeInto(getField(at('feature_flags.key_placeholder')), FLAG.key);
+    broken = true;
+    await press(getButton(at('common.create')));
+    await waitFor(() => expect(notice()).toBeTruthy());
+    expect(screenText()).not.toContain(at('feature_flags.no_flags'));
+    broken = false;
+    rows = [FLAG];
+    await press(getButton(at('common.retry')));
+    await waitFor(() => expect(screenText()).toContain(FLAG.key));
+  });
+
+  it('/settings/feature-flags: a read from before a change does not take the switch back', async () => {
+    rows = [{ ...FLAG, value: false }];
+    let hold: Promise<void> | null = null;
+    let release!: () => void;
+    backend.onPath('/rest/v1/feature_flags', async (req) => {
+      if (req.method === 'PATCH') { rows = [{ ...FLAG, value: true }]; return json(rows); }
+      if (req.method !== 'GET') return json(rows);
+      const answer = restRowsResponse(req, rows); // as it was when it was asked
+      await hold;
+      return broken ? json({ message: BROKEN }, { status: 400 }) : answer;
+    });
+    broken = false;
+    await open(FeatureFlagsPage);
+    await waitFor(() => expect(document.querySelector('[role="switch"]')).not.toBeNull());
+    // A flag is created and the read that follows fails; the next try takes its time.
+    await press(getButton(at('feature_flags.add_flag')));
+    await typeInto(getField(at('feature_flags.key_placeholder')), 'otra');
+    broken = true;
+    await press(getButton(at('common.create')));
+    await waitFor(() => expect(notice()).toBeTruthy());
+    broken = false;
+    hold = new Promise((resolve) => { release = resolve; });
+    await press(getButton(at('common.retry')));
+    const lamp = () => document.querySelector('[role="switch"]')!.getAttribute('aria-checked');
+    hold = null; // only that one waits
+    await press(document.querySelector('[role="switch"]') as HTMLElement);
+    await press(document.querySelector('[role="dialog"]')!.querySelectorAll('button')[1]!);
+    await waitFor(() => expect(lamp()).toBe('true'));
+    await act(async () => { release(); });
+    await sleep(50);
+    expect(lamp()).toBe('true');
   });
 
   it('/settings/exchange-rate: a rate that was saved is not reported as not saved, and the old one goes', async () => {

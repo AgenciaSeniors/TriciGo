@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { FeatureFlag } from '@tricigo/types';
@@ -33,17 +33,37 @@ export default function FeatureFlagsPage() {
   // Extracted so the error banner's "Reintentar" can actually retry. It was
   // wired to `setError(null)` — the fetch lived inside the effect, so there
   // was nothing to call and the button only hid the error.
+  // Only the last read counts, and none that a write overlapped: its answer can be of before
+  // the write, and the switch went back to where it was. That one is asked again.
+  const reads = useRef({ last: 0, pending: false, writes: 0 });
   const fetchFlags = useCallback(async () => {
+    const mine = ++reads.current.last;
+    const counts = () => mine === reads.current.last && reads.current.writes === 0;
+    reads.current.pending = true;
     setLoading(true);
     setError(null);
+    let found: FeatureFlag[] | null = null;
+    let failure: string | null = null;
     try {
-      setFlags(await adminService.getFeatureFlags());
+      found = await adminService.getFeatureFlags();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
+      failure = getErrorMessage(err);
     }
+    if (!counts()) return;
+    reads.current.pending = false;
+    if (found) setFlags(found);
+    setError(failure);
+    setLoading(false);
   }, []);
+  const written = useCallback(async (write: () => Promise<void>) => {
+    reads.current.writes += 1;
+    try {
+      await write();
+    } finally {
+      reads.current.writes -= 1;
+      if (reads.current.writes === 0 && reads.current.pending) void fetchFlags();
+    }
+  }, [fetchFlags]);
 
   useEffect(() => { fetchFlags(); }, [fetchFlags]);
 
@@ -55,7 +75,7 @@ export default function FeatureFlagsPage() {
     const newValue = !flag.value;
     setFlags((prev) => prev && prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
-      await adminService.updateFeatureFlag(flag.id, { value: newValue });
+      await written(() => adminService.updateFeatureFlag(flag.id, { value: newValue }));
       announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -71,12 +91,14 @@ export default function FeatureFlagsPage() {
     }
     setCreating(true);
     try {
-      await adminService.createFeatureFlag({
+      await written(() => adminService.createFeatureFlag({
         key: newKey.trim().toLowerCase().replace(/\s+/g, '_'),
         value: false,
         description: newDesc.trim(),
-      });
+      }));
       announceFeatureFlagsChanged();
+      // There is one now, whatever the read that follows says.
+      setFlags((prev) => (prev?.length ? prev : null));
       await fetchFlags();
       setNewKey('');
       setNewDesc('');

@@ -13,7 +13,7 @@ import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
-import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
+import { PANEL_PAGE_SIZES, usePanelAnswer, usePanelList } from '@/hooks/usePanelList';
 import { SettingsHeader, SettingsSkeleton, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
@@ -196,9 +196,15 @@ export default function PricingPage() {
 
   // The matrix keeps its unfiltered page independently of the service tab. A dash in it says that
   // a service has no price in that band, so it is drawn only from rules that were read.
-  const unfiltered = usePanelMetadata(useCallback(() =>
+  const unfiltered = usePanelAnswer(useCallback(() =>
     adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
-  const [matrixRules, setMatrixRules] = useLastRead(filter === 'all' ? read : unfiltered);
+  const [lastMatrix, setMatrixRules] = useLastRead(filter === 'all' ? read : unfiltered ?? null);
+  // Read apart, the two can be of different moments: a rule has one price on the page, the one of the list.
+  const matrixRules = useMemo(() => {
+    if (!lastMatrix || filter === 'all' || !read || unfiltered) return lastMatrix;
+    const listed = new Map(read.map((rule) => [rule.id, rule]));
+    return lastMatrix.map((rule) => listed.get(rule.id) ?? rule);
+  }, [lastMatrix, filter, read, unfiltered]);
 
   /** After a write: the rows that stay if the next read fails carry it, so that no edit starts from an old price. */
   function reread(change: (rows: PricingRule[]) => PricingRule[]) {
@@ -295,6 +301,9 @@ export default function PricingPage() {
         day_of_week: createForm.day_of_week.length > 0 ? createForm.day_of_week : null,
         is_active: true,
       });
+      // There is one now: if the next read fails, an empty list from before says nothing.
+      setLastRead((prev) => (prev?.rows.length ? prev : null));
+      setMatrixRules((prev) => (prev?.length ? prev : null));
       refresh();
       setShowCreate(false);
       setFormErrors({});
@@ -376,6 +385,9 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
+      {unfiltered === null && !error && (
+        <AdminErrorBanner title={t('pricing.pricing_matrix')} message={t('common.load_error')} onRetry={refresh} />
+      )}
       {matrixRules
         ? <PricingMatrix rules={matrixRules} t={t} />
         : loading && <div className="mb-6"><SettingsSkeleton rows={3} /></div>}

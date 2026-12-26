@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
@@ -32,9 +33,9 @@ interface WeatherStatus {
 const MANUAL_RAIN_HOURS = 2;
 
 /** What new rides pay now, as get_weather_surge() computes it (00775): the higher of the two, 1 to 3. */
-function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null): number {
+function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null, manualOn: boolean): number {
   if (!enabled || !w) return 1;
-  const manual = w.manualUntil ? w.manualMultiplier : 1;
+  const manual = manualOn ? w.manualMultiplier : 1;
   return Math.min(Math.max(w.multiplier ?? 1, manual, 1), 3);
 }
 
@@ -140,9 +141,17 @@ export default function WeatherPage() {
   }
 
   const emoji = weather ? (CONDITION_EMOJI[weather.condition] ?? '🌤️') : '🌤️';
-  const effective = effectiveMultiplier(enabled, weather);
+  // It ends by itself, also while the page cannot read: the server compares it with its own clock.
+  const manualUntil = weather?.manualUntil ?? null;
+  const [endedRain, setEndedRain] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manualUntil) return;
+    const timer = setTimeout(() => setEndedRain(manualUntil), Math.min(Math.max(0, Date.parse(manualUntil) - serverNowMs()), 2 ** 31 - 1)); // the longest a timer can wait
+    return () => clearTimeout(timer);
+  }, [manualUntil]);
+  const manualOn = manualUntil !== null && manualUntil !== endedRain;
+  const effective = effectiveMultiplier(enabled, weather, manualOn);
   const active = effective > 1;
-  const manualOn = Boolean(weather?.manualUntil);
   const manualMultiplier = weather?.manualMultiplier ?? 1.7;
 
   return (
