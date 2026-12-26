@@ -8,6 +8,7 @@
   },
   "gifts": {
     "send_repeated": "Este presente já havia chegado e foi enviado uma única vez. Se você queria outro igual, envie de novo.",
+    "note_hint": "A pessoa lê este texto com o presente dela: não escreva dados de outras pessoas nem notas internas.",
     "summary_all": "Todos os presentes"
   },
   "guest_ride": {
@@ -3789,6 +3790,7 @@
     "checking": "Verificando sua conta…"
   },
   "admin_ops": {
+    "reason_hint": "A pessoa lê este texto no histórico dela: não escreva dados de outras pessoas nem notas internas. Ele também fica na auditoria e é enviado ao e-mail da equipe.",
     "adjust_success": "Saldo ajustado. Novo saldo: {{balance}}",
     "adjust_repeated": "Este ajuste já havia chegado e foi feito uma única vez. Saldo depois desse ajuste: {{balance}}. Se você queria outro igual, envie de novo.",
     "adjust_wallet_btn": "Ajustar saldo TC"

@@ -79,7 +79,7 @@ const debit: TransactionWithAmount = {
   id: 'tx-commission', transaction_id: 'tx-commission', created_at: '2026-12-06T18:05:00Z', kind: 'commission',
   account_id: ACCOUNT, account_type: 'tricicoin', net_amount: -371, leg_amounts: [-371],
   txn_type: 'commission', txn_status: 'posted', reference_category: null, ride_id: null,
-  payment_intent_id: null, gift_note: null, gift_reversed: null,
+  payment_intent_id: null, gift_note: null, gift_reversed: null, description: null,
 };
 
 const rejectedVehicle = {
