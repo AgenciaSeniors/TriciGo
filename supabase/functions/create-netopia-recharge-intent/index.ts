@@ -22,6 +22,7 @@ import { sanitizePayerName } from '../_shared/sanitize.ts';
 import { getFreshFx, FX_UNAVAILABLE_DETAIL } from '../_shared/fx-freshness.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { startNtpId } from '../_shared/netopia-ipn.ts';
+import { rechargeRecipient, RECIPIENT_UNAVAILABLE_DETAIL } from '../_shared/recharge-recipient.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 function getCorsHeaders(req: Request) {
@@ -182,12 +183,13 @@ Deno.serve(async (req) => {
     }
 
     // recharge_type from role (driver → tricicoin, else customer). Wallet must not be frozen.
-    const { data: roleRow } = await supabase.from('users').select('role').eq('id', recipient.id).single();
-    const rechargeType = roleRow?.role === 'driver' ? 'tricicoin' : 'customer';
-    const walletType = roleRow?.role === 'driver' ? 'tricicoin' : 'customer_cash';
-    const { data: walletRow } = await supabase
-      .from('wallet_accounts').select('is_frozen').eq('user_id', recipient.id).eq('account_type', walletType).maybeSingle();
-    if (walletRow?.is_frozen) {
+    const wallet = await rechargeRecipient(supabase, recipient.id);
+    if (!wallet) {
+      console.error('[create-netopia-recharge-intent] recipient_unavailable: role or wallet not read');
+      return J(503, { ok: false, error: 'recipient_unavailable', detail: RECIPIENT_UNAVAILABLE_DETAIL });
+    }
+    const { rechargeType } = wallet;
+    if (wallet.frozen) {
       return J(409, { ok: false, error: 'recipient_wallet_frozen', detail: 'La billetera del destinatario está suspendida.' });
     }
 
