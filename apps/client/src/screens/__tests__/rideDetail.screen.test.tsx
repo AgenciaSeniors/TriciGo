@@ -357,6 +357,23 @@ describe('detail of a completed ride', () => {
   }, 30000);
 });
 
+describe('detail of a canceled ride', () => {
+  // The push of a ride its company stopped paying opens this screen (TG-492).
+  it.each([
+    ['company_no_longer_pays', 'Motivo: La empresa dejó de pagar el viaje'],
+    // What an admin types may be an internal note (TG-95): it is not shown here.
+    ['cliente problemático, ver ticket', null],
+    ['rider_canceled', null],
+  ])('canceled with "%s" says %s', async (cancellation_reason, reason) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, status: 'canceled', driver_id: null, payment_method: 'corporate', pickup_at: null, completed_at: null, final_fare_cup: null, final_fare_trc: null, canceled_at: '2026-12-06T14:35:00Z', cancellation_reason }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+    if (reason) await waitFor(() => expect(screenText()).toContain(reason));
+    else expect(screenText()).not.toContain('Motivo');
+    expect(screenText()).not.toContain(cancellation_reason);
+  }, 30000);
+});
+
 describe('detail of a disputed ride', () => {
   // Opening a dispute moves a completed ride to 'disputed'. Its row in Mis viajes
   // opens this screen, whose header showed the raw "disputed" like a canceled ride.
