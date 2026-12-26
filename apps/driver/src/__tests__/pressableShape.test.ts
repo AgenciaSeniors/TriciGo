@@ -28,6 +28,11 @@ it.each([
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
   ['src/components/MapRoundButton.tsx', '{children(ink)}'],
   ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
+  // Seen on the iPhone 17 (TG-466): the receipt touched the edge of its card, 29 points tall, and the
+  // e-mail and the phones of Help were 19.
+  ['app/(tabs)/wallet.tsx', 'openReceiptNative(receipt.pdf_storage_path!'],
+  ['app/profile/help.tsx', 'mailto:${SUPPORT_EMAIL}'],
+  ['app/profile/help.tsx', 'supportWhatsAppUrl(phone)'],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });

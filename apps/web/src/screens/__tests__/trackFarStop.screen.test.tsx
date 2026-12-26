@@ -99,6 +99,19 @@ it('still asks to confirm a near stop', async () => {
   expect(window.alert).not.toHaveBeenCalled();
 });
 
+// 00834: the server used to save the stop without its surcharge, and the driver drove it for free.
+it('says why the company does not pay the stop, and keeps it on screen without adding it', async () => {
+  const refusal = 'No se puede agregar la parada. Con ella, el viaje cuesta 7425 CUP y la empresa paga hasta 3000 CUP por viaje.';
+  backend.onPath('/rest/v1/ride_waypoints', () => json({ code: 'P0001', message: refusal, details: 'corporate_over_ride_cap', hint: null }, { status: 400 }));
+  await choose({ address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 });
+  await press(await waitFor(() => getButton('Confirmar parada')));
+  await waitFor(() => expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe(refusal));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Parque Trillo');
+  expect(document.querySelectorAll('.track-stops li')).toHaveLength(0);
+  expect(window.alert).not.toHaveBeenCalled();
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+});
+
 // The list of stops loads on its own and can come after the preview (review of #2038, B1). To the
 // Cojímar stop alone the ride is 18 km. With the Guanabo stop it already had, 52 km.
 describe('a stop the ride already had, unknown to the page when the new one was chosen', () => {

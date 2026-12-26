@@ -16,6 +16,10 @@ export default function OnboardingLayout() {
         headerTitleStyle: { fontWeight: 'bold' },
         animation: 'slide_from_right',
         headerRight: () => <LanguageSwitcher variant="compact" />,
+        // iOS 26 puts what goes in the header inside a glass capsule of its own, around ours. Only iOS reads this.
+        unstable_headerRightItems: () => [
+          { type: 'custom', element: <LanguageSwitcher variant="compact" />, hidesSharedBackground: true },
+        ],
       }}
     >
       <Stack.Screen name="personal-info" options={{ title: t('onboarding.step_personal') }} />
