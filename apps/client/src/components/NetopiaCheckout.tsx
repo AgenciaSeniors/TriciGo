@@ -145,7 +145,11 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   const account = useAuthStore((s) => s.user?.id);
   const mountedRef = useRef(false);
   const isStill = (id: string) => mountedRef.current && useAuthStore.getState().user?.id === id;
-  const browserOpenRef = useRef(false);
+  /** The attempt whose browser is open. */
+  const browserOpenRef = useRef<number | null>(null);
+  // Each present() is an attempt. What an earlier one was still waiting for (the proxy, the browser) can end after another
+  // account opened its own: it touches nothing of that one.
+  const attemptRef = useRef(0);
 
   // Safety net: if the screen unmounts mid-checkout, drop the process-wide
   // Android proxy override so it can't leak into other WebViews.
@@ -174,7 +178,7 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     if (accountRef.current === account) return;
     accountRef.current = account;
     prewarmRef.current = null;
-    if (browserOpenRef.current) {
+    if (browserOpenRef.current !== null) {
       try {
         WebBrowser.dismissAuthSession();
       } catch {
@@ -185,15 +189,15 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   }, [account, settle]);
 
   const openBrowser = useCallback(
-    async (owner: string, url: string, returnUrlBase: string, intentId: string): Promise<Outcome> => {
+    async (attempt: number, { account: owner, url, returnUrlBase, intentId }: PresentArgs): Promise<Outcome> => {
       const dismissUrl = `${returnUrlBase}?intent=${encodeURIComponent(intentId)}`;
-      browserOpenRef.current = true;
+      browserOpenRef.current = attempt;
       try {
         const res = await WebBrowser.openAuthSessionAsync(url, dismissUrl);
         if (!isStill(owner)) return 'abandoned';
         return res.type === 'success' ? 'returned' : 'closed';
       } finally {
-        browserOpenRef.current = false;
+        if (browserOpenRef.current === attempt) browserOpenRef.current = null;
       }
     },
     [],
@@ -209,13 +213,14 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     settledRef.current = true;
     const resolve = resolverRef.current;
     resolverRef.current = null;
-    await WebViewProxy.clearProxyOverride().catch(() => {});
-    setActive(null);
+    const attempt = attemptRef.current;
     const args = argsRef.current;
-    let outcome: Outcome = args && isStill(args.account) ? 'closed' : 'abandoned';
+    setActive(null);  // before the wait: after it, the page can be the one of another attempt
+    await WebViewProxy.clearProxyOverride().catch(() => {});
+    let outcome: Outcome = args && isStill(args.account) && attemptRef.current === attempt ? 'closed' : 'abandoned';
     if (args && outcome === 'closed') {
       try {
-        outcome = await openBrowser(args.account, args.url, args.returnUrlBase, args.intentId);
+        outcome = await openBrowser(attempt, args);
       } catch {
         /* swallow — the caller polls the intent regardless */
       }
@@ -294,25 +299,27 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // can't leak it.
   const prewarmRef = useRef<Awaited<ReturnType<typeof resolveProxyCreds>> | null>(null);
   const prewarm = useCallback(async () => {
-    try {
-      prewarmRef.current = await resolveProxyCreds();
-    } catch {
-      prewarmRef.current = null;
-    }
+    const id = useAuthStore.getState().user?.id;
+    const setup = await resolveProxyCreds().catch(() => null);
+    // Asked for by an account that is gone: the one of now has its own.
+    if (id && isStill(id)) prewarmRef.current = setup;
   }, [resolveProxyCreds]);
 
   const present = useCallback(
-    async ({ account: owner, url, returnUrlBase, intentId, amountUsd, onOpen }: PresentArgs): Promise<Outcome> => {
+    async (args: PresentArgs): Promise<Outcome> => {
+      const { account: owner, url, returnUrlBase, amountUsd, onOpen } = args;
       if (!isStill(owner)) return 'abandoned';
+      const attempt = ++attemptRef.current;
+      const isMine = () => isStill(owner) && attemptRef.current === attempt;
       // Use the prewarmed result if a call site kicked it off in parallel with
       // the intent creation; otherwise resolve it inline now.
       const setup = prewarmRef.current ?? (await resolveProxyCreds());
       prewarmRef.current = null;
-      if (!isStill(owner)) return 'abandoned';
+      if (!isMine()) return 'abandoned';
 
       if (!setup.ok) {
         onOpen?.();
-        return openBrowser(owner, url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
       }
 
       // Set the process-wide proxy BEFORE mounting the WebView so the first
@@ -326,17 +333,18 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       } catch {
         // Could not set the proxy → don't load un-proxied (a flagged IP would
         // 403); fall back to the system browser instead.
-        if (!isStill(owner)) return 'abandoned';
+        if (!isMine()) return 'abandoned';
         onOpen?.();
-        return openBrowser(owner, url, returnUrlBase, intentId);
+        return openBrowser(attempt, args);
       }
-      if (!isStill(owner)) {
-        WebViewProxy.clearProxyOverride().catch(() => {});
+      if (!isMine()) {
+        // With another attempt after this one, the proxy is the one of that attempt.
+        if (attemptRef.current === attempt) WebViewProxy.clearProxyOverride().catch(() => {});
         return 'abandoned';
       }
 
       returnBaseRef.current = returnUrlBase;
-      argsRef.current = { account: owner, url, returnUrlBase, intentId };
+      argsRef.current = args;
       settledRef.current = false;
       // Track 4b: arm the fallback proxy (dormant unless configured). Reused
       // creds — the ephemeral token authenticates to both proxy hosts.
@@ -517,9 +525,10 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
                 setError(false);
                 setLoading(true);
                 setProgress(0);
+                const attempt = attemptRef.current;
                 WebViewProxy.setProxyOverride(fb.host, fb.port, fb.user, fb.pass)
-                  .then(() => webRef.current?.reload())
-                  .catch(() => { setLoading(false); setError(true); });
+                  .then(() => { if (attemptRef.current === attempt) webRef.current?.reload(); })
+                  .catch(() => { if (attemptRef.current === attempt) { setLoading(false); setError(true); } });
                 return;
               }
               // Track 2b: classify so the error card gives the right next step.

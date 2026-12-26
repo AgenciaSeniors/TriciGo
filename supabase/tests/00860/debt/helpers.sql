@@ -47,6 +47,14 @@ BEGIN
   INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, p_amount, v_balance + p_amount);
   UPDATE public.wallet_accounts SET balance = balance + p_amount WHERE id = v_id;
 END $$;
+-- The same without a lock of its own: the entry first and then the wallet, as complete_ride_and_pay.
+CREATE FUNCTION stub.unlocked(p_who text, p_amount integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_id uuid := (stub.wallet(p_who)).id; v_txn uuid;
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'commission', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, p_amount, stub.balance(p_who) + p_amount);
+  UPDATE public.wallet_accounts SET balance = balance + p_amount WHERE id = v_id;
+END $$;
 -- A recharge paid now through the real function. Its pesos are the ones of the rate when it was opened: the one of now, unless p_opened says so.
 CREATE FUNCTION stub.recharge(p_who text, p_name text, p_usd integer, p_opened numeric DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_type text := (SELECT account_type::text FROM public.wallet_accounts WHERE user_id = stub.id(p_who)); v_rate numeric := COALESCE(p_opened, public.get_current_exchange_rate());

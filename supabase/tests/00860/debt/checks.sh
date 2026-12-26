@@ -65,6 +65,48 @@ if [ "$MIG" != none ]; then
   check "W10 a gift taken back while the recharge that paid it is returned" "$(left W10) $(grep -c 'Una de las dos personas debe dinero' <<<"$S")" "0 30000 30000 1"
   beside "SELECT stub.ungift(${G}'W11'))" "SELECT stub.returned('W11 r')" >/dev/null 2>&1
   check "W11 and the other way round" "$(left W11)" "0 0 0"
+  # The rate is read once an operation has its wallets, and only once. Here another session has what it needs, and while it waits for that the dollar
+  # changes and the other one goes on. It has to end as if it had begun after it.
+  meanwhile() { # <what the first session locks> <what it does once the second one waits> <what the second does>
+    PGAPPNAME=goes_first db -c "BEGIN; $1; INSERT INTO stub.ended (who) VALUES ('locked'); SELECT pg_sleep(0.3); DO \$\$ BEGIN FOR i IN 1..200 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'waits' AND wait_event_type = 'Lock');
+        PERFORM pg_sleep(0.02); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; $2; COMMIT;" >/dev/null 2>"$TMP/first" & local first=$!
+    PGAPPNAME=waits db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'goes_first' AND wait_event = 'PgSleep');
+        PERFORM pg_sleep(0.02); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "$3" >/dev/null 2>"$TMP/second" & local second=$!
+    { wait "$first"; local one=$?; wait "$second"; } && [ "$one" = 0 ] || echo "a session failed: $(cat "$TMP/first" "$TMP/second")"
+  }
+  wallet() { echo "SELECT 1 FROM public.wallet_accounts WHERE user_id = stub.id('$1') FOR UPDATE"; }
+  has() { value "SELECT concat_ws(' ', w.balance, round(w.anchor_usd_cents), w.unbacked_cup, w.debt_cup, public._recharge_shortfall(w.user_id)) FROM stub.wallet('$1') w"; }
+  # A refund, with a ride meanwhile. V20 with the dollar lower and V21 higher.
+  for c in "V20 900 18000" "V21 1100 22000"; do set -- $c
+    db -c "SELECT stub.rate(1000), stub.open('$1', 'customer_cash'), stub.recharge('$1', '$1 r', 40)" >/dev/null || exit 2
+    F="$(meanwhile "$(wallet "$1")" "SELECT stub.rate($2); SELECT stub.move('$1', -$3, 'ride_payment')" "SELECT stub.returned('$1 r')")"
+    check "$1 a refund that waited for a ride owes what the ride took" "$F$(has "$1")" "0 0 0 0 $3"
+  done
+  # A gift taken back, with a ride and a promotion of the other person meanwhile.
+  db -c "SELECT stub.rate(1000), stub.open('V22', 'customer_cash'), stub.open('V22 friend', 'customer_cash'), stub.recharge('V22', 'V22 r', 20); CREATE TABLE stub.gift_22 AS SELECT stub.gift('V22', 'V22 friend', 20000) AS id" >/dev/null || exit 2
+  F="$(meanwhile "$(wallet 'V22 friend')" "SELECT stub.rate(900); SELECT stub.move('V22 friend', -18000, 'ride_payment'); SELECT stub.move('V22 friend', 20000, 'promo_credit')" "SELECT stub.ungift((SELECT id FROM stub.gift_22))")"
+  check "V22 a gift taken back takes what it is worth by then" "$F$(has V22), $(has 'V22 friend')" "18000 2000 0 0 0, 2000 0 2000 0 0"
+  # The night, with a refund meanwhile.
+  db -c "SELECT stub.rate(1000), stub.open('V23'), stub.recharge('V23', 'V23 r', 40), stub.recharge('V23', 'V23 r2', 50), stub.open('V24'), stub.recharge('V24', 'V24 r', 50)" >/dev/null || exit 2
+  F="$(meanwhile "SELECT 1 FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve' FOR UPDATE" "SELECT stub.rate(900); SELECT stub.returned('V23 r')" "SELECT stub.night()")"
+  check "V23 the night that waited for a refund leaves what it left" "$F$(has V23)" "45000 5000 0 0 0"
+  db -c "SELECT stub.night()" >/dev/null || exit 2
+  check "V23 and so does another one of the same day" "$(has V23)" "45000 5000 0 0 0"
+  # Two movements of a ride at once, written as complete_ride_and_pay does: the entry first, without a lock of its own. The one that waits is the trigger.
+  # At the old rate, the dollars that were left did not cover the second one, and it owed the difference.
+  db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
+  F="$(meanwhile "UPDATE public.wallet_accounts SET updated_at = now() WHERE user_id = stub.id('V24')" "SELECT stub.rate(1100); SELECT stub.unlocked('V24', -5000)" "SELECT stub.unlocked('V24', -50000)")"
+  check "V24 what a movement that waited leaves owing" "$F$(has V24)" "-5000 0 0 0 0"
+  # A gift, and one taken back, lock their two wallets in the order of the night: somebody who goes in that order does not lock with them.
+  for c in "V25 SELECT_stub.gift(a,b,30000)" "V26 SELECT_stub.ungift(id)"; do set -- $c
+    db -c "SELECT stub.rate(1000); DROP TABLE IF EXISTS stub.two; SELECT stub.open('$1' || i, 'customer_cash'), stub.recharge('$1' || i, '$1 r' || i, 50) FROM generate_series(1, 2) i;
+      CREATE TABLE stub.two AS SELECT x.w AS a, y.w AS b, NULL::uuid AS id FROM unnest(ARRAY['${1}1', '${1}2']) x(w), unnest(ARRAY['${1}1', '${1}2']) y(w) WHERE x.w <> y.w AND (stub.wallet(x.w)).id > (stub.wallet(y.w)).id" >/dev/null || exit 2
+    [ "$1" = V25 ] || db -c "UPDATE stub.two SET a = b, b = a; UPDATE stub.two SET id = stub.gift(a, b, 30000)" >/dev/null || exit 2
+    F="$(meanwhile "SELECT 1 FROM public.wallet_accounts WHERE id = (SELECT LEAST((stub.wallet(a)).id, (stub.wallet(b)).id) FROM stub.two) FOR UPDATE" "SELECT 1 FROM public.wallet_accounts WHERE id = (SELECT GREATEST((stub.wallet(a)).id, (stub.wallet(b)).id) FROM stub.two) FOR UPDATE" "${2/_/ } FROM stub.two")"
+    check "$1 no lock with who goes in the order of the night" "$F$(value "SELECT stub.balance(a) || ' ' || stub.balance(b) FROM stub.two")" "$([ "$1" = V25 ] && echo '20000 80000' || echo '50000 50000')"
+  done
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   check "W3 and the night leaves them so" "$(value "SELECT stub.balance('W1') || ' ' || stub.balance('W2')")" "10000 70000"
 fi

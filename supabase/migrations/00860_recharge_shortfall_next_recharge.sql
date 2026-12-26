@@ -57,10 +57,10 @@ BEGIN
   END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '5c4f7897fc1685927f4712c3d7d586cd'),
-    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '4e7fc1ca78c3cb6570438f177de729d9'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '145c7289f16d5fedd31236993055be45'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '0ff607255f9adf1b825647c30fdb3092')) v(fn, before, after)
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a25336cb4230f5cce883d1817a8338b3'),
+    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'd1f40cb6b3b113fe0c09780c9da05b67'),
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '1fb2b20b25bc5711fcc7781a6200740d'),
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '5ca9e8c42250b3314b8729db2d8de5d2')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -396,15 +396,16 @@ BEGIN
     LIMIT 1;
   END IF;
 
-  v_rate := public.get_current_exchange_rate();
+  -- The same lock the UPDATE below takes: a movement of another session is read whole, or waits. The rate is read after
+  -- it: while this waits, the dollar can change and somebody can use the new one. A gift brings the one that said how many
+  -- dollars it is: at another one, its fall would be forgiven, or owed.
+  SELECT COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup, balance INTO v_anchor, v_unbacked, v_debt, v_balance
+    FROM public.wallet_accounts WHERE id = NEW.account_id FOR NO KEY UPDATE;
+  v_rate := COALESCE((v_meta->>'usd_cup_rate')::numeric, public.get_current_exchange_rate());
   IF v_rate <= 0 THEN v_rate := NULL; END IF;
   IF v_rate IS NULL AND v_dir IS NULL AND v_txn_type <> 'promo_credit' THEN
     RETURN NEW;
   END IF;
-
-  -- The same lock the UPDATE below takes: a movement of another session is read whole, or waits.
-  SELECT COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup, balance INTO v_anchor, v_unbacked, v_debt, v_balance
-    FROM public.wallet_accounts WHERE id = NEW.account_id FOR NO KEY UPDATE;
 
   IF v_dir IS NOT NULL THEN
     v_usd := COALESCE((v_dir->>'anchor_usd_cents_delta')::numeric, 0);
@@ -521,16 +522,17 @@ DECLARE
   r       record;
   v_count integer := 0;
 BEGIN
-  v_rate := public.get_fresh_exchange_rate();
-  IF v_rate IS NULL OR v_rate <= 0 THEN
-    RAISE WARNING 'revalue_anchored_wallets: no exchange rate; skipping';
-    RETURN 0;
-  END IF;
-
   PERFORM 1 FROM public.wallet_accounts
    WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
   IF NOT FOUND THEN
     RAISE WARNING 'revalue_anchored_wallets: platform_fx_reserve missing; skipping';
+    RETURN 0;
+  END IF;
+  -- 00860: with the reserve locked. While this waits for a refund, the dollar can change, and what the refund left at the
+  -- new rate went back to the old one until the next night.
+  v_rate := public.get_fresh_exchange_rate();
+  IF v_rate IS NULL OR v_rate <= 0 THEN
+    RAISE WARNING 'revalue_anchored_wallets: no exchange rate; skipping';
     RETURN 0;
   END IF;
 
@@ -554,13 +556,21 @@ $function$;
 -- one: when the dollar fell since then, it says more than what is behind it, and a gift of all of it gave away something that
 -- nobody had. So a gift stops at what the wallet is worth now, and what arrives is always worth what it says. One peso
 -- more is allowed: the night leaves that rounding in the balance. Not with nothing behind it: that peso paid a debt.
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '18a0e0eab84469ddd633181556f7e69b', ARRAY[
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '1bcfe95cbb25183e39b6c14b6a2cf7c6', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
 $p$  v_metadata jsonb;
   v_worth integer;  -- 00860
 BEGIN
+$p$,
+$p$  PERFORM ensure_wallet_account(p_to_user_id, v_to_type);
+$p$,
+$p$  PERFORM ensure_wallet_account(p_to_user_id, v_to_type);
+  -- 00860: the two wallets, in the order of the night: one after the other, a gift and the night could each have what the
+  -- other one needed, and the night stopped for everybody. The rate is read with both of them locked.
+  PERFORM 1 FROM wallet_accounts WHERE (user_id = p_from_user_id AND account_type = v_from_type)
+                                    OR (user_id = p_to_user_id AND account_type = v_to_type) ORDER BY id FOR UPDATE;
 $p$,
 $p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from_balance, p_amount;
   END IF;
@@ -584,7 +594,7 @@ $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_u
   ));
 $p$,
 $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)
-  )) || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, p_amount)) FROM wallet_accounts
+  ), 'usd_cup_rate', v_rate) || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, p_amount)) FROM wallet_accounts
                    WHERE id = v_to_account_id AND debt_cup > 0), '{}'::jsonb);  -- 00860: such a gift is not taken back
 $p$]);
 
@@ -642,11 +652,6 @@ BEGIN
   -- 00860: the reserve of the exchange rate is locked first and then the wallets, as the night and a refund do.
   PERFORM 1 FROM wallet_accounts
    WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
-  v_rate := NULLIF(public.get_fresh_exchange_rate(), 0);
-  IF v_rate IS NULL THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'no_exchange_rate',
-      MESSAGE = 'No hay una tasa de cambio de hoy. Intenta de nuevo cuando se actualice.';
-  END IF;
 
   -- The two wallets of the gift, from its movements: a driver can send from the one of rider, and a person can have become
   -- a driver since. Only a gift without its movements goes by what each of them is today.
@@ -664,8 +669,13 @@ BEGIN
     PERFORM ensure_wallet_account(v_orig.from_user_id, v_type);
     SELECT id INTO v_sender_account_id FROM wallet_accounts WHERE user_id = v_orig.from_user_id AND account_type = v_type;
   END IF;
-  PERFORM 1 FROM wallet_accounts WHERE id = v_recip_account_id FOR UPDATE;
-  PERFORM 1 FROM wallet_accounts WHERE id = v_sender_account_id FOR UPDATE;
+  PERFORM 1 FROM wallet_accounts WHERE id IN (v_recip_account_id, v_sender_account_id) ORDER BY id FOR UPDATE;
+  -- With all of them locked: while this waited, the dollar can have changed and either of the two spent something.
+  v_rate := NULLIF(public.get_fresh_exchange_rate(), 0);
+  IF v_rate IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'no_exchange_rate',
+      MESSAGE = 'No hay una tasa de cambio de hoy. Intenta de nuevo cuando se actualice.';
+  END IF;
 
   SELECT metadata INTO v_gift FROM ledger_transactions WHERE id = v_orig.transaction_id;
   IF COALESCE((v_gift ->> 'debt_paid_cup')::integer, 0) > 0 THEN
@@ -706,7 +716,7 @@ BEGIN
   -- of the other. Who sent it gets the ones of the gift all the same.
   v_takes_cup := LEAST(v_recip_unbacked, v_cup + GREATEST(ROUND((v_usd - v_recip_anchor) / 100 * v_rate), 0)::int);
   v_takes_usd := LEAST(v_recip_anchor, v_usd + (v_cup - v_takes_cup) / v_rate * 100);
-  v_metadata := jsonb_build_object('kind', 'gift_reversal', 'reversal_of', p_transfer_id, 'anchor_directives', jsonb_build_array(
+  v_metadata := jsonb_build_object('kind', 'gift_reversal', 'reversal_of', p_transfer_id, 'usd_cup_rate', v_rate, 'anchor_directives', jsonb_build_array(
     jsonb_build_object('account_id', v_recip_account_id,  'unbacked_cup_delta', -v_takes_cup, 'anchor_usd_cents_delta', -v_takes_usd),
     jsonb_build_object('account_id', v_sender_account_id, 'unbacked_cup_delta',  v_cup, 'anchor_usd_cents_delta',  v_usd)
   ));
@@ -833,10 +843,11 @@ BEGIN
   END IF;
   SELECT metadata INTO v_credit FROM ledger_transactions WHERE id = v_intent.transaction_id;
 
-  -- The reserve of the exchange rate first, and then the wallet, as the night does. The rate is read with it locked: the
-  -- night may have just used another one.
+  -- The reserve of the exchange rate first, and then the wallet, as the night does. The rate is read with both of them
+  -- locked: while this waits, the dollar can change, and the night or a ride use the new one.
   PERFORM 1 FROM wallet_accounts
    WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
+  PERFORM 1 FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   v_fresh := NULLIF(public.get_fresh_exchange_rate(), 0);
   v_rate := COALESCE(v_fresh, public.get_current_exchange_rate());
   IF v_fresh IS NOT NULL THEN

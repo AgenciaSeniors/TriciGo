@@ -131,8 +131,10 @@ CREATE TABLE public.exchange_rates (id uuid NOT NULL DEFAULT gen_random_uuid() P
   fetched_at timestamptz, is_current boolean DEFAULT false, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE((SELECT role IN ('admin', 'super_admin') FROM public.users WHERE id = auth.uid()), false) $$;
 CREATE FUNCTION public.check_rate_limit(p_key text, p_max integer, p_window integer) RETURNS TABLE (allowed boolean) LANGUAGE sql AS $$ SELECT true $$;
+-- As the one of production, but for who may call it: it only inserts when there is none, and locks nothing.
 CREATE FUNCTION public.ensure_wallet_account(p_user_id uuid, p_type public.wallet_account_type) RETURNS uuid LANGUAGE sql AS $$
-  INSERT INTO public.wallet_accounts (user_id, account_type) VALUES (p_user_id, p_type) ON CONFLICT (user_id, account_type) DO UPDATE SET updated_at = now() RETURNING id $$;
+  INSERT INTO public.wallet_accounts (user_id, account_type) VALUES (p_user_id, p_type) ON CONFLICT (user_id, account_type) DO NOTHING;
+  SELECT id FROM public.wallet_accounts WHERE user_id = p_user_id AND account_type = p_type $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'not-a-key'::text $$;
 CREATE TABLE stub.http_calls (jobname text, body jsonb);
 CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}'::jsonb, body jsonb DEFAULT '{}'::jsonb,

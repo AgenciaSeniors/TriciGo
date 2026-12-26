@@ -490,6 +490,16 @@ $beside$;
 SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of them were looked at', (SELECT count(*) FROM beside), 12::bigint);
 
 SELECT stub.rate(1000); SELECT stub.night();
+-- G27b: the dollar falls in the middle of the gift of a driver who owes and has dollars. All of it is worked out at the rate that said how many dollars it is,
+-- so the debt stays: the fall is not forgiven in a gift.
+SELECT stub.rate(1000); SELECT pg_temp.owes_beside('G27b', 50);
+CREATE FUNCTION stub.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM stub.rate(900); RETURN NULL; END $$;
+CREATE TRIGGER rate_moves AFTER INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.type = 'transfer_out') EXECUTE FUNCTION stub.rate_moves();
+SELECT pg_temp.is('G27b the gift goes', pg_temp.tries('G27b', 'G27b friend', 20000), 'sent'); DROP TRIGGER rate_moves ON public.ledger_transactions;
+SELECT pg_temp.is('G27b and the debt is the one of before', pg_temp.behind('G27b') || ', ' || pg_temp.behind('G27b friend'), '3000.000000 0 30000, 2000.000000 0 0');
+SELECT stub.rate(1000); SELECT stub.returned('G27b r2'); SELECT pg_temp.is('G27b also once the other recharge is returned', pg_temp.shows('G27b'), '-50000 50000');
+SELECT stub.rate(1000); SELECT stub.night();
+
 -- G30: a large one, all of it from a promotion.
 SELECT stub.open('G30', 'customer_cash'), stub.open('G30 friend', 'customer_cash'); SELECT stub.move('G30', 200000, 'promo_credit'); CREATE TEMP TABLE gift_30 AS SELECT stub.gift('G30', 'G30 friend', 150000) AS id;
 SELECT pg_temp.is('G30 a large gift', (SELECT pg_temp.undoes(id) FROM gift_30) || ' ' || pg_temp.behind('G30') || ' ' || pg_temp.behind('G30 friend'), 'undone 0.000000 200000 0 0.000000 0 0');

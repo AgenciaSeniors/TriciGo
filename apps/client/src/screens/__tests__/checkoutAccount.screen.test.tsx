@@ -18,7 +18,9 @@ import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 
 const proxy = vi.hoisted(() => ({ setProxyOverride: vi.fn(), clearProxyOverride: vi.fn() }));
 vi.mock('../../../modules/webview-proxy', () => ({ default: proxy }));
-vi.mock('react-native-webview', () => ({ WebView: ({ source }: { source: { uri: string } }) => createElement('div', { 'data-page': source.uri }) }));
+type Page = { source: { uri: string }; onNavigationStateChange?: (state: { url: string }) => void; onError?: (event: { nativeEvent: object }) => void };
+let page: Page | null = null;
+vi.mock('react-native-webview', () => ({ WebView: (props: Page) => { page = props; return createElement('div', { 'data-page': props.source.uri }); } }));
 
 import { useAuthStore } from '@/stores/auth.store';
 import CorporateScreen from '../../../app/profile/corporate';
@@ -68,7 +70,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [shown]));
   backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, config));
   backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
-  backend.onFunction('mint-netopia-proxy-credential', () => json({ host: 'proxy.example', port: 13128, username: 'u', password: 'p', expiresAt: 0 }));
+  backend.onFunction('mint-netopia-proxy-credential', () => json({ ok: true, host: 'proxy.example', port: 13128, username: 'u', password: 'p', expiresAt: 0 }));
   backend.onFunction('create-netopia-payment-intent', () => json({ ok: true, intentId: INTENT, redirectUrl: PAGE, amountCupCredited: 10000 }));
   await backend.signIn({ id: USER, phone: '+5350000001' });
   signIn(USER);
@@ -79,6 +81,15 @@ const pays = async () => {
   await waitFor(() => expect(screenText()).toMatch(/100 TriciCoin/));
   await press(getButton('Recargar'));
   await press(getButton('Pagar con tarjeta'));
+};
+
+/** The account that is there now pays, on the same screen. */
+const paysToo = async () => {
+  backend.onFunction('create-netopia-payment-intent', () => json({ ok: true, intentId: INTENT, redirectUrl: `${PAGE}/2`, amountCupCredited: 10000 }));
+  await waitFor(() => expect(screenText()).toMatch(/734 TriciCoin/));
+  await press(getButton('Recargar'));
+  await press(getButton('Pagar con tarjeta'));
+  await waitFor(() => expect(pages()).toEqual([`${PAGE}/2`]));
 };
 
 describe('another account signs in with a payment open', { timeout: 30_000 }, () => {
@@ -126,15 +137,74 @@ describe('another account signs in with a payment open', { timeout: 30_000 }, ()
     await theirs();
   });
 
+  it('what the first payment was still cleaning up does not touch the one of the new account', async () => {
+    // The page did not load, the person chose the browser, and the proxy takes its time to go.
+    let cleaned!: () => void;
+    await pays();
+    await waitFor(() => expect(pages()).toEqual([PAGE]));
+    proxy.clearProxyOverride.mockImplementationOnce(() => new Promise((resolve) => { cleaned = () => resolve(true); }));
+    await act(async () => { page!.onError?.({ nativeEvent: { code: -2, description: 'x' } }); });
+    await press(getButton('Abrir en el navegador'));
+    await waitFor(() => expect(cleaned).toBeTypeOf('function'));
+    await change();
+    await paysToo();
+    proxy.clearProxyOverride.mockClear();
+    await act(async () => cleaned());
+    await flush();
+    expect(pages()).toEqual([`${PAGE}/2`]);
+    expect(WebBrowser.openAuthSessionAsync).not.toHaveBeenCalled();
+    // And theirs ends as it should: the page comes back.
+    await act(async () => { page!.onNavigationStateChange?.({ url: 'https://tricigo.com/app/client/wallet?intent=1' }); });
+    await waitFor(() => expect(pages()).toEqual([]));
+    expect(proxy.clearProxyOverride).toHaveBeenCalled();
+  });
+
+  it('nor does the proxy that the first one was still setting', async () => {
+    let ready!: (value: boolean) => void;
+    proxy.setProxyOverride.mockImplementationOnce(() => new Promise((resolve) => { ready = resolve; }));
+    await pays();
+    await waitFor(() => expect(ready).toBeTypeOf('function'));
+    await change();
+    await paysToo();
+    proxy.clearProxyOverride.mockClear();
+    await act(async () => ready(true));
+    await flush();
+    expect(pages()).toEqual([`${PAGE}/2`]);
+    expect(proxy.clearProxyOverride).not.toHaveBeenCalled();
+  });
+
+  it('nor goes through the proxy with what the first one had asked for', async () => {
+    const mints: ((username: string) => void)[] = [];
+    backend.onFunction('mint-netopia-proxy-credential', () => new Promise<Response>((resolve) => {
+      mints.push((username) => resolve(json({ ok: true, host: 'proxy.example', port: 13128, username, password: 'p', expiresAt: 0 })));
+    }));
+    await pays();
+    await waitFor(() => expect(mints).toHaveLength(1));
+    await change();
+    let open!: () => void;
+    backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => {
+      open = () => resolve(json({ ok: true, intentId: INTENT, redirectUrl: `${PAGE}/2`, amountCupCredited: 10000 }));
+    }));
+    await waitFor(() => expect(screenText()).toMatch(/734 TriciCoin/));
+    await press(getButton('Recargar'));
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(mints).toHaveLength(2));
+    await waitFor(() => expect(open).toBeTypeOf('function'));
+    await act(async () => mints[1]!('theirs'));
+    await flush();
+    await act(async () => mints[0]!('of the first'));
+    await flush();
+    await act(async () => open());
+    await waitFor(() => expect(pages()).toEqual([`${PAGE}/2`]));
+    expect(proxy.setProxyOverride.mock.calls.map((call) => call[2])).toEqual(['theirs']);
+  });
+
   it('the new account can pay, at once', async () => {
     await pays();
     await waitFor(() => expect(pages()).toEqual([PAGE]));
     await change();
     await theirs();
-    backend.onFunction('create-netopia-payment-intent', () => json({ ok: true, intentId: INTENT, redirectUrl: `${PAGE}/2`, amountCupCredited: 10000 }));
-    await press(getButton('Recargar'));
-    await press(getButton('Pagar con tarjeta'));
-    await waitFor(() => expect(pages()).toEqual([`${PAGE}/2`]));
+    await paysToo();
   });
 });
 
