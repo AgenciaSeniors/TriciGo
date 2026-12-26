@@ -243,10 +243,12 @@ export function isPromoOutdated(state: PromoState): boolean {
   return state.promoResult !== null && fareCup > 0 && (!!state.promoResult.recheck || state.promoResult.fareCup !== fareCup);
 }
 
-/** What the code takes off the fare there is now. The discount of another fare is not one of this. */
+/** What the code takes off the fare there is now. The discount of another fare is not one of this, and one
+ *  that has to be checked again may not be there any more. */
 export function promoDiscountOf(state: PromoState): number {
   const { promoResult } = state;
-  return promoResult?.valid && promoResult.fareCup === discountBaseCup(promoEstimateOf(state)) ? promoResult.discountAmount : 0;
+  if (!promoResult?.valid || promoResult.recheck) return 0;
+  return promoResult.fareCup === discountBaseCup(promoEstimateOf(state)) ? promoResult.discountAmount : 0;
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {

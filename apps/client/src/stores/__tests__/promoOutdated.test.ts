@@ -81,6 +81,16 @@ describe('a promo result and the fare it was computed for', () => {
     expect(promoDiscountOf(store())).toBe(0);
   });
 
+  // Codex, third review: the same fare, and 125 were still taken off while the code was asked about.
+  it('takes nothing off while it is checked again, on the same fare too', () => {
+    price(1250);
+    applied(1250);
+    store().setPromoResult({ ...store().promoResult!, recheck: true });
+    expect(promoDiscountOf(store())).toBe(0);
+    applied(1250);
+    expect(promoDiscountOf(store())).toBe(125);
+  });
+
   it('there is nothing to check without a result, or without a price', () => {
     price(2000);
     expect(isPromoOutdated(store())).toBe(false);

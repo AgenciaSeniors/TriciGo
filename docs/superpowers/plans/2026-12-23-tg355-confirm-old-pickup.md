@@ -26,8 +26,8 @@ state: the tap either requests the ride or opens the map, and ends there.
 2. **Later readings live apart**, in `latestPosition`. They never write the pickup. The newer one is
    the one asked for later, in whatever order they arrive (`newerReading`).
 3. **The tap decides, synchronously** (`pickupNeedsConfirmation`, at the top of `confirmRide`). An
-   automatic pickup goes ahead only if the latest position is at most 2 minutes old and at most 150 m
-   away. A position that can be off by more than those 150 m says nothing and is not noted, so whoever
+   automatic pickup goes ahead only if the latest position is surely at most 2 minutes old and at most
+   150 m away. A position that can be off by more than those 150 m says nothing and is not noted, so whoever
    gives the app only an approximate location is asked every time. Otherwise `ConfirmLocationScreen` opens on the pickup.
 4. **Confirming** writes a pickup chosen by the rider and goes back to the booking. The fare is asked
    again, and the rider taps "Solicitar" again. **Closing** changes nothing: the next tap asks again.
@@ -44,11 +44,16 @@ No date says how old a position is. The hour of a phone changes, by hand or by t
 position of 59 minutes ago looked new when it went back one (Codex, second review). Many phones in Cuba
 also run an hour ahead of the GPS, whose time a fix can carry.
 
-- **The age is counted from the question**, with `performance.now()`, the uptime of the phone. Android
-  answers `getCurrentPositionAsync` with a fix taken at most 3 s before the question, by its own uptime.
-  iOS can answer with one it had stored, so there a fix dated before the question is not noted, and
+- **The age is counted from 5 s before the question** (`MEASURED_BEFORE_MS`), with `performance.now()`,
+  the uptime of the phone. Both phones can answer with a position measured before they were asked, and
+  this is the most that either gives: so an answer counts for 115 s after the question. Android makes sure
+  by its own uptime that it is at most 3 s, with the accuracies the app asks for; `latestPosition.test.ts`
+  reads the installed expo-location and fails if that changes. iOS can answer with one it had stored, and
+  only its date tells: one dated more than 5 s before the question, or without a date, is not noted, and
   "Centrar en mi ubicación" does not take the pin to it. To look at on an iPhone: a rider who does not
   move should not be asked.
+- Not covered: an iPhone whose hour went back, before the question, by the very age of the position it had
+  stored, to within 5 s. Nothing in the answer tells it apart.
 - **The position the phone had stored never answers the question.** It brings only a date. It still
   writes the first pickup, which is asked about unless a new position says the rider is there.
 - **What was known or asked before the app left the front, or while it was away, is forgotten.** The
@@ -114,6 +119,18 @@ Codex blocked `d3b122c49` with four more. Each one has a test that fails without
    answer, the whole price.
 
 And without the module of the map, the screen said only "Mapa no disponible".
+
+## The two faults of the third review
+
+Codex blocked `d7f369089` with one, and left a reservation. Each one has a test that fails without its fix.
+
+1. **An answer measured before the question was counted from the question.** Measured 4 s before, and a
+   tap 119 s after, it was 123 s old and nothing was asked. See "Clocks".
+2. **A code marked to be checked again went on lowering the price** when the fare was the same: −125 CUP
+   with the button waiting. `promoDiscountOf` gives nothing with `recheck`. The mark is put when the map
+   closes, before the sheet is drawn again. Meanwhile the line of the discount stays, with "…" for an
+   amount, and the box of the price keeps the height it had before the map (`KeptRoom`, whose sizes now
+   live as long as the booking), so the sheet does not jump when the discount goes or comes back.
 
 ## What it covers
 

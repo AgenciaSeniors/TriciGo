@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isRecentReading, newerReading, pickupNeedsConfirmation, PICKUP_NEAR_M, positionReading, POSITION_RECENT_MS, type PositionReading } from '../positionReading';
+import { isRecentReading, MEASURED_BEFORE_MS, newerReading, pickupNeedsConfirmation, PICKUP_NEAR_M, positionReading, POSITION_RECENT_MS, type PositionReading } from '../positionReading';
 
 /** The uptime of the phone. */
 const NOW = 5_000_000;
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const north = (meters: number) => ({ ...CAPITOLIO, latitude: CAPITOLIO.latitude + meters / 111_195 });
 const at = (askedAt: number, coords = CAPITOLIO): PositionReading => ({ ...coords, askedAt });
+/** The longest after the question that an answer is surely not older than POSITION_RECENT_MS. */
+const LAST_MS = 115_000;
 
 describe('positionReading', () => {
   it('is as old as the question, whatever the date the phone wrote on it', () => {
@@ -40,11 +42,17 @@ describe('newerReading', () => {
 
 describe('isRecentReading', () => {
   it.each([
-    [0, true], [POSITION_RECENT_MS, true], [POSITION_RECENT_MS + 1, false],
+    [0, true], [LAST_MS, true], [LAST_MS + 1, false], [POSITION_RECENT_MS, false],
     // An age that cannot be is not a young one.
     [-1, false], [-POSITION_RECENT_MS, false], [NaN, false],
-  ])('an age of %d ms: %s', (age, recent) => {
+  ])('asked %d ms ago: %s', (age, recent) => {
     expect(isRecentReading(at(NOW - age), NOW)).toBe(recent);
+  });
+
+  // Codex, third review: measured 4 s before the question, and the tap 119 s after it.
+  it('one that can be older than two minutes is not recent, whatever it was measured before the question', () => {
+    expect(MEASURED_BEFORE_MS + LAST_MS).toBe(POSITION_RECENT_MS);
+    expect(isRecentReading(at(NOW - 119_000), NOW)).toBe(false);
   });
 
   it('nothing known is not recent', () => expect(isRecentReading(null, NOW)).toBe(false));
@@ -61,8 +69,8 @@ describe('pickupNeedsConfirmation', () => {
 
   it('asks when nothing recent says where the phone is', () => {
     expect(pickupNeedsConfirmation(automatic, null, NOW)).toBe(true);
-    expect(pickupNeedsConfirmation(automatic, at(NOW - POSITION_RECENT_MS), NOW)).toBe(false);
-    expect(pickupNeedsConfirmation(automatic, at(NOW - POSITION_RECENT_MS - 1), NOW)).toBe(true);
+    expect(pickupNeedsConfirmation(automatic, at(NOW - LAST_MS), NOW)).toBe(false);
+    expect(pickupNeedsConfirmation(automatic, at(NOW - LAST_MS - 1), NOW)).toBe(true);
   });
 
   it('asks when the phone is somewhere else', () => {

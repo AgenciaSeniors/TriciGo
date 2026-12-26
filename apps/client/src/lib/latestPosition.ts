@@ -12,10 +12,7 @@ import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { useFocusEffect } from 'expo-router';
 import { useRideStore } from '@/stores/ride.store';
-import { isRecentReading, positionReading, POSITION_REFRESH_MS, type PositionReading } from './positionReading';
-
-/** Two dates written by the phone in the same moment never match to the millisecond. */
-const DATE_SLACK_MS = 5_000;
+import { isRecentReading, MEASURED_BEFORE_MS, positionReading, POSITION_REFRESH_MS, type PositionReading } from './positionReading';
 
 /**
  * Changes when the app leaves the front, and when it is back. The uptime of an Android phone
@@ -57,14 +54,14 @@ export async function newFix(options: Location.LocationOptions): Promise<Locatio
 }
 
 /**
- * Whether the phone measured this for the question. Android does it at most 3 s before, by its own
- * uptime (expo-location, setMaxUpdateAgeMillis), and its date can be the GPS's: it is not read. iOS can
- * answer with one it had stored, dated on its own clock: only a date after the question says it is new.
+ * Whether the phone measured this for the question, or at most MEASURED_BEFORE_MS before. Android makes
+ * sure of it, by its own uptime, and its date can be the GPS's: it is not read. iOS can answer with one
+ * it had stored, dated on its own clock: only the date tells, and without one nobody knows how old it is.
  */
 export function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
   if (question.visit !== visit) return false;
   return Platform.OS === 'android'
-    || (fix.timestamp >= question.date - DATE_SLACK_MS && fix.timestamp <= Date.now() + DATE_SLACK_MS);
+    || (fix.timestamp >= question.date - MEASURED_BEFORE_MS && fix.timestamp <= Date.now() + MEASURED_BEFORE_MS);
 }
 
 /** Tells "Solicitar" what the phone answered. */
@@ -72,7 +69,7 @@ export function noteNewFix(fix: Location.LocationObject | null, question: Positi
   if (fix && isNewFix(fix, question)) useRideStore.getState().noteLatestPosition(positionReading(fix, question.askedAt));
 }
 
-/** Where the phone was up to two minutes ago, if the app knows. */
+/** Where the phone was in the last two minutes, if the app knows. */
 export function recentPosition(): PositionReading | null {
   const { latestPosition } = useRideStore.getState();
   return isRecentReading(latestPosition, performance.now()) ? latestPosition : null;

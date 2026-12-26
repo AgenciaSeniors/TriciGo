@@ -4,7 +4,7 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import {
   deviceOnCubaTime, fareAmount, fareLineAmount, fareLinePhrase, fareReasonPhrases, TRICICOIN_NAME,
-  type FareBreakdown, type FarePhrase,
+  type FareBreakdown, type FareLine, type FarePhrase,
 } from '@tricigo/utils';
 import type { FareWaitTerms } from '@tricigo/types';
 
@@ -16,6 +16,8 @@ interface FareLinesProps {
   always?: boolean;
   /** Where the discount comes from, named while booking: the code or the partner place. */
   discountFrom?: string | null;
+  /** A discount is being checked again, and is not taken off meanwhile: its line stays, without an amount. */
+  checkingDiscount?: boolean;
   /** What waiting would cost, before booking. */
   waitTerms?: FareWaitTerms;
   /** The ride being booked is for later: waiting counts from that time (00740). */
@@ -26,7 +28,7 @@ interface FareLinesProps {
  * TG-36: what a price is made of and why, in the words every other place uses (the web, the PDF
  * and the e-mail say the same `common:fare_detail`). It shows amounts and never works one out.
  */
-export function FareLines({ fare, tricicoin = false, always = false, discountFrom, waitTerms, scheduled = false }: FareLinesProps) {
+export function FareLines({ fare, tricicoin = false, always = false, discountFrom, checkingDiscount = false, waitTerms, scheduled = false }: FareLinesProps) {
   const { t } = useTranslation('common');
   const unit = tricicoin ? TRICICOIN_NAME : undefined;
   // "(Cuba time)" only for someone whose clock shows another hour. A receipt travels, so it always says it.
@@ -42,19 +44,25 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
       : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
     if (scheduled) wait.push(t('fare_detail.wait_scheduled'));
   }
-  const lines = always || fare.lines.length > 1 ? fare.lines : [];
+  const checking = checkingDiscount && !fare.lines.some((line) => line.key === 'discount');
+  const isShare = (line: FareLine) => line.key === 'share';
+  const parts: FareLine[] = checking
+    ? [...fare.lines.filter((line) => !isShare(line)), { key: 'discount', cup: 0 }, ...fare.lines.filter(isShare)]
+    : fare.lines;
+  const lines = always || parts.length > 1 ? parts : [];
 
   return (
     <View style={{ gap: 6 }}>
       {lines.map((line) => {
         const label = say(fareLinePhrase(line)) + (line.key === 'discount' && discountFrom ? ` (${discountFrom})` : '');
-        const amount = fareLineAmount(line, unit);
+        const pending = checking && line.key === 'discount';
+        const amount = pending ? '…' : fareLineAmount(line, unit);
         return (
           <View
             key={line.key}
             testID={`fare-line-${line.key}`}
             accessible
-            accessibilityLabel={`${label}: ${amount}`}
+            accessibilityLabel={`${label}: ${pending ? t('fare_detail.checking') : amount}`}
             style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
           >
             <Text variant="bodySmall" color="secondary" style={{ flex: 1 }}>{label}</Text>

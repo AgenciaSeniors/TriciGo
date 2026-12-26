@@ -15,7 +15,7 @@ import { AccessibilityInfo, Animated, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { cleanupScreens, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -61,6 +61,18 @@ const MIRAMAR = { latitude: 23.1120, longitude: -82.4320 };
 
 const fix = (point: Point, ageMs = 0): Fix => ({ coords: { ...point, accuracy: 10 }, timestamp: Date.now() - ageMs });
 const never = () => new Promise<never>(() => undefined);
+
+/** The phone tells a view its size (onLayout). react-native-web makes one observer for the whole file. */
+let tellSize: (el: Element) => void;
+beforeAll(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: Array<{ target: Element }>) => void) { tellSize = (target) => callback([{ target }]); }
+    observe() { /* The test says when. */ }
+    unobserve() { /* Nothing to stop. */ }
+    disconnect() { /* Nothing to stop. */ }
+  });
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 /** What the phone answers. `last` is the OS cache, `now` a new measurement. */
 const phone = {
@@ -740,6 +752,7 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await waitFor(() => expect(fare()).toBe(500));
     await waitFor(() => expect(screenText()).toContain('500 CUP'));
     expect(screenText()).not.toMatch(/125 CUP|375 CUP/);
+    expect(document.querySelector('[data-testid="fare-line-discount"]')?.textContent).toBe('Descuento (AMIGO10)…');
 
     await act(async () => { answer(); });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 450 CUP'));
@@ -803,6 +816,56 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
       await expectRequested();
       expect((inserts()[0]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
     });
+
+  // The same fare: 125 CUP went on being taken off with the button waiting for the answer. The line of
+  // the discount stays, without an amount, and the box is as tall as it was before the map: the sheet
+  // does not jump when the discount goes, nor when it comes back.
+  it.each([
+    ['still good', { valid: true, promotion_id: PROMO, code: 'AMIGO10', type: 'percentage', discount_amount: 125 }],
+    ['expired', { valid: false, error: 'expired' }],
+  ])('back from the map, its discount is not taken off until the answer comes: %s', async (_how, answer) => {
+    const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const line = (key: string) => byTestId(`fare-line-${key}`);
+    const lines = () => Array.from(byTestId('fare-box')!.querySelectorAll('[data-testid^="fare-line-"]')).map((el) => (el as HTMLElement).dataset.testid);
+    const keeps = () => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId('fare-box')!)[side as 'minWidth']);
+    /** jsdom has no layout: the box has a size here, and the phone tells it. */
+    for (const [side, size] of [['offsetWidth', 328], ['offsetHeight', 143]] as const) {
+      const spy = vi.spyOn(HTMLElement.prototype, side, 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.testid === 'fare-box' ? size : 0; });
+      onTestFinished(() => { spy.mockRestore(); });
+    }
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    expect(line('discount')!.textContent).toBe('Descuento (AMIGO10)-125 CUP');
+    const before = lines();
+    await act(async () => { tellSize(byTestId('fare-box')!); });
+    await sleep(20);
+    await request(DISCOUNTED);
+    await expectQuestion();
+    let say: (() => void) | undefined;
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => new Promise<Response>((resolve) => { say = () => resolve(json(answer)); }));
+    await closeMap();
+    await waitFor(() => expect(say).toBeTypeOf('function'));
+
+    expect(line('discount')!.textContent).toBe('Descuento (AMIGO10)…');
+    expect(line('discount')!.getAttribute('aria-label')).toBe('Descuento (AMIGO10): Comprobando…');
+    expect(screenText()).not.toMatch(/125 CUP/);
+    const button = getButton(REQUEST);
+    expect(isDisabled(button)).toBe(true);
+    expect(lines()).toEqual(before);
+    expect(keeps()).toEqual(['328px', '143px']);
+
+    await act(async () => { say!(); });
+    if (answer.valid) {
+      await waitFor(() => getButton(DISCOUNTED));
+      expect(line('discount')!.textContent).toBe('Descuento (AMIGO10)-125 CUP');
+      expect(lines()).toEqual(before);
+    } else {
+      await waitFor(() => expect(screenText()).toContain('Código expirado'));
+      expect(line('discount')).toBeNull();
+      expect(isDisabled(getButton(REQUEST))).toBe(false);
+    }
+  });
 
   it('checked twice, the last question is the one that counts, whichever answer comes first', async () => {
     phone.last = fix(CAPITOLIO, HOUR);

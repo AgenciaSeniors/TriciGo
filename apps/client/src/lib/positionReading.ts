@@ -7,7 +7,7 @@
  *
  * No date is read: the hour of a phone changes, by hand or by the network, and a position measured
  * 59 minutes ago looked new when it went back one. The age is counted with `performance.now()`, the
- * uptime of the phone, from the moment the app asked.
+ * uptime of the phone, from MEASURED_BEFORE_MS before the app asked: nothing older is an answer.
  *
  * Plain functions, so every rule can be tested without a phone.
  */
@@ -17,16 +17,21 @@ import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 export const POSITION_RECENT_MS = 2 * 60_000;
 /** Up to this distance the rider is still at the pickup: about a block and a half. Eduardo's to confirm. */
 export const PICKUP_NEAR_M = 150;
+/**
+ * How long before the question the phone can have measured its answer. Android: 3 s at most, with the
+ * accuracies the app asks for (expo-location, setMaxUpdateAgeMillis). iOS: what isNewFix accepts, this.
+ */
+export const MEASURED_BEFORE_MS = 5_000;
 /** While a booking is open, twice inside POSITION_RECENT_MS: a rider who waits is not asked. */
 export const POSITION_REFRESH_MS = 45_000;
 
 export interface PositionReading extends GeoPoint {
-  /** When the app asked for it, on `performance.now()`. The phone measured it after that. */
+  /** When the app asked for it, on `performance.now()`. The phone measured it up to MEASURED_BEFORE_MS before. */
   askedAt: number;
 }
 
 /**
- * A position the phone measured after `askedAt`, or null when it says nothing: a point that is not one,
+ * What the phone answered to the question of `askedAt`, or null when it says nothing: a point that is not one,
  * or one that can be off by more than PICKUP_NEAR_M. A phone with only its approximate location goes on
  * giving the same point after the rider walked away, as if they were still there.
  */
@@ -45,11 +50,11 @@ export function newerReading(current: PositionReading | null, next: PositionRead
   return next.askedAt >= current.askedAt ? next : current;
 }
 
-/** `now`, on `performance.now()`. An age that cannot be is not a young one. */
+/** `now`, on `performance.now()`. It is as old as it can be, and an age that cannot be is not a young one. */
 export function isRecentReading(reading: PositionReading | null, now: number): reading is PositionReading {
   if (!reading) return false;
-  const age = now - reading.askedAt;
-  return age >= 0 && age <= POSITION_RECENT_MS;
+  const sinceAsked = now - reading.askedAt;
+  return sinceAsked >= 0 && sinceAsked + MEASURED_BEFORE_MS <= POSITION_RECENT_MS;
 }
 
 /**

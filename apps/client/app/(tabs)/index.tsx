@@ -2436,8 +2436,20 @@ function NativeHomeScreen() {
   /** The booking sheet is built again when the map closes, and that is the same booking going on. Any
    *  other sheet is another one, and a code used in the previous one is not applied to it (TG-355). */
   const [backFromMap, setBackFromMap] = useState(false);
-  const closePicker = () => { setBackFromMap(true); setPicker(null); };
-  useEffect(() => { if (flowStep !== 'selecting') setBackFromMap(false); }, [flowStep]);
+  const closePicker = () => {
+    // A code can expire while the map is open: it is checked again, and until then it takes nothing off.
+    const { promoResult, setPromoResult } = useRideStore.getState();
+    if (promoResult?.valid) setPromoResult({ ...promoResult, recheck: true });
+    setBackFromMap(true);
+    setPicker(null);
+  };
+  /** The size of the boxes of that sheet: built again, it is as tall as it was. */
+  const sheetSizes = useRef<KeptSizes>({});
+  useEffect(() => {
+    if (flowStep === 'selecting') return;
+    setBackFromMap(false);
+    sheetSizes.current = {};
+  }, [flowStep]);
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2533,7 +2545,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} />;
+    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} keptSizes={sheetSizes.current} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -3790,9 +3802,10 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker, backFromMap }: {
+function SelectingView({ openPicker, backFromMap, keptSizes }: {
   openPicker: (state: PickerState | null) => void;
   backFromMap: boolean;
+  keptSizes: KeptSizes;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -4510,20 +4523,17 @@ function SelectingView({ openPicker, backFromMap }: {
     const justMounted = justMountedRef.current;
     justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
-      // TG-355: this form is mounted again when the map closes. A code already applied stays, and is
-      // checked again, also when the fare is the same: it can have expired while the map was open.
-      const applied = useRideStore.getState().promoResult;
-      if (justMounted && backFromMap && applied?.valid) {
-        setPromoResult({ ...applied, recheck: true });
-        void refreshEstimate();
-      } else requestEstimate();
+      // TG-355: this form is mounted again when the map closes, and a code already applied stays.
+      if (justMounted && backFromMap && useRideStore.getState().promoResult?.valid) void refreshEstimate();
+      else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
 
   // The code's result was kept through a new price that changed the fare its discount comes from (the
   // 60 s re-price below), or this sheet comes back from the map: the code is checked again. Until
-  // then the button waits, and the discount of another fare is not taken off this one (TG-355).
+  // then the button waits and nothing is taken off the fare, with the line of the discount in its place:
+  // the box of the price does not move (TG-355).
   // It reads the store as the effects above leave it: one asks for a new price, which is waited for,
   // and another drops the result of a vehicle that is not the chosen one any more.
   const promoOutdated = useRideStore(isPromoOutdated);
@@ -4532,7 +4542,8 @@ function SelectingView({ openPicker, backFromMap }: {
     const now = useRideStore.getState();
     if (isPromoOutdated(now) && !isSelectedFarePending(now)) void validatePromo({ auto: true });
   }, [promoOutdated, isFareEstimating, validatingPromo, validatePromo]);
-  const checkingPromo = validatingPromo || (promoOutdated && !!promoResult?.valid);
+  const recheckingPromo = promoOutdated && !!promoResult?.valid;
+  const checkingPromo = validatingPromo || recheckingPromo;
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -4608,7 +4619,6 @@ function SelectingView({ openPicker, backFromMap }: {
   if (showsFare) hadFare.current = true;
   else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
   const keepsFare = !showsFare && hadFare.current;
-  const keptSizes = useRef<KeptSizes>({}).current;
   // In the place of an amount: a price that failed is not on its way.
   const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
   const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
@@ -5577,7 +5587,7 @@ function SelectingView({ openPicker, backFromMap }: {
                 over "Método de pago" each new price moved it (TG-90). While the price is
                 asked again the box stays, without an amount: the list keeps its length. */}
             {(showsFare || keepsFare) && (
-              <KeptRoom sizes={keptSizes} name="fare-box" filled={showsFare} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
+              <KeptRoom sizes={keptSizes} name="fare-box" filled={showsFare && !recheckingPromo} style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 {!selectedEstimate || !showsFare ? (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -5606,8 +5616,9 @@ function SelectingView({ openPicker, backFromMap }: {
                       <FareLines
                         fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                         tricicoin={draft.paymentMethod === 'tricicoin'}
-                        discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                        discountFrom={partnerDiscountCup > 0 && partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
                           : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
+                        checkingDiscount={recheckingPromo && promoResult.discountAmount > 0}
                         waitTerms={selectedEstimate.wait_terms}
                         scheduled={!!draft.scheduledAt}
                       />
