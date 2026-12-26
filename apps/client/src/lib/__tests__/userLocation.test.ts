@@ -23,7 +23,8 @@ const mockNote = vi.fn();
 const mockStore = { latestPosition: null as unknown, noteLatestPosition: mockNote };
 vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => mockStore } }));
 vi.mock('expo-router', () => ({ useFocusEffect: vi.fn() }));
-vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platform: { OS: 'android' } }));
+const mockPlatform = vi.hoisted(() => ({ OS: 'android' }));
+vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platform: mockPlatform }));
 
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
@@ -33,6 +34,7 @@ const fix = (coords = HAVANA) => ({ coords, timestamp: Date.now() });
 beforeEach(() => {
   vi.clearAllMocks();
   mockStore.latestPosition = null;
+  mockPlatform.OS = 'android';
   mockSetItem.mockResolvedValue(undefined);
 });
 
@@ -80,6 +82,16 @@ describe('getFreshPosition', () => {
     mockGetCurrent.mockResolvedValue(fix());
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
     expect(mockGetLastKnown).not.toHaveBeenCalled();
+  });
+
+  // The pin went to a point of an hour ago, and confirming it there made it the rider's choice.
+  it('on an iPhone that answers with the one it had stored, there is no position', async () => {
+    mockPlatform.OS = 'ios';
+    mockGetCurrent.mockResolvedValue({ coords: HAVANA, timestamp: Date.now() - 3_600_000 });
+    await expect(getFreshPosition()).resolves.toBeNull();
+    expect(mockSetItem).not.toHaveBeenCalled();
+    mockGetCurrent.mockResolvedValue(fix());
+    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
   });
 
   it('gives up after 15 s without a signal', async () => {

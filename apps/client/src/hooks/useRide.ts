@@ -125,6 +125,8 @@ export function useRideInit() {
 
 /** Numbers each fare request, across every mount of the hook: only the newest may write. */
 let fareRequestSeq = 0;
+/** The last question about a promo code: the booking sheet that asked an earlier one may be gone (TG-355). */
+let promoCheckSeq = 0;
 
 /**
  * The store's isLoading belongs to the newest booking or cancel that took it: each one releases it
@@ -377,9 +379,11 @@ export function useRideActions() {
     // the old one until the new one lands, so an estimate in flight, or a
     // primary estimate replaced or cleared, also makes the result stale.
     const primary = state.fareEstimate;
+    const seq = ++promoCheckSeq;
     const isStale = () => {
       const now = useRideStore.getState();
       return (
+        seq !== promoCheckSeq ||
         promoEstimateOf(now) !== estimate ||
         now.fareEstimate !== primary ||
         isSelectedFarePending(now) ||

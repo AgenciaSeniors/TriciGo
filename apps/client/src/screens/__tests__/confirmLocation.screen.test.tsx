@@ -407,8 +407,8 @@ describe('"Confirmar" with the map still moving', () => {
     expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
   });
 
-  // 160 ms between two frames is a slow phone with the map full of names.
-  it.each([16, 160])('after a drag that is still sliding, %i ms a frame: sends where it stops', async (ms) => {
+  // 160 ms between two frames is a slow phone with the map full of names, and 400 a very slow one.
+  it.each([16, 160, 400])('after a drag that is still sliding, %i ms a frame: sends where it stops', async (ms) => {
     const onConfirm = vi.fn();
     await open({ onConfirm });
     await finishStyle();
@@ -428,7 +428,7 @@ describe('"Confirmar" with the map still moving', () => {
     await locate();
     await frame(HALFWAY);
     await touchMap();
-    await wait(300);
+    await wait(550);
     await press(confirmButton());
     await wait(50);
     expect(sent(onConfirm)).toEqual([HALFWAY]);
@@ -470,7 +470,7 @@ describe('"Confirmar" with the map still moving', () => {
     await open({ onConfirm });
     await finishStyle();
     await frame(HALFWAY);
-    await wait(300);
+    await wait(550);
     let answer!: (center: [number, number]) => void;
     mapStandIn.answerCenter = () => new Promise((resolve) => { answer = resolve; });
     await press(confirmButton());
@@ -480,6 +480,28 @@ describe('"Confirmar" with the map still moving', () => {
     await wait(50);
     expect(onConfirm).not.toHaveBeenCalled();
     await frame(HOTEL_NACIONAL);
+    await wait(4_000);
+    expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('no map'))],
+    ['never answers', () => new Promise<never>(() => undefined)],
+  ])('a map that %s when it is asked, and had not said where it is: says so, and "Confirmar" can be tapped again', async (_how, answer) => {
+    const onConfirm = vi.fn();
+    await open({ onConfirm });
+    await finishStyle();
+    vi.mocked(Toast.show).mockClear();
+    await act(async () => (mapStandIn.mapProps.onCameraChanged as (state: unknown) => void)({ properties: {} }));
+    mapStandIn.answerCenter = answer;
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.map_no_answer', { ns: 'rider' })]);
+
+    mapStandIn.answerCenter = null;
+    mapStandIn.center = at(HOTEL_NACIONAL);
+    await press(confirmButton());
     await wait(4_000);
     expect(sent(onConfirm)).toEqual([HOTEL_NACIONAL]);
   });

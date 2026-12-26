@@ -4665,7 +4665,8 @@ function SelectingView({ openPicker, backFromMap }: {
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
   // "Reintentar" prices the trip again; a request goes through confirmRide.
-  const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
+  // The code applied stays, and is checked with the new price.
+  const onPressCta = ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
     ? (selectedEstimate ? formatFare(netCup, netTrc) : null)
     : null;

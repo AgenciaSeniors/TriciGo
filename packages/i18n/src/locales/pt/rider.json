@@ -320,6 +320,7 @@
     "confirm_location": "Confirmar localização",
     "confirm_needs_map": "Sem o mapa, não dá para confirmar o ponto.",
     "map_still_moving": "O mapa ainda está se movendo. Confirme quando ele parar.",
+    "map_no_answer": "O mapa não respondeu. Confirme de novo.",
     "loading_map": "Carregando mapa...",
     "location_off_title": "Localização desativada",
     "location_off_body": "Ative a permissão de localização para centralizar o mapa onde você está.",

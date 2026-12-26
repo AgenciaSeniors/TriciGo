@@ -804,6 +804,52 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
       expect((inserts()[0]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
     });
 
+  it('checked twice, the last question is the one that counts, whichever answer comes first', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    const checks: Array<(body: object) => void> = [];
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => new Promise<Response>((resolve) => { checks.push((body) => resolve(json(body))); }));
+    await confirmOnMap();
+    await waitFor(() => expect(checks).toHaveLength(1));
+    // The map again, and the price cannot be asked: the one there was stays, and the code is asked about it.
+    backend.onPath('/rest/v1/service_type_configs', () => { throw new TypeError('Network request failed'); });
+    await openMapOfPickup();
+    await waitFor(() => expect(mapIsOpen()).toBe(true));
+    await closeMap();
+    await waitFor(() => expect(checks).toHaveLength(2));
+
+    await act(async () => { checks[1]!({ valid: false, error: 'expired' }); });
+    await waitFor(() => expect(screenText()).toContain('Código expirado'));
+    await act(async () => { checks[0]!({ valid: true, promotion_id: PROMO, code: 'AMIGO10', type: 'percentage', discount_amount: 125 }); });
+    await sleep(50);
+    expect(useRideStore.getState().promoResult?.valid).toBe(false);
+    expect(screenText()).not.toContain('1,125 CUP');
+  });
+
+  it('stays when the price fails and "Reintentar" asks for it again', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    let online = false;
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      if (!online) throw new TypeError('Network request failed');
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1250, max_passengers: 4 }] : []);
+    });
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    const retry = await waitFor(() => getButton('Reintentar'));
+    online = true;
+    await press(retry);
+    await waitFor(() => getButton(DISCOUNTED));
+  });
+
   it('that could not be checked again says so, not that it is wrong, and asks the whole price', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
     await book();

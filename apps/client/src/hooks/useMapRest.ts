@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 
 /** Mapbox says the camera changed on every frame it moves: this long without a word, and it has
- *  stopped. A slow phone can take more than a tenth of a second between two frames. */
-const QUIET_MS = 250;
+ *  stopped. A slow phone can take some tenths of a second between two frames. */
+const QUIET_MS = 500;
 /** From asking for a trip to its first frame the map has not moved yet, and a slow phone takes its time. */
 const TAKE_OFF_MS = 400;
 /** The camera also says it changed when it stays on the same place (a turn, a zoom, the first draw). */

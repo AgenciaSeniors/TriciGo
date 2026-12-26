@@ -46,12 +46,14 @@ also run an hour ahead of the GPS, whose time a fix can carry.
 
 - **The age is counted from the question**, with `performance.now()`, the uptime of the phone. Android
   answers `getCurrentPositionAsync` with a fix taken at most 3 s before the question, by its own uptime.
-  iOS can answer with one it had stored, so there a fix dated before the question is not noted.
+  iOS can answer with one it had stored, so there a fix dated before the question is not noted, and
+  "Centrar en mi ubicación" does not take the pin to it. To look at on an iPhone: a rider who does not
+  move should not be asked.
 - **The position the phone had stored never answers the question.** It brings only a date. It still
   writes the first pickup, which is asked about unless a new position says the rider is there.
-- **What was known, or asked, before the app left the front is forgotten.** The uptime of an Android
-  phone stands still while it sleeps, and with the app in front it does not sleep. Back in front the
-  phone is asked again. A rider who taps "Solicitar" before it answers is asked.
+- **What was known or asked before the app left the front, or while it was away, is forgotten.** The
+  uptime of an Android phone stands still while it sleeps, and with the app in front it does not sleep.
+  Back in front the phone is asked again. A rider who taps "Solicitar" before it answers is asked.
 
 React Native gives JavaScript no clock that counts while an Android phone sleeps. With one, the last
 point would not be needed; it takes native code, and a new build.
@@ -84,7 +86,7 @@ without a map.
    `latestPosition.ts` (`lastKnownFix`, `newFix`), which notes it, also when it comes after whoever
    asked gave up. `positionReaders.test.ts` reads the code and fails if another file asks the phone.
 2. **"Confirmar" with the map moving sent another point.** `useMapRest` knows when the map has
-   stopped: 250 ms without a camera change, and no trip the app started still on its way (from before
+   stopped: 500 ms without a camera change, and no trip the app started still on its way (from before
    its first frame). "Confirmar" waits for that, 3 s at most, and then asks for the point. A position
    that comes after "Confirmar" does not move the map any more.
 3. **The old point could be confirmed unseen.** "Confirmar" opens where the finger was tapping
@@ -103,7 +105,8 @@ Codex blocked `d3b122c49` with four more. Each one has a test that fails without
 2. **"Confirmar" took the end of its 3 s for a stop**, and sent a point on the way. `stopped()` now says
    whether the map stopped. If it did not, nothing is sent and a message says to confirm once it stops.
    A map that keeps saying the same place has stopped (`SAME_PLACE_M`), and one that moves again while it
-   answers has not (`isStill`).
+   answers has not (`isStill`). A map that does not say where it is gets another message, and the button
+   comes back.
 3. **A code that expired while the map was open still lowered the price.** With the same fare it was not
    checked. The result now carries `recheck`, and the button waits for the answer, as with another fare.
 4. **While the new price was checked, the screen took off the discount of the previous fare** (−125 on a

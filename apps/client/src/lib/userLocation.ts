@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { newFix, recentPosition } from './latestPosition';
+import { askNow, isNewFix, newFix, recentPosition } from './latestPosition';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -64,7 +64,13 @@ export async function getFreshPosition(
   accuracy: Location.Accuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
-    const known = recentPosition() ?? (await withTimeLimit(newFix({ accuracy })))?.coords;
+    let known: LatLng | null = recentPosition();
+    if (!known) {
+      const question = askNow();
+      const fix = await withTimeLimit(newFix({ accuracy }));
+      // An iPhone can answer with the one it had stored: that is not where the rider is.
+      known = fix && isNewFix(fix, question) ? fix.coords : null;
+    }
     if (!known) return null;
     const { latitude, longitude } = known;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;

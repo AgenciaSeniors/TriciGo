@@ -66,6 +66,20 @@ describe('a position the phone was asked to measure', () => {
   });
 });
 
+// The permission was being read when the phone was locked, and the question went out after that. An
+// Android phone asleep does not count the hour that follows.
+it('a question asked while the app is away does not count when it is back', () => {
+  app('background');
+  const question = askNow();
+  noteNewFix(fix(), question);
+  store.forgetLatestPosition.mockClear();
+  app('active');
+  expect(store.forgetLatestPosition).toHaveBeenCalledTimes(1);
+  store.noteLatestPosition.mockClear();
+  noteNewFix(fix(), question);
+  expect(noted()).toEqual([]);
+});
+
 it('what was known is forgotten when the app leaves the front, not when something covers it for a moment', () => {
   app('inactive');
   app('active');

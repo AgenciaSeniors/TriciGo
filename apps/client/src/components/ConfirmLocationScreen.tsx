@@ -79,6 +79,8 @@ export function toDisplay(
 
 /** How long "Confirmar" waits for a map that goes on moving. */
 const MAP_PATIENCE_MS = 3_000;
+/** And how long the map has to say where it is, once asked. */
+const MAP_ANSWER_MS = 1_500;
 
 const NO_STOPS: never[] = [];
 const NO_OFFSETS = {};
@@ -309,7 +311,10 @@ export function ConfirmLocationScreen({
   const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
     const move = cameraMoveRef.current;
     try {
-      const point = mapPoint(await mapRef.current?.getCenter?.());
+      const point = mapPoint(await Promise.race([
+        mapRef.current?.getCenter?.(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), MAP_ANSWER_MS)),
+      ]));
       if (point && move === cameraMoveRef.current) {
         centerRef.current = point;
         placedRef.current = true;
@@ -367,11 +372,14 @@ export function ConfirmLocationScreen({
    */
   const askRestingCenter = async (): Promise<GeoPoint | null> => {
     const giveUpAt = performance.now() + MAP_PATIENCE_MS;
-    while (await rest.stopped(giveUpAt - performance.now())) {
-      const center = await askCenter();
-      if (rest.isStill()) return center;
+    let center: GeoPoint | null = null;
+    let resting = false;
+    while (!resting && await rest.stopped(giveUpAt - performance.now())) {
+      center = await askCenter();
+      resting = rest.isStill();
     }
-    if (mountedRef.current) Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
+    if (resting && center) return center;
+    if (mountedRef.current) Toast.show({ type: 'info', text1: t(resting ? 'ride.map_no_answer' : 'ride.map_still_moving') });
     return null;
   };
 

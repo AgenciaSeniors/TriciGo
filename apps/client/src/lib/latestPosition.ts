@@ -18,14 +18,18 @@ import { isRecentReading, positionReading, POSITION_REFRESH_MS, type PositionRea
 const DATE_SLACK_MS = 5_000;
 
 /**
- * How many times the app left the front. The uptime of an Android phone (`performance.now()`) stands
- * still while the phone sleeps, and it cannot sleep with the app in front: only there does it count all
- * the time that passes. What was known, or asked, before the app left has an unknown age when it is back.
+ * Changes when the app leaves the front, and when it is back. The uptime of an Android phone
+ * (`performance.now()`) stands still while the phone sleeps, and it cannot sleep with the app in front:
+ * only there does it count all the time that passes. What was known or asked before the app left, or
+ * while it was away, has an unknown age when it is back.
  */
-let timesAway = 0;
+let visit = 0;
+let away = false;
 AppState.addEventListener('change', (state) => {
-  if (state !== 'background') return;
-  timesAway += 1;
+  const back = away && state === 'active';
+  if (state !== 'background' && !back) return;
+  away = !back;
+  visit += 1;
   useRideStore.getState().forgetLatestPosition();
 });
 
@@ -33,10 +37,10 @@ AppState.addEventListener('change', (state) => {
 export interface PositionQuestion {
   askedAt: number;
   date: number;
-  timesAway: number;
+  visit: number;
 }
 
-export const askNow = (): PositionQuestion => ({ askedAt: performance.now(), date: Date.now(), timesAway });
+export const askNow = (): PositionQuestion => ({ askedAt: performance.now(), date: Date.now(), visit });
 
 /**
  * The position the phone had stored. It says where the map opens and what the first pickup is, and
@@ -53,15 +57,19 @@ export async function newFix(options: Location.LocationOptions): Promise<Locatio
 }
 
 /**
- * What the phone answered. Android measures it at most 3 s before the question, by its own uptime
- * (expo-location, setMaxUpdateAgeMillis), and its date can be the GPS's: it is not read. iOS can answer
- * with one it had stored, dated on its own clock: only a date after the question says it is new.
+ * Whether the phone measured this for the question. Android does it at most 3 s before, by its own
+ * uptime (expo-location, setMaxUpdateAgeMillis), and its date can be the GPS's: it is not read. iOS can
+ * answer with one it had stored, dated on its own clock: only a date after the question says it is new.
  */
-export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
-  if (!fix || question.timesAway !== timesAway) return;
-  const isNew = Platform.OS === 'android'
+export function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
+  if (question.visit !== visit) return false;
+  return Platform.OS === 'android'
     || (fix.timestamp >= question.date - DATE_SLACK_MS && fix.timestamp <= Date.now() + DATE_SLACK_MS);
-  if (isNew) useRideStore.getState().noteLatestPosition(positionReading(fix, question.askedAt));
+}
+
+/** Tells "Solicitar" what the phone answered. */
+export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
+  if (fix && isNewFix(fix, question)) useRideStore.getState().noteLatestPosition(positionReading(fix, question.askedAt));
 }
 
 /** Where the phone was up to two minutes ago, if the app knows. */
