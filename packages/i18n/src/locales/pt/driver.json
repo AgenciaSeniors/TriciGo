@@ -44,7 +44,7 @@
     "delivery_mode_busy": "Uma oferta está chegando. Tente de novo.",
     "idle_status_deliveries": "Online · Procurando entregas",
     "offer_raised_label": "+{{amount}} do passageiro",
-    "offer_discount_covered": "O passageiro tem um desconto de {{amount}}. Quem paga é a TriciGo, não você.",
+    "offer_discount_covered": "+{{amount}} de promoção, pagos pela TriciGo",
     "go_online": "Ficar online",
     "system_drop_title": "Deixamos você offline às {{time}}",
     "system_drop_subtitle": "Paramos de receber sua localização. Toque em Ficar online para continuar recebendo corridas.",
@@ -289,6 +289,7 @@
     "tip_received": "Você recebeu uma gorjeta de {{amount}}!",
     "surge_active": "Tarifa por mau tempo {{multiplier}}x",
     "not_found": "Viagem não encontrada",
+    "not_found_body": "Pode ser de outra conta. Suas viagens estão em Minhas viagens.",
     "distance": "Distância",
     "duration": "Duração",
     "payment": "Pagamento",
@@ -612,7 +613,8 @@
     "load_error": "Não conseguimos carregar seu desempenho. Verifique sua conexão e tente de novo.",
     "retry": "Tentar de novo",
     "acceptance_label": "Aceitação",
-    "acceptance_hint": "Viagens oferecidas recentes",
+    "acceptance_hint": "Sem as viagens que outro motorista pegou",
+    "acceptance_hint_few": "Ainda não há dados suficientes",
     "cancellation_label": "Cancelamentos",
     "cancellation_hint": "Política: <15%",
     "completion_label": "Conclusão",
@@ -627,8 +629,8 @@
     "trend_unavailable": "Tendência diária ainda não disponível. Volte em alguns dias.",
     "alert_cancellation_title": "Você cancelou {{pct}}% — acima do limite de 15%",
     "alert_cancellation_body": "Cancelamentos repetidos afetam sua pontuação e as ofertas recebidas. Ignore se foi pontual.",
-    "alert_acceptance_title": "Sua aceitação caiu {{pct}}% esta semana",
-    "alert_acceptance_body": "Algo mudou? Aceitar mais viagens melhora sua posição no matching."
+    "alert_acceptance_title": "Sua aceitação caiu {{points}} pontos esta semana",
+    "alert_acceptance_body": "É a comparação com a semana anterior. As viagens que outro motorista pegou não contam."
   },
 
   "earnings": {
@@ -950,6 +952,12 @@
   },
 
   "chat": {
+    "not_sent": "Pode não ter sido enviada: “{{message}}”",
+    "not_sent_count_one": "{{count}} mensagem pode não ter sido enviada",
+    "not_sent_count_many": "{{count}} mensagens podem não ter sido enviadas",
+    "not_sent_count_other": "{{count}} mensagens podem não ter sido enviadas",
+    "not_sent_closed": "O chat já foi encerrado. Toque para ver.",
+    "not_sent_open": "Toque para abrir o chat.",
     "title": "Chat",
     "in_chat": "No chat",
     "rider": "Passageiro",
@@ -986,7 +994,6 @@
     "no_messages_hint": "Toque em uma resposta rápida ou escreva abaixo",
     "queued": "Mensagem na fila",
     "queued_hint": "Será enviada quando a conexão voltar",
-    "audio_message_a11y": "Mensagem de áudio",
     "send_message_a11y": "Enviar mensagem"
   },
 
@@ -1248,7 +1255,7 @@
     "pay_with_card": "Pagar com cartão",
     "recharge_inapp_hint": "Você paga com segurança, sem sair do app.",
     "available_balance": "Saldo disponível",
-    "commission_credit": "Crédito de comissão",
+    "commission_credit": "Saldo TriciCoin",
     "commission_credit_hint": "Este saldo é usado apenas para pagar comissões da plataforma. Não é sacável nem reembolsável.",
     "hold_balance": "Em retenção",
     "earning_goals": "Metas de ganho",

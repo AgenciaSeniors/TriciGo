@@ -57,9 +57,12 @@ export const colors = {
   },
 
   error: {
+    /** The light theme's error box. Never a text colour: on dark it reads as white. */
     light: '#FEE2E2',
     DEFAULT: '#EF4444',
     dark: '#991B1B',
+    /** Error text on a dark surface (Eduardo, 23/12; TG-100). */
+    onDark: '#FCA5A5',
   },
 
   info: {
@@ -334,7 +337,7 @@ export const cubanDark = {
   ink: {
     primary: '#F4F0EA',     // Texto — crema tibia, no white clínico
     secondary: '#B7C4CF',   // Secondary
-    subtle: '#6B7F8F',      // Placeholders
+    subtle: '#8A9BAA',      // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
   },
   accent: {
     orange: '#FF4D00',

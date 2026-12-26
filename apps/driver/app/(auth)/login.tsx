@@ -270,7 +270,7 @@ export default function LoginScreen() {
             <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
 
             {error ? (
-              <Text variant="bodySmall" color="error" className="mb-2">
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-2">
                 {error}
               </Text>
             ) : null}

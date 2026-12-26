@@ -15,6 +15,7 @@ import {
   setOfflineQueueAccount,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useDeepLinkHandler } from '@/hooks/useDeepLinkHandler';
 import { useAuthStore } from '@/stores/auth.store';
@@ -88,6 +89,7 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  useChatOutbox();
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
   // Ratings and tickets kept without a connection go out only for the account that wrote them (TG-334).

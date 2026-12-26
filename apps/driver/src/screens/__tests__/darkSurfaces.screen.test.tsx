@@ -91,7 +91,7 @@ const PAGES: Rgba[] = [parseColor(cubanDark.bg.paper)!, parseColor('#171717')!];
 
 // The text colors of @tricigo/ui's Text. `inverse` is white for dark-on-light
 // use and is not listed: it reads even better.
-const TEXT_COLORS: NonNullable<TextProps['color']>[] = ['primary', 'secondary', 'tertiary', 'muted', 'accent', 'error'];
+const TEXT_COLORS: NonNullable<TextProps['color']>[] = ['primary', 'secondary', 'tertiary', 'muted', 'accent', 'error', 'success'];
 
 async function compiled(root: Element): Promise<NativewindResolver> {
   return compileNativewind(allClasses(root));
@@ -330,11 +330,11 @@ describe('the form to edit a fleet, with errors, in the dark theme', () => {
     const box = container.querySelector('input')!.parentElement!;
     expectColor(paints(box, 'backgroundColor', nw, 'dark'), ELEV1);
     expect(paints(box, 'borderColor', nw, 'dark')?.from).toBe('border-error');
-    // The field uses the red error ink for dark surfaces, lighter than the two standalone messages.
+    // The field and the two standalone messages use the same red for dark surfaces (TG-100).
     const messages = [
-      [tr('fleet.edit_name_required', { ns: 'driver' }), '#FCA5A5'],
-      [tr('fleet.edit_vehicle_types_required', { ns: 'driver' }), colors.error.DEFAULT],
-      [tr('fleet.add_driver_fix_fields', { ns: 'driver' }), colors.error.DEFAULT],
+      [tr('fleet.edit_name_required', { ns: 'driver' }), colors.error.onDark],
+      [tr('fleet.edit_vehicle_types_required', { ns: 'driver' }), colors.error.onDark],
+      [tr('fleet.add_driver_fix_fields', { ns: 'driver' }), colors.error.onDark],
     ] as const;
     const texts = textsIn(container);
     const errorInks = new Set(messages.map(([, ink]) => hex(parseColor(ink)!)));
