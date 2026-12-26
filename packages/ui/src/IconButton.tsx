@@ -18,7 +18,8 @@ const variantStyles = {
     iconColor: colors.brand.white,
   },
   secondary: {
-    bg: 'bg-neutral-200 active:bg-neutral-300 dark:bg-neutral-700 dark:active:bg-neutral-600',
+    // elev2 in dark: it sits on the page (chat) and on the elev1 footer of a ticket.
+    bg: 'bg-neutral-200 active:bg-neutral-300 dark:bg-cuban-dark-elev2 dark:active:bg-cuban-dark-border',
     iconColor: colors.neutral[700],
   },
   danger: {
