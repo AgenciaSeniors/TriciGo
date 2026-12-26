@@ -882,6 +882,7 @@
     "ride_completed": "Ride completed!",
     "rate_driver": "How was your experience with the driver?",
     "rating_tags_title": "What stood out?",
+    "rating_tags_title_low": "What went wrong?",
     "review_placeholder": "Optional comment...",
     "submitting_review": "Submitting...",
     "submit_review": "Submit rating",
@@ -1543,6 +1544,13 @@
     "receipt_title": "Receipt"
   },
   "chat": {
+    "not_sent": "Not sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message was not sent",
+    "not_sent_count_many": "{{count}} messages were not sent",
+    "not_sent_count_other": "{{count}} messages were not sent",
+    "not_sent_closed": "The chat is closed.",
+    "not_sent_open": "Open the chat",
+    "not_sent_dismiss": "Close",
     "quick_five_more_min": "5 more minutes",
     "quick_on_my_way": "I'm on my way",
     "quick_wait_please": "Please wait for me",
@@ -1616,6 +1624,22 @@
   },
   "auth": {
     "authenticating": "Signing in..."
+  },
+  "email_optout": {
+    "loading": "One moment…",
+    "title": "Do you want to stop getting our e-mails?",
+    "desc": "If you confirm, we stop sending you promotions and news. Receipts and notices about your account will still arrive.",
+    "confirm": "Stop these e-mails",
+    "saving": "Saving…",
+    "done_title": "Done, we will not send you any more",
+    "done_desc": "If you change your mind, turn on “{{setting}}” in the Settings of your profile.",
+    "bad_link_title": "This link no longer works",
+    "bad_link_desc": "It may be incomplete or from an old e-mail. Write to us and we will take you off the list, or check that “{{setting}}” is off in the Settings of your profile:",
+    "failed_title": "We could not save your choice",
+    "failed_desc": "Try again in a few minutes. If it keeps happening, write to us and we will take you off the list:",
+    "network_title": "We could not connect",
+    "network_desc": "Check your internet connection and try again.",
+    "retry": "Try again"
   },
   "email_confirmed": {
     "verifying": "Confirming your email…",

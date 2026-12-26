@@ -44,8 +44,8 @@ export function newDeviceLoginHtml(data: NewDeviceLoginData): string {
       acciones cuanto antes:
     </p>
     <ol style="margin: 0 0 8px; padding-left: 20px; color: ${COLORS.text};">
-      <li style="margin: 0 0 6px;">Restablece tu contraseña desde la pantalla de inicio de sesión.</li>
       <li style="margin: 0 0 6px;">Cierra sesión en todos tus dispositivos desde tu perfil.</li>
+      <li style="margin: 0 0 6px;">Si entras con Google, Apple o tu correo, cambia la contraseña de esa cuenta.</li>
       <li style="margin: 0 0 6px;">Escríbenos a <a href="mailto:soporte@tricigo.com" style="color: ${COLORS.primary}; text-decoration: none;">soporte@tricigo.com</a> para reportar el incidente.</li>
     </ol>
   `;
@@ -57,6 +57,6 @@ export function newDeviceLoginHtml(data: NewDeviceLoginData): string {
       subtitle: 'Detectamos un acceso desde un dispositivo nuevo a tu cuenta.',
     },
     body,
-    footerNote: 'Este es un correo automático de seguridad. No respondas a esta dirección.',
+    footerNote: 'Este es un correo automático de seguridad. ¿Dudas? Escríbenos a soporte@tricigo.com.',
   });
 }
