@@ -20,15 +20,19 @@
  * Lógica intacta: todos los snap points, callbacks, haptics, accessibility,
  * desktop sidebar fallback, useEffect del status dot pulse.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Pressable,
   Animated,
+  AppState,
+  Dimensions,
   Image,
+  type LayoutChangeEvent,
   Platform,
   StyleSheet,
   Text as RNText,
+  useWindowDimensions,
   useColorScheme,
   type GestureResponderEvent,
 } from 'react-native';
@@ -48,6 +52,25 @@ import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
+import { balanceNumber, commonAmountSize } from '@/utils/fitAmounts';
+import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
+import {
+  HOME_CONNECTION_LINE,
+  HOME_SUMMARY_LINES,
+  homeAutoNavLayout,
+  homeFooterHeight,
+  homeSheetHeightAt,
+  homeSheetMustShow,
+  homeGreetingGivesWay,
+  homeSheetSnapPoints,
+  homeSummaryHeight,
+  homeSummaryHasTrips,
+  homeSummaryVariant,
+  homeTodayUnread,
+  type HomeAutoNavLayout,
+  type HomeSummaryVariant,
+} from '@/utils/homeSheet';
+import type BottomSheetLib from '@gorhom/bottom-sheet';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -93,9 +116,10 @@ export interface HomeBottomSheetProps {
   tripFeedback?: React.ReactNode;
 
   // ── Data ──
-  /** Null while it is being read; `amount` null when it could not be read. */
+  /** null until today's rides are read; `amount` null when it could not be read. Neither is 0 CUP. */
   todayEarnings: { amount: number | null; trips: number | null } | null;
   yesterdayEarnings: { amount: number | null; trips: number } | null;
+  /** Read today's rides again (offered while the day's amount could not be read). */
   onRetryEarnings?: () => void;
   userName?: string;
 
@@ -134,6 +158,28 @@ export interface HomeBottomSheetProps {
   workVehicleLabel?: string | null;
   workVehicleType?: VehicleType;
 
+  // ── The day's numbers (TG-110 point 2) ──
+  /** The TriciCoin balance (tricicoin wallet); null while it is not read. */
+  credit?: number | null;
+  /** The last read of the balance failed: `credit` is the last one known, and the card says so. */
+  creditStale?: boolean;
+  /** What the ride just closed paid (utils/lastRideEarning); null without a reliable figure. */
+  lastRideEarning?: number | null;
+
+  // ── Sheet geometry (TG-110 point 1, utils/homeSheet) ──
+  /** Where the sheet stops at the top: the safe-area top plus the floating header. */
+  topInset?: number;
+  /** The screen's height above the tab bar (window height while unknown). */
+  containerHeight?: number;
+  /** The sheet's height changed (snap or content): for the camera and the recenter button. */
+  onSheetHeight?: (height: number) => void;
+  /** m3 round 2 B4: the lowest snap's height, for the map's right column (utils/homeSheet homeMapControlsLayout). */
+  onLowestHeight?: (height: number) => void;
+  /** The notice the sheet shows (utils/homeNotice), or null: the auto-navigation countdown runs only while it is 'autoNav'. */
+  onNoticeShown?: (key: HomeNoticeKey | null) => void;
+  /** For tests: the sheet's ref. */
+  sheetRef?: React.RefObject<BottomSheetLib | null>;
+
   // ── Callbacks ──
   onToggleOnline: () => void;
   onToggleBreak: () => void;
@@ -162,33 +208,6 @@ export interface HomeBottomSheetProps {
   onCtaPressIn: (event: GestureResponderEvent) => void;
   onCtaPressOut: (event: GestureResponderEvent) => void;
 }
-
-// ─── Snap configuration ───────────────────────────────────────────────────────
-
-// Two ladders, because the lowest snap means opposite things per state.
-//
-// ONLINE: the driver is working and wants the map. Collapsing to a sliver is
-// useful — everything they need (trip card, offers) arrives as an overlay.
-//
-// OFFLINE: the sheet holds "Conectarme", the ONE control that starts a shift,
-// and it sits below the greeting and any banners. At 18% it scrolls out of
-// sight and the driver is left staring at a blank white panel with a
-// #CBD5E1-on-white grab handle as the only hint that anything is hidden. That
-// is a dead end: no offers, no explanation, and the CTA is not reachable from
-// anywhere else on the screen. Reported from the field 2026-07-31 with a
-// screenshot of exactly that empty panel — the driver had been approved for
-// nine hours and had never once been online.
-//
-// So while offline the ladder starts high enough to always show the CTA. The
-// driver can still pull it up for more, just not down past the thing they came
-// to tap. `primary-action`: the screen's single primary CTA must be reachable
-// in every state the screen can be in.
-const SNAP_POINTS_ONLINE: [string, string, string] = ['18%', '45%', '85%'];
-const SNAP_POINTS_OFFLINE: [string, string, string] = ['45%', '65%', '85%'];
-const DEFAULT_SNAP_INDEX_ONLINE = 1;
-// Offline opens at the floor: it already clears the CTA, and starting higher
-// would bury the map the driver uses to decide whether it is worth going out.
-const DEFAULT_SNAP_INDEX_OFFLINE = 0;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -221,7 +240,187 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} />;
+  // ── Heights (TG-110 point 1, utils/homeSheet) ──
+  const [peekH, setPeekH] = useState(0);
+  // TG-110 m2 B5 / m3 B4: the summary as laid out (0 until measured; then the variant's declared height).
+  const [summaryH, setSummaryH] = useState(0);
+  const [footerH, setFooterH] = useState(0);
+  const [index, setIndex] = useState(0);
+  const containerH = props.containerHeight ?? Dimensions.get('window').height;
+  const topInset = props.topInset ?? 0;
+  // TG-110 m3 B4: the one sizing rule (utils/homeSheet). The lowest snap always holds the handle,
+  // the day's numbers and the action: the compact summary (and one row of actions on a break) where
+  // the full one would push into the map reserve, and past that the map gives way.
+  const reachableForSize = useOnlineStatus();
+  const withLastRide = props.lastRideEarning != null;
+  const compare = props.isOnline ? compareEarnings(props.todayEarnings?.amount ?? null, props.yesterdayEarnings?.amount ?? null) : null;
+  const withComparison = compare?.symbol != null;
+  const unread = homeTodayUnread(props.todayEarnings);
+  const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread,
+  });
+  const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread);
+  const mustShowH = homeSheetMustShow({
+    summaryH: summaryShownH,
+    footerH: footerH || homeFooterHeight({
+      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact',
+    }),
+  });
+  const points = useMemo(
+    () => homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH }),
+    [containerH, topInset, peekH, footerH, mustShowH],
+  );
+  const onPeekLayout = useCallback((e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    // The content's own top padding (8) sits above it in the sheet.
+    setPeekH(Math.ceil(y + height + 8));
+  }, []);
+  // The pinned footer as DraggableSheet measures it (its 8 above and 8 below included; no safe area
+  // here): the same measurement the trip sheet reads (onFooterHeight, TG-160), one rule for both.
+  const onFooterHeight = useCallback((height: number) => {
+    setFooterH(Math.ceil(height));
+  }, []);
+  // TG-110 m2 B5: what the auto-navigation countdown must leave room for, measured (0: unknown).
+  const [actionH, setActionH] = useState(0);
+  const [countdownH, setCountdownH] = useState({ full: 0, compact: 0 });
+  const onSummaryLayout = useCallback((e: LayoutChangeEvent) => {
+    setSummaryH(Math.ceil(e.nativeEvent.layout.height));
+  }, []);
+  const onActionLayout = useCallback((e: LayoutChangeEvent) => {
+    setActionH(Math.ceil(e.nativeEvent.layout.height));
+  }, []);
+  const onCountdownLayout = useCallback((variant: 'full' | 'compact', e: LayoutChangeEvent) => {
+    const h = Math.ceil(e.nativeEvent.layout.height);
+    setCountdownH((c) => (c[variant] === h ? c : { ...c, [variant]: h }));
+  }, []);
+
+
+  const { onSheetHeight } = props;
+  useEffect(() => {
+    onSheetHeight?.(homeSheetHeightAt(points, index));
+  }, [onSheetHeight, points, index]);
+  const { onLowestHeight } = props;
+  const lowestH = points[0] ?? 0;
+  useEffect(() => {
+    onLowestHeight?.(lowestH);
+  }, [onLowestHeight, lowestH]);
+
+  // reanimated 4.3.0 can leave a settled sheet below the screen after the app was in the
+  // background (CLAUDE.md, TG-96; fixed natively in 4.3.3): it drops a settled value after 2 s with
+  // the JS thread paused, and the next render puts the sheet back at its first position. Asking
+  // gorhom for the same index again does nothing (TG-110 B5: animateToPosition returns when the
+  // target equals animatedPosition, which still holds the old value). So after 2 s or more away
+  // the sheet is mounted again, at the index the driver left it, with fresh animated values.
+  const internalRef = useRef<BottomSheetLib | null>(null);
+  const sheetRef = props.sheetRef ?? internalRef;
+  const indexRef = useRef(0);
+  indexRef.current = index;
+  const onlineRef = useRef(props.isOnline);
+  onlineRef.current = props.isOnline;
+  const [mount, setMount] = useState({ revision: 0, index: 0, online: props.isOnline });
+  // The sheet remounts at its lowest height when the driver goes online or offline (the key below).
+  // TG-110 B5 (round 2): the shift change also spends the index kept for a foreground restore, so a
+  // later flip back to that shift does not reopen the sheet where it was before the change.
+  useEffect(() => {
+    setIndex(0);
+    setMount((m) => (m.index === 0 && m.online === props.isOnline ? m : { ...m, index: 0, online: props.isOnline }));
+  }, [props.isOnline]);
+  useEffect(() => {
+    if (isDesktop) return;
+    let leftAt: number | null = null;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        if (leftAt === null) leftAt = Date.now();
+        return;
+      }
+      const away = leftAt === null ? 0 : Math.abs(Date.now() - leftAt);
+      leftAt = null;
+      if (away < 2000) return;
+      setMount((m) => ({ revision: m.revision + 1, index: Math.max(0, indexRef.current), online: onlineRef.current }));
+    });
+    return () => sub.remove();
+  }, [isDesktop]);
+  // TG-110 m2 R1: "Activar precisión" waits on a system dialog, which can outlive the sheet's
+  // remount above. The request lives here, in the part that is never remounted: a late "yes" still
+  // retries the location once, only on the shift it was asked on, and a remounted sheet does not
+  // open a second dialog while the first is up.
+  const shiftRef = useRef({ revision: 0, online: props.isOnline });
+  if (shiftRef.current.online !== props.isOnline) {
+    shiftRef.current = { revision: shiftRef.current.revision + 1, online: props.isOnline };
+  }
+  const retryLocationRef = useRef(props.onRetryLocation);
+  retryLocationRef.current = props.onRetryLocation;
+  const accuracyInFlight = useRef(false);
+  const [accuracyEnabling, setAccuracyEnabling] = useState(false);
+  const accuracy = useMemo<AccuracyRequest>(() => ({
+    async enable() {
+      if (accuracyInFlight.current) return false;
+      accuracyInFlight.current = true;
+      setAccuracyEnabling(true);
+      const asked = shiftRef.current.revision;
+      try {
+        await Location.enableNetworkProviderAsync();
+        if (shiftRef.current.revision === asked && shiftRef.current.online) retryLocationRef.current?.();
+        return true;
+      } catch {
+        // The driver can dismiss the system dialog and keep using GPS.
+        return false;
+      } finally {
+        accuracyInFlight.current = false;
+        setAccuracyEnabling(false);
+      }
+    },
+  }), []);
+
+  // The online⇄offline flip opens the sheet at its lowest height; a remount keeps its index.
+  const initialIndex = mount.online === props.isOnline ? Math.min(mount.index, points.length - 1) : 0;
+
+  // The notice the sheet shows, so the footer can pin the auto-navigation one (B6).
+  const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
+  const { onNoticeShown } = props;
+  // m2 B5: the countdown takes the footer only where the day's numbers still fit above the map
+  // reserve (utils/homeSheet). Where nothing fits it is suspended: the host is told no notice is
+  // shown, so its countdown never runs and the navigation app never opens. No sheet on a desktop.
+  const autoNavLayout: HomeAutoNavLayout = isDesktop
+    ? 'full'
+    : homeAutoNavLayout({ containerH, topInset, summaryH: summaryShownH, actionH, fullH: countdownH.full, compactH: countdownH.compact });
+  // m3 B6: suspended, the countdown is not a candidate for the one notice at all (SheetContent):
+  // the next notice in the order shows, and the host never hears 'autoNav', so nothing counts.
+  const autoNavSuspended = autoNavLayout === 'suspended';
+  const autoNavPinned = shownNotice === 'autoNav' && !autoNavSuspended;
+  useEffect(() => {
+    onNoticeShown?.(shownNotice);
+  }, [onNoticeShown, shownNotice]);
+
+  const content = (
+    <SheetContent
+      {...props}
+      accuracy={accuracy}
+      accuracyEnabling={accuracyEnabling}
+      autoNavSuspended={autoNavSuspended}
+      summaryVariant={summaryVariant}
+      greetingGivesWay={homeGreetingGivesWay({ containerH, topInset })}
+      onNoticeShown={setShownNotice}
+      t={t}
+      palette={palette}
+      isDark={isDark}
+      onPeekLayout={onPeekLayout}
+      onSummaryLayout={onSummaryLayout}
+    />
+  );
+  const action = (
+    <SheetAction
+      {...props}
+      t={t}
+      palette={palette}
+      isDark={isDark}
+      autoNavPinned={autoNavPinned}
+      autoNavCompact={autoNavLayout === 'compact'}
+      summaryVariant={summaryVariant}
+      onActionLayout={onActionLayout}
+      onCountdownLayout={onCountdownLayout}
+    />
+  );
 
   if (isDesktop) {
     return (
@@ -235,22 +434,30 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
           },
         ]}
       >
-        <View style={styles.desktopSidebarInner}>{content}</View>
+        <View style={styles.desktopSidebarInner}>
+          {content}
+          <View style={{ marginTop: 16 }}>{action}</View>
+        </View>
       </View>
     );
   }
 
   return (
     <DraggableSheet
-      // Remount on the online⇄offline flip so the sheet re-snaps to the new
-      // ladder's initial index. Without the key it keeps whatever index the
-      // driver last dragged to, which is how the CTA got buried in the first
-      // place: drag down while online, go offline, and index 0 now means 18%.
-      key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
-      snapPoints={props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE}
-      initialIndex={props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE}
+      // Remount on the online⇄offline flip so the sheet opens again at its lowest height, where
+      // the day's numbers, the state and the pinned action are all in view.
+      key={`${props.isOnline ? 'sheet-online' : 'sheet-offline'}-${mount.revision}`}
+      sheetRef={sheetRef}
+      snapPoints={points}
+      initialIndex={initialIndex}
+      // TG-110 B3: no snap point of gorhom's own, so the index it reports is an index of `points`.
+      enableDynamicSizing={false}
+      onChange={setIndex}
+      topInset={topInset}
       theme={isDark ? 'dark' : 'light'}
       scrollable
+      onFooterHeight={onFooterHeight}
+      footer={action}
     >
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
@@ -271,10 +478,36 @@ type Palette = {
   shadow: { card: string; hero: string };
 };
 
+interface AccuracyRequest {
+  /** Shows the system dialog; true when the driver accepted it. Retries the location itself. */
+  enable: () => Promise<boolean>;
+}
+
 interface SheetContentProps extends HomeBottomSheetProps {
   t: (key: string, opts?: Record<string, unknown>) => string;
   palette: Palette;
   isDark: boolean;
+  /** The part shown when the sheet opens was laid out (its bottom edge, in the content). */
+  onPeekLayout?: (e: LayoutChangeEvent) => void;
+  /** The auto-navigation notice is the one chosen: it sits in the pinned footer (TG-110 B6). */
+  autoNavPinned?: boolean;
+  /** m2 B5: the one-row countdown, for a screen where the full banner would hide the summary. */
+  autoNavCompact?: boolean;
+  /** m3 B6: no room for the countdown: it is left out of the choice of the one notice. */
+  autoNavSuspended?: boolean;
+  /** On a small phone: with a notice there is no greeting. */
+  greetingGivesWay?: boolean;
+  /** m3 B4: the compact summary, and on a break the two actions in one row, on a small phone. */
+  summaryVariant?: HomeSummaryVariant;
+  /** m2 R1: the "turn on accuracy" request, held by the part of the sheet that never remounts. */
+  accuracy?: AccuracyRequest;
+  accuracyEnabling?: boolean;
+  /** The day's numbers were laid out (their height). */
+  onSummaryLayout?: (e: LayoutChangeEvent) => void;
+  /** The state's action, without the countdown, was laid out. */
+  onActionLayout?: (e: LayoutChangeEvent) => void;
+  /** The countdown, in the variant shown, was laid out. */
+  onCountdownLayout?: (variant: 'full' | 'compact', e: LayoutChangeEvent) => void;
 }
 
 function SheetContent({
@@ -320,28 +553,21 @@ function SheetContent({
   onDismissSystemDrop,
   onResendEmailLink,
   onDismissEmailNotice,
-  ctaScaleAnim,
-  onCtaPressIn,
-  onCtaPressOut,
+  credit,
+  creditStale,
+  lastRideEarning,
+  onPeekLayout,
+  onSummaryLayout,
+  accuracy,
+  accuracyEnabling,
+  autoNavSuspended,
+  greetingGivesWay,
+  summaryVariant,
+  onNoticeShown,
   t,
   palette,
   isDark,
 }: SheetContentProps) {
-  // Shadows
-  const GLOW_CTA = {
-    shadowColor: '#FF4D00',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 20,
-    elevation: 10,
-  };
-  const HERO_SHADOW = {
-    shadowColor: '#FF4D00',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: isDark ? 0.22 : 0.12,
-    shadowRadius: 18,
-    elevation: 8,
-  };
   const CARD_SHADOW = {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -369,11 +595,14 @@ function SheetContent({
     }
   }, [isOnline, isOnBreak, statusDotPulse, reachable, still]);
 
-  // ── Banners ──────────────────────────────────────────────────
-  const banners = (
-    <>
-      {/* First: while offline this is the reason "Conectarme", right above, is off. */}
-      {isIneligible && (
+  // ── Notices: one at a time (TG-110). Each is built here as before, and the sheet shows only
+  // the first of HOME_NOTICE_ORDER that is on (utils/homeNotice).
+  const notice = firstHomeNotice<React.ReactNode>({
+      /* Off shift without connection: "Conectarme" is off and the line under it says why (TG-113,
+          SheetAction). That line is the notice; nothing shows here beside it (B8). */
+    connection: !isOnline && !reachable && <React.Fragment />,
+      /* While offline this is the reason "Conectarme", right below, is off. */
+    ineligible: isIneligible && (
         <Banner
           variant="danger"
           icon="warning-outline"
@@ -384,11 +613,11 @@ function SheetContent({
           onActionPress={() => router.push('/profile/help')}
           palette={palette}
         />
-      )}
-      {/* Next on purpose: with notifications off, no ride offer can reach
+      ),
+      /* Next on purpose: with notifications off, no ride offer can reach
           this driver at all, so every other banner is secondary. Shown while
-          offline too — it is the thing to fix BEFORE starting a shift. */}
-      {notificationsBlocked && (
+          offline too — it is the thing to fix BEFORE starting a shift. */
+    notifications: notificationsBlocked && (
         <Banner
           variant="danger"
           icon="notifications-off-outline"
@@ -404,10 +633,10 @@ function SheetContent({
           onActionPress={onOpenNotificationSettings}
           palette={palette}
         />
-      )}
-      {/* TG-77: "En línea" without a position on the server is a driver
-          dispatch cannot see. Never leave that silent. */}
-      {isOnline && !!locationMissing && (
+      ),
+      /* TG-77: "En línea" without a position on the server is a driver
+          dispatch cannot see. Never leave that silent. */
+    location: isOnline && !!locationMissing && (
         <Banner
           variant="danger"
           icon="location-outline"
@@ -428,14 +657,14 @@ function SheetContent({
           palette={palette}
         >
           {Platform.OS === 'android' && (
-            <LocationAccuracyAction onRetryLocation={onRetryLocation} />
+            <LocationAccuracyAction accuracy={accuracy} enabling={!!accuracyEnabling} palette={palette} />
           )}
         </Banner>
-      )}
-      {/* The system took the driver offline because his location stopped arriving
+      ),
+      /* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
-          "Conectarme" button at the top is the way back, so no action here. */}
-      {!isOnline && !!systemDropTime && (
+          "Conectarme" button at the top is the way back, so no action here. */
+    systemDrop: !isOnline && !!systemDropTime && (
         <Banner
           variant="warning"
           icon="cloud-offline-outline"
@@ -450,10 +679,10 @@ function SheetContent({
           dismissLabel={t('home.system_drop_dismiss', { defaultValue: 'Ocultar' })}
           palette={palette}
         />
-      )}
-      {/* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
-          driver needs to know why nothing arrives. */}
-      {!!offerPauseTime && (
+      ),
+      /* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
+          driver needs to know why nothing arrives. */
+    offerPause: !!offerPauseTime && (
         <Banner
           variant="warning"
           icon="pause-circle-outline"
@@ -466,8 +695,8 @@ function SheetContent({
           })}
           palette={palette}
         />
-      )}
-      {(needsSelfieCheck || isSelfieProcessing) && (
+      ),
+    selfie: (needsSelfieCheck || isSelfieProcessing) && (
         <Banner
           variant="warning"
           icon="camera-outline"
@@ -481,8 +710,8 @@ function SheetContent({
           actionDisabled={selfieLoading || isSelfieProcessing}
           palette={palette}
         />
-      )}
-      {navCountdown !== null && nearestHotZone && (
+      ),
+    autoNav: !autoNavSuspended && navCountdown !== null && nearestHotZone && (
         <Banner
           variant="info"
           icon="navigate"
@@ -497,8 +726,8 @@ function SheetContent({
           onActionPress={onCancelAutoNav}
           palette={palette}
         />
-      )}
-      {fatigueLevel !== 'none' && isOnline && !isOnBreak && (
+      ),
+    fatigue: fatigueLevel !== 'none' && isOnline && !isOnBreak && (
         <Banner
           variant={fatigueLevel === 'firm' ? 'danger' : 'warning'}
           icon={fatigueLevel === 'firm' ? 'warning' : 'time-outline'}
@@ -526,11 +755,11 @@ function SheetContent({
           onActionPress={onToggleBreak}
           palette={palette}
         />
-      )}
-      {/* Account housekeeping: without a confirmed address no receipt, status
+      ),
+      /* Account housekeeping: without a confirmed address no receipt, status
           mail or contract reaches the driver (00635). Not while working — only
-          offline or on a break — and dismissible for 7 days by the parent. */}
-      {!!emailNotice && (!isOnline || isOnBreak) && (
+          offline or on a break — and dismissible for 7 days by the parent. */
+    email: !!emailNotice && (!isOnline || isOnBreak) && (
         <Banner
           variant="info"
           icon="mail-unread-outline"
@@ -554,10 +783,10 @@ function SheetContent({
           dismissLabel={t('email_notice.later', { ns: 'common', defaultValue: 'Ahora no' })}
           palette={palette}
         />
-      )}
-      {/* Community, not operational — last on purpose, and dismissible. Only
-          rendered when the admin has configured an invite link. */}
-      {!!whatsappGroupUrl && (
+      ),
+      /* Community, not operational — last on purpose, and dismissible. Only
+          rendered when the admin has configured an invite link. */
+    whatsapp: !!whatsappGroupUrl && (
         <Banner
           variant="info"
           icon="logo-whatsapp"
@@ -573,9 +802,17 @@ function SheetContent({
           dismissLabel={t('home.whatsapp_group_dismiss', { defaultValue: 'Ocultar' })}
           palette={palette}
         />
-      )}
-    </>
-  );
+      ),
+  });
+  // TG-110 B6 (round 2): the auto-navigation notice is not in the scrollable content but in the
+  // pinned footer (SheetAction), so "Quedarme aquí" is in view while its countdown runs.
+  const banners = notice && notice.key !== 'connection' && notice.key !== 'autoNav'
+    ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment>
+    : null;
+  const shownKey = notice?.key ?? null;
+  useEffect(() => {
+    onNoticeShown?.(shownKey);
+  }, [onNoticeShown, shownKey]);
 
   const deliverySwitch = deliveryMode ? (
     <DeliveryModeSwitch
@@ -588,91 +825,91 @@ function SheetContent({
   ) : null;
   const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';
 
-  // ── State 1: OFFLINE ──────────────────────────────────────────
-  if (!isOnline) {
-    const tod = getTimeOfDayKey();
-    const greeting =
-      tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
-      tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
-      t('home.greeting_evening', { defaultValue: 'Buenas noches' });
-    const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
-    const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
+  // ── What the sheet shows when it opens (TG-110): the day's numbers, the state and the one
+  // notice. Its measured height sets the sheet's opening height (utils/homeSheet).
+  const tod = getTimeOfDayKey();
+  const greeting =
+    tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
+    tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
+    t('home.greeting_evening', { defaultValue: 'Buenas noches' });
+  const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
+  const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
+  const cmp = compareEarnings(todayEarnings?.amount ?? null, yesterdayEarnings?.amount ?? null);
 
-    return (
-      <View style={styles.sheetContent}>
-        {/* The header shows only a grey dot off shift, so the words are here (TG-389). */}
-        <StatusPill variant="offline" label={t('home.offline')} palette={palette} />
-
-        {/* Greeting */}
-        <RNText
-          style={{
-            fontFamily: 'Inter_700Bold',
-            fontSize: 22,
-            letterSpacing: -0.3,
-            color: palette.ink.primary,
-            marginBottom: 16,
-          }}
-        >
-          {greetingFull}
-        </RNText>
-
-        {/* Primary CTA — Cuban gradient + glow. Above the banners, never under them: the sheet
-            opens at 45 % and three notices (notifications off, "Te desconectamos a las…", the
-            WhatsApp group) pushed it out of sight (TG-96). However many notices there are, the
-            button stays where the sheet opens, and the notices follow it. */}
-        <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
-          <Pressable
-            onPressIn={onCtaPressIn}
-            onPressOut={onCtaPressOut}
-            onPress={() => { if (reachable) { triggerHaptic('heavy'); onToggleOnline(); } }}
-            disabled={toggling || isIneligible || !reachable}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: false, disabled: toggling || isIneligible || !reachable }}
-            accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
-            style={[
-              { borderRadius: 20, overflow: 'hidden' },
-              (toggling || isIneligible || !reachable) && styles.disabled,
-            ]}
-          >
-            <LinearGradient
-              colors={[colors.brand.orange, palette.accent.warm]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
+  const peek = (
+    <View onLayout={onPeekLayout}>
+      <View onLayout={onSummaryLayout}>
+        <HomeSummary
+          variant={summaryVariant ?? 'full'}
+          credit={credit ?? null}
+          creditStale={!!creditStale}
+          today={todayEarnings}
+          onRetryToday={onRetryEarnings}
+          lastRideEarning={lastRideEarning ?? null}
+          compare={isOnline ? cmp : null}
+          dimmed={isOnline && isOnBreak}
+          t={t}
+          palette={palette}
+          isDark={isDark}
+        />
+      </View>
+      {isOnline ? (
+        <>
+          {/* TG-113: on a break the break stays the state; the outage is said beside it. */}
+          {isOnBreak && !reachable && <TripNotice surface="home" icon="cloud-offline-outline" text={t('home.reconnecting')} style={{ marginBottom: 10 }} />}
+          <StatusPill
+            variant={isOnBreak || !reachable ? 'break' : 'online'}
+            pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
+            label={
+              isOnBreak
+                ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
+                : !reachable
+                  ? t('home.reconnecting')
+                  : onlyDeliveries
+                    ? t('home.idle_status_deliveries')
+                    : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            }
+            palette={palette}
+          />
+        </>
+      ) : (
+        <>
+          {/* The header shows only a grey dot off shift, so the words are here (TG-389). */}
+          <StatusPill variant="offline" label={t('home.offline')} palette={palette} />
+          {!(greetingGivesWay && banners) && (
+            <RNText
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 18,
-                paddingHorizontal: 16,
-                minHeight: 60,
+                fontFamily: 'Inter_700Bold',
+                fontSize: 22,
+                letterSpacing: -0.3,
+                color: palette.ink.primary,
+                marginBottom: 12,
               }}
             >
-              <Ionicons name="power" size={22} color={colors.brand.black} />
-              <RNText
-                style={{
-                  color: colors.brand.black,
-                  fontFamily: 'Inter_800ExtraBold',
-                  fontSize: 17,
-                  marginLeft: 10,
-                  letterSpacing: 0.3,
-                }}
-              >
-                {toggling
-                  ? t('home.connecting', { defaultValue: 'Conectando...' })
-                  : t('home.go_online', { defaultValue: 'Conectarme' })}
-              </RNText>
-            </LinearGradient>
-          </Pressable>
-        </Animated.View>
+              {greetingFull}
+            </RNText>
+          )}
+        </>
+      )}
+      {/* TG-113: what is left of a trip or an offer, before the one notice. After the day's numbers,
+          so the lowest snap (homeSheetMustShow) still holds them and the action; the opening height
+          counts these lines too (the peek is measured). */}
+      {tripFeedback}
+      {banners}
+    </View>
+  );
+
+  // ── State 1: OFFLINE ──────────────────────────────────────────
+  if (!isOnline) {
+    return (
+      <View style={styles.sheetContent}>
+        {peek}
 
         {!!workVehicleLabel && (
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
-        {!reachable && <TripNotice surface="home" icon="cloud-offline-outline" alert text={t('common.connection_required')} style={{ marginTop: 12 }} />}
         {deliverySwitch}
-
-        <View style={{ marginTop: 16 }}>{tripFeedback}{banners}</View>
 
         {/* Yesterday recap */}
         {yesterdayEarnings?.amount != null && yesterdayEarnings.amount > 0 && (
@@ -681,7 +918,7 @@ function SheetContent({
               fontSize: 13,
               color: palette.ink.secondary,
               textAlign: 'center',
-              marginTop: 16,
+              marginTop: 12,
               ...TABULAR,
             }}
           >
@@ -697,322 +934,544 @@ function SheetContent({
   }
 
   // ── State 2 & 3: ONLINE (IDLE or ON-BREAK) ─────────────────────
-  const cmp = compareEarnings(todayEarnings?.amount ?? null, yesterdayEarnings?.amount ?? null);
-
   return (
     <View style={styles.sheetContent}>
-      {tripFeedback}
-      {banners}
-      {isOnBreak && !reachable && <TripNotice surface="home" icon="cloud-offline-outline" text={t('home.reconnecting')} style={{ marginBottom: 10 }} />}
-
-      {/* Status pill */}
-      <StatusPill
-        variant={isOnBreak || !reachable ? 'break' : 'online'}
-        pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
-        label={
-          isOnBreak
-            ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : !reachable
-              ? t('home.reconnecting')
-              : onlyDeliveries
-                ? t('home.idle_status_deliveries')
-                : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
-        }
-        palette={palette}
-      />
+      {peek}
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
-
       {deliverySwitch}
 
-      {/* Hero earnings card — Cuban gradient + orange glow corner */}
-      <View
-        style={[
-          { borderRadius: 20, overflow: 'hidden', marginTop: 4, ...HERO_SHADOW },
-          isOnBreak && { opacity: 0.6 },
-        ]}
-      >
-        <LinearGradient
-          colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFillObject}
-        />
-        <LinearGradient
-          colors={[palette.accent.orangeGlow, 'transparent']}
-          start={{ x: 1, y: 0 }}
-          end={{ x: 0.5, y: 0.5 }}
-          style={{ position: 'absolute', top: 0, right: 0, width: 160, height: 160 }}
-          pointerEvents="none"
-        />
-        <View style={{ padding: 18 }}>
+      {/* Smart suggestion card */}
+      {!isOnBreak && nearestHotspot && (nearestHotspot.liveCount > 0 || nearestHotspot.source === 'popular') && (
+        <Pressable
+          onPress={() => {
+            triggerHaptic('medium');
+            onGoToSuggestion(nearestHotspot.lat, nearestHotspot.lng);
+          }}
+          style={({ pressed }) => [
+            {
+              padding: 14,
+              marginTop: 10,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: palette.accent.warm,
+              backgroundColor: palette.bg.elev1,
+              ...CARD_SHADOW,
+            },
+            pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.suggestion_a11y', {
+            distance: nearestHotspot.distance,
+            count: nearestHotspot.liveCount,
+            defaultValue: 'Ir a zona caliente a {{distance}} km con {{count}} viajes esperando',
+          })}
+        >
           <RNText
             style={{
               fontSize: 11,
               fontWeight: '700',
-              letterSpacing: 1.6,
-              color: palette.ink.secondary,
+              letterSpacing: 1.4,
+              color: palette.accent.warm,
               textTransform: 'uppercase',
-              marginBottom: 6,
+              marginBottom: 4,
             }}
           >
-            {t('home.earnings_today_label', { defaultValue: 'HOY' })}
+            {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
           </RNText>
           <RNText
             style={{
-              fontFamily: 'Inter_800ExtraBold',
-              fontSize: 36,
-              letterSpacing: -1,
-              lineHeight: 40,
+              fontSize: 15,
+              fontWeight: '600',
               color: palette.ink.primary,
-              ...TABULAR,
             }}
-            numberOfLines={1}
-            adjustsFontSizeToFit
           >
-            {todayEarnings?.amount == null ? '—' : formatCUP(todayEarnings.amount)}
+            {nearestHotspot.source === 'popular' && nearestHotspot.liveCount === 0
+              ? t('home.suggestion_body_popular', {
+                  distance: nearestHotspot.distance,
+                  defaultValue: 'Zona popular a {{distance}} km',
+                })
+              : t('home.suggestion_body', {
+                  distance: nearestHotspot.distance,
+                  count: nearestHotspot.liveCount,
+                  defaultValue: 'Hotspot a {{distance}} km · {{count}} viajes activos',
+                })}
           </RNText>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 8, gap: 6 }}>
-            {cmp.symbol && cmp.delta !== null && (
-              <RNText
-                style={{
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color:
-                    cmp.color === 'success' ? STATE_SUCCESS :
-                    cmp.color === 'warning' ? STATE_WARNING :
-                    palette.ink.secondary,
-                  ...TABULAR,
-                }}
-              >
-                {cmp.symbol} {Math.abs(cmp.delta)}% {t('home.compare_yesterday', { defaultValue: 'vs ayer' })}
-              </RNText>
-            )}
-            {cmp.symbol && (
-              <RNText style={{ fontSize: 13, color: palette.ink.subtle }}>·</RNText>
-            )}
-            {todayEarnings?.trips != null && (
-              <RNText style={{ fontSize: 13, color: palette.ink.secondary, ...TABULAR }}>
-                {t('home.trips_count', { count: todayEarnings.trips, defaultValue: '{{count}} viajes' })}
-              </RNText>
-            )}
-          </View>
-          {todayEarnings && todayEarnings.amount === null && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <RNText accessibilityRole="alert" style={{ fontSize: 13, color: palette.ink.secondary }}>{t('earnings.amount_unread')}</RNText>
-              <Pressable onPress={onRetryEarnings} accessibilityRole="button" accessibilityLabel={t('common.retry')} style={{ minHeight: 44, justifyContent: 'center' }}>
-                <RNText style={{ fontSize: 13, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }}>{t('common.retry')}</RNText>
-              </Pressable>
-            </View>
-          )}
-        </View>
-      </View>
-
-      {/* On-break: simplified controls */}
-      {isOnBreak ? (
-        <>
-          <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], marginTop: 12, ...GLOW_CTA }}>
-            <Pressable
-              onPressIn={onCtaPressIn}
-              onPressOut={onCtaPressOut}
-              onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
-              disabled={togglingBreak}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-              style={[
-                { borderRadius: 20, overflow: 'hidden' },
-                togglingBreak && styles.disabled,
-              ]}
-            >
-              <LinearGradient
-                colors={[colors.brand.orange, palette.accent.warm]}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingVertical: 16,
-                  paddingHorizontal: 16,
-                  minHeight: 56,
-                }}
-              >
-                <Ionicons name="play" size={18} color={colors.brand.black} />
-                <RNText
-                  style={{
-                    color: colors.brand.black,
-                    fontFamily: 'Inter_800ExtraBold',
-                    fontSize: 16,
-                    marginLeft: 8,
-                    letterSpacing: 0.3,
-                  }}
-                >
-                  {togglingBreak
-                    ? t('home.resuming', { defaultValue: 'Reanudando…' })
-                    : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-                </RNText>
-              </LinearGradient>
-            </Pressable>
-          </Animated.View>
-
-          <Pressable
-            onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
-            disabled={toggling}
-            style={{
-              marginTop: 14,
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 14,
-              minHeight: 44,
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
-          >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
+            <Ionicons name="arrow-forward" size={13} color={colors.brand.orange} />
             <RNText
               style={{
-                fontSize: 13,
-                color: palette.ink.subtle,
-                textDecorationLine: 'underline',
+                fontSize: 12,
+                color: colors.brand.orange,
+                fontWeight: '700',
               }}
             >
-              {t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+              {t('home.suggestion_go', { defaultValue: 'Ir hacia allá' })}
             </RNText>
-          </Pressable>
-        </>
-      ) : (
-        <>
-          {/* Smart suggestion card */}
-          {nearestHotspot && (nearestHotspot.liveCount > 0 || nearestHotspot.source === 'popular') && (
-            <Pressable
-              onPress={() => {
-                triggerHaptic('medium');
-                onGoToSuggestion(nearestHotspot.lat, nearestHotspot.lng);
-              }}
-              style={({ pressed }) => [
-                {
-                  padding: 14,
-                  marginTop: 10,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: palette.accent.warm,
-                  backgroundColor: palette.bg.elev1,
-                  ...CARD_SHADOW,
-                },
-                pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.suggestion_a11y', {
-                distance: nearestHotspot.distance,
-                count: nearestHotspot.liveCount,
-                defaultValue: 'Ir a zona caliente a {{distance}} km con {{count}} viajes esperando',
-              })}
-            >
-              <RNText
-                style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  letterSpacing: 1.4,
-                  color: palette.accent.warm,
-                  textTransform: 'uppercase',
-                  marginBottom: 4,
-                }}
-              >
-                {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
-              </RNText>
-              <RNText
-                style={{
-                  fontSize: 15,
-                  fontWeight: '600',
-                  color: palette.ink.primary,
-                }}
-              >
-                {nearestHotspot.source === 'popular' && nearestHotspot.liveCount === 0
-                  ? t('home.suggestion_body_popular', {
-                      distance: nearestHotspot.distance,
-                      defaultValue: 'Zona popular a {{distance}} km',
-                    })
-                  : t('home.suggestion_body', {
-                      distance: nearestHotspot.distance,
-                      count: nearestHotspot.liveCount,
-                      defaultValue: 'Hotspot a {{distance}} km · {{count}} viajes activos',
-                    })}
-              </RNText>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
-                <Ionicons name="arrow-forward" size={13} color={colors.brand.orange} />
-                <RNText
-                  style={{
-                    fontSize: 12,
-                    color: colors.brand.orange,
-                    fontWeight: '700',
-                  }}
-                >
-                  {t('home.suggestion_go', { defaultValue: 'Ir hacia allá' })}
-                </RNText>
-              </View>
-            </Pressable>
-          )}
-
-          {/* Footer: Pausar + Desconectar */}
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-            <Pressable
-              onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
-              disabled={togglingBreak}
-              style={[
-                styles.footerAction,
-                {
-                  borderWidth: 1,
-                  borderColor: palette.line,
-                  backgroundColor: 'transparent',
-                  borderRadius: 16,
-                },
-                togglingBreak && styles.disabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.pause', { defaultValue: 'Pausar' })}
-            >
-              <Ionicons name="pause" size={16} color={palette.ink.secondary} />
-              <RNText
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  color: palette.ink.secondary,
-                  marginLeft: 6,
-                }}
-              >
-                {t('home.pause', { defaultValue: 'Pausar' })}
-              </RNText>
-            </Pressable>
-            <Pressable
-              onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
-              disabled={toggling}
-              style={[
-                styles.footerAction,
-                {
-                  backgroundColor: palette.bg.elev2,
-                  borderRadius: 16,
-                },
-                toggling && styles.disabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.disconnect', { defaultValue: 'Desconectar' })}
-            >
-              <Ionicons name="power" size={16} color={STATE_DANGER} />
-              <RNText
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  color: STATE_DANGER,
-                  marginLeft: 6,
-                }}
-              >
-                {toggling
-                  ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
-                  : t('home.disconnect', { defaultValue: 'Desconectar' })}
-              </RNText>
-            </Pressable>
           </View>
-        </>
+        </Pressable>
       )}
+    </View>
+  );
+}
+
+/** The ink on the brand orange: 5.7:1 or more on the button's gradient, where white was 3.3:1 or less (TG-399). */
+const ON_ORANGE = colors.brand.black;
+
+/**
+ * The action of each state, pinned to the bottom of the sheet (TG-110): "Conectarme" offline,
+ * "Reanudar trabajo" on a break, "Pausar" and "Desconectar" online. It used to sit after the
+ * greeting and the notices and could end up out of view.
+ */
+function SheetAction(props: SheetContentProps) {
+  const { autoNavPinned, autoNavCompact, onActionLayout, onCountdownLayout, navCountdown, nearestHotZone, onCancelAutoNav, t, palette } = props;
+  // TG-110 B6 (round 2): while it is the chosen notice, the auto-navigation countdown and its
+  // "Quedarme aquí" sit here, in the pinned footer, in view at every sheet height and screen size.
+  // m2 B5: on a screen where the full banner would hide the day's numbers, one row instead.
+  const pinned = autoNavPinned && navCountdown !== null && nearestHotZone ? (autoNavCompact ? (
+    <View
+      testID="home-auto-nav"
+      nativeID="home-auto-nav-compact"
+      accessibilityRole="alert"
+      onLayout={(e) => onCountdownLayout?.('compact', e)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}
+    >
+      <Ionicons name="navigate" size={16} color={palette.accent.warm} />
+      <RNText style={{ flex: 1, fontSize: 13, fontWeight: '600', color: palette.ink.primary }}>
+        {t('home.high_demand_zone', {
+          seconds: navCountdown,
+          defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
+        })}
+      </RNText>
+      <Pressable
+        onPress={onCancelAutoNav}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        style={{ minHeight: 44, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <RNText style={{ fontSize: 14, fontWeight: '700', color: palette.ink.primary }}>
+          {t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        </RNText>
+      </Pressable>
+    </View>
+  ) : (
+    <View testID="home-auto-nav" nativeID="home-auto-nav-full" onLayout={(e) => onCountdownLayout?.('full', e)} style={{ marginBottom: 10 }}>
+      <Banner
+        variant="info"
+        icon="navigate"
+        message={t('home.high_demand_zone', {
+          seconds: navCountdown,
+          defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
+        })}
+        subtitle={t('home.active_zone_nearby', {
+          distance: nearestHotZone.distance,
+        })}
+        actionLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
+        onActionPress={onCancelAutoNav}
+        palette={palette}
+      />
+    </View>
+  )) : null;
+  return (
+    <>
+      {pinned}
+      <View onLayout={onActionLayout}>
+        <SheetStateAction {...props} />
+      </View>
+    </>
+  );
+}
+
+function SheetStateAction({
+  isOnline,
+  isOnBreak,
+  isIneligible,
+  toggling,
+  togglingBreak,
+  onToggleOnline,
+  onToggleBreak,
+  ctaScaleAnim,
+  onCtaPressIn,
+  onCtaPressOut,
+  summaryVariant,
+  t,
+  palette,
+}: SheetContentProps) {
+  const reachable = useOnlineStatus();
+  const GLOW_CTA = {
+    shadowColor: '#FF4D00',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
+    elevation: 10,
+  };
+
+  if (!isOnline) {
+    // TG-113: without a reachable server "Conectarme" is off, and the reason sits under it.
+    const off = toggling || isIneligible || !reachable;
+    return (
+      <>
+      <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
+        <Pressable
+          onPressIn={onCtaPressIn}
+          onPressOut={onCtaPressOut}
+          onPress={() => { if (reachable) { triggerHaptic('heavy'); onToggleOnline(); } }}
+          disabled={off}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: false, disabled: off }}
+          accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
+          style={[
+            { borderRadius: 20, overflow: 'hidden' },
+            off && styles.disabled,
+          ]}
+        >
+          <LinearGradient
+            colors={[colors.brand.orange, palette.accent.warm]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 18,
+              paddingHorizontal: 16,
+              minHeight: 60,
+            }}
+          >
+            <Ionicons name="power" size={22} color={ON_ORANGE} />
+            <RNText
+              style={{
+                color: ON_ORANGE,
+                fontFamily: 'Inter_800ExtraBold',
+                fontSize: 17,
+                marginLeft: 10,
+                letterSpacing: 0.3,
+              }}
+            >
+              {toggling
+                ? t('home.connecting', { defaultValue: 'Conectando...' })
+                : t('home.go_online', { defaultValue: 'Conectarme' })}
+            </RNText>
+          </LinearGradient>
+        </Pressable>
+      </Animated.View>
+      {!reachable && (
+        <RNText accessibilityRole="alert" style={{ color: palette.ink.secondary, textAlign: 'center', marginTop: HOME_CONNECTION_LINE.gap, lineHeight: HOME_CONNECTION_LINE.line }}>
+          {t('common.connection_required')}
+        </RNText>
+      )}
+      </>
+    );
+  }
+
+  // m3 B4: on a small phone (the compact summary), "Reanudar trabajo" and "Desconectar" share one
+  // row (48 pt) instead of two (104 pt), so the day's numbers stay in view above them.
+  if (isOnBreak && summaryVariant === 'compact') {
+    return (
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Pressable
+          onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
+          disabled={togglingBreak}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+          style={[styles.footerAction, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
+        >
+          <Ionicons name="play" size={16} color={ON_ORANGE} />
+          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
+            {togglingBreak
+              ? t('home.resuming', { defaultValue: 'Reanudando…' })
+              : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+          </RNText>
+        </Pressable>
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
+          disabled={toggling}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+          style={[styles.footerAction, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
+        >
+          <Ionicons name="power" size={16} color={STATE_DANGER} />
+          <RNText numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
+            {t('home.disconnect', { defaultValue: 'Desconectar' })}
+          </RNText>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (isOnBreak) {
+    return (
+      <>
+        <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
+          <Pressable
+            onPressIn={onCtaPressIn}
+            onPressOut={onCtaPressOut}
+            onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
+            disabled={togglingBreak}
+            accessibilityRole="button"
+            accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+            style={[
+              { borderRadius: 20, overflow: 'hidden' },
+              togglingBreak && styles.disabled,
+            ]}
+          >
+            <LinearGradient
+              colors={[colors.brand.orange, palette.accent.warm]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingVertical: 16,
+                paddingHorizontal: 16,
+                minHeight: 56,
+              }}
+            >
+              <Ionicons name="play" size={18} color={ON_ORANGE} />
+              <RNText
+                style={{
+                  color: ON_ORANGE,
+                  fontFamily: 'Inter_800ExtraBold',
+                  fontSize: 16,
+                  marginLeft: 8,
+                  letterSpacing: 0.3,
+                }}
+              >
+                {togglingBreak
+                  ? t('home.resuming', { defaultValue: 'Reanudando…' })
+                  : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+              </RNText>
+            </LinearGradient>
+          </Pressable>
+        </Animated.View>
+
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
+          disabled={toggling}
+          style={{
+            marginTop: 4,
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 44,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+        >
+          <RNText
+            style={{
+              fontSize: 13,
+              color: palette.ink.secondary,
+              textDecorationLine: 'underline',
+            }}
+          >
+            {t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+          </RNText>
+        </Pressable>
+      </>
+    );
+  }
+
+  return (
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <Pressable
+        onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
+        disabled={togglingBreak}
+        style={[
+          styles.footerAction,
+          {
+            borderWidth: 1,
+            borderColor: palette.line,
+            backgroundColor: 'transparent',
+            borderRadius: 16,
+          },
+          togglingBreak && styles.disabled,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.pause', { defaultValue: 'Pausar' })}
+      >
+        <Ionicons name="pause" size={16} color={palette.ink.secondary} />
+        <RNText
+          style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: palette.ink.secondary,
+            marginLeft: 6,
+          }}
+        >
+          {t('home.pause', { defaultValue: 'Pausar' })}
+        </RNText>
+      </Pressable>
+      <Pressable
+        onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
+        disabled={toggling}
+        style={[
+          styles.footerAction,
+          {
+            backgroundColor: palette.bg.elev2,
+            borderRadius: 16,
+          },
+          toggling && styles.disabled,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.disconnect', { defaultValue: 'Desconectar' })}
+      >
+        <Ionicons name="power" size={16} color={STATE_DANGER} />
+        <RNText
+          style={{
+            fontSize: 14,
+            fontWeight: '600',
+            // The red was 3.3:1 on this button: it stays in the icon, like on a break.
+            color: palette.ink.primary,
+            marginLeft: 6,
+          }}
+        >
+          {toggling
+            ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
+            : t('home.disconnect', { defaultValue: 'Desconectar' })}
+        </RNText>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * The day's numbers, first on the sheet online and offline (TG-110 point 2): the TriciCoin
+ * balance (without it the driver cannot accept rides) and today's earnings, plus "+2.210 CUP"
+ * for the ride just closed when the server stands behind that figure (utils/lastRideEarning).
+ * A day whose amount could not be read says so and can be asked again (TG-36): never 0 CUP.
+ */
+function HomeSummary({
+  variant,
+  credit,
+  creditStale,
+  today,
+  onRetryToday,
+  lastRideEarning,
+  compare,
+  dimmed,
+  t,
+  palette,
+}: {
+  variant: HomeSummaryVariant;
+  credit: number | null;
+  creditStale: boolean;
+  today: { amount: number | null; trips: number | null } | null;
+  onRetryToday?: () => void;
+  lastRideEarning: number | null;
+  compare: ReturnType<typeof compareEarnings> | null;
+  dimmed: boolean;
+  t: SheetContentProps['t'];
+  palette: Palette;
+  isDark: boolean;
+}) {
+  // m3 B4: every line has the height utils/homeSheet declares (HOME_SUMMARY_LINES), so the sheet
+  // knows before laying it out how tall each form is.
+  const m = HOME_SUMMARY_LINES[variant];
+  const compact = variant === 'compact';
+  const unread = homeTodayUnread(today);
+  const label = {
+    fontSize: compact ? 11 : 12, lineHeight: m.label, fontWeight: '600' as const,
+    color: palette.ink.secondary, marginBottom: m.labelGap,
+  };
+  // The balance and today's amount in one size, whatever the phone's text size: neither may read as
+  // the smaller one. The label names the TriciCoin, so the balance is only its number.
+  const { fontScale } = useWindowDimensions();
+  const [columnW, setColumnW] = useState(0);
+  const creditText = credit == null ? '—' : balanceNumber(credit);
+  const todayText = today?.amount == null ? '—' : formatCUP(today.amount);
+  const amount = {
+    fontFamily: 'Inter_800ExtraBold',
+    fontSize: commonAmountSize([creditText, todayText], {
+      base: compact ? 16 : 20, width: columnW, fontScale, letterSpacing: -0.4,
+    }),
+    lineHeight: m.amount,
+    letterSpacing: -0.4,
+    color: palette.ink.primary,
+    ...TABULAR,
+  };
+  const line = { fontSize: compact ? 11 : 12, lineHeight: m.line, marginTop: m.lineGap, ...TABULAR };
+  // TG-150, as `Text` of @tricigo/ui does: to shrink a text, an iPhone also asks for its height, and
+  // the fixed line does not shrink with it. With the box a fraction below the line it came out at
+  // 4 points. The margin gives the extra point back, so the card keeps HOME_SUMMARY_LINES' height.
+  const shrinks = (lineHeight: number, marginBottom = 0) => (Platform.OS === 'ios'
+    ? { minHeight: Math.ceil(lineHeight * fontScale) + 1, marginBottom: marginBottom - 1 }
+    : null);
+  return (
+    <View
+      testID="home-summary"
+      {...({ dataSet: { variant } } as object)}
+      style={[
+        {
+          flexDirection: 'row',
+          backgroundColor: palette.bg.elev1,
+          borderWidth: 1,
+          borderColor: palette.line,
+          borderRadius: compact ? 12 : 16,
+          paddingVertical: m.padV,
+          paddingHorizontal: compact ? 12 : 14,
+          marginBottom: compact ? 8 : 12,
+          gap: compact ? 10 : 12,
+        },
+        dimmed && { opacity: 0.8 },
+      ]}
+    >
+      <View style={{ flex: 1 }} onLayout={(e) => setColumnW(Math.floor(e.nativeEvent.layout.width))}>
+        <RNText style={[label, shrinks(m.label, m.labelGap)]} numberOfLines={1} adjustsFontSizeToFit>
+          {creditStale
+            ? t('home.balance_last_known', { defaultValue: 'Último saldo TriciCoin' })
+            : t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}
+        </RNText>
+        <RNText style={[amount, shrinks(m.amount)]} numberOfLines={1} adjustsFontSizeToFit>
+          {creditText}
+        </RNText>
+      </View>
+      <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: palette.line }} />
+      <View style={{ flex: 1 }}>
+        <RNText style={label} numberOfLines={1}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
+        <RNText style={[amount, shrinks(m.amount)]} numberOfLines={1} adjustsFontSizeToFit>
+          {todayText}
+        </RNText>
+        {homeSummaryHasTrips(variant, unread) && (
+          <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+            {/* On its way: the line stays, empty, because the sheet counts its height (HOME_SUMMARY_LINES). */}
+            {today?.trips == null ? '\u00A0' : t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
+          </RNText>
+        )}
+        {unread && (
+          <>
+            <RNText accessibilityRole="alert" style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+              {t('earnings.amount_unread')}
+            </RNText>
+            {/* 44 pt to the finger: the slop covers the lines above, inside the card (a touch does not
+                reach past the parent's edge). */}
+            <Pressable
+              onPress={onRetryToday}
+              hitSlop={{ top: 44 - m.line, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.retry')}
+            >
+              <RNText style={{ ...line, fontWeight: '700', color: palette.ink.primary, textDecorationLine: 'underline' }} numberOfLines={1}>
+                {t('common.retry')}
+              </RNText>
+            </Pressable>
+          </>
+        )}
+        {/* A line of its own: beside the trips it was cut on a narrow phone. The compact form has no room for it. */}
+        {!compact && compare?.symbol && compare.delta !== null && (
+          <RNText style={{ ...line, color: palette.ink.secondary }} numberOfLines={1}>
+            {`${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`}
+          </RNText>
+        )}
+        {lastRideEarning != null && (
+          <RNText style={[{ ...line, fontWeight: '700', color: palette.ink.primary }, compact && shrinks(m.line)]} numberOfLines={compact ? 1 : undefined} adjustsFontSizeToFit={compact}>
+            {t('home.last_ride_earning', {
+              amount: formatCUP(lastRideEarning),
+              defaultValue: '+{{amount}} en tu último viaje',
+            })}
+          </RNText>
+        )}
+      </View>
     </View>
   );
 }
@@ -1083,11 +1542,9 @@ interface BannerProps {
   palette: Palette;
 }
 
-function LocationAccuracyAction({ onRetryLocation }: { onRetryLocation?: () => void }) {
+function LocationAccuracyAction({ accuracy, enabling, palette }: { accuracy?: AccuracyRequest; enabling: boolean; palette: Palette }) {
   const { t } = useTranslation('driver');
   const [networkUnavailable, setNetworkUnavailable] = useState(false);
-  const [enabling, setEnabling] = useState(false);
-  const enablingRef = useRef(false);
   const mountedRef = useRef(false);
   const statusRequestRef = useRef(0);
 
@@ -1117,21 +1574,11 @@ function LocationAccuracyAction({ onRetryLocation }: { onRetryLocation?: () => v
   }, [refreshProviderStatus]);
 
   async function enableAccuracy() {
-    if (enablingRef.current) return;
-    enablingRef.current = true;
-    setEnabling(true);
-    try {
-      await Location.enableNetworkProviderAsync();
-      if (mountedRef.current) {
-        void refreshProviderStatus();
-        onRetryLocation?.();
-      }
-    } catch {
-      // The driver can dismiss the system dialog and keep using GPS.
-    } finally {
-      enablingRef.current = false;
-      if (mountedRef.current) setEnabling(false);
-    }
+    // m2 R1: the request (and the retry after a "yes") belongs to the sheet's outer part; this
+    // copy may be gone, mounted again, when the dialog answers.
+    if (!accuracy || enabling) return;
+    const accepted = await accuracy.enable();
+    if (accepted && mountedRef.current) void refreshProviderStatus();
   }
 
   if (!networkUnavailable) return null;
@@ -1141,17 +1588,17 @@ function LocationAccuracyAction({ onRetryLocation }: { onRetryLocation?: () => v
       hint={t('home.location_accuracy_hint')}
       disabled={enabling}
       onPress={enableAccuracy}
-      accent={STATE_DANGER}
+      palette={palette}
     />
   );
 }
 
-function BannerAction({ label, hint, disabled, onPress, accent }: {
+function BannerAction({ label, hint, disabled, onPress, palette }: {
   label: string;
   hint?: string;
   disabled?: boolean;
   onPress: () => void;
-  accent: string;
+  palette: Palette;
 }) {
   return (
     <Pressable
@@ -1162,14 +1609,15 @@ function BannerAction({ label, hint, disabled, onPress, accent }: {
       accessibilityHint={hint}
       accessibilityState={{ disabled: !!disabled }}
     >
+      {/* TG-110 B9: a waiting action ("Buscando tu ubicación…") is not faded (opacity 0.5 gave
+          3.3:1): it reads in the secondary ink, without the underline that marks a link. */}
       <RNText
         style={{
           fontSize: 12,
-          color: accent,
+          color: disabled ? palette.ink.secondary : palette.ink.primary,
           fontWeight: '700',
-          textDecorationLine: 'underline',
+          textDecorationLine: disabled ? 'none' : 'underline',
           marginTop: 4,
-          opacity: disabled ? 0.5 : 1,
         }}
       >
         {label}
@@ -1214,7 +1662,9 @@ function Banner({
     >
       <Ionicons name={icon} size={16} color={accent} style={{ marginTop: 1 }} />
       <View style={{ flex: 1 }}>
-        <RNText style={{ fontSize: 13, fontWeight: '600', color: accent }}>
+        {/* The title and the action read in the sheet's ink: in their state color they were 1.9:1
+            (amber), 3.2:1 (red) and 3.2:1 (blue) (TG-110). The icon and the border keep the color. */}
+        <RNText style={{ fontSize: 13, fontWeight: '600', color: palette.ink.primary }}>
           {message}
         </RNText>
         {subtitle && (
@@ -1227,7 +1677,7 @@ function Banner({
             label={actionLabel}
             onPress={onActionPress}
             disabled={actionDisabled}
-            accent={accent}
+            palette={palette}
           />
         )}
         {children}
@@ -1256,11 +1706,11 @@ interface StatusPillProps {
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
   const dotColor = variant === 'online' ? STATE_SUCCESS : variant === 'offline' ? STATE_OFFLINE : STATE_WARNING;
-  // Amber on its own tint was 1.89:1 on the light sheet (TG-406). The grey is for the dot only.
+  // On its own tint, on the light sheet, amber was 1.89:1 (TG-406) and green 2.0:1. The grey is for the dot only.
   const labelColor =
     variant === 'offline' ? palette.ink.secondary
-      : variant === 'break' && palette === cubanLight ? colors.warning.dark
-        : dotColor;
+      : palette === cubanDark ? dotColor
+        : variant === 'break' ? colors.warning.dark : colors.success.dark;
   return (
     <View
       style={{
