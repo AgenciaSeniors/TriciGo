@@ -24,7 +24,8 @@ Base: `codex/tg90-forecast-price` (PR 2178). 00867 and 00868 are not applied in 
 3. Server prices. Read in production on 2026-12-26, two functions take the weather into a price: `_business_quote_fare` (md5 `6cc37c75…`) and, from 00868, `_reprice_scheduled_ride` (with `tg_rides_scheduled_quote` for the forecast). Both pass the pickup. Patched over the live body behind an md5 fence.
    - `_business_quote_fare(service, distance, duration)` does not receive the pickup today, and `issue_business_quote` has it. 00870 creates the version with `p_lat, p_lng`, drops the old signature in the same migration (00870 aborts if `pg_proc` shows a caller other than `issue_business_quote`), repeats its REVOKE and GRANT, and passes the coordinates from `issue_business_quote`.
    - `tg_rides_validate_estimated_fare` only names it in a comment: not touched. Its ceiling uses the declared surcharge, 1 to 3.
-   - `complete_ride_and_pay` calls it only for a ride with no price snapshot: not touched. That path is capped at 1.3 times the estimate.
+   - `complete_ride_and_pay` is not touched. A ride with a snapshot is charged from it. Without one, the ride's own `surge_multiplier` comes first, and `get_weather_surge()` only when that is missing or zero, which no ride asked for by an app has.
+   - `track-competitor-prices` compares our price with the competition's on fixed routes, one of them in Santiago. It asks for the weather of each route's pickup, so the panel shows what a rider would pay there.
 4. App and web quote. `getLocalFareEstimate` asks for the pickup's weather. `PGRST202` falls back to `get_weather_surge()`. The key of the shared request carries the point as it is sent, never rounded: rounded to two decimals, 22.784 (inside Matanzas) and 22.781 (outside) shared one answer for 20 seconds. The forecast's key follows the same rule, with its hour.
 5. Counter. `get_area_driver_band(p_lat, p_lng)`: approved, online, heartbeat 5 minutes old or less, inside the area of the point. Test accounts count only for a test account.
    - It answers only the band (5, 10 or 25) or NULL: fewer than 5, or outside every area. Never the number.
@@ -44,7 +45,7 @@ Base: `codex/tg90-forecast-price` (PR 2178). 00867 and 00868 are not applied in 
 
 ## Files
 
-`supabase/migrations/00870_*.sql`, `supabase/tests/00870/`, `supabase/functions/sync-weather`, `supabase/functions/sync-weather-forecast`, `packages/api/src/services/ride.service.ts`, `apps/client/app/(tabs)/index.tsx`, `apps/admin/src/app/settings/weather/page.tsx`, `apps/admin/src/app/settings/platform-config/page.tsx`, locales, `CLAUDE.md`.
+`supabase/migrations/00870_*.sql`, `supabase/tests/00870/`, `supabase/functions/sync-weather`, `supabase/functions/sync-weather-forecast`, `supabase/functions/track-competitor-prices`, `packages/api/src/services/ride.service.ts`, `apps/client/app/(tabs)/index.tsx`, `apps/admin/src/app/settings/weather/page.tsx`, `apps/admin/src/app/settings/platform-config/page.tsx`, locales, `CLAUDE.md`.
 
 ## Risks
 
@@ -69,3 +70,5 @@ node --test scripts/review-areas.test.mjs
 ## Plan review
 
 Codex, round 1 (`tg33-area-weather-plan`): BLOCKED. B1, the rounded key shared a surcharge between a point inside and one outside: the key is no longer rounded. R1, the business quote does not receive the pickup: its signature, caller and grants are now in the plan. R2, `count_online_drivers` still gives an exact number: the acceptance says so. R3, a composite key broke the published forecast writer: the other areas go in their own table.
+
+Round 2 (`tg33-area-weather-plan-v2`): APPROVED with two notes, both taken: the price observatory asks for the weather of each route, and the reason to leave `complete_ride_and_pay` alone is the order it reads the surcharge in, not a cap.
