@@ -13,6 +13,15 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
  * built-in constant: with no rate read, the card shows no dollars.
  */
 export function useConfirmedUsdCupRate(): number | null {
+  return useConfirmedUsdCupRateWithRefresh()[0];
+}
+
+/**
+ * The same rate with its `refresh`, for a screen that reloads its data on a tap ("Reintentar",
+ * pull to refresh) and has to read the rate again with it (TG-102 R1-03). Only the newest read is
+ * shown, so a slow answer never replaces a later one.
+ */
+export function useConfirmedUsdCupRateWithRefresh(): readonly [number | null, () => void] {
   const online = useOnlineStatus();
   const [rate, setRate] = useState<number | null>(null);
 
@@ -43,5 +52,5 @@ export function useConfirmedUsdCupRate(): number | null {
     if (reconnected) refresh();
   }, [online, refresh]);
 
-  return rate;
+  return [rate, refresh] as const;
 }
