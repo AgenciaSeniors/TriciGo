@@ -11,11 +11,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { chatService } from '@tricigo/api';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
+import { contrast } from './colour';
 import ChatScreen from '../../../app/chat/[rideId]';
 
 vi.mock('@react-native-community/netinfo', () => ({
@@ -81,5 +83,21 @@ describe.each([
     await waitFor(() => expect(screenText()).toContain(chip), 8000);
     await press(getButton(chip));
     await waitFor(() => expect(sentBodies).toEqual(['Ya salgo']), 5000);
+  });
+});
+
+// Seen on the emulator (P10): "Escribe un mensaje…" was 2.2:1 on its field.
+describe.each(['light', 'dark'] as const)('the field to write in, in the %s theme', (mode) => {
+  const initial = themeStore.getState().mode;
+  afterEach(() => setThemeMode(initial));
+
+  it('has a readable hint and readable words', async () => {
+    setThemeMode(mode);
+    await renderScreen(ChatScreen);
+    const field = await waitFor(() => getField(i18n.t('chat.placeholder', { ns: 'rider' })), 8000);
+    const style = getComputedStyle(field);
+    // react-native-web passes this CSS variable to ::placeholder.
+    expect(contrast(style.getPropertyValue('--placeholderTextColor'), style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(style.color, style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 });

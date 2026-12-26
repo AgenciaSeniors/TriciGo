@@ -17,9 +17,9 @@
 // ============================================================
 
 import type { Ride } from '@tricigo/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -225,6 +225,26 @@ describe('driver trip complete: the stars', { timeout: 30_000 }, () => {
     expect(midnightEmber.accent[500]).toBe('#FF4D00');
     for (const n of [1, 2, 3, 4]) expect(getComputedStyle(glyph(n)).color).toBe('rgb(255, 77, 0)');
     expect(getComputedStyle(glyph(5)).color).not.toBe('rgb(255, 77, 0)');
+  });
+});
+
+// As in the rider app (P16): "¿Qué destacó?" was over the tags of a low score too.
+describe.each([
+  ['es', '¿Qué salió mal?', '¿Qué destacó?'],
+  ['en', 'What went wrong?', 'What stood out?'],
+  ['pt', 'O que deu errado?', 'O que se destacou?'],
+])('driver trip complete: the question over the tags in %s', { timeout: 30_000 }, (lang, wrong, right) => {
+  it('asks what went wrong with a low score, and what stood out with a high one', async () => {
+    backend.onPath('/rest/v1/feature_flags', (req) =>
+      restRowsResponse(req, req.path.includes('categorized_ratings_enabled') ? [{ value: true }] : []));
+    await i18n.changeLanguage(lang);
+    onTestFinished(async () => { await i18n.changeLanguage('es'); });
+    await openTripComplete();
+    for (const [score, asked, other] of [[1, wrong, right], [5, right, wrong], [3, wrong, right], [4, right, wrong]] as const) {
+      await press(star(score));
+      await waitFor(() => expect(screenText(), `${score}`).toContain(asked));
+      expect(screenText(), `${score}`).not.toContain(other);
+    }
   });
 });
 

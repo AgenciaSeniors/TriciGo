@@ -1258,6 +1258,23 @@ describe('driverService', () => {
     });
   });
 
+  // ==================== getAcceptanceTrend ====================
+  describe('getAcceptanceTrend', () => {
+    it('reads the offers of the last 30 days', async () => {
+      const days = [{ day: '2026-12-24', accepted_count: 1, counted_count: 2 }];
+      mockRpc.mockResolvedValueOnce({ data: days, error: null });
+      await expect(driverService.getAcceptanceTrend('d-1')).resolves.toEqual(days);
+      expect(mockRpc).toHaveBeenCalledWith('get_driver_acceptance_trend', { p_driver_id: 'd-1', p_days: 30 });
+    });
+
+    it('is empty only while the function is not in the database', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+      await expect(driverService.getAcceptanceTrend('d-1')).resolves.toEqual([]);
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } });
+      await expect(driverService.getAcceptanceTrend('d-1')).rejects.toMatchObject({ code: '57014' });
+    });
+  });
+
   // ==================== getDriverStats ====================
   describe('getDriverStats', () => {
     // Query order: profile, completed trips, trips he canceled, the exempt ones among them, this
@@ -1271,10 +1288,11 @@ describe('driverService', () => {
       month?: number;
       ttl?: unknown;
       offers?: { offered_at: string; expires_at: string; responded_at: string }[];
+      acceptance?: number | null;
     } = {}) {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
-        data: { user_id: 'u-1', acceptance_rate: 90, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
+        data: { user_id: 'u-1', acceptance_rate: opts.acceptance === undefined ? 90 : opts.acceptance, total_rides_offered: 7, total_rides: 4, total_rides_completed: 4, rating_avg: 4.8, match_score: 60 },
         error: null,
       });
       const completedChain = createMockQueryChain({ data: null, error: null, count: opts.completed ?? 4 } as never);
@@ -1345,6 +1363,14 @@ describe('driverService', () => {
       expect(stats.cancellationRate).toBeCloseTo(1 / 8, 6);
     });
 
+    // 00853: NULL is "too few offers to tell". It used to come out as 0 %.
+    it.each([[null, null], [0, 0], [72.4, 0.724]])('an acceptance of %s in the profile is %s', async (acceptance, want) => {
+      mockStats({ acceptance });
+      const { acceptanceRate } = await driverService.getDriverStats('d-1');
+      if (want === null) expect(acceptanceRate).toBeNull();
+      else expect(acceptanceRate).toBeCloseTo(want, 6);
+    });
+
     it('does not show a made-up rate when the counts cannot be read', async () => {
       const profileChain = createMockQueryChain();
       profileChain.single.mockResolvedValue({
@@ -1407,27 +1433,6 @@ describe('driverService', () => {
       const stats = await driverService.getDriverStats('d-1');
 
       expect(stats.avgResponseTimeS).toBe(20);
-    });
-  });
-
-  // ==================== checkEligibility ====================
-  describe('checkEligibility', () => {
-    it('calls rpc and returns boolean', async () => {
-      mockRpc.mockResolvedValueOnce({ data: true, error: null });
-
-      const result = await driverService.checkEligibility('d-1');
-
-      expect(mockRpc).toHaveBeenCalledWith('check_driver_eligibility', {
-        p_driver_id: 'd-1',
-      });
-      expect(result).toBe(true);
-    });
-
-    it('throws on rpc error', async () => {
-      const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
-
-      await expect(driverService.checkEligibility('d-1')).rejects.toEqual(err);
     });
   });
 

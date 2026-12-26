@@ -15,7 +15,7 @@
 }
 ---
 
-1. En **Perfil**, abre **Mi desempeño**. **Aceptación** es la parte de las ofertas que aceptaste.
+1. En **Perfil**, abre **Mi desempeño**. **Aceptación** es la parte de las ofertas que aceptaste. No cuenta los viajes que tomó otro conductor. Verás un guion (—) hasta que hayas aceptado, rechazado o dejado vencer 5 ofertas.
 2. Mira **Cancelaciones**. No cuenta los viajes que canceló el pasajero ni los que cancelaste por una avería, por seguridad, por una emergencia o porque el pasajero no apareció.
 3. En **Cancelación · 30 días** ves cómo cambió ese porcentaje de un día a otro.
 

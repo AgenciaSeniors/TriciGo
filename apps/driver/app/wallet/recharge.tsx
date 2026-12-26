@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
@@ -55,6 +56,9 @@ const DARK_PAGE_TERTIARY = colors.neutral[400];
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -468,10 +472,13 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        ref={scrollRef}
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 + keyboardRoom, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        onFocus={revealField}
       >
+        <View ref={contentRef} collapsable={false}>
         {/* Header */}
         <View className="flex-row items-center mb-6">
           <Pressable
@@ -563,6 +570,12 @@ export default function RechargeScreen() {
             );
           })}
         </View>
+        {/* elTOQUE's terms ask to be named: once, under the first amounts its rate gives (TG-489). */}
+        {rechargeRate.status === 'ready' && rechargeRate.fromElToque && (
+          <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: -12, marginBottom: 24 }}>
+            {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+          </Text>
+        )}
 
         {/* Custom amount (USD) */}
         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
@@ -654,6 +667,7 @@ export default function RechargeScreen() {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}
         </Text>
+        </View>
       </ScrollView>
     </Screen>
   );

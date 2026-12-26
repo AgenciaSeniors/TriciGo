@@ -127,6 +127,59 @@ describe('Motion, stopped on its way', () => {
     expect(done).toHaveBeenCalledWith({ finished: true });
   });
 
+  // A native animation that is cut answers later with the value it had, and React Native draws with
+  // it (0.83, Animation.js, startAnimatingNode): what was calmed went back to the middle of its way.
+  describe('with a native side that answers late', () => {
+    const answersLate = (value: Animated.Value) => {
+      const stop = value.stopAnimation.bind(value);
+      let running = true;
+      vi.spyOn(value, 'stopAnimation').mockImplementation((callback) => {
+        const [was, cut] = [read(value), running];
+        running = false;
+        stop();
+        setTimeout(() => {
+          // As React Native does: the value changes and nothing that moves is stopped.
+          if (cut) (value as unknown as { _updateValue(to: number, flush: boolean): void })._updateValue(was, false);
+          callback?.(read(value));
+        }, 30);
+      });
+      return value;
+    };
+
+    it('stays at its end', async () => {
+      const value = answersLate(new Animated.Value(0));
+      Motion.timing(value, { toValue: 8, duration: 2000, ...native }).start();
+      await advance(400);
+      await calm();
+      expect(read(value)).toBe(8);
+      await advance(100);
+      expect(read(value)).toBe(8);
+    });
+
+    it('does not take back what moved it next', async () => {
+      const value = answersLate(new Animated.Value(0));
+      Motion.timing(value, { toValue: 8, duration: 2000, ...native }).start();
+      await advance(400);
+      await calm();
+      Motion.timing(value, { toValue: 2, duration: 2000, ...native }).start();
+      await advance(100);
+      expect(read(value)).toBe(2);
+    });
+
+    it('does not cut the next animation, when things move again', async () => {
+      const value = answersLate(new Animated.Value(0));
+      Motion.timing(value, { toValue: 8, duration: 2000, ...native }).start();
+      await advance(400);
+      await calm();
+      await act(async () => { turnReduceMotion(false); });
+      const done = vi.fn();
+      Motion.timing(value, { toValue: 0, duration: 1000, ...native }).start(done);
+      await advance(1200);
+      expect(read(value)).toBe(0);
+      expect(done).toHaveBeenCalledWith({ finished: true });
+    });
+  });
+
   it('one that was stopped, or gave way to another, is not brought back', async () => {
     const [stopped, replaced] = [new Animated.Value(0), new Animated.Value(0)];
     const first = vi.fn();

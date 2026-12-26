@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideTooFarError } from '../../errors';
+import { AppError, isRideRefusedByCompany, isRideTooFarError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -1728,52 +1728,61 @@ describe('rideService.getShareRideTerms', () => {
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
-  /** Each table's chain, to see what it was asked for. */
-  let chains: Record<string, ReturnType<typeof createMockQueryChain>>;
-  function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
-    chains = {};
+  type Row = { data: { value: unknown } | null; error: unknown };
+  /** What each key answers, and the keys that were read. */
+  let asked: string[];
+  function answer(pct: Row, seats: Row) {
+    asked = [];
     mockFrom.mockImplementation(((table: string) => {
-      chains[table] = createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any });
-      return chains[table];
+      expect(table).toBe('platform_config');
+      return { select: () => ({ eq: (column: string, key: string) => ({ maybeSingle: async () => {
+        expect(column).toBe('key');
+        asked.push(key);
+        return key === 'shared_ride_seats' ? seats : pct;
+      } }) }) };
     }) as never);
   }
+  const row = (value: unknown): Row => ({ data: { value }, error: null });
+  const none: Row = { data: null, error: null };
+  const failed: Row = { data: null, error: { message: 'offline' } };
 
-  it("reads the setting and the triciclo's capacity, the rows the server reads", async () => {
-    answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
+  it('reads the two settings the server reads, not the people a triciclo takes (00861)', async () => {
+    answer(row(5), row(5));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
-    // The fallbacks are 7 and 4, so a wrong key or slug would read nothing and look right.
-    expect(chains.platform_config!.eq).toHaveBeenCalledWith('key', 'shared_ride_discount_per_seat_pct');
-    expect(chains.service_type_configs!.eq).toHaveBeenCalledWith('slug', 'triciclo_basico');
+    expect(asked.sort()).toEqual(['shared_ride_discount_per_seat_pct', 'shared_ride_seats']);
   });
 
-  it('a setting of 0 or less, or a capacity under 2, saves nothing: no terms', async () => {
-    answer({ data: { value: 0 }, error: null }, { data: { max_passengers: 4 }, error: null });
+  it('a setting of 0 or less saves nothing: no terms', async () => {
+    answer(row(0), row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
     // With a negative setting the server adds to the fare; the booking must not show a saving.
-    answer({ data: { value: -5 }, error: null }, { data: { max_passengers: 4 }, error: null });
-    expect(await rideService.getShareRideTerms()).toBeNull();
-    answer({ data: { value: 7 }, error: null }, { data: { max_passengers: 1 }, error: null });
+    answer(row(-5), row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
   });
 
   it('a setting written as a string counts, like get_platform_config_numeric', async () => {
-    answer({ data: { value: '6.5' }, error: null }, { data: { max_passengers: 4 }, error: null });
-    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 4 });
+    answer(row('6.5'), row(' 5 '));
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 5 });
   });
 
-  it("a missing or non-numeric setting and a missing capacity are the server's fallbacks: 7 and 4", async () => {
-    answer({ data: null, error: null }, { data: null, error: null });
+  it.each([[1, 2], [0, 2], [-3, 2], [4.5, 5], [8, 8], [40, 8]])('%s seats count as %s, like the server', async (value, capacity) => {
+    answer(row(7), row(value));
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity });
+  });
+
+  it("missing or non-numeric settings are the server's fallbacks: 7 and 4", async () => {
+    answer(none, none);
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
-    answer({ data: { value: 'mucho' }, error: null }, { data: { max_passengers: null }, error: null });
+    answer(row('mucho'), row(''));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
-    answer({ data: { value: true }, error: null }, { data: { max_passengers: 4 }, error: null });
+    answer(row(true), row(null));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
   });
 
   it('a read that fails gives no terms: nothing is guessed', async () => {
-    answer({ data: null, error: { message: 'offline' } }, { data: { max_passengers: 4 }, error: null });
+    answer(failed, row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
-    answer({ data: { value: 7 }, error: null }, { data: null, error: { message: 'offline' } });
+    answer(row(7), failed);
     expect(await rideService.getShareRideTerms()).toBeNull();
     mockFrom.mockImplementation((() => { throw new Error('network'); }) as never);
     expect(await rideService.getShareRideTerms()).toBeNull();
@@ -3635,8 +3644,8 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
   });
 
   it('any other insert error keeps the generic wrapping', async () => {
-    insertResult({ data: null, error: { code: '23505', message: 'duplicate key value', details: 'Key (id)=(x) already exists.', hint: null } });
-    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: duplicate key value');
+    insertResult({ data: null, error: { code: '23514', message: 'violates check constraint', details: 'Failing row contains (x).', hint: null } });
+    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: violates check constraint');
   });
 });
 
@@ -3881,6 +3890,22 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).message).toBe('Ya no puedes cambiar las paradas de este viaje.');
     expect((err as AppError).code).toBe('WAYPOINT_LOCKED');
+  });
+
+  it("a stop the company does not pay is refused with the server's sentence (00834)", async () => {
+    const message = 'No se puede agregar la parada. Con ella, el viaje cuesta 3500 CUP y la empresa paga hasta 3000 CUP por viaje.';
+    rejectInsertWith({ code: 'P0001', message, details: 'corporate_over_ride_cap' });
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(isRideRefusedByCompany(err)).toBe(true);
+    expect(err).toMatchObject({ code: 'CORPORATE_OVER_RIDE_CAP', message, statusCode: 400 });
+  });
+
+  it('another refusal of the server is not taken for the company\'s', async () => {
+    const error = { code: 'P0001', message: 'Esta parada no es de uno de tus viajes.', details: 'waypoint_not_your_ride' };
+    rejectInsertWith(error);
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(err).toEqual(error);
+    expect(isRideRefusedByCompany(err)).toBe(false);
   });
 });
 

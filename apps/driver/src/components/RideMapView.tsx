@@ -139,9 +139,19 @@ interface RideMapViewProps {
   onRecenter?: () => void;
   /**
    * The home map: distance (px) from the bottom edge to what its sheet leaves free. The recenter
-   * button floats there and the camera counts it as covered.
+   * button floats there and, without `idleCameraPadding`, the camera counts it as covered.
    */
   recenterBottom?: number;
+  /**
+   * TG-110 m2 B6: the edge the recenter button of the home sits on. The left one when the right
+   * edge, at that height, holds the column of round buttons.
+   */
+  recenterSide?: 'left' | 'right';
+  /**
+   * What the header and the sheet of the home cover once the sheet is measured (TG-110). The
+   * recenter button can sit on a tall sheet, so its place does not say it.
+   */
+  idleCameraPadding?: { paddingTop: number; paddingBottom: number };
   /** Vehicle type for the driver marker icon */
   vehicleType?: 'triciclo' | 'moto' | 'auto' | 'confort' | string;
   /** When true, camera follows driver position with heading rotation */
@@ -203,6 +213,8 @@ function RideMapViewInner(
     height = 200,
     onRecenter,
     recenterBottom,
+    recenterSide = 'right',
+    idleCameraPadding,
     vehicleType,
     followMode = false,
     driverHeading = null,
@@ -236,7 +248,7 @@ function RideMapViewInner(
     place === 'trip'
       ? tripMapPadding(tripSizes, sheetHeight)
       : place === 'home'
-        ? { paddingTop: insets.top + FLOATING_HEADER_H + 12, paddingRight: 24, paddingBottom: recenterBottom!, paddingLeft: 24 }
+        ? { paddingTop: insets.top + FLOATING_HEADER_H + 12, paddingRight: 24, paddingBottom: recenterBottom!, paddingLeft: 24, ...idleCameraPadding }
         : PAGE_MAP_PADDING;
   const { paddingTop, paddingRight, paddingBottom, paddingLeft } = free;
   const padding = useMemo(
@@ -420,6 +432,7 @@ function RideMapViewInner(
       {!followMode && location && !cover && (
         <MapRoundButton
           {...(place === 'page' ? { top: insets.top + 12 } : { bottom: place === 'trip' ? sheetHeight + 12 : recenterBottom })}
+          side={place === 'home' ? recenterSide : 'right'}
           theme={theme}
           onPress={() => onRecenter?.()}
           accessibilityRole="button"

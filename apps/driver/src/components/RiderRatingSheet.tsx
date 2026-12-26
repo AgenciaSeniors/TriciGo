@@ -215,7 +215,7 @@ export function RiderRatingSheet({
       {categorizedRatingsEnabled && selectedRating && (
         <View className="mb-3">
           <Text variant="bodySmall" color="inverse" className="mb-2 opacity-70">
-            {t('ride.rating_tags_title')}
+            {t(selectedRating >= 4 ? 'ride.rating_tags_title' : 'ride.rating_tags_title_low')}
           </Text>
           <View className="flex-row flex-wrap gap-2">
             {(selectedRating >= 4 ? positiveTags : negativeTags).map((tag) => {

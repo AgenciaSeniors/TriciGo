@@ -26,6 +26,7 @@ import { formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinut
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
+import { PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 
 // ── A straight trip east along one latitude in Havana: ~4.6 km, 11 points. ──
 const LAT = 23.1357;
@@ -315,7 +316,9 @@ describe('driver arriving and arrived at the pickup', () => {
     expect(banner.textContent).toContain('Conductor cerca');
     const map = banner.parentElement as HTMLElement;
     expect(map.querySelector('[data-testid="ride-map"]')).not.toBeNull();
-    expect(map.querySelector('[aria-label="¿Activar SOS?"]')).toBeNull();
+    // SOS is in the top corner of the same map (TG-8), and the shortest map is 40 % of 568 points.
+    const sos = getComputedStyle(map.querySelector('[aria-label="¿Activar SOS?"]')!);
+    expect(parseFloat(sos.top) + parseFloat(sos.height) + PROXIMITY_BANNER_HEIGHT).toBeLessThan(0.4 * 568);
     expect(getComputedStyle(banner).bottom).toBe('0px');
     expect(['', 'auto']).toContain(getComputedStyle(banner).top);
   }, 15_000);

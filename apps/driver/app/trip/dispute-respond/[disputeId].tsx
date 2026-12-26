@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, TextInput, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -6,11 +6,10 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { disputeService } from '@tricigo/api';
-import { getErrorMessage, formatCUP, readErrorKey } from '@tricigo/utils';
+import { driverRideAmount, getErrorMessage, readErrorKey } from '@tricigo/utils';
 import { useAuth } from '@/lib/useAuth';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { colors } from '@tricigo/theme';
-import type { RideDispute } from '@tricigo/types';
 
 // The dispute reasons the rider can pick, with their Spanish defaults.
 const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -26,12 +25,15 @@ const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> 
   other: { labelKey: 'dispute.reason_other', defaultLabel: 'Otro' },
 };
 
+// The team already decided, or an admin has it. The push and the inbox open this screen at any time.
+const PAST_ANSWERING = ['escalated', 'resolved_rider', 'resolved_driver', 'closed'];
+
 export default function DisputeRespondScreen() {
   const { disputeId } = useLocalSearchParams<{ disputeId: string }>();
   const { t } = useTranslation('driver');
   const { userId } = useAuth();
 
-  const [dispute, setDispute] = useState<RideDispute | null>(null);
+  const [dispute, setDispute] = useState<Awaited<ReturnType<typeof disputeService.getDisputeById>>>(null);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -44,15 +46,22 @@ export default function DisputeRespondScreen() {
   // a defence against a claim they could not see: not the reason, not the
   // amount, not what the rider actually said. The submit was always real;
   // only the loader was a stub.
-  useEffect(() => {
+  const reads = useRef(0);
+  const load = useCallback(() => {
+    const read = ++reads.current;
+    setDispute(null);
+    setLoadError(null);
     if (!disputeId) { setLoading(false); return; }
-    let cancelled = false;
+    setLoading(true);
     disputeService.getDisputeById(disputeId)
-      .then((d) => { if (!cancelled) setDispute(d); })
-      .catch((err) => { if (!cancelled) setLoadError(readErrorKey(err, 'driver/dispute')); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+      .then((d) => { if (read === reads.current) setDispute(d); })
+      .catch((err) => { if (read === reads.current) setLoadError(readErrorKey(err, 'driver/dispute')); })
+      .finally(() => { if (read === reads.current) setLoading(false); });
   }, [disputeId]);
+  useEffect(() => {
+    load();
+    return () => { reads.current += 1; };
+  }, [load]);
 
   const handleSubmit = async () => {
     if (!message.trim() || !disputeId || !userId) return;
@@ -67,6 +76,9 @@ export default function DisputeRespondScreen() {
       setSubmitting(false);
     }
   };
+
+  const answered = !!dispute?.respondent_replied_at;
+  const closed = !!dispute && !answered && PAST_ANSWERING.includes(dispute.status);
 
   if (submitted) {
     return (
@@ -117,7 +129,7 @@ export default function DisputeRespondScreen() {
               </Text>
               {dispute.ride_final_fare_trc != null && (
                 <Text variant="bodySmall" color="primary" className="mt-1">
-                  {formatCUP(dispute.ride_final_fare_trc)}
+                  {driverRideAmount(dispute.ride ?? {}, dispute.ride_final_fare_trc)}
                 </Text>
               )}
               {!!dispute.description && (
@@ -132,9 +144,32 @@ export default function DisputeRespondScreen() {
               {t(loadError)}
             </Text>
           )}
+          {/* Not this account's dispute (a shared phone), or it is gone. */}
+          {!loading && !loadError && !dispute && (
+            <Text variant="bodySmall" color="primary" className="mt-2 opacity-80">
+              {t('dispute.not_available')}
+            </Text>
+          )}
         </TintedCard>
 
-        {/* Response form */}
+        {/* Answered or closed: nothing left to send. A second answer would replace the first one. */}
+        {(answered || closed) && (
+          <View>
+            <Text variant="label" color="primary" className="mb-2">
+              {answered ? t('dispute.responded') : t('dispute.no_answer_needed')}
+            </Text>
+            {!!dispute?.respondent_message && (
+              <Text variant="bodySmall" color="primary" className="opacity-80">{dispute.respondent_message}</Text>
+            )}
+          </View>
+        )}
+
+        {loadError && (
+          <Button title={t('common:retry', { defaultValue: 'Reintentar' })} variant="primary" size="lg" fullWidth onPress={load} forceLight />
+        )}
+
+        {/* Response form: only over a dispute that was read, or an answer could replace an earlier one. */}
+        {dispute && !answered && !closed && (<>
         <Text variant="label" color="primary" className="mb-2">{t('dispute.your_response')}</Text>
         <TextInput
           className="border border-[#E2E8F0] rounded-xl px-4 py-3 text-base min-h-[160px] mb-6 text-neutral-900 bg-white"
@@ -157,6 +192,7 @@ export default function DisputeRespondScreen() {
           forceLight
           disabledReason={message.trim() ? '' : t('dispute.response_missing')}
         />
+        </>)}
       </View>
     </Screen>
   );

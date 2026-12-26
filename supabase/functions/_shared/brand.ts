@@ -11,7 +11,6 @@
 //   - generate-recharge-receipt/index.ts (RGB tuples + LOGO_URL)
 //   - generate-driver-contract/index.ts (RGB tuples)
 //   - send-team-digest/index.ts
-//   - send-login-email-link/index.ts (BRAND_HEX.primary)
 // ============================================================
 
 // ── Hex strings (HTML / CSS) ─────────────────────────────────────

@@ -80,7 +80,7 @@ import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import type { ArrivalAnswerResult, DriverFareMoney, FareSnapshotRow, GeoPoint, ReceiptData, RideFareRecord, RideTooFarCause } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
+import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
 import { isMissingRpc } from './_ops-rpc';
@@ -285,6 +285,8 @@ export interface CreateRideParams {
   share_ride?: boolean;
   /** Seats the rider occupies (incl. themselves); drives the free-seat discount. */
   declared_passengers?: number;
+  /** How many people travel, the rider included. Stored on passenger rides only (TG-478). */
+  passenger_count?: number;
   delivery_details?: {
     package_description: string;
     recipient_name: string;
@@ -652,6 +654,8 @@ async function previewStopsSurcharge(args: {
 
 /** Driver-side refusals of driver_cancel_ride (00726), as AppError codes the app turns into text. */
 const DRIVER_CANCEL_ERRORS: Record<string, string> = {
+  // TG-447: after pickup a shipment of the business pilot is not canceled, it is reported.
+  parcel_on_board: 'PARCEL_ON_BOARD',
   note_required: 'DRIVER_CANCEL_NOTE_REQUIRED',
   note_too_long: 'DRIVER_CANCEL_NOTE_TOO_LONG',
   invalid_reason: 'DRIVER_CANCEL_INVALID_REASON',
@@ -1339,7 +1343,13 @@ export const rideService = {
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
-    const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    let recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    // That ride was made, or called off, since: what is asked for now is another one.
+    if (recoveryKey && recovered && ['completed', 'canceled', 'disputed'].includes(recovered.status)) {
+      if (pendingBookings.get(recoveryKey) === previous) pendingBookings.delete(recoveryKey);
+      previous = undefined;
+      recovered = null;
+    }
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
@@ -1366,7 +1376,8 @@ export const rideService = {
       params: validParams,
       waypointIds: (validParams.waypoints ?? []).map(() => newBookingId()),
     } : undefined;
-    const bookingId = booking?.id;
+    // Every ride goes with an id, so a refused request can tell whether that ride is saved (TG-499).
+    const bookingId = booking?.id ?? newBookingId();
 
     // 00633: a quote with stops includes the detour surcharge the server adds
     // when the stops are inserted below. The ride is created without it, so
@@ -1400,7 +1411,7 @@ export const rideService = {
     // insert is retried WITHOUT them on the precise PostgREST error for
     // those columns; any other missing column still fails loudly.
     const rideRow: Record<string, unknown> = {
-        ...(bookingId && { id: bookingId }),
+        id: bookingId,
         ...(guest && guestRideFields({ name: validParams.passenger_name!, phone: validParams.passenger_phone! })),
         customer_id: user.id,
         service_type: validParams.service_type,
@@ -1433,6 +1444,11 @@ export const rideService = {
         // trigger (00347) — never trusted from the client.
         shared_ride: validParams.share_ride ?? false,
         shared_ride_seats_occupied: validParams.share_ride ? (validParams.declared_passengers ?? 1) : null,
+        // TG-478: how many people the driver picks up. It was never sent, so every ride
+        // said 1. A shared ride asks for the same number as the seats the rider takes.
+        ...(validParams.ride_mode !== 'cargo' && {
+          passenger_count: (validParams.share_ride ? validParams.declared_passengers : validParams.passenger_count) ?? 1,
+        }),
         pickup_notes: trimNotes(validParams.pickup_notes),
         dropoff_notes: trimNotes(validParams.dropoff_notes),
         status: 'searching' as RideStatus,
@@ -1551,20 +1567,22 @@ export const rideService = {
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
       }
-      if (recoveryKey && bookingId && error) {
-        if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
-          const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
-          if (existing) {
-            data = existing;
-            error = null;
-            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
-            if (deliveryParams && insertedAtomically) deliverySaved = true;
-          } else if (error.code === '23505') {
-            if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
-            if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
-          }
-        } else if (pendingBookings.get(recoveryKey) === booking) {
-          pendingBookings.delete(recoveryKey);
+      if (error) {
+        // One call can reach the server more than once: Android sends it again when the connection drops
+        // (TG-499). The first copy books the ride and the next ones are refused because of it: its id,
+        // the active ride, too many requests in a row. So a refusal asks for that id before it is an error.
+        const unanswered = isPostgrestTransportError(error);
+        const taken = error.code === '23505' || error.message === 'customer_has_active_ride';
+        const existing = (unanswered ? recoveryKey : taken || error.code === 'P0001')
+          ? await this.getRideById(bookingId, user.id).catch(() => undefined) : null;
+        if (existing) {
+          data = existing;
+          error = null;
+          // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+          if (deliveryParams && insertedAtomically) deliverySaved = true;
+        } else if (!unanswered) {
+          if (taken && (existing === undefined || error.message.includes('"rides_pkey"'))) throw new NetworkError();
+          if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         }
       }
     }
@@ -1743,7 +1761,7 @@ export const rideService = {
         // no se aplicó en prod, el INSERT falla con "columna desconocida"
         // y el catch externo deja todo en best-effort (sin romper el ride).
         await supabase.from('ride_pricing_snapshots').insert({
-          ...(bookingId && { id: bookingId }),
+          id: bookingId,
           ride_id: rideData.id,
           snapshot_type: 'estimate',
           base_fare: validParams.base_fare_cup,
@@ -1914,8 +1932,14 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
       .maybeSingle());
+    // A link with an id that is not a uuid (22P02) names no ride: asking again would not find it.
+    if (rideError?.code === '22P02') return null;
     if (rideError) throw rideError;
-    if (!ride) return null;
+    if (!ride) {
+      // Without a session the server shows no ride to anybody: that says nothing of this one.
+      if (!(await currentCallerId(supabase))) throw new AuthError();
+      return null;
+    }
 
     const rideData = transformRideCoordinates(ride);
     const unresolved = new Set<RideDetailGroup>();
@@ -2803,6 +2827,8 @@ export const rideService = {
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    // An id that is not a uuid names no ride, as in getRideWithDriver.
+    if (error?.code === '22P02') return null;
     if (error) throw error;
     return data as RidePricingSnapshot | null;
   },
@@ -3364,8 +3390,34 @@ export const rideService = {
 
   // ==================== TIPS ====================
 
+  /** The tip that the ride has, 0 without one. It throws when it cannot be read. */
+  async getRideTip(rideId: string): Promise<number> {
+    const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
+    if (error) throw error;
+    return Number(data.tip_amount) || 0;
+  },
+
   /**
-   * Add a tip to a completed ride (100% to driver, no commission).
+   * Whether the server takes one tip per ride, so that sending it again charges nothing (00818). false
+   * until that is applied, and when it cannot be asked.
+   */
+  async takesOneTipPerRide(): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('one_tip_per_ride');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Add a tip to a completed ride (100% to driver, no commission). A screen uses `giveTip`: this charges
+   * on every call until 00818.
+   *
+   * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
+   * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
+   * with what was charged in `details.amount`, and charges nothing. The messages are for a screen that
+   * does not know the code yet.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
@@ -3374,8 +3426,16 @@ export const rideService = {
       p_from_user_id: fromUserId,
       p_amount: amount,
     });
+    if (error?.details === 'tip_already_sent') {
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
+    }
+    if (error?.message === 'Insufficient balance for tip') {
+      throw new AppError('No tienes saldo para esa propina.', 'TIP_NO_BALANCE', 400);
+    }
     if (error) throw error;
-    return data as string;
+    // Without the id of the tip nobody knows how it ended, as when the answer is lost.
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió.');
+    return data;
   },
 
   /**
@@ -3630,6 +3690,9 @@ export const rideService = {
         if (error.details === 'waypoint_locked' && error.message) {
           throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
         }
+        // 00834: the company that pays the ride does not pay it with this stop.
+        const corporateRejection = corporateServerRejection(error);
+        if (corporateRejection) throw corporateRejection;
         throw error;
       }
       return data as Waypoint;
@@ -3984,29 +4047,31 @@ export const rideService = {
   /**
    * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
    * booking can say how much it saves before the ride exists:
-   * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
-   * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
-   * trigger read them: a missing or non-numeric setting is 7 and a missing
-   * capacity is 4, the server's own fallbacks. `null` when a read fails, and
-   * for a setting of 0 or less or a capacity under 2 (sharing saves nothing,
-   * or the server adds to the fare): the booking then shows no amount and
-   * subtracts nothing.
+   * `shared_ride_discount_per_seat_pct` and `shared_ride_seats` (00861), both
+   * public platform_config keys. The seats are not the triciclo's
+   * `max_passengers`: a triciclo takes 6 people and the discount still counts 4
+   * seats. Read like get_platform_config_numeric and the trigger read them: a
+   * missing or non-numeric setting is 7 and 4, and the seats are rounded and
+   * kept between 2 and 8. `null` when a read fails, and for a discount of 0 or
+   * less (sharing saves nothing, or the server adds to the fare): the booking
+   * then shows no amount and subtracts nothing.
    */
   async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
     const supabase = getSupabaseClient();
     try {
-      const [cfg, svc] = await Promise.all([
+      const [cfg, seats] = await Promise.all([
         supabase.from('platform_config').select('value').eq('key', 'shared_ride_discount_per_seat_pct').maybeSingle(),
-        supabase.from('service_type_configs').select('max_passengers').eq('slug', 'triciclo_basico').maybeSingle(),
+        supabase.from('platform_config').select('value').eq('key', 'shared_ride_seats').maybeSingle(),
       ]);
-      if (cfg.error || svc.error) return null;
-      const raw = (cfg.data as { value?: unknown } | null)?.value;
-      let pctPerSeat = 7;
-      if (typeof raw === 'number' && Number.isFinite(raw)) pctPerSeat = raw;
-      else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
-      const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
-      const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
-      if (pctPerSeat <= 0 || capacity < 2) return null;
+      if (cfg.error || seats.error) return null;
+      const numberOr = (row: unknown, fallback: number): number => {
+        const raw = (row as { value?: unknown } | null)?.value;
+        const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : raw;
+        return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+      };
+      const pctPerSeat = numberOr(cfg.data, 7);
+      const capacity = Math.min(8, Math.max(2, Math.round(numberOr(seats.data, 4))));
+      if (pctPerSeat <= 0) return null;
       return { pctPerSeat, capacity };
     } catch {
       return null;

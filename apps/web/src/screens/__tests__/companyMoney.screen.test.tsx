@@ -491,8 +491,9 @@ describe('who sees and does what', () => {
   it('a plain employee sees the rules, and nothing of the money', async () => {
     role = 'employee';
     await open();
-    await waitFor(() => expect(screenText()).toContain('5,000'));
-    for (const key of ['corporate_balance', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
+    await waitFor(() => expect(screenText()).toContain(web('corporate_per_ride')));
+    expect(screenText()).not.toContain('5,000');
+    for (const key of ['corporate_balance', 'corporate_budget', 'corporate_remaining', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
       expect(screenText()).not.toContain(web(key));
     }
     for (const key of ['corporate_edit_policies_btn', 'corporate_recharge_btn', 'corporate_add_employee']) {
@@ -502,17 +503,75 @@ describe('who sees and does what', () => {
     expect(requests('GET', '/rest/v1/corporate_rides')).toHaveLength(0);
   });
 
-  it('a person is removed only after the question, never the creator, and stays when the server refuses', async () => {
+  /** The answer to the question on screen. */
+  const reply = async (yes: boolean) => {
+    const buttons = (await waitFor(() => document.querySelector<HTMLElement>('[role="alertdialog"]')!)).querySelectorAll<HTMLElement>('button');
+    await press(buttons[yes ? 1 : 0]!);
+  };
+  const question = () => waitFor(() => {
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    expect(dialog).not.toBeNull();
+    return dialog!.textContent ?? '';
+  });
+  const missing = () => json({ code: 'PGRST202', message: 'Could not find the function in the schema cache' }, { status: 404 });
+  const removals = () => requests('POST', '/rest/v1/rpc/remove_corporate_employee');
+
+  // TG-492: a ride without a driver is canceled with it, one with a driver goes on and the company pays it.
+  it('the question says what happens to their rides, and the server removes with those numbers', async () => {
+    let answer: () => Response = () => json({ error: 'rides_changed', to_cancel: 0, to_pay: 3 });
+    backend.onPath('/rest/v1/rpc/corporate_open_rides', () => json({ to_cancel: 1, to_pay: 2 }));
+    backend.onPath('/rest/v1/rpc/remove_corporate_employee', () => answer());
+    await open();
+    await press(await waitFor(() => getButton(web('account.company_remove', { name: 'Luis Díaz' }))));
+    const text = await question();
+    expect(text).toContain('Tiene 1 viaje sin conductor: se cancela, y le avisamos que puede pedirlo por su cuenta.');
+    expect(text).toContain('Tiene 2 viajes con conductor: siguen, y los paga la empresa.');
+    expect(requests('POST', '/rest/v1/rpc/corporate_open_rides').at(-1)!.body).toEqual({ p_account_id: COMPANY.id, p_user_id: LUIS });
+    expect(removals()).toHaveLength(0);
+
+    // A driver took one while Ana was deciding: nobody is removed, and it asks again with the numbers of now.
+    await reply(true);
+    const now = await waitFor(() => {
+      const again = document.querySelector('[role="alertdialog"]')?.textContent ?? '';
+      expect(again).toContain('Sus viajes cambiaron mientras decidías.');
+      return again;
+    });
+    expect(now).toContain('Tiene 3 viajes con conductor');
+    expect(now).not.toContain('sin conductor');
+    await reply(false);
+    expect(screenText()).toContain('Luis Díaz');
+    expect(removals()).toHaveLength(1);
+
+    answer = () => json({ removed: true, to_cancel: 1, to_pay: 2 });
+    await press(getButton(web('account.company_remove', { name: 'Luis Díaz' })));
+    await question();
+    await reply(true);
+    await waitFor(() => expect(screenText()).not.toContain('Luis Díaz'));
+    expect(removals().at(-1)!.body).toEqual({ p_account_id: COMPANY.id, p_user_id: LUIS, p_expected_cancel: 1, p_expected_pay: 2 });
+    expect(requests('PATCH', '/rest/v1/corporate_employees')).toHaveLength(0);
+  });
+
+  it('nobody is removed when their rides cannot be read', async () => {
+    backend.onPath('/rest/v1/rpc/corporate_open_rides', () => failed());
+    await open();
+    await press(await waitFor(() => getButton(web('account.company_remove', { name: 'Luis Díaz' }))));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(screenText()).toContain('Luis Díaz');
+    expect(removals()).toHaveLength(0);
+  });
+
+  it('before 00855: a person is removed only after the question, never the creator, and stays when the server refuses', async () => {
+    backend.onPath('/rest/v1/rpc/corporate_open_rides', missing);
     await open();
     const remove = await waitFor(() => getButton(web('account.company_remove', { name: 'Luis Díaz' })));
     expect(queryAllButtons(web('account.company_remove', { name: 'Ana Pérez' }))).toHaveLength(0);
     let answer: () => Response = () => json([]);
     backend.onPath('/rest/v1/corporate_employees', (req) => (req.method === 'PATCH' ? answer() : restRowsResponse(req, [])));
-    const dialog = async (yes: boolean) => {
-      const buttons = (await waitFor(() => document.querySelector<HTMLElement>('[role="alertdialog"]')!)).querySelectorAll<HTMLElement>('button');
-      await press(buttons[yes ? 1 : 0]!);
-    };
+    const dialog = async (yes: boolean) => { await question(); await reply(yes); };
     await press(remove);
+    // It promises nothing of the rides: this server does nothing with them.
+    expect(await question()).toBe([web('corporate_remove_employee_confirm'), 'Luis Díaz', web('corporate_cancel'), web('account.company_remove_confirm')].join(''));
     await dialog(false);
     expect(requests('PATCH', '/rest/v1/corporate_employees')).toHaveLength(0);
 
@@ -585,6 +644,26 @@ describe('the month and its invoice', () => {
     await waitFor(() => expect(pdf.texts).toContain('Factura Corporativa'));
     await flush();
     expect(pdf.file).toBe('');
+  });
+
+  // Another month chosen meanwhile had a button that did nothing, and then the error of the first one.
+  it('stay the ones on the page while the invoice is being made', async () => {
+    rides = [ride(1, LUIS, 1_500)];
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('account.company_invoice')));
+    const month = () => field('month') as unknown as HTMLSelectElement;
+    const asked = month().value;
+    expect(month().disabled).toBe(false);
+    let fail: (() => void) | undefined;
+    backend.onPath('/rest/v1/corporate_rides', () => new Promise<Response>((resolve) => { fail = () => resolve(failed()); }));
+    await press(getButton(web('account.company_invoice')));
+    await waitFor(() => expect(fail).toBeDefined());
+    expect(month().disabled).toBe(true);
+
+    await act(async () => { fail!(); });
+    await waitFor(() => expect(alerts()).toContain(web('corporate_invoice_error')));
+    expect(month().value).toBe(asked);
+    expect(month().disabled).toBe(false);
   });
 
   it('go back to the month the company started', async () => {

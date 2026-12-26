@@ -61,6 +61,16 @@
     "wait_rule_open": "Espera: {{free}} min grátis; depois, {{rate}} por minuto",
     "wait_scheduled": "Em uma viagem agendada, a espera conta a partir da hora combinada"
   },
+  "company_rides": {
+    "canceled_one": "Tem {{count}} viagem sem motorista: ela é cancelada, e avisamos que pode pedi-la por conta própria.",
+    "canceled_many": "Tem {{count}} viagens sem motorista: elas são canceladas, e avisamos que pode pedi-las por conta própria.",
+    "canceled_other": "Tem {{count}} viagens sem motorista: elas são canceladas, e avisamos que pode pedi-las por conta própria.",
+    "paid_one": "Tem {{count}} viagem com motorista: ela continua, e a empresa paga.",
+    "paid_many": "Tem {{count}} viagens com motorista: elas continuam, e a empresa paga.",
+    "paid_other": "Tem {{count}} viagens com motorista: elas continuam, e a empresa paga.",
+    "none": "Não tem viagens em andamento nem agendadas com a empresa.",
+    "changed": "As viagens mudaram enquanto você decidia. Agora está assim:"
+  },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",
     "driver_delay": "O motorista estava demorando",
@@ -86,6 +96,7 @@
     "search_timeout": "Nenhum motorista aceitou a viagem",
     "auto_canceled_no_drivers_after_5min": "Nenhum motorista aceitou a viagem",
     "admin_cancel": "Cancelada pela equipe da TriciGo",
+    "company_no_longer_pays": "A empresa deixou de pagar a viagem",
     "rider_canceled": "Cancelada pelo passageiro",
     "moto_deportiva_fallback": "Trocada por Moto",
     "delivery_details_failed": "Não foi possível salvar os dados da entrega",
@@ -140,13 +151,13 @@
     "sign_in_email": "Entrar com meu e-mail",
     "continue_with_email": "Continuar com meu e-mail",
     "email_login_title": "Entrar com seu e-mail",
-    "email_login_description": "Enviamos um link para você entrar sem esperar o código por SMS. Funciona com o e-mail que você confirmou no seu perfil.",
+    "email_login_description": "Enviamos um link para você entrar sem esperar o código por SMS. Funciona com o e-mail que você confirmou no seu perfil ou com o da sua conta do Google ou da Apple, se você entra com ela.",
     "email_input_label": "E-mail",
     "email_invalid": "Digite um e-mail válido",
     "send_email_link": "Enviar o link",
     "email_link_sent_title": "Confira seu e-mail",
-    "email_link_sent_body": "Se {{email}} estiver cadastrado, o link de acesso já foi enviado. Vence em 1 hora e serve uma única vez.",
-    "email_link_rate_limited": "Você pediu vários links seguidos. Espere uma hora e tente de novo.",
+    "email_link_sent_body": "Se {{email}} estiver confirmado na sua conta, um link de acesso chega em alguns minutos. Vence em 1 hora e serve uma única vez. Se não chegar, confira a caixa de spam.",
+    "email_link_rate_limited": "Vários links foram pedidos seguidos. Espere uma hora e tente de novo.",
     "login": "Entrar",
     "tagline": "Sua plataforma de mobilidade em Cuba",
     "welcome": "Bem-vindo",
@@ -221,6 +232,8 @@
     "or_with_phone": "ou com telefone",
     "continue_with_google": "Continuar com o Google",
     "continue_with_apple": "Continuar com a Apple",
+    "entering_with_google": "Entrando com o Google…",
+    "entering_with_apple": "Entrando com a Apple…",
     "google": "Google",
     "apple": "Apple",
     "driver_tagline": "Seu app para dirigir em Cuba",
@@ -314,6 +327,7 @@
     "recharge_amount_usd": "Valor (USD)",
     "recharge_preview_charge": "Você paga US${{charge}} (inclui US${{fee}} de taxa)",
     "recharge_preview_credit": "Você recebe {{cup}} TriciCoin (≈ {{cup}} CUP no câmbio de hoje: {{rate}} CUP/USD)",
+    "rate_source": "Taxa informal do elTOQUE",
     "recharge_min_warning": "Mínimo de US${{min}} por recarga.",
     "recharge_max_warning": "Máximo de US${{max}} por recarga.",
     "recharge_inapp_hint": "Você paga com cartão com segurança, sem sair do app.",
@@ -326,6 +340,7 @@
     "gift_opened_title": "Você ganhou TriciCoin de presente",
     "gift_opened_reversed": "Este presente foi revertido depois.",
     "gift_opened_driver": "Este presente está no seu saldo de motorista: você o vê no app TriciGo Conductor.",
+    "gift_opened_failed": "Não conseguimos mostrar o presente que você abriu",
     "available_balance": "Saldo disponível",
     "held_balance": "Retido",
     "load_more": "Carregar mais",
@@ -796,6 +811,7 @@
   "errors": {
     "ride_too_far": "A viagem tem mais de {{km}} km, o máximo que fazemos. Mude o embarque ou o destino.",
     "ride_too_far_stops": "Com as paradas, a viagem tem mais de {{km}} km, o máximo que fazemos. Remova uma parada ou escolha outra mais próxima.",
+    "service_type_inactive": "Este serviço não está disponível no momento. Escolha outro.",
     "upload_failed": "Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.",
     "upload_too_large": "O arquivo tem mais de {{mb}} MB. Escolha um menor ou tire uma foto nova.",
     "upload_unsupported_type": "Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.",
@@ -809,6 +825,8 @@
     "server": "Erro do servidor. Tente mais tarde.",
     "unauthorized": "Sessão expirada. Faça login novamente.",
     "not_found": "Não encontrado",
+    "ride_load_failed": "Não conseguimos carregar esta viagem",
+    "ride_load_failed_desc": "Tente de novo. Se não carregar, verifique sua conexão.",
     "wallet_load_failed": "Erro ao carregar seu saldo TriciCoin",
     "rides_load_failed": "Erro ao carregar viagens",
     "tickets_load_failed": "Erro ao carregar tickets",
@@ -1415,7 +1433,7 @@
     "wallet_migration_banner": {
       "notice_usd": "Seu saldo agora mantém o valor em dólares: você o vê em USD e, abaixo, quanto é em CUP (1 TriciCoin = 1 CUP).",
       "notice_tricicoin": "Seu saldo agora mantém o valor em dólares: você o vê em TriciCoin (1 TriciCoin = 1 CUP).",
-      "bonus_gift": "Presenteamos você com ~${{usd}} ({{pct}}%) como boas-vindas ao novo modelo.",
+      "bonus_gift": "Presenteamos você com um bônus de {{pct}}% como boas-vindas ao novo modelo.",
       "a11y_bonus": "TriciCoin atualizado. Presenteamos você com um bônus de boas-vindas de {{pct}} por cento.",
       "a11y": "TriciCoin atualizado. Seu saldo agora mantém o valor em dólares.",
       "title_bonus": "🎁 Novo TriciCoin com bônus!",
@@ -1426,5 +1444,9 @@
       "a11y": "{{temp}} graus",
       "a11y_city": "{{temp}} graus, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "Não conseguimos carregar sua conta",
+    "body": "Sua sessão continua aberta. Verifique sua conexão: continuamos tentando."
   }
 }
