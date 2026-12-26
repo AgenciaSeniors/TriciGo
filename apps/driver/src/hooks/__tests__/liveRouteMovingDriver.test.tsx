@@ -5,10 +5,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
 type Answer = (route: { coordinates: [number, number][]; distance_m: number; duration_s: number } | null) => void;
-const asked = vi.hoisted(() => [] as { to: { lat: number }; answer: (r: never) => void }[]);
+const asked = vi.hoisted(() => [] as { to: { lat: number }; service: string; answer: (r: never) => void }[]);
 vi.mock('@tricigo/api', async (original) => ({
   ...(await original<object>()),
-  fetchVehicleRoute: (points: { lat: number }[]) => new Promise((answer) => { asked.push({ to: points.at(-1)!, answer }); }),
+  fetchVehicleRoute: (points: { lat: number }[], service: string) => new Promise((answer) => { asked.push({ to: points.at(-1)!, service, answer }); }),
 }));
 
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
@@ -21,14 +21,17 @@ const line = (lat: number) => ({ coordinates: [[23.12, -82.35], [lat, -82.36]] a
 let drawn: unknown;
 let move: (i: number) => Promise<void>;
 let goTo: (target: typeof PICKUP) => Promise<void>;
+let ride: (service: string) => Promise<void>;
 const reply = (i: number, lat: number) => act(async () => (asked[i]!.answer as unknown as Answer)(line(lat)));
 
 function Probe() {
   const [i, setI] = useState(0);
   const [target, setTarget] = useState(PICKUP);
   move = (n) => act(async () => setI(n));
+  const [service, setService] = useState('triciclo_basico');
+  ride = (s) => act(async () => setService(s));
   goTo = (t) => act(async () => setTarget(t));
-  drawn = useLiveDriverRoute(at(i), target, true, undefined, 'triciclo_basico');
+  drawn = useLiveDriverRoute(at(i), target, true, undefined, service);
   return null;
 }
 
@@ -50,5 +53,14 @@ it('another leg asks at once, and the late answer of the first is not drawn', as
   await reply(1, 23.16);
   await reply(0, 23.14);
   expect(JSON.stringify(drawn)).toContain('23.16');
+  expect(JSON.stringify(drawn)).not.toContain('23.14');
+});
+
+it("another vehicle asks at once, without moving: a car's line goes through the tunnel", async () => {
+  await ride('auto_standard');
+  await reply(1, 23.14);
+  await ride('triciclo_basico');
+  expect(asked.map((a) => a.service)).toEqual(['triciclo_basico', 'auto_standard', 'triciclo_basico']);
+  await reply(2, 23.12);
   expect(JSON.stringify(drawn)).not.toContain('23.14');
 });

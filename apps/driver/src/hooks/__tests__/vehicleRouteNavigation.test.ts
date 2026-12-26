@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // TG-89: the voice asks for the route of the ride's vehicle, also when it recalculates, and tells the
 // banner when that vehicle may not use a stretch. Which route that is: packages/api vehicleRoutes.test.ts.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { GeoPoint } from '@tricigo/utils';
 
-vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
-const h = vi.hoisted(() => ({ ask: vi.fn() }));
+const h = vi.hoisted(() => ({ ask: vi.fn(), speak: vi.fn() }));
+vi.mock('expo-speech', () => ({ speak: h.speak, stop: vi.fn(async () => undefined) }));
 vi.mock('@tricigo/api', () => ({ fetchVehicleNavigationRoute: h.ask }));
 vi.mock('@tricigo/utils', async () => ({
   ...(await import('../../../../../packages/utils/src/geo')),
@@ -30,14 +30,17 @@ const answer = (vehicle_route?: object) => ({
 let root: Root;
 let nav: UseInAppNavigationReturn;
 let position = at(-82.38);
+let voice = false;
 function Harness() {
-  nav = useInAppNavigation(position, false, 'triciclo_basico');
+  nav = useInAppNavigation(position, voice, 'triciclo_basico');
   return null;
 }
 const render = () => act(async () => root.render(createElement(Harness)));
 
 beforeEach(async () => {
   h.ask.mockReset();
+  h.speak.mockReset();
+  voice = false;
   position = at(-82.38);
   root = createRoot(document.createElement('div'));
   await render();
@@ -135,4 +138,54 @@ it("a car's route, or today's without the switch, is never asked for again", asy
   await start();
   await pass(600_000);
   expect(h.ask).toHaveBeenCalledTimes(1);
+});
+
+// Codex on #2076: the banner warned, and the voice still led into the tunnel.
+describe('with the voice on, along a stretch this vehicle may not use', () => {
+  const tunnel = {
+    ...answer(unavoidable),
+    steps: [step('depart', -82.38, 205), { ...step('turn', -82.378, 205), name: 'Túnel', maneuver_modifier: 'left' }, step('arrive', -82.376, 0)],
+  };
+  const said = () => h.speak.mock.calls.map((c) => c[0] as string);
+  const drive = async (lng: number, lat?: number) => { position = at(lng, lat); await render(); };
+  const silent = () => {
+    expect(said()).toEqual([]);
+    expect([nav.steps, nav.currentStep, nav.nextStep, nav.nextManeuverDistance_m]).toEqual([[], null, null, null]);
+    expect(nav).toMatchObject({ isNavigating: true, vehicleRoute: unavoidable });
+    expect(nav.progress?.distanceM).toBeGreaterThan(0);
+  };
+  beforeEach(async () => { vi.useFakeTimers(); voice = true; await render(); });
+
+  it('no maneuver is said or shown from the start, and the guide comes back with the way round', async () => {
+    h.ask.mockResolvedValue(tunnel);
+    await start();
+    silent();
+    for (const lng of [-82.3795, -82.3788, -82.3783, -82.3779]) { await drive(lng); silent(); } // 150, 80 and 30 m before the turn, and past it
+    h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
+    await pass(30_000);
+    expect(said()[0]).toBe('Dirígete por Calle A');
+    expect(nav.currentStep).not.toBeNull();
+  });
+
+  it('the same when the route is worked out again on the way', async () => {
+    h.ask.mockResolvedValue(answer()); // a route that never met the tunnel
+    await start();
+    expect(said()).toHaveLength(1);
+    h.speak.mockReset();
+    h.ask.mockResolvedValue(tunnel);
+    await drive(-82.379, 23.1306);
+    silent();
+    for (const lng of [-82.3788, -82.3783, -82.3779]) { await drive(lng); silent(); }
+    h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
+    await pass(30_000);
+    expect(said()[0]).toBe('Dirígete por Calle A');
+    expect(nav.nextStep).not.toBeNull();
+  });
+
+  it('through the same places with the way round, the turn is said', async () => {
+    h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
+    await start();
+    for (const lng of [-82.3788, -82.3783]) await drive(lng);
+    expect(said().join(' ')).toMatch(/izquierda/);
+  });
 });

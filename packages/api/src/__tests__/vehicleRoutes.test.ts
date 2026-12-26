@@ -119,8 +119,8 @@ describe('today stays as it is', () => {
   });
 });
 
-// The app prices the trip again every minute: a lost read of the switch dropped the price of a
-// tricycle from 12,081 to 2,524 CUP for half a minute, without a note.
+// Turning it off has to reach everybody: what the server said is kept for 5 minutes, and a read that
+// fails after them is off, not what it said before (Codex on #2076).
 describe('the switch, once the server said it', () => {
   const status = async () => (await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status;
   const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
@@ -134,13 +134,19 @@ describe('the switch, once the server said it', () => {
   it.each<[string, typeof flag]>([
     ['an error', async () => ({ data: null, error: { message: 'down' } })],
     ['no network', async () => { throw new TypeError('Network request failed'); }],
-  ])('stays on through %s, and is asked for again in half a minute', async (_name, read) => {
+    ['no answer in 3 seconds', () => new Promise(() => {})],
+  ])('is off after %s, as if it never was on, and is asked for again in half a minute', async (_name, read) => {
+    vi.useFakeTimers({ now: Date.now() });
     flag = read;
-    expect(await status()).toBe('avoided');
+    asked = [];
+    const pending = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toEqual({ ...car });
+    expect(asked.length).toBeLessThanOrEqual(1); // the car's, and nothing round the bay
     expect(flagReads).toBe(2);
     later(31_000);
-    flag = async () => ({ data: { value: false }, error: null });
-    expect(await status()).toBeUndefined();
+    flag = on;
+    expect(await status()).toBe('avoided');
   });
 
   it.each<[string, unknown]>([['turned off', { value: false }], ['its row deleted', null]])('%s, it is off', async (_name, data) => {

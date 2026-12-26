@@ -52,7 +52,7 @@ export function useLiveDriverRoute(
   const legRef = useRef<string | null>(null);
   const inFlightRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
-  const wpKeyRef = useRef<string>('');
+  const lastLegRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -74,12 +74,10 @@ export function useLiveDriverRoute(
     const leg = JSON.stringify([target.latitude, target.longitude, waypoints ?? [], service]);
     legRef.current = leg;
 
-    // When the passenger adds/removes a stop, force a fresh fetch so the route
-    // re-threads through it immediately (the driver may still be "on" the old
-    // polyline, so deviation alone wouldn't trigger a refetch).
-    const wpKey = (waypoints ?? []).map(w => `${w.latitude},${w.longitude}`).join('|');
-    if (wpKey !== wpKeyRef.current) {
-      wpKeyRef.current = wpKey;
+    // Another target, stop or vehicle asks at once: the driver may still be "on" the
+    // old polyline, so deviation alone wouldn't trigger a refetch.
+    if (leg !== lastLegRef.current) {
+      lastLegRef.current = leg;
       currentRouteRef.current = null;
       lastFetchTimeRef.current = 0;
     }

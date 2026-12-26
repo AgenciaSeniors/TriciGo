@@ -77,11 +77,12 @@ const REROUTE_COOLDOWN_MS = 4_000;
  * at every fix.
  */
 const WAY_ROUND_RETRY_MS = 30_000;
+const NO_STEPS: NavigationStep[] = [];
 
 export interface InAppNavState {
   /** Whether navigation is active */
   isNavigating: boolean;
-  /** All navigation steps */
+  /** All navigation steps; empty while the vehicle may not follow them (vehicleRoute 'unavoidable'). */
   steps: NavigationStep[];
   /** Index of the current step */
   currentStepIndex: number;
@@ -243,6 +244,9 @@ export function useInAppNavigation(
     }
   }, [voiceEnabled]);
 
+  // TG-89: a route through a stretch this vehicle may not use is followed for what is left of the
+  // trip, but none of its maneuvers is said or shown: they lead there.
+  const guides = route?.vehicle_route?.status !== 'unavoidable';
   const steps = route?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
@@ -468,7 +472,7 @@ export function useInAppNavigation(
     if (!step) return;
 
     departAnnouncedRef.current = true;
-    const departText = buildSpokenInstruction(step, legRef.current);
+    const departText = guides ? buildSpokenInstruction(step, legRef.current) : '';
     // Trip start (in_progress) plays a welcome BEFORE the first instruction;
     // pickup nav and reroutes don't. Fires once — clear the flag now.
     const playIntro = introPendingRef.current;
@@ -499,7 +503,7 @@ export function useInAppNavigation(
           speakDepart();
         }
       });
-  }, [isNavigating, steps, resetAnnouncements]);
+  }, [isNavigating, steps, guides, resetAnnouncements]);
 
   // Cleanup: stop TTS if the hook unmounts mid-utterance.
   useEffect(() => {
@@ -566,6 +570,7 @@ export function useInAppNavigation(
         // Pre-announce — only while on-route, and only if there's room before the turn
         if (
           voiceEnabledRef.current &&
+          guides &&
           onRoute &&
           preAnnouncedStepRef.current !== targetIdx &&
           distToNext <= PRE_ANNOUNCE_DISTANCE_M &&
@@ -579,6 +584,7 @@ export function useInAppNavigation(
         // Imminent — fires at 50 m along the route
         if (
           voiceEnabledRef.current &&
+          guides &&
           onRoute &&
           imminentAnnouncedStepRef.current !== targetIdx &&
           distToNext <= IMMINENT_ANNOUNCE_DISTANCE_M
@@ -664,20 +670,20 @@ export function useInAppNavigation(
           if (seq === requestSeqRef.current) setIsRerouting(false);
         });
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, fetchRoute, clearNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, fetchRoute, clearNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
 
   return {
     isNavigating,
-    steps,
+    steps: guides ? steps : NO_STEPS,
     currentStepIndex,
-    currentStep,
-    nextStep,
+    currentStep: guides ? currentStep : null,
+    nextStep: guides ? nextStep : null,
     destination,
     leg,
     progress,
     remainingDistance_m,
     remainingDuration_s,
-    nextManeuverDistance_m,
+    nextManeuverDistance_m: guides ? nextManeuverDistance_m : null,
     routeCoordinates,
     vehicleRoute: route?.vehicle_route ?? null,
     isLoading,

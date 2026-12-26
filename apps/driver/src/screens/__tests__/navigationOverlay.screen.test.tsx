@@ -137,9 +137,17 @@ describe('navigation banner text', () => {
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('a stretch it could not leave out does not look like the grey lines around it', async () => {
-    const { nw } = await renderBanner({ vehicleRoute: { status: 'unavoidable', place: 'Túnel de la bahía' } });
-    expect(measure(getByText(/no puede pasar por ahí/), nw).text).not.toBe(measure(getByText(/^Luego: /), nw).text);
+  it('a stretch it could not leave out: the warning instead of the maneuvers, with what is left and the way out', async () => {
+    const vehicleRoute = { status: 'unavoidable', place: 'Túnel de la bahía' } as const;
+    const { nw } = await renderBanner({ vehicleRoute });
+    expect(measure(getByText(/no puede pasar por ahí/), nw).text).not.toBe(measure(getByText(/4\.2 km$/), nw).text);
+    expect(document.body.textContent).not.toMatch(/Gira|Luego|Calle|350 m/);
+    getByText(/^Salir$/);
+    await renderScreen(NavigationOverlay, {
+      currentStep: null, nextStep: null, progress: null, nextManeuverDistance_m: null, leg: 'dropoff', vehicleRoute, isRerouting: false, onStop: () => undefined,
+    });
+    getByText(/no puede pasar por ahí/);
+    getByText(/^Salir$/);
   });
 
   it('says nothing about it on any other route', async () => {

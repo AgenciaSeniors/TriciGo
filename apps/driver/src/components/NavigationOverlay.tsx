@@ -62,32 +62,33 @@ function NavigationOverlayInner({
 }: NavigationOverlayProps) {
   const { t } = useTranslation('driver');
 
-  if (!currentStep) return null;
+  // TG-89: no maneuver to show, the warning says why. The bar stays, with what is left and the way out.
+  const forbidden = vehicleRoute?.status === 'unavoidable';
+  if (!currentStep && !forbidden) return null;
 
   const tt = t as (key: string, opts?: Record<string, unknown>) => string;
 
-  let icon: string;
-  let label: string;
-  try {
-    icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? 'navigate-outline';
-    label = getManeuverLabel(
-      currentStep.maneuver_type,
-      currentStep.maneuver_modifier,
-      currentStep.name,
-      tt,
-      currentStep.maneuver_exit,
-      { leg, waypointIndex: currentStep.waypoint_index },
-    ) ?? currentStep.name ?? '';
-  } catch {
-    icon = 'navigate-outline';
-    label = currentStep.name ?? '';
+  let icon = 'navigate-outline';
+  let label = currentStep?.name ?? '';
+  if (currentStep) {
+    try {
+      icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? icon;
+      label = getManeuverLabel(
+        currentStep.maneuver_type,
+        currentStep.maneuver_modifier,
+        currentStep.name,
+        tt,
+        currentStep.maneuver_exit,
+        { leg, waypointIndex: currentStep.waypoint_index },
+      ) ?? label;
+    } catch { /* the name of the street */ }
   }
 
   // BUG-238: compact 2-line nav overlay (was 4 stacked sections ~200pt
   // dominating the bottom sheet). Now ~80pt: line 1 = current maneuver +
   // distance + total km, line 2 = next step + voice + exit. Frees up
   // ~120pt for the map. Inspired by Waze/Google Maps in-app nav strip.
-  const nextStepLabel = nextStep
+  const nextStepLabel = nextStep && !forbidden
     ? getManeuverLabel(
         nextStep.maneuver_type,
         nextStep.maneuver_modifier,
@@ -100,7 +101,7 @@ function NavigationOverlayInner({
 
   // What is left of this step, live. On the last step the right side already
   // says the same distance, so it is not repeated.
-  const stepDistance = nextStep && nextManeuverDistance_m != null && nextManeuverDistance_m > 0
+  const stepDistance = nextStepLabel && nextManeuverDistance_m != null && nextManeuverDistance_m > 0
     ? formatDistance(nextManeuverDistance_m)
     : null;
   const remaining = progress
@@ -118,16 +119,22 @@ function NavigationOverlayInner({
   return (
     <View className="mb-2" testID="nav-banner">
       <View className="bg-cuban-dark-elev1/95 rounded-2xl overflow-hidden shadow-xl">
-        {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
+        {/* Line 1: current maneuver (or why there is none) + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
           {/* The arrow is what is looked for in one glance: black on white, 18.9:1. */}
-          <View className="w-9 h-9 rounded-lg items-center justify-center" style={{ backgroundColor: colors.brand.white }} testID="nav-maneuver">
+          {forbidden ? <Ionicons name="warning" size={20} color={TEXT.notForVehicle} /> : <View className="w-9 h-9 rounded-lg items-center justify-center" style={{ backgroundColor: colors.brand.white }} testID="nav-maneuver">
             <Ionicons name={icon as any} size={20} color={colors.brand.black} />
-          </View>
-          <View className="flex-1 flex-row items-baseline gap-2">
-            <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
-              {label}
-            </Text>
+          </View>}
+          <View className="flex-1 flex-row items-baseline gap-2" testID={forbidden ? 'nav-vehicle-route' : undefined}>
+            {forbidden ? (
+              <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.notForVehicle }}>
+                {t('nav.not_for_vehicle', { place: vehicleRoute.place })}
+              </Text>
+            ) : (
+              <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
+                {label}
+              </Text>
+            )}
             {stepDistance && (
               <Text className="text-xs" style={{ color: TEXT.stepDistance }} testID="nav-step-distance">
                 {stepDistance}
@@ -143,27 +150,18 @@ function NavigationOverlayInner({
           )}
         </View>
 
-        {/* TG-89: the route leaves out what this vehicle may not use, or could not. */}
-        {vehicleRoute && (
+        {/* TG-89: the route leaves out what this vehicle may not use. */}
+        {vehicleRoute?.status === 'avoided' && (
           <View className="flex-row items-center px-3 pb-2 gap-2" testID="nav-vehicle-route">
-            <Ionicons
-              name={vehicleRoute.status === 'avoided' ? 'checkmark-circle' : 'warning'}
-              size={14}
-              color={vehicleRoute.status === 'avoided' ? TEXT.next : TEXT.notForVehicle}
-            />
-            <Text
-              className="text-xs flex-1"
-              style={{ color: vehicleRoute.status === 'avoided' ? TEXT.next : TEXT.notForVehicle }}
-            >
-              {vehicleRoute.status === 'avoided'
-                ? t('nav.avoids', { place: vehicleRoute.place })
-                : t('nav.not_for_vehicle', { place: vehicleRoute.place })}
+            <Ionicons name="checkmark-circle" size={14} color={TEXT.next} />
+            <Text className="text-xs flex-1" style={{ color: TEXT.next }}>
+              {t('nav.avoids', { place: vehicleRoute.place })}
             </Text>
           </View>
         )}
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
-        {(nextStepLabel || isRerouting || onToggleVoice) && (
+        {(nextStepLabel || isRerouting || onToggleVoice || forbidden) && (
           <View className="flex-row items-center px-3 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>

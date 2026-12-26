@@ -179,12 +179,11 @@ export function readFlagAhead(points: RoutePoint[], service: string | null | und
 }
 
 let flag: { until: number; value: Promise<boolean> } | null = null;
-/** What the server said last. One lost read must not change the price of a trip for half a minute. */
-let lastSaid = false;
 
 /**
- * The switch (`feature_flags`). No row is off. An error, or no answer in 3 seconds, is what the
- * server said last, and off if it never answered; it is asked again in 30 seconds.
+ * The switch (`feature_flags`), kept for 5 minutes. No row is off. An error, or no answer in 3
+ * seconds, is off too, whatever the server said before: turning it off has to reach everybody. It
+ * is asked again in 30 seconds.
  */
 export function isVehicleRoutesOn(): Promise<boolean> {
   const now = Date.now();
@@ -193,7 +192,6 @@ export function isVehicleRoutesOn(): Promise<boolean> {
   flag = mine;
   const answer = readFlag().then((on) => {
     if (flag === mine) { // also when it comes late: it counts from then on
-      lastSaid = on;
       mine.value = Promise.resolve(on);
       mine.until = Date.now() + FLAG_TTL_MS;
     }
@@ -201,7 +199,7 @@ export function isVehicleRoutesOn(): Promise<boolean> {
   });
   mine.value = within(FLAG_WAIT_MS, answer).catch(() => {
     mine.until = Date.now() + FLAG_RETRY_MS;
-    return lastSaid;
+    return false;
   });
   return mine.value;
 }
@@ -229,6 +227,5 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
 /** For tests: forget the switch and the routes. */
 export function resetVehicleRoutes(): void {
   flag = null;
-  lastSaid = false;
   aroundCache.clear();
 }
