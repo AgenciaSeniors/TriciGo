@@ -178,7 +178,7 @@ export default function TicketDetailScreen() {
 
   const header = (title: string, status?: string) => (
     <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, borderBottomWidth: 1, borderBottomColor: tokens.line }}>
-      <ScreenHeader title={title} subtitle={status} onBack={() => router.back()} />
+      <ScreenHeader title={title} titleLines={title.length > HEADER_TITLE_FITS ? 2 : undefined} subtitle={status} onBack={() => router.back()} />
     </View>
   );
 

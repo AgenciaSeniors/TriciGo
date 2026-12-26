@@ -201,6 +201,7 @@ export default function DriverTicketDetailScreen() {
           <View className="border-b border-[#E2E8F0]" style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
             <ScreenHeader
               title={ticket?.subject ?? 'Ticket'}
+              titleLines={ticket && ticket.subject.length > HEADER_TITLE_FITS ? 2 : undefined}
               // TG-245: no status until both reads confirmed it.
               subtitle={ready ? STATUS_LABELS[ticket.status] ?? ticket.status : undefined}
               onBack={() => router.back()}

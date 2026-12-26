@@ -30,6 +30,12 @@ export interface ScreenHeaderProps {
    * `className` loses to the default by NativeWind's stylesheet order.
    */
   marginBottom?: number;
+  /**
+   * Cuts the title at this many lines. Only for a text somebody wrote that the page also says whole
+   * (the subject of a ticket): a title of ours has every line it needs («Términos y Condiciones de
+   * Servicio» takes three on a 320 dp phone with large text).
+   */
+  titleLines?: number;
 }
 
 /**
@@ -45,15 +51,15 @@ const backButtonColors = {
 
 // TG-104: one header for both apps. The back button is a 44 pt circle, and the
 // title sits on a 44 pt line beside it, 52 pt in, so the title has the same
-// place on every screen (a title too long for one line takes two). A subtitle
+// place on every screen (a title too long for one line goes on below). A subtitle
 // goes under that line, aligned with the
 // title. Layout lives in plain style objects and the pressed color in the
 // children function, as CLAUDE.md recommends for Pressable.
 export const HEADER_BACK_SIZE = 44;
 export const HEADER_TITLE_INSET = 52;
-// A title has two lines when it is longer than this. A text that somebody wrote (the subject of a ticket) then also
-// goes whole on the page. A shorter one has every line it needs: how many depends on its letters and on the text size
-// («REEMBOLSO NO PROCESADO» takes three on a 320 dp phone with large text), and nothing else says it whole.
+// The subject of a ticket longer than this is cut at two lines and goes whole on the page. A shorter one has every line
+// it needs: how many depends on its letters and on the text size («REEMBOLSO NO PROCESADO» takes three on a 320 dp
+// phone with large text), and nothing else says it whole.
 export const HEADER_TITLE_FITS = 24;
 // Beside the back button a 320 dp phone leaves 228 dp for the title. At the title's usual limit
 // (1.6) the longest words, «Configuración» or «Notificaciones», need up to 264 dp and break in two.
@@ -83,6 +89,7 @@ export function ScreenHeader({
   onLight,
   backLabel,
   marginBottom = 24,
+  titleLines,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
@@ -110,7 +117,7 @@ export function ScreenHeader({
           <ScreenTitle
             inverse={light}
             onLight={onLight}
-            numberOfLines={title.length > HEADER_TITLE_FITS ? 2 : undefined}
+            numberOfLines={titleLines}
             {...(onBack && width < NARROW_WINDOW ? NARROW_TITLE_SCALE : null)}
           >
             {title}
