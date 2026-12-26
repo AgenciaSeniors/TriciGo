@@ -61,7 +61,7 @@ beforeEach(async () => {
 
 /** Adjusts the balance with the record's next read still on its way, and opens the window again. */
 async function adjustTwice(open: () => Promise<void>, table: string) {
-  rpc('admin_adjust_wallet', () => ({ new_balance: 1500 }));
+  rpc('admin_adjust_wallet_keyed', () => ({ new_balance: 1500 }));
   await open();
   await press(getButton(/Ajustar saldo TC$/));
   backend.onPath(`/rest/v1/${table}`, () => new Promise<Response>(() => {}));
@@ -69,7 +69,7 @@ async function adjustTwice(open: () => Promise<void>, table: string) {
   await typeInto(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!, 'cobro repetido');
   await press(getButton('Confirmar ajuste'));
   await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
-  expect(sent('admin_adjust_wallet')).toHaveLength(1);
+  expect(sent('admin_adjust_wallet_keyed')).toHaveLength(1);
   await press(getButton(/Ajustar saldo TC$/));
   // The slow read belongs to the first adjustment: it does not hold the second one.
   expect(isDisabled(getButton('Cancelar'))).toBe(false);

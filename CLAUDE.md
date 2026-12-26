@@ -4218,6 +4218,8 @@ COMMIT;
 
 **Detalles del RPC:** acepta montos **negativos** (solo rechaza 0); soporta `customer_cash|driver_cash|corporate_cash|tricicoin`; un admin **no puede** ajustar su propia wallet. En **créditos** inyecta `anchor_directives` (`unbacked_cup_delta`) al metadata de la transacción; en **débitos** no, y el trigger reduce el ancla **proporcionalmente** (verificado: 330,733 CUP / $501.11 → 10,000 CUP / $15.15 = exactamente 10000/330733 del ancla). Deja rastro en `ledger_transactions` (type `adjustment`) + `admin_actions`.
 
+**Desde el panel, una sola vez por intento (00864, TG-500, 2026-12-26).** El navegador repite solo un POST cuya conexión se corta, y la persona vuelve a apretar si no ve respuesta: el saldo se movía dos veces. El panel llama a `admin_adjust_wallet_keyed`, `admin_send_gift_keyed` y `admin_refund_ride_commission_keyed` con la clave de la ventana (`useOncePerWindow`). La clave se queda si la respuesta no llegó, también al cerrar y volver a abrir la ventana. La copia recibe la respuesta del primero, y con otros datos o de otro admin da `money_key_reused` y dice qué se hizo. Las claves están en `admin_money_receipts`, que nunca se borra. **Una operación de dinero nueva del panel va igual**: `_admin_money_claim` en el servidor y el hook en su ventana. Las tres funciones sin clave no cambiaron: por SQL, y en un panel abierto desde antes, cada llamada mueve el dinero.
+
 ### Auto-launch de oferta en el conductor: 2 canales (realtime frágil vs push fiable) — #807 + #817
 
 **Diagnóstico en vivo 2026-07-16** (dispositivo real, APK 1.2.0, permiso overlay concedido): repro 1 = la app **no** se abrió (solo llegó el push); repro 2 = se abrió **con demora**, el push llegó primero.

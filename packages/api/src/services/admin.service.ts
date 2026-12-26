@@ -98,7 +98,8 @@ import { buildRejectionMessage } from './_driverDocRejectionPresets';
 import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
 import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, type RideListFilters } from './_search';
 import { rideAssistService } from './ride-assist.service';
-import { AppError, NetworkError, isPostgrestTransportError } from '../errors';
+import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
+import { requireCallerId } from './_caller';
 
 /** getDriverContract could not read the contract (TG-271). */
 export const CONTRACT_READ_FAILED = 'CONTRACT_READ_FAILED';
@@ -128,6 +129,37 @@ function adminRpcError(
     400,
     { rpc, pgCode: error.code },
   );
+}
+
+/** A money operation of the panel whose answer never came: it may be done. */
+export const MONEY_NO_ANSWER = 'MONEY_NO_ANSWER';
+
+/**
+ * Sends a money operation of the panel with the id of its attempt (00864, TG-500). The server does an id
+ * once: sent again, it answers with what the first one did, and with other data it refuses and says it.
+ * Before 00864 there is no such function (PGRST202): it goes to the one of until then, where a repeat
+ * moves the money again.
+ */
+async function moveMoney<T>(
+  rpc: 'admin_adjust_wallet' | 'admin_send_gift' | 'admin_refund_ride_commission',
+  args: Record<string, unknown>,
+  requestId: string,
+): Promise<T> {
+  const supabase = getSupabaseClient();
+  const adminId = await requireCallerId(supabase);
+  let { data, error, status } = await supabase.rpc(`${rpc}_keyed`, { p_request_id: requestId, ...args });
+  const keyed = error?.code !== 'PGRST202';
+  if (!keyed) ({ data, error, status } = await supabase.rpc(rpc, { ...args, p_admin_user_id: adminId }));
+  if (error && (isPostgrestTransportError(error) || isServerUnavailable(error, status))) {
+    // 400: getErrorMessage shows the message as it is.
+    throw new AppError(
+      `No llegó la respuesta y puede que ya esté hecho. ${keyed ? 'Confirma otra vez: no se hace dos veces.' : 'Revisa el saldo antes de repetirlo.'}`,
+      MONEY_NO_ANSWER,
+      400,
+    );
+  }
+  if (error) throw error;
+  return data as T;
 }
 
 /**
@@ -2619,7 +2651,7 @@ export const adminService = {
 
   /**
    * Credit or debit a user's wallet manually.
-   * Calls admin_adjust_wallet RPC (migration 00133).
+   * Calls admin_adjust_wallet_keyed (00864), which runs admin_adjust_wallet once per request id.
    *
    * @param targetUserId — user whose wallet is adjusted
    * @param accountType — any value of the wallet_account_type Postgres
@@ -2628,6 +2660,7 @@ export const adminService = {
    *   'tricicoin'. The RPC validates the value server-side.
    * @param amountCup — positive = credit, negative = debit
    * @param reason — required, ≥3 chars
+   * @param requestId — the id of this attempt (newRequestId): the same one when it is sent again
    */
   async adjustWallet(
     targetUserId: string,
@@ -2642,50 +2675,32 @@ export const adminService = {
       | 'tricicoin',
     amountCup: number,
     reason: string,
+    requestId: string,
   ): Promise<{ transaction_id: string; account_id: string; amount_cup: number; new_balance: number }> {
-    const supabase = getSupabaseClient();
-    const { data: { user: admin } } = await supabase.auth.getUser();
-    if (!admin) throw new Error('Admin not authenticated');
-
-    const { data, error } = await supabase.rpc('admin_adjust_wallet', {
-      p_target_user_id: targetUserId,
-      p_account_type: accountType,
-      p_amount_cup: amountCup,
-      p_reason: reason,
-      p_admin_user_id: admin.id,
-    });
-    if (error) throw error;
+    const done = await moveMoney<{ transaction_id: string; account_id: string; amount_cup: number; new_balance: number }>(
+      'admin_adjust_wallet',
+      { p_target_user_id: targetUserId, p_account_type: accountType, p_amount_cup: amountCup, p_reason: reason },
+      requestId,
+    );
 
     // Fire-and-forget business email notification
-    void this.notifyBusinessMovement(
-      (data as { transaction_id: string }).transaction_id,
-      'admin_adjustment',
-    ).catch(() => { /* silent — non-critical */ });
+    void this.notifyBusinessMovement(done.transaction_id, 'admin_adjustment').catch(() => { /* silent — non-critical */ });
 
-    return data as { transaction_id: string; account_id: string; amount_cup: number; new_balance: number };
+    return done;
   },
 
   // ==================== GIFTS ("Regalo") ====================
 
   /**
-   * Send a promotional gift credit to a user (00345 admin_send_gift).
+   * Send a promotional gift credit to a user (admin_send_gift, 00345; once per request id with
+   * admin_send_gift_keyed, 00864).
    * One-sided credit (mirrors admin_adjust_wallet) recorded as a gift
    * with an admin_actions audit row.
-   * @returns the new wallet_transfers id
+   * @param requestId — the id of this attempt, as in adjustWallet
+   * @returns the wallet_transfers id
    */
-  async sendGift(toUserId: string, amount: number, note: string): Promise<string> {
-    const supabase = getSupabaseClient();
-    const { data: { user: admin } } = await supabase.auth.getUser();
-    if (!admin) throw new Error('Admin not authenticated');
-
-    const { data, error } = await supabase.rpc('admin_send_gift', {
-      p_to_user_id: toUserId,
-      p_amount: amount,
-      p_note: note,
-      p_admin_user_id: admin.id,
-    });
-    if (error) throw error;
-    return data as string;
+  sendGift(toUserId: string, amount: number, note: string, requestId: string): Promise<string> {
+    return moveMoney('admin_send_gift', { p_to_user_id: toUserId, p_amount: amount, p_note: note }, requestId);
   },
 
   /**
@@ -2794,20 +2809,12 @@ export const adminService = {
   },
 
   /**
-   * Refund the commission charged on a specific ride.
-   * Credits the driver's driver_cash balance with the commission amount.
+   * Refund the commission charged on a specific ride (admin_refund_ride_commission_keyed, 00864).
+   * Credits the driver's wallet with the commission amount.
+   * @param requestId — the id of this attempt, as in adjustWallet
    */
-  async refundRideCommission(rideId: string, reason: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { data: { user: admin } } = await supabase.auth.getUser();
-    if (!admin) throw new Error('Admin not authenticated');
-
-    const { error } = await supabase.rpc('admin_refund_ride_commission', {
-      p_ride_id: rideId,
-      p_admin_user_id: admin.id,
-      p_reason: reason,
-    });
-    if (error) throw error;
+  async refundRideCommission(rideId: string, reason: string, requestId: string): Promise<void> {
+    await moveMoney('admin_refund_ride_commission', { p_ride_id: rideId, p_reason: reason }, requestId);
   },
 
   /**

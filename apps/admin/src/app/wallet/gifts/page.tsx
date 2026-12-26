@@ -16,6 +16,7 @@ import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useOncePerWindow } from '@/hooks/useOncePerWindow';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
 const countAll = (signal: AbortSignal) => adminService.getGiftsTotal({ tab: 'all' }, signal);
@@ -130,16 +131,18 @@ export default function GiftsPage() {
     });
   };
 
+  const giftOnce = useOncePerWindow(sendOpen);
   const handleSendGift = async (args: { toUserId: string; amount: number; note: string }) => {
     setSending(true);
     try {
-      await adminService.sendGift(args.toUserId, args.amount, args.note);
+      await giftOnce((requestId) => adminService.sendGift(args.toUserId, args.amount, args.note, requestId));
       showToast('success', t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
       setSendOpen(false);
-      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
+      // After an error too: the gift may be done all the same.
+      refresh();
       setSending(false);
     }
   };

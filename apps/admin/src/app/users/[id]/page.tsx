@@ -11,6 +11,7 @@ import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { personLabel } from '@/components/data/PersonCell';
+import { useOncePerWindow } from '@/hooks/useOncePerWindow';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -98,11 +99,12 @@ function AdminUserDetailPage() {
   };
   const closeBlockModal = () => { setBlockModalOpen(false); setBlockReason(''); };
 
+  const adjustOnce = useOncePerWindow(walletModalOpen);
   const handleAdjustWallet = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     if (!id) return;
     setWalletAdjusting(true);
     try {
-      const result = await adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason);
+      const result = await adjustOnce((requestId) => adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason, requestId));
       showToast('success', t('admin_ops.adjust_success', {
         balance: formatCurrency(result.new_balance),
         defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
@@ -112,6 +114,8 @@ function AdminUserDetailPage() {
       refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
+      // It may be done all the same: what is behind the window has to be the balance of now.
+      refreshDetail().catch(() => {});
     } finally {
       setWalletAdjusting(false);
     }
