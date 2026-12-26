@@ -165,7 +165,7 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
 });
 
 it.each([
-  [HomeScreen, 'home.earnings_today_label'],
+  [HomeScreen, 'home.today'],
   [EarningsScreen, 'earnings.breakdown_net'],
 ] as const)('paints %s earnings with one solid surface', async (Screen, labelKey) => {
   await renderScreen(Screen);
