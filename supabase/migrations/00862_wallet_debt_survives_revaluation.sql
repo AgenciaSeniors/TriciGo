@@ -38,7 +38,7 @@ DECLARE r record; v_md5 text;
 BEGIN
   IF to_regprocedure('public._recover_recharge_shortfall(uuid)') IS NULL THEN RAISE EXCEPTION '00862: 00860 goes first'; END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '66b7b7df8afbe9644a667fdc09d59585'),
+    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', 'c34f2dbfa23e3310a6f05e58a57ca9f4'),
     ('public.revalue_anchored_wallets()',      'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '3e64936230d1929f6af1fb54e3485c52')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -162,12 +162,14 @@ BEGIN
 
   IF NEW.amount > 0 THEN
     -- What comes in pays the debt first; only the rest backs the wallet. A gift can bring less than it says, when the
-    -- dollar fell since the last night: it pays what it brings.
-    v_brings := COALESCE((v_dir->>'brings_cup')::numeric, NEW.amount);
-    v_paid := LEAST(v_debt, FLOOR(v_brings));
-    IF v_paid > 0 THEN
-      v_usd := v_usd * (v_brings - v_paid) / v_brings;
-      v_cup := ROUND(v_cup::numeric * (v_brings - v_paid) / v_brings);
+    -- dollar fell since the last night: it pays what it brings, to the nearest peso (1,000 can come in as 999.99...).
+    -- While something is still owed, nothing of it backs the wallet, not even a fraction.
+    IF v_debt > 0 THEN
+      v_brings := COALESCE((v_dir->>'brings_cup')::numeric, NEW.amount);
+      v_paid := LEAST(v_debt, ROUND(v_brings));
+      v_left := CASE WHEN v_paid < v_debt THEN 0 ELSE GREATEST(v_brings - v_paid, 0) / v_brings END;
+      v_usd := v_usd * v_left;
+      v_cup := ROUND(v_cup * v_left);
       v_debt := v_debt - v_paid;
     END IF;
   ELSIF v_rate IS NOT NULL AND (v_dir IS NOT NULL OR v_txn_type <> 'promo_credit') THEN
@@ -294,16 +296,16 @@ DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '97cab8f531c4efbf85f28888cdeb820c',
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '2309ff26af750aaaf4eb4f8371b3de34',
       ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))',
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + ROUND(v_backed_usd_cents * v_rate / 100, 4))$p$]),
-    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '91c6c7d546d0c9aa9b6f98482e419807',
+                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
+    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '1570df9102aa85bcb57833475c11885b',
       ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))',
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + ROUND(v_backed_usd_cents * v_rate / 100, 4))$p$]),
+                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
     ('public.process_recharge_payment(uuid,jsonb)', 'ed16a0053b01e6419627e2aba90954a2', 'c040841863497e8aa95d0deedd190f6e', ARRAY[
 $p$ ELSE '{}'::jsonb END,  -- 00860
 $p$,
@@ -361,7 +363,7 @@ RESET lock_timeout;
 DO $check$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '66b7b7df8afbe9644a667fdc09d59585'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
+  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', 'c34f2dbfa23e3310a6f05e58a57ca9f4'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.fn::regprocedure AND prosecdef AND md5(replace(prosrc, chr(13), '')) = r.want) THEN
       RAISE EXCEPTION '00862: % is not the body of this file', r.fn;

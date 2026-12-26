@@ -307,6 +307,10 @@ SELECT stub.ungift(id) FROM gift_15;
 SELECT pg_temp.is('G15 and one that is taken back', (SELECT concat_ws(' ', x.balance, to_jsonb(x) ->> 'debt_cup', round(x.anchor_usd_cents, 6), x.unbacked_cup) FROM stub.wallet('G15 friend') x), '0 0 0.000000 0');
 SELECT stub.rate(1050); SELECT stub.night();
 SELECT pg_temp.is(w || ' and the night gives nothing', stub.balance(w), 0) FROM unnest(ARRAY['G14 friend','G15 friend']) w;
+-- One that the dollars limit brings a fraction of a peso. While something is owed, nothing backs the wallet: not that fraction either.
+SELECT stub.rate(1000); SELECT stub.open('G16', 'customer_cash'), stub.open('G16 friend'), stub.recharge('G16', 'G16 r', 50); SELECT stub.move('G16 friend', -90000); SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.move('G16', -333); SELECT stub.rate(1000);
+SELECT stub.gift('G16', 'G16 friend', stub.balance('G16'));
+SELECT pg_temp.is('G16 a gift with a fraction', (SELECT concat_ws(' ', to_jsonb(x) ->> 'debt_cup', x.anchor_usd_cents = 0, x.unbacked_cup) FROM stub.wallet('G16 friend') x), '40330 t 0');
 SELECT stub.rate(1000); SELECT stub.night();
 
 -- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
