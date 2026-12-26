@@ -1,26 +1,24 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { View, Pressable, Animated, Platform, Image, ActivityIndicator, Alert } from 'react-native';
+import { View, Pressable, Animated, ActivityIndicator, StatusBar } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
-
-// BUG-281: branded pin asset. The image is a white silhouette on a
-// transparent background — RN tints it via the Image `tintColor` style
-// so we can apply different brand colors per pickup/dropoff consistently
-// across light/dark themes. BUG-292: pickup also uses this asset (was a
-// flat green disc that looked indistinguishable from a POI dot — users
-// thought their pickup was being snapped to a non-existent POI).
-const ROUTE_PIN_ASSET = require('../../assets/markers/dropoff-pin.png');
 import { Text } from '@tricigo/ui/Text';
-import { Button } from '@tricigo/ui/Button';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale } from '@tricigo/utils';
+import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
+import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
+import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
+import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
-import type { GeoPoint, StructuredAddress } from '@tricigo/utils';
+import type { GeoPoint, MapThemeTokens, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat, getMapFallbackLatLng } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken } from '@/lib/mapbox';
+import { DROP_SIZE } from '@/lib/dropShape';
+import { isFinitePoint } from '@/lib/mapGeometry';
 import { useTwoStageUserCenter } from '@/lib/userLocation';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
@@ -52,6 +50,8 @@ interface ConfirmLocationScreenProps {
   seeded?: boolean;
   /** The other end of the trip, drawn static for orientation while picking. */
   counterpart?: { location: GeoPoint; mode: 'pickup' | 'dropoff' } | null;
+  /** The space of the clock, when something above the picker already takes it. */
+  topInset?: number;
   onConfirm: (address: string, location: GeoPoint) => void;
   onClose: () => void;
 }
@@ -73,6 +73,39 @@ export function toDisplay(
   return line2 ? { line1: s.poiName, line2 } : { line1: s.poiName, line2: noAddress, unresolved: true };
 }
 
+const NO_STOPS: never[] = [];
+const NO_OFFSETS = {};
+
+/** The pickup of every other map, on a needle: this one has to point. */
+const NEEDLE = { width: 3, height: 14 } as const;
+
+/** Where the pin is drawn, from its tip. */
+function pinBox(isPickup: boolean) {
+  const size = isPickup ? { width: MAP_PICKUP_SIZE.disc, height: MAP_PICKUP_SIZE.disc + NEEDLE.height } : DROP_SIZE;
+  return { ...size, left: -size.width / 2, top: -size.height };
+}
+
+function PickupOnNeedle({ tokens }: { tokens: MapThemeTokens }) {
+  return (
+    <>
+      <View
+        style={{
+          position: 'absolute', left: (MAP_PICKUP_SIZE.disc - NEEDLE.width) / 2, bottom: 0, width: NEEDLE.width, height: NEEDLE.height + 2,
+          borderBottomLeftRadius: 2, borderBottomRightRadius: 2, backgroundColor: tokens.pickup.disc,
+        }}
+      />
+      <PickupPin tokens={tokens} />
+    </>
+  );
+}
+
+/** A [longitude, latitude] pair from the map, as a point; null when it is not one. */
+function mapPoint(value: unknown): GeoPoint | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const point = { latitude: value[1], longitude: value[0] };
+  return isFinitePoint(point) ? point : null;
+}
+
 export function ConfirmLocationScreen({
   mode,
   initialLocation,
@@ -81,6 +114,7 @@ export function ConfirmLocationScreen({
   confirmHint,
   seeded,
   counterpart,
+  topInset,
   onConfirm,
   onClose,
 }: ConfirmLocationScreenProps) {
@@ -90,6 +124,7 @@ export function ConfirmLocationScreen({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
+  const clock = topInset ?? insets.top;
   // The picker is drawn in place of the screen that opened it, so Android back
   // would skip it: it does what its arrow does instead.
   useAndroidBack(() => {
@@ -103,17 +138,26 @@ export function ConfirmLocationScreen({
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
   const [source, setSource] = useState<StructuredAddress['source'] | null>(null);
-  const centerRef = useRef<GeoPoint>(initialLocation ?? getMapFallbackLatLng());
+  const given = usablePosition(initialLocation?.latitude, initialLocation?.longitude);
+  const centerRef = useRef<GeoPoint>(given ?? getMapFallbackLatLng());
+  // Whether `centerRef` is the point under the pin: from the start when the map opens on a given one,
+  // and if not, once the map says where its middle is. Until then it is only a guess.
+  const placedRef = useRef(given !== null);
+  // Counts the camera moves: an answer of getCenter asked before the last one is not about the point under the pin.
+  const cameraMoveRef = useRef(0);
+  /** How many times a finger landed on the map. */
+  const touchesRef = useRef(0);
+  /** Where the pin was when the map last stopped: stopping somewhere else is felt. */
+  const stoppedAtRef = useRef<GeoPoint>(centerRef.current);
+  /** The point `display` is the address of. */
+  const displayOfRef = useRef<GeoPoint | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
-  // Same load-race gate as RideMapView: style layers mounted before the
-  // style finishes loading keep their attachment but lose their paint.
-  const [styleReady, setStyleReady] = useState(false);
-  const styleURL = isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
-  useEffect(() => {
-    setStyleReady(false);
-  }, [styleURL]);
+  const confirmingRef = useRef(false);
+  // Same gate as RideMapView: a layer mounted before the style is loaded loses its paint.
+  const map = useMapStyle();
+  const reducedMotion = useReducedMotion();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapRef = useRef<any>(null);
   const cameraRef = useRef<any>(null);
@@ -123,17 +167,18 @@ export function ConfirmLocationScreen({
 
   // Shimmer animation for address bar
   const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
   useEffect(() => {
-    if (!isGeocoding) return;
-    const anim = Animated.loop(
+    if (!isGeocoding || still) return;
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-        Animated.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Motion.timing(shimmerAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [isGeocoding]);
+  }, [isGeocoding, still, shimmerAnim]);
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -147,10 +192,10 @@ export function ConfirmLocationScreen({
   const liftAnim = useRef(new Animated.Value(0)).current;
   const liftedRef = useRef(false);
   const setLifted = useCallback((lifted: boolean) => {
-    if (liftedRef.current === lifted) return;
+    if (liftedRef.current === lifted || (lifted && still)) return;
     liftedRef.current = lifted;
-    Animated.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
-  }, [liftAnim]);
+    Motion.timing(liftAnim, { toValue: lifted ? 1 : 0, duration: 120, useNativeDriver: true }).start();
+  }, [liftAnim, still]);
   const pinLift = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
   const shadowScale = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] });
   const shadowOpacity = liftAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] });
@@ -159,10 +204,14 @@ export function ConfirmLocationScreen({
   const mountedRef = useRef(true);
   useEffect(() => { return () => { mountedRef.current = false; }; }, []);
 
+  /** The last point asked about. The answer to another one is late: the pin is not there any more. */
+  const askedRef = useRef(0);
   const geocodeCenter = useCallback((lat: number, lng: number) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    const asked = ++askedRef.current;
+    const wanted = () => mountedRef.current && askedRef.current === asked;
     debounceRef.current = setTimeout(async () => {
-      if (!mountedRef.current) return;
+      if (!wanted()) return;
       setIsGeocoding(true);
       setDisplay(null); // Show shimmer
       setSource(null);
@@ -198,7 +247,7 @@ export function ConfirmLocationScreen({
       // Retry up to 3 times
       let result: StructuredAddress | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
-        if (!mountedRef.current) break;
+        if (!wanted()) break;
         if (attempt > 0) await new Promise(r => setTimeout(r, 1000));
         try {
           result = await reverseGeocodeStructured(lat, lng);
@@ -206,10 +255,11 @@ export function ConfirmLocationScreen({
         } catch { /* continue to next attempt */ }
       }
 
-      if (mountedRef.current) {
+      if (wanted()) {
         {
           const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
+          displayOfRef.current = { latitude: lat, longitude: lng };
           setDisplay(d);
           setSource(result?.source ?? null);
         }
@@ -228,33 +278,34 @@ export function ConfirmLocationScreen({
     };
   }, []);
 
+  /**
+   * The point under the pin, asked to the map. If it does not say, the last one it said since the camera
+   * last moved, or null. An answer asked before a camera move is about another point, and is dropped
+   * (cross-review of #2074, rider-map-v5 B2).
+   */
+  const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
+    const move = cameraMoveRef.current;
+    try {
+      const point = mapPoint(await mapRef.current?.getCenter?.());
+      if (point && move === cameraMoveRef.current) {
+        centerRef.current = point;
+        placedRef.current = true;
+      }
+    } catch { /* the last one it said */ }
+    return placedRef.current ? centerRef.current : null;
+  }, []);
+
   // Geocode when map stops moving — get center from MapView ref
   const handleMapIdle = useCallback(async () => {
     setLifted(false);
-    try {
-      if (mapRef.current?.getCenter) {
-        const center = await mapRef.current.getCenter();
-        if (center && Array.isArray(center) && center.length === 2) {
-          const [lng, lat] = center;
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            // Capture before overwriting: comparing against centerRef after
-            // the assignment would always measure zero movement.
-            const previous = centerRef.current;
-            centerRef.current = { latitude: lat, longitude: lng };
-            // Only when the pin actually landed somewhere else. A map that
-            // settles a metre after the finger lifts should stay silent.
-            if (haversineDistance(previous, { latitude: lat, longitude: lng }) > 15) {
-              void triggerSelection();
-            }
-            geocodeCenter(lat, lng);
-            return;
-          }
-        }
-      }
-    } catch { /* fallback below */ }
-    // Fallback: use whatever is in centerRef (initial location)
-    geocodeCenter(centerRef.current.latitude, centerRef.current.longitude);
-  }, [geocodeCenter, setLifted]);
+    const previous = stoppedAtRef.current;
+    const { latitude, longitude } = await askCenter() ?? centerRef.current;
+    stoppedAtRef.current = { latitude, longitude };
+    // Only when the pin actually landed somewhere else. A map that
+    // settles a metre after the finger lifts should stay silent.
+    if (haversineDistance(previous, { latitude, longitude }) > 15) void triggerSelection();
+    geocodeCenter(latitude, longitude);
+  }, [askCenter, geocodeCenter, setLifted]);
 
   // "Center on my location" FAB. Flies the camera to the user's current
   // position; the existing onMapIdle → getCenter() → geocode path then moves
@@ -265,29 +316,40 @@ export function ConfirmLocationScreen({
       cameraRef.current?.setCamera({
         centerCoordinate: [lng, lat],
         zoomLevel: 16,
-        animationDuration: 600,
-        animationMode: 'flyTo',
+        animationDuration: reducedMotion ? 0 : 600,
+        animationMode: reducedMotion ? 'none' : 'flyTo',
       });
-    }, []),
+    }, [reducedMotion]),
+    useCallback(() => touchesRef.current, []),
   );
+
+  // Nobody confirms a point they cannot see: without the map there is no pin, and what was sent was
+  // the point the screen started with (the Capitolio, for who had none).
+  const noMap = map.failed && !map.ready;
+  const canConfirm = map.ready;
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
   // !address}`, forcing the user to wait out the reverse-geocode (up to
   // 3 retries) before the screen advanced — "avanza pero se demora".
-  // Confirming only needs the COORDINATE (centerRef.current, always fresh
-  // from the map). We geocode the exact center here, raced against a 3s
+  // Confirming only needs the COORDINATE, asked to the map at the tap: it says
+  // it is idle once its tiles are down, and on a slow network the pin had moved
+  // long before. We geocode the exact center here, raced against a 3s
   // cap; reverseGeocode is cached
   // (~55m cells) so when the address bar already resolved this spot it's
   // an instant cache hit. The tap is acknowledged immediately (spinner).
   const handleConfirm = async () => {
-    if (confirming) return; // re-entrancy guard (double-tap)
+    // A ref, not the state: two taps in one frame both read the old state, and confirmed twice.
+    if (!canConfirm || confirmingRef.current) return;
+    confirmingRef.current = true;
+    let confirmed = false;
     setConfirming(true);
     void triggerHaptic('light');
     // Every exit path clears the spinner. The parent usually unmounts this
     // screen right after onConfirm, but when it doesn't (or onConfirm
     // throws) the button used to stay stuck spinning forever.
     try {
-      const center = centerRef.current;
+      const center = await askCenter();
+      if (!center || !mountedRef.current) return;
       // 00537 pin confirmation: confirming without moving the pin keeps the
       // address the user PICKED in search ("Calle 3ra e/ 4 y 2, Vedado") —
       // richer than the reverse geocode of the exact same coordinate. Moving
@@ -298,12 +360,14 @@ export function ConfirmLocationScreen({
         haversineDistance(center, initialLocation) < 20
       ) {
         onConfirm(initialAddress, center);
+        confirmed = true;
         return;
       }
-      // Seed from whatever is already on screen (joined back to one string), then
+      // Seed from what is already on screen (joined back to one string) if it is the address of
+      // this point, then
       // prefer a fresh string geocode. reverseGeocode shares the structured cache,
       // so when the bar already resolved this spot it's an instant cache hit.
-      let finalAddress = display
+      let finalAddress = display && displayOfRef.current && haversineDistance(center, displayOfRef.current) < 20
         ? [display.line1, display.unresolved ? undefined : display.line2].filter(Boolean).join(', ') || null
         : null;
       try {
@@ -330,19 +394,34 @@ export function ConfirmLocationScreen({
           : `${center.latitude.toFixed(5)}, ${center.longitude.toFixed(5)}`;
       }
       onConfirm(finalAddress, center);
+      confirmed = true;
     } finally {
+      // A point is confirmed once: the screen is closing, and a second tap would add the stop
+      // again. If it could not be saved, the rider can try again.
+      confirmingRef.current = confirmed;
       if (mountedRef.current) setConfirming(false);
     }
   };
 
   const isPickup = mode === 'pickup';
-  const pinColor = isPickup ? MAP_COLORS.pickup : colors.brand.orange;
   const confidence = pinConfidence(source);
   const showConfidence = !isGeocoding && !!display;
+  // Neutral: green was 2.3:1 on the card, and orange 3.3:1. The words and the icon say which one it is.
+  const noteColor = isDark ? darkColors.text.primary : colors.neutral[700];
 
   // BUG-282 (revised) — cache-then-GPS centering, skipped entirely when the
   // caller already handed us a valid initialLocation.
   const cachedFallback = useTwoStageUserCenter(!initialLocation);
+  // Where the map opens. The phone may find the rider some seconds later, and another camera mounts there:
+  // only while the map is still where it opened. Moved by the rider, it stays under the pin they left (TG-8).
+  const [opening, setOpening] = useState<[number, number]>(given ? [given.longitude, given.latitude] : HAVANA_CENTER);
+  useEffect(() => {
+    if (!cachedFallback) return;
+    setOpening((at) => {
+      const moved = placedRef.current && haversineDistance(centerRef.current, { latitude: at[1], longitude: at[0] }) > 20;
+      return moved ? at : cachedFallback;
+    });
+  }, [cachedFallback]);
 
   if (!MapboxGL) {
     return (
@@ -355,24 +434,29 @@ export function ConfirmLocationScreen({
     );
   }
 
-  const initialCenter: [number, number] = initialLocation
-    && Number.isFinite(initialLocation.longitude) && Number.isFinite(initialLocation.latitude)
-    && (initialLocation.latitude !== 0 || initialLocation.longitude !== 0)
-    ? [initialLocation.longitude, initialLocation.latitude]
-    : (cachedFallback ?? HAVANA_CENTER);
+  const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
+  const confirmNeedsMap = t('ride.confirm_needs_map');
+  // The bar of the phone is over the screen: "Confirmar" goes above it.
+  const buttonBottom = Math.max(insets.bottom + 12, 24);
+  const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;
 
   return (
     <View style={{ flex: 1 }}>
+      {/* The map reaches the top edge of the phone. Without this the clock stayed white on it (1.24:1). */}
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       {/* Map */}
       <MapboxGL.MapView
+        // "Reintentar" builds the map again.
+        key={map.attempt}
         ref={mapRef}
         style={{ flex: 1 }}
-        styleURL={styleURL}
+        styleURL={map.styleURL}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         onLayout={(e: { nativeEvent: { layout: { width: number; height: number } } }) => {
           mapLayoutRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         }}
-        onDidFinishLoadingStyle={() => setStyleReady(true)}
+        onDidFinishLoadingStyle={map.onLoaded}
+        onTouchStart={() => { touchesRef.current += 1; }}
         onPress={async (feature: any) => {
           const x = feature?.properties?.screenPointX;
           const y = feature?.properties?.screenPointY;
@@ -392,7 +476,7 @@ export function ConfirmLocationScreen({
             const [lng, lat] = coords;
             if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
             void triggerSelection();
-            cameraRef.current?.setCamera({ centerCoordinate: [lng, lat], animationDuration: 450 });
+            cameraRef.current?.setCamera({ centerCoordinate: [lng, lat], animationDuration: reducedMotion ? 0 : 450 });
           } catch {
             /* a missed tap is just a missed tap */
           }
@@ -410,143 +494,99 @@ export function ConfirmLocationScreen({
         compassEnabled={true}
         compassFadeWhenNorth={true}
         compassViewPosition={1}
-        compassViewMargins={{ x: 16, y: insets.top + 80 }}
+        compassViewMargins={{ x: 16, y: clock + 80 }}
         scaleBarEnabled={false}
         scrollEnabled={true}
         zoomEnabled={true}
         pitchEnabled={true}
         rotateEnabled={true}
-        onCameraChanged={() => setLifted(true)}
+        onCameraChanged={(state?: { properties?: { center?: unknown } }) => {
+          setLifted(true);
+          // The pin is over the middle the camera says now, also when it did not move (opening, a zoom). A
+          // move that does not say where leaves "Confirmar" waiting for the map to say it, and the answers asked
+          // before it are dropped (cross-review of #2074, rider-map-v4 B2, v5 B2 and B3).
+          cameraMoveRef.current += 1;
+          const point = mapPoint(state?.properties?.center);
+          if (point) centerRef.current = point;
+          placedRef.current = point !== null;
+        }}
         onMapIdle={handleMapIdle}
       >
-        {/* BUG-282 — key forces Camera remount when initialCenter resolves
+        {/* BUG-282 — key forces Camera remount when the rider's position resolves
             asynchronously (cachedFallback). defaultSettings only applies
             on first mount, so without the key change the camera would
             stay glued to HAVANA_CENTER for the entire picker session. */}
         <MapboxGL.Camera
           ref={cameraRef}
-          key={`cam-${initialCenter[0].toFixed(4)},${initialCenter[1].toFixed(4)}`}
+          key={`cam-${opening[0].toFixed(4)},${opening[1].toFixed(4)}`}
           defaultSettings={{
-            centerCoordinate: initialCenter,
+            centerCoordinate: opening,
             zoomLevel: pickerZoomFor(!!seeded),
           }}
         />
 
-        {/* The other end of the trip, for orientation: picking the dropoff
-            while the pickup is off-screen is picking blind. Static, never
-            interactive — the only pin that moves here is the center one. */}
-        {counterpart
-          && Number.isFinite(counterpart.location.latitude)
-          && Number.isFinite(counterpart.location.longitude) && (
-          <MapboxGL.MarkerView
-            id="counterpart"
-            coordinate={[counterpart.location.longitude, counterpart.location.latitude]}
-            anchor={counterpart.mode === 'dropoff' ? { x: 0.5, y: 1 } : { x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <View pointerEvents="none" style={{ opacity: 0.85 }}>
-              {counterpart.mode === 'dropoff' ? (
-                <Image
-                  source={ROUTE_PIN_ASSET}
-                  style={{ width: MARKER.dropoffPin.size * 0.8, height: MARKER.dropoffPin.size * 0.8, tintColor: colors.brand.orange }}
-                  resizeMode="contain"
-                  accessibilityLabel={t('map.dropoff_marker')}
-                />
-              ) : (
-                <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: MAP_COLORS.pickup, borderWidth: 3, borderColor: 'white' }} />
-              )}
-            </View>
-          </MapboxGL.MarkerView>
+        <MapboxGL.Images images={MAP_PIN_IMAGES} />
+        {map.ready && (
+          <>
+            <MapBase theme={map.theme} places />
+            <MapFloors />
+            <PlacesLayer theme={map.theme} />
+            {/* Orientation while dragging the map under the fixed pin: without
+                this the rider has no anchor for where they actually are. */}
+            <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled {...selfPuck(map.theme)} />
+            {/* The other end of the trip, for orientation: picking the dropoff
+                while the pickup is off-screen is picking blind. Static, never
+                interactive — the only pin that moves here is the center one. */}
+            <PinLayers
+              tokens={map.tokens}
+              pickup={other?.mode === 'pickup' ? other.location : null}
+              dropoff={other?.mode === 'dropoff' ? other.location : null}
+              stops={NO_STOPS}
+              offsets={NO_OFFSETS}
+            />
+          </>
         )}
-
-        {/* Orientation while dragging the map under the fixed pin: without
-            this the rider has no anchor for where they actually are. */}
-        <MapboxGL.LocationPuck visible puckBearing="heading" puckBearingEnabled />
-        {styleReady && <PlacesLayer isDark={isDark} />}
       </MapboxGL.MapView>
 
-      {/* Style-load veil — see RideMapView: masks the staggered repaint of
-          a style swap behind one clean theme-colored transition. */}
-      {!styleReady && (
-        <View
-          pointerEvents="none"
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: isDark ? '#0f1116' : '#f4f4f5' }}
-        />
-      )}
+      <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
 
-      {/* BUG-292 — Static center pin overlaid on map center.
-         Pickup AND dropoff now share the same branded TriciGo pin silhouette,
-         differentiated only by tint color (green for pickup, orange for
-         dropoff). Previously the pickup was a flat 28-px disc which looked
-         indistinguishable from a POI dot — users reported "when I drop the
-         pickup on an empty street it says a POI dot and the address" because
-         the green circle visually matched the POI category dots underneath.
-         A real pin shape (vertical needle, transparent above the tip) leaves
-         the street name DIRECTLY below the tip readable, fixing the
-         companion "no veo las calles en la dirección" complaint. */}
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
-      >
-        {/* Drop shadow under the pin tip — anchors the pin to the map.
-           translateY is the offset between the View center (where the
-           shadow sits) and the visual tip of the pin asset (a few px
-           higher than the asset midpoint). Same offset for both modes
-           since the asset is the same. */}
-        <Animated.View
-          style={{
-            width: 10,
-            height: 4,
-            borderRadius: 4,
-            backgroundColor: 'rgba(0,0,0,0.22)',
-            marginBottom: -2,
-            opacity: shadowOpacity,
-            transform: [{ translateY: 22 }, { scaleX: shadowScale }],
-          }}
-        />
-        <Animated.View
-          style={{
-            width: MARKER.dropoffPin.size,
-            height: MARKER.dropoffPin.size,
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.3,
-            shadowRadius: 4,
-            elevation: 5,
-            transform: [{ translateY: pinLift }],
-          }}
-        >
-          <Image
-            source={ROUTE_PIN_ASSET}
+      {/* The pin: its tip on the exact middle of the map, which is the point that is sent. A shape
+          with a tip leaves the street under it readable; a flat disc was taken for one more place
+          of the map (BUG-292). Without a map there is nothing to point at. */}
+      {!noMap && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 0, height: 0 }}>
+          <Animated.View
             style={{
-              width: MARKER.dropoffPin.size,
-              height: MARKER.dropoffPin.size,
-              tintColor: pinColor,
+              position: 'absolute',
+              left: -5,
+              top: -2,
+              width: 10,
+              height: 4,
+              borderRadius: 4,
+              backgroundColor: 'rgba(0,0,0,0.28)',
+              opacity: shadowOpacity,
+              transform: [{ scaleX: shadowScale }],
             }}
-            resizeMode="contain"
-            accessibilityLabel={isPickup ? t('map.pickup_marker') : t('map.dropoff_marker')}
           />
-        </Animated.View>
-      </View>
+          <Animated.View
+            testID="picker-pin"
+            accessibilityLabel={isPickup ? t('map.pickup_marker') : t('map.dropoff_marker')}
+            style={{ position: 'absolute', ...pinBox(isPickup), transform: [{ translateY: pinLift }] }}
+          >
+            {isPickup ? <PickupOnNeedle tokens={map.tokens} /> : <DropoffPin />}
+          </Animated.View>
+        </View>
+      )}
 
       {/* Top address bar */}
       <View
+        testID="picker-address"
         style={{
           position: 'absolute',
-          top: insets.top + 12,
+          top: clock + 12,
           left: 16,
           right: 16,
-          backgroundColor: isDark ? darkColors.card : '#fff',
+          backgroundColor: isDark ? darkColors.card : colors.brand.white,
           borderRadius: 12,
           paddingHorizontal: 16,
           paddingVertical: 14,
@@ -559,14 +599,19 @@ export function ConfirmLocationScreen({
           elevation: 4,
         }}
       >
-        <Pressable onPress={onClose} hitSlop={8} style={{ marginRight: 12 }}>
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('common:back')}
+          style={{ minWidth: 44, minHeight: 44, marginLeft: -12, marginVertical: -8, marginRight: 2, alignItems: 'center', justifyContent: 'center' }}
+        >
           <Ionicons name="arrow-back" size={22} color={isDark ? darkColors.text.primary : colors.neutral[800]} />
         </Pressable>
 
         <View style={{ flex: 1 }}>
           <Text variant="caption" color="secondary" style={{ marginBottom: 2 }}>
             {confirmHint === 'zone'
-              ? t('ride.zone_adjust_prompt', { defaultValue: 'Es una zona amplia — ajusta el pin al lugar exacto' })
+              ? t('ride.zone_adjust_prompt', { defaultValue: 'Es una zona amplia. Ajusta el pin al lugar exacto' })
               : confirmPrompt
                 ? isPickup
                   ? t('ride.confirm_pickup_pin_prompt', { defaultValue: '¿Te recogemos aquí? Ajústalo si no' })
@@ -605,17 +650,17 @@ export function ConfirmLocationScreen({
               normal case. */}
           {showConfidence && confidence === 'exact' && (
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
-              <Ionicons name="checkmark-circle" size={12} color={MAP_COLORS.pickup} />
-              <Text variant="caption" style={{ color: MAP_COLORS.pickup, marginLeft: 4 }}>
+              <Ionicons name="checkmark-circle" size={12} color={noteColor} />
+              <Text variant="caption" style={{ color: noteColor, marginLeft: 4 }}>
                 {t('ride.pin_exact', { defaultValue: 'Dirección exacta' })}
               </Text>
             </View>
           )}
           {showConfidence && confidence === 'none' && (
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
-              <Ionicons name="alert-circle" size={12} color={colors.brand.orange} />
-              <Text variant="caption" numberOfLines={2} style={{ color: colors.brand.orange, marginLeft: 4, flex: 1 }}>
-                {t('ride.pin_no_street', { defaultValue: 'Sin calle cercana — acerca el pin a una calle' })}
+              <Ionicons name="alert-circle" size={12} color={noteColor} />
+              <Text variant="caption" style={{ color: noteColor, marginLeft: 4, flex: 1, fontWeight: '600' }}>
+                {t('ride.pin_no_street', { defaultValue: 'Sin calle cercana. Acerca el pin a una calle' })}
               </Text>
             </View>
           )}
@@ -626,50 +671,61 @@ export function ConfirmLocationScreen({
          bottom-right (mirrors the recenter FAB in RideMapView). Tapping it
          flies the camera to the user's GPS; onMapIdle then moves the pin and
          refreshes the address, so the picked point becomes their location. */}
-      <Pressable
-        onPress={handleGoToMyLocation}
-        disabled={isLocating}
-        accessibilityRole="button"
-        accessibilityLabel={t('ride.center_on_me', { defaultValue: 'Centrar en mi ubicación' })}
-        hitSlop={8}
-        style={{
-          position: 'absolute',
-          right: 16,
-          bottom: (Platform.OS === 'ios' ? 40 : 24) + 56 + 16,
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          backgroundColor: isDark ? darkColors.card : '#fff',
-          alignItems: 'center',
-          justifyContent: 'center',
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 3 },
-          shadowOpacity: 0.18,
-          shadowRadius: 6,
-          elevation: 4,
-        }}
-      >
-        {isLocating ? (
-          <ActivityIndicator size="small" color={colors.brand.orange} />
-        ) : (
-          <Ionicons name="locate" size={22} color={colors.brand.orange} />
-        )}
-      </Pressable>
+      {!noMap && (
+        <Pressable
+          onPress={handleGoToMyLocation}
+          disabled={isLocating}
+          accessibilityRole="button"
+          accessibilityLabel={t('ride.center_on_me', { defaultValue: 'Centrar en mi ubicación' })}
+          hitSlop={8}
+          style={{
+            position: 'absolute',
+            right: 16,
+            bottom: buttonBottom + 56 + 16,
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: isDark ? darkColors.card : colors.brand.white,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: 0.18,
+            shadowRadius: 6,
+            elevation: 4,
+          }}
+        >
+          {isLocating ? (
+            <ActivityIndicator size="small" color={map.tokens.base.labelStrong} />
+          ) : (
+            <Ionicons name="locate" size={22} color={map.tokens.base.labelStrong} />
+          )}
+        </Pressable>
+      )}
 
       {/* Bottom confirm button */}
       <View
         style={{
           position: 'absolute',
-          bottom: Platform.OS === 'ios' ? 40 : 24,
+          bottom: buttonBottom,
           left: 16,
           right: 16,
         }}
       >
+        {/* "Reintentar" is under the message in the middle of the map (MapVeil). */}
+        {noMap && (
+          <Text testID="confirm-reason" variant="caption" style={{ color: map.tokens.base.labelStrong, textAlign: 'center', marginBottom: 8 }}>
+            {confirmNeedsMap}
+          </Text>
+        )}
         <Pressable
           onPress={handleConfirm}
-          disabled={confirming}
+          disabled={!canConfirm || confirming}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canConfirm || confirming, busy: confirming }}
+          accessibilityHint={noMap ? confirmNeedsMap : undefined}
           style={{
-            backgroundColor: pinColor,
+            backgroundColor: canConfirm ? colors.brand.orange : off.fill,
             borderRadius: 14,
             paddingVertical: 16,
             alignItems: 'center',
@@ -683,14 +739,16 @@ export function ConfirmLocationScreen({
           }}
         >
           {confirming ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={colors.brand.black} />
           ) : (
             <Text
               variant="body"
               style={{
-                color: '#fff',
+                // Black on the orange, 6.3:1. White is 3.3:1.
+                color: canConfirm ? colors.brand.black : off.label,
                 fontWeight: '700',
                 fontSize: 16,
+                textAlign: 'center',
               }}
             >
               {showConfidence && confidence === 'none'

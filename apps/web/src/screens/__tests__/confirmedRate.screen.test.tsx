@@ -123,6 +123,7 @@ it('TG-167 web quote without FX keeps CUP and booking eligibility', async () => 
     ? [{ id: ACCOUNT, slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300,
       per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []));
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Capitolio', address: 'Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Vedado', latitude: 23.1436, longitude: -82.3815 },
   }));

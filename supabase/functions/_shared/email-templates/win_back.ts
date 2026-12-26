@@ -7,17 +7,18 @@
 // purpose — those live in admin-curated bulk campaigns.
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, WEB_ORIGIN, escapeHtml } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, WEB_ORIGIN, greeting, unsubscribeNote } from './_layout.ts';
 
 export interface WinBackData {
   full_name?: string | null;
   days_since_last_ride: number;
+  /** The reader's own link to stop marketing e-mail (_shared/marketing-unsubscribe.ts). */
+  unsubscribe_url?: string | null;
 }
 
 export const winBackSubject = '¡Te extrañamos! Vuelve a viajar con TriciGo';
 
 export function winBackHtml(data: WinBackData): string {
-  const greetingName = data.full_name?.trim() || 'amigo';
   const days = Math.max(1, Math.floor(data.days_since_last_ride));
 
   // The day-count phrasing is intentionally soft — "ya pasaron N
@@ -30,15 +31,14 @@ export function winBackHtml(data: WinBackData): string {
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(greetingName)}</strong> 👋
+      ${greeting(data.full_name)} 👋
     </p>
     <p style="margin: 0 0 20px;">
-      ${daysLine} Tus conductores están esperándote en La Habana, Santiago,
-      Camagüey y todas las provincias.
+      ${daysLine} Cuando necesites moverte otra vez, aquí estamos.
     </p>
     <p style="margin: 0 0 24px;">
-      Pedir un viaje toma 30 segundos. Sin trámites, sin esperas largas — el
-      conductor llega a ti.
+      Eliges el destino, ves el precio antes de confirmar y el conductor va a
+      buscarte.
     </p>
   `;
 
@@ -50,7 +50,6 @@ export function winBackHtml(data: WinBackData): string {
     },
     body,
     cta: { label: 'Volver a viajar', href: `${WEB_ORIGIN}/book` },
-    footerNote:
-      '¿Ya no quieres recibir estos correos? Responde a este mensaje y te damos de baja.',
+    footerNote: unsubscribeNote(data.unsubscribe_url),
   });
 }

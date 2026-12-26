@@ -10,7 +10,7 @@
 import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Dimensions, Linking, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
@@ -282,6 +282,15 @@ describe('TG-450 returning to a mounted wallet', { timeout: 30_000 }, () => {
   });
 });
 
+// Seen on an iPhone 17: the large coin has «TriciCoin» written on it, and nobody can read that at 26 points.
+it('the header draws the coin without letters: the name is beside it', async () => {
+  await renderScreen(WalletScreen);
+  await waitFor(() => {
+    const title = queryAllByText('TriciCoin').find((el) => getComputedStyle(el).fontSize === '28px');
+    expect(title?.parentElement?.querySelector('img')?.getAttribute('src')).toMatch(/tricoin-small\.png$/);
+  });
+});
+
 describe('the TriciCoin tab without internet', () => {
   it('shows the last balance read on this phone and says so, never an empty history', async () => {
     await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 2251, anchorUsdCents: null }));
@@ -417,18 +426,21 @@ describe('the TriciCoin tab without internet', () => {
   it('nor the dollars and the held amount of the previous one under its own last balance', async () => {
     const other = '99999999-9999-4999-8999-999999999999';
     await saveLastBalance(other, { available: 1250, anchorUsdCents: null });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
     backend.onPath('/rest/v1/wallet_accounts', (req) =>
       restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 8300, held_balance: 700, held_balance_usd_cents: 140 }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('83.00'));
-    expect(screenText()).toContain('1.40');
+    // TG-102 R1-01: the dollars are the CUP amounts at today's rate (2,251 and 700 at 980).
+    await waitFor(() => expect(screenText()).toContain('700 TriciCoin ≈ $0.71'));
+    expect(screenText()).toContain('≈ $2.30');
 
     goOffline();
     await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: other } as never));
 
     await waitFor(() => expect(screenText()).toMatch(/1[.,]?250 TriciCoin/));
-    expect(screenText()).not.toContain('83.00');
-    expect(screenText()).not.toContain('1.40');
+    expect(screenText()).not.toContain('$2.30');
+    expect(screenText()).not.toContain('700 TriciCoin');
+    expect(screenText()).not.toContain('$0.71');
   }, 30000);
 
   it('the balance was read and only the movements failed: the balance is not called old', async () => {
@@ -627,15 +639,6 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     },
   );
 
-  it.each([[500, false], [null, true]])('a wallet in dollars valued at the rate of its migration, %s, names elTOQUE: %s', async (migration, named) => {
-    serve('eltoque_api');
-    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 1000, migration_rate: migration }]));
-    await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain(migration ? '5,000 CUP' : '9,800 CUP'));
-    await settle();
-    expect(queryAllByText(SOURCE)).toHaveLength(named ? 1 : 0);
-  });
-
   it('in the recharge sheet, under what the amount gives', async () => {
     serve('eltoque_api', 0);
     await renderScreen(WalletScreen);
@@ -721,13 +724,46 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     }
   });
 
-  it('keeps the USD-mode CUP subtitle', async () => {
+  // TG-102 R1-01: a migrated wallet (stored USD cents) shows its CUP balance too, never the
+  // cents computed at the migration rate nor those cents converted back at today's rate.
+  it('a migrated wallet shows its CUP balance valued at today\'s rate', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
       ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
     }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => getByText('≈ 740 CUP'));
-    expect(screenText()).not.toContain('con valor protegido');
+    await waitFor(() => getByText('≈ $2.30 · con valor protegido'));
+    expect(screenText()).toContain('2,251 TriciCoin');
+    expect(screenText()).not.toContain('1,450 CUP');
+    expect(screenText()).not.toContain('740 CUP');
+  });
+
+  // The figure counts up for a second after a recharge: «4,900 TriciCoin ≈ $5.00 · $20.00 con valor protegido».
+  it('while the balance counts up, no protected part larger than it is said', async () => {
+    const row = (balance: number, anchor_usd_cents: number) => backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [
+      { ...ACCOUNT, balance, held_balance: 0, balance_usd_cents: anchor_usd_cents, migration_rate: 980, anchor_usd_cents, unbacked_cup: 980 },
+    ]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980 }]));
+    row(980, 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('980 TriciCoin'));
+    row(20580, 2000);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const reads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/wallet_accounts')).length;
+      const before = reads();
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await flush();
+      await act(async () => { vi.advanceTimersByTime(250); });
+      expect(screenText()).toContain('5,880 TriciCoin');
+      expect(screenText()).toContain('≈ $6.00');
+      expect(screenText()).not.toContain('con valor protegido');
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      expect(screenText()).toContain('20,580 TriciCoin');
+      expect(screenText()).toContain('$20.00 con valor protegido');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -896,6 +932,35 @@ describe('TG-122: a row with a long title or large text', { timeout: 30_000 }, (
     expect(row.contains(amount)).toBe(true);
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
   });
+
+  // Seen on an iPhone 17 at 160 % and over: the amount stayed beside the words, and the title came out one
+  // letter wide. Yoga, the layout engine of the phone, gives a base of 0 to the only child of a row that
+  // grows and shrinks (computeFlexBasisForChildren, singleFlexChild), whatever its `flexBasis`: everything
+  // "fits" and nothing wraps. A browser does not do that, so Chromium never showed it. Only a minimum
+  // width counts there, and it grows with the text because it has to hold the longest word of a title.
+  describe('keeps a minimum width for its words, which is what makes the amount go under them', () => {
+    const textAt = (fontScale: number) => vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 402, height: 874, scale: 3, fontScale });
+    const minWidthOf = (title: HTMLElement) => getComputedStyle(title.parentElement!).minWidth;
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    // The text stops growing at 200 % (maxFontSizeMultiplier of Text).
+    it.each([[1, '100px'], [1.6, '160px'], [2.14, '200px']])('a movement, with the text at %s', async (scale, width) => {
+      textAt(scale);
+      backend.onPath(MOVEMENTS, () => json([{ ...RIDE_PAYMENT, kind: 'fx', net_amount: 14, leg_amounts: [14] }]));
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Ajuste por tipo de cambio')))).toBe(width);
+    });
+
+    it('the opened gift too', async () => {
+      textAt(1.6);
+      const gift = 'a0000000-0000-4000-8000-000000000001';
+      backend.onPath(MOVEMENTS, (req) => json((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id === gift
+        ? [{ ...RIDE_PAYMENT, transaction_id: 'gift', kind: 'gift', net_amount: 500, leg_amounts: [500], transfer_id: gift }] : []));
+      setSearchParams({ gift, opened: '1' });
+      await renderScreen(WalletScreen);
+      expect(minWidthOf(await waitFor(() => getByText('Te regalaron TriciCoin')))).toBe('160px');
+    });
+  });
 });
 
 describe('TG-122: the amount that came in can be read', { timeout: 30_000 }, () => {
@@ -963,5 +1028,128 @@ describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () 
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('Ajuste por tipo de cambio'));
     expect(screenText()).not.toContain(TITLE);
+  });
+
+  describe.each(['android', 'web'])('when it cannot be read, on %s', (os) => {
+    const FAILED = 'No pudimos mostrar el regalo que abriste';
+    const before = Platform.OS;
+    /** Answers the question about the gift; the history always answers. */
+    let answer: () => Response | Promise<Response>;
+    const found = () => json([gift('g', 'Feliz cumple', 600)]);
+    const down = () => json({ message: 'upstream unavailable' }, { status: 503 });
+    const questions = () => backend.requests.filter((r) => (r.body as { p_gift_transfer_id?: string } | undefined)?.p_gift_transfer_id).length;
+    beforeEach(() => {
+      Object.assign(Platform, { OS: os });
+      answer = down;
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? answer() : json([RIDE_PAYMENT])));
+      setSearchParams({ gift: TRANSFER, opened: '1' });
+    });
+    afterEach(() => { Object.assign(Platform, { OS: before }); });
+
+    it('shows it at once when the server answers', async () => {
+      answer = found;
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('+600 TriciCoin'));
+      expect(screenText()).toContain('Feliz cumple');
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it('says so, and Reintentar brings it with one question for two taps', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      const retry = getButton('Reintentar');
+      expect(parseFloat(getComputedStyle(retry).minHeight)).toBeGreaterThanOrEqual(44);
+      await press(retry);
+      await press(retry);
+      expect(questions()).toBe(2);
+      await act(async () => release(found()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('with the history failing too, the retry of the history brings both', async () => {
+      backend.onPath(MOVEMENTS, () => answer());
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await waitFor(() => expect(queryAllButtons('Reintentar')).toHaveLength(2));
+      backend.onPath(MOVEMENTS, (req) => ((req.body as { p_gift_transfer_id?: string }).p_gift_transfer_id ? found() : json([RIDE_PAYMENT])));
+      await press(queryAllButtons('Reintentar')[1]!);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('asks again on coming back to the tab, and not once it was seen', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+      await act(async () => { refocusScreens(); });
+      await flush();
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again when the connection returns', async () => {
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      answer = found;
+      await connectionDropsAndReturns();
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('asks again by itself when the connection returned while the question was failing', async () => {
+      let fail!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { fail = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      await connectionDropsAndReturns();
+      answer = found;
+      await act(async () => fail(down()));
+      await waitFor(() => expect(screenText()).toContain(TITLE));
+      expect(questions()).toBe(2);
+    });
+
+    it('is only of the account that opened it: the next one gets neither its answer nor its error', async () => {
+      let release!: (r: Response) => void;
+      answer = () => new Promise((resolve) => { release = resolve; });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(questions()).toBe(1));
+      const reads = () => backend.requests.filter((r) => r.path.startsWith(MOVEMENTS)).length;
+      const before = reads();
+      answer = down;
+      await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await act(async () => release(found()));
+      await flush();
+      expect(screenText()).not.toContain(TITLE);
+      expect(screenText()).not.toContain(FAILED);
+      expect(questions()).toBe(1);
+    });
+
+    it.each([
+      ['repeats the gift', { gift: [TRANSFER, TRANSFER], opened: '1' }],
+      ['carries an id that is not one', { gift: 'otro', opened: '1' }],
+    ])('a link that %s asks for no gift, and blames nothing', async (_what, params) => {
+      setSearchParams(params);
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain('Pago de viaje'));
+      await flush();
+      expect(questions()).toBe(0);
+      expect(screenText()).not.toContain(FAILED);
+    });
+
+    it('a link that repeats the tap asks once', async () => {
+      setSearchParams({ gift: TRANSFER, opened: ['1', '2'] });
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(FAILED));
+      await flush();
+      expect(questions()).toBe(1);
+    });
   });
 });
