@@ -39,14 +39,15 @@ export const AUTH_REDIRECT_URL = 'tricigo-driver://auth/callback';
 
 export type AuthLinkOutcome = AuthCallbackOutcome | AuthCallbackErrorDecision;
 
-/** The link of a tap on Google or Apple being finished (setting the session can take seconds on a
- *  slow network), and how it ended. */
+/** The session of a tap on Google or Apple being opened, by its link or by the credential of the
+ *  Apple sheet (it can take seconds on a slow network), and how it ended. */
 export type AuthLinkWork =
   | { active: true; attempt: string }
   | { active: false; attempt: string; signedIn: boolean };
 const workListeners = new Set<(work: AuthLinkWork) => void>();
-/** The links being finished, by attempt: the system and the in-app browser can both bring the same one. */
-const openWork = new Map<string, Promise<AuthCallbackOutcome>>();
+/** Those sessions, by attempt. Out of the login on purpose: it can close and open again meanwhile, and
+ *  with its buttons on, a second account could sign in and the first one would then take its place. */
+const opening = new Map<string, Promise<AuthCallbackOutcome>>();
 /** The last tap since the app opened; null when the last login was an email link. */
 let startedAttempt: string | null = null;
 /** The link whose failure was already said. */
@@ -110,23 +111,33 @@ export async function handleAuthLink(url: string): Promise<AuthLinkOutcome | nul
   const attempt = tokens.attempt ?? null;
   // An email link is no button's work.
   if (attempt === null) return finishAuthLink(url, tokens);
-  let work = openWork.get(attempt);
+  return openSession(attempt, () => finishAuthLink(url, tokens));
+}
+
+export function isOpeningSession(attempt: string): boolean {
+  return opening.has(attempt);
+}
+
+/** Open the session of a tap, telling the login about it. The system and the in-app browser can both
+ *  bring the same link: the second call waits for the first. */
+export function openSession(attempt: string, open: () => Promise<AuthCallbackOutcome>): Promise<AuthCallbackOutcome> {
+  let work = opening.get(attempt);
   if (!work) {
-    work = finishAttemptLink(url, tokens, attempt);
-    openWork.set(attempt, work);
+    work = openAndTell(attempt, open);
+    opening.set(attempt, work);
   }
   return work;
 }
 
-async function finishAttemptLink(url: string, tokens: AuthCallbackTokens, attempt: string): Promise<AuthCallbackOutcome> {
+async function openAndTell(attempt: string, open: () => Promise<AuthCallbackOutcome>): Promise<AuthCallbackOutcome> {
   workListeners.forEach((listener) => listener({ active: true, attempt }));
   let signedIn = false;
   try {
-    const outcome = await finishAuthLink(url, tokens);
+    const outcome = await open();
     signedIn = outcome === 'signed_in' || outcome === 'already_signed_in';
     return outcome;
   } finally {
-    openWork.delete(attempt);
+    opening.delete(attempt);
     workListeners.forEach((listener) => listener({ active: false, attempt, signedIn }));
   }
 }

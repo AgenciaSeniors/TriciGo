@@ -86,6 +86,15 @@ async function appIs(state: 'hidden' | 'visible') {
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
 }
 
+/** GoTrue does not answer about the session until it refuses it. What stays without an answer goes on in the next test. */
+function holdSession() {
+  let answer!: () => void;
+  backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => {
+    answer = () => resolve(json({ code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' }, { status: 403 }));
+  }));
+  return async () => { await act(async () => { answer(); }); await advance(0); };
+}
+
 /** Tap a provider and wait for its browser. */
 async function open(label: string) {
   const before = browsers.length;
@@ -424,7 +433,7 @@ describe('driver login: each try owns the buttons', () => {
   });
 
   // With the buttons back before that, a second account could be opened, and the first one took its place when it ended.
-  it.each(['the link listener', 'the browser'])('while %s opens its session nothing else can start, however slow it is', async (by) => {
+  it.each(['the link listener', 'the browser', 'one after the other'])('while %s opens its session nothing else can start, however slow it is', async (by) => {
     let answer!: () => void;
     backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => { answer = () => resolve(json(user())); }));
     await renderScreen(LoginScreen);
@@ -433,7 +442,7 @@ describe('driver login: each try owns the buttons', () => {
     if (by === 'the browser') await browsers[0]!.close({ type: 'success', url: sessionLink() });
     else {
       await act(async () => { void handleAuthLink(sessionLink()); });
-      await browsers[0]!.close({ type: 'dismiss' } as BrowserResult);
+      await browsers[0]!.close(by === 'the link listener' ? { type: 'dismiss' } as BrowserResult : { type: 'success', url: sessionLink() });
     }
     await advance(60_000);
     expect(isDisabled(button(APPLE))).toBe(true);
@@ -446,6 +455,67 @@ describe('driver login: each try owns the buttons', () => {
     // The app did not leave the login (its profile could not be read): they come back.
     await advance(30_000);
     expectFree();
+  });
+
+  it('the login closed and opened again while a link opens its session: nothing else can start', async () => {
+    let answer!: () => void;
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => { answer = () => resolve(json(user())); }));
+    const login = await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    await browsers[0]!.close({ type: 'dismiss' } as BrowserResult);
+    await act(async () => { void handleAuthLink(sessionLink()); });
+    await login.unmount();
+    await renderScreen(LoginScreen);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    await press(button(APPLE));
+    await advance(0);
+    expect(browsers).toHaveLength(1);
+    await act(async () => { answer(); });
+    await advance(0);
+    expect(await signedInAs()).toBe(USER_ID);
+  });
+
+  it('a link that comes when the login was closed and opened again has its button', async () => {
+    const refuse = holdSession();
+    const login = await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    await login.unmount();
+    await renderScreen(LoginScreen);
+    expectFree();
+    await act(async () => { void handleAuthLink(sessionLink()); });
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    expect(isDisabled(button(APPLE))).toBe(true);
+    await refuse();
+    expectFree();
+  });
+
+  it('the browser "closes" after the session is open: the buttons stay off until the app leaves the login', async () => {
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    await act(async () => { await handleAuthLink(sessionLink()); });
+    expect(await signedInAs()).toBe(USER_ID);
+    await browsers[0]!.close({ type: 'dismiss' } as BrowserResult);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    await press(button(APPLE));
+    await advance(0);
+    expect(browsers).toHaveLength(1);
+  });
+
+  // expo-web-browser takes for its own any link that starts with the address it was given.
+  it('the late link of another try does not close the browser of this one', async () => {
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    await browsers[0]!.close({ type: 'dismiss' } as BrowserResult);
+    await press(button(APPLE));
+    await advance(0);
+    const waitsFor = vi.mocked(WebBrowser.openAuthSessionAsync).mock.lastCall![1]!;
+    expect(sessionLink(accessToken(), returns[0]).startsWith(waitsFor)).toBe(false);
+    expect(sessionLink().startsWith(waitsFor)).toBe(true);
+    expect(errorLink('error=access_denied').startsWith(waitsFor)).toBe(true);
   });
 
   it('the system and the browser bring the same link and it is refused: asked once, said once', async () => {
@@ -467,13 +537,14 @@ describe('driver login: each try owns the buttons', () => {
   });
 
   it('a session that nobody answers does not leave the buttons off for good', async () => {
-    backend.onPath('/auth/v1/user', () => new Promise<Response>(() => {}));
+    const refuse = holdSession();
     await renderScreen(LoginScreen);
     await press(button(GOOGLE));
     await advance(0);
     await act(async () => { void handleAuthLink(sessionLink()); });
     await advance(120_000);
     expectFree();
+    await refuse();
   });
 });
 
@@ -556,6 +627,25 @@ describe('driver login: the native Apple sheet (iPhone)', () => {
     await act(async () => { fail(new Error('boom')); });
     expectFree();
     expect(errorToasts()).toHaveLength(1);
+  });
+
+  it('the login closed and opened again during the exchange: nothing else can start until it ends', async () => {
+    let fail!: (err: Error) => void;
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValue({ identityToken: 'screen-test', fullName: null } as never);
+    vi.spyOn(authService, 'signInWithAppleIdToken').mockImplementation(() => new Promise((_, r) => { fail = r; }) as never);
+    const login = await renderScreen(LoginScreen);
+    await waitFor(() => button(APPLE));
+    await press(button(APPLE));
+    await waitFor(() => expect(fail).toBeTypeOf('function'));
+    await login.unmount();
+    await renderScreen(LoginScreen);
+    await waitFor(() => button(APPLE_BUSY));
+    expect(isDisabled(button(GOOGLE))).toBe(true);
+    await press(button(GOOGLE));
+    await flush();
+    expect(browsers).toHaveLength(0);
+    await act(async () => { fail(new Error('boom')); });
+    expectFree();
   });
 
   it('signed in with the sheet, the buttons stay off until the app leaves the login, or 30 s', async () => {

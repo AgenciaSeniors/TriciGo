@@ -25,7 +25,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { authService } from '@tricigo/api';
 import { newLoginAttempt, withLoginAttempt } from '@tricigo/utils/authCallback';
-import { AUTH_REDIRECT_URL, handleAuthLink, markLoginStarted, onAuthLinkWork } from '@/lib/authLink';
+import { AUTH_REDIRECT_URL, handleAuthLink, isOpeningSession, markLoginStarted, onAuthLinkWork, openSession } from '@/lib/authLink';
 
 export type SocialProvider = 'google' | 'apple';
 
@@ -37,9 +37,9 @@ export type SocialProvider = 'google' | 'apple';
  */
 export const SOCIAL_ATTEMPT_MAX_MS = 30_000;
 /**
- * And once back, while the session is being opened. Longer than its requests can
- * take (30 s each, api/timeoutFetch.ts): with the buttons back before it ends, a
- * second account could sign in and this one would then take its place.
+ * And while its session is being opened. Longer than its requests can take (30 s
+ * each, api/timeoutFetch.ts): with the buttons back before it ends, a second
+ * account could sign in and this one would then take its place.
  */
 export const SOCIAL_OPENING_MAX_MS = 120_000;
 
@@ -48,6 +48,8 @@ interface Attempt {
   /** Its name, which its link brings back. */
   key: string;
 }
+/** The last tap of the app. The login can close and open again before its session is open. */
+let lastTap: Attempt | null = null;
 
 /** What an attempt asks before each step that others would notice. */
 interface Turn {
@@ -72,7 +74,8 @@ async function signInWithBrowser({ provider, key }: Attempt, turn: Turn): Promis
 
   // BUG-201/202: an auth session (ASWebAuthenticationSession / Custom Tabs)
   // closes on the redirect and does not show the raw Supabase URL.
-  const result = await WebBrowser.openAuthSessionAsync(data.url, AUTH_REDIRECT_URL);
+  // With the attempt in the address, the late link of another one is not taken for its own.
+  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success' || !turn.isBack()) return false;
   // BUG-201: the redirect can come back here without the OS firing the link event.
   const outcome = await handleAuthLink(result.url);
@@ -99,12 +102,16 @@ async function signInWithAppleSheet({ key }: Attempt, turn: Turn): Promise<boole
     throw err;
   }
   if (!turn.isBack()) return false;
-  if (!credential.identityToken) throw new Error('No Apple identity token');
+  const { identityToken } = credential;
+  if (!identityToken) throw new Error('No Apple identity token');
   // Apple hands the name back ONLY on the first authorization and never inside
   // the identity token, so it is forwarded here or lost for good, and the app
   // would then ask for a name Apple already gave (App Store Guideline 4).
   const fullName = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ').trim();
-  await authService.signInWithAppleIdToken(credential.identityToken, { fullName });
+  await openSession(key, async () => {
+    await authService.signInWithAppleIdToken(identityToken, { fullName });
+    return 'signed_in';
+  });
   return true;
 }
 
@@ -123,7 +130,7 @@ export function useSocialSignIn(options: {
   const [working, setWorking] = useState<SocialProvider | null>(null);
   const owner = useRef<string | null>(null);
   const last = useRef<Attempt | null>(null);
-  /** The attempt whose link is being finished: its browser no longer says how it ended. */
+  /** The attempt whose session is being opened, or is open: its browser no longer says how it ended. */
   const linkWork = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxMs = useRef(SOCIAL_ATTEMPT_MAX_MS);
@@ -171,13 +178,19 @@ export function useSocialSignIn(options: {
         linkWork.current = attempt.key;
         // Its time in the browser is over, also when the browser "closed" first.
         hold(attempt, SOCIAL_OPENING_MAX_MS);
+      } else if (work.signedIn) {
+        // The buttons stay off until the app leaves the login.
+        hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
       } else {
         linkWork.current = null;
-        // Signed in: the buttons stay off until the app leaves the login.
-        if (work.signedIn) hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
-        else end(attempt.key);
+        end(attempt.key);
       }
     });
+    last.current = lastTap;
+    if (lastTap && isOpeningSession(lastTap.key)) {
+      linkWork.current = lastTap.key;
+      hold(lastTap, SOCIAL_OPENING_MAX_MS);
+    }
     return () => {
       stop();
       // Whatever is still running no longer has a login to speak in.
@@ -190,7 +203,7 @@ export function useSocialSignIn(options: {
   const start = useCallback(async (provider: SocialProvider) => {
     if (owner.current !== null) return;
     const attempt: Attempt = { provider, key: newLoginAttempt() };
-    last.current = attempt;
+    last.current = lastTap = attempt;
     hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
     const turn: Turn = {
       isMine: () => owner.current === attempt.key,
@@ -201,8 +214,7 @@ export function useSocialSignIn(options: {
         ? await signInWithAppleSheet(attempt, turn)
         : await signInWithBrowser(attempt, turn);
       // Signed in: the buttons stay off until the app leaves the login.
-      if (signedIn) hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
-      else if (linkWork.current !== attempt.key) end(attempt.key);
+      if (!signedIn && linkWork.current !== attempt.key) end(attempt.key);
     } catch (err) {
       if (linkWork.current === attempt.key) return;
       end(attempt.key);
