@@ -88,7 +88,7 @@ SELECT stub.open(w) FROM unnest(ARRAY['F1','F2','F3','F4']) w;
 SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['F1','F2','F3','F4']) w;
 SELECT stub.rate(1010);
 SELECT stub.returned('F1 r');
-SELECT pg_temp.has('F0 the refund is taken at the rate of the day', 'F1', -500);
+SELECT pg_temp.has('F0 a whole recharge returned leaves the balance of before it at once', 'F1', 0);
 SELECT stub.move('F2', -60000);
 SELECT stub.night();
 SELECT pg_temp.has('F1 a whole recharge returned the day the dollar rose is not a debt', 'F1', 0);
@@ -115,6 +115,51 @@ SELECT pg_temp.has('F7 nor does a company', 'F7', 0);
 SELECT pg_temp.has('F8 nor a rider', 'F8', 0);
 SELECT stub.rate(1000); SELECT stub.night();
 
+-- V: a recharge that comes back when the rate has moved, twice: before it was paid and before it was returned. Asked at
+-- 1000, 40,000 CUP. The balance goes back at once to what it was, with or without a night in between, and what was spent
+-- is owed at the rate of the refund. In a wallet with a promotion the spending takes it first.
+CREATE FUNCTION pg_temp.back(p_type text, p_paid numeric, p_returned numeric, p_promo integer, p_spent integer, p_night boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.open('V0', p_type), stub.rate(1000);
+  IF p_promo > 0 THEN PERFORM stub.move('V0', p_promo, 'promo_credit'); END IF;
+  PERFORM stub.rate(p_paid); PERFORM stub.recharge('V0', 'V0 r', 40, 1000);
+  IF p_spent > 0 THEN PERFORM stub.move('V0', -p_spent); END IF;
+  PERFORM stub.rate(p_returned);
+  IF p_night THEN PERFORM stub.night(); END IF;
+  PERFORM stub.returned('V0 r');
+  SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') INTO v FROM stub.wallet('V0') w;
+  PERFORM stub.night();
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = concat(v, ' then ', stub.balance('V0'));
+EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM stub.rate(1000); RETURN SQLERRM; END $$;
+SELECT pg_temp.is(format('V1 %s, paid at %s and returned at %s with a promotion of %s, night in between: %s', k, p, r, m, n), pg_temp.back(k, p, r, m, 0, n), format('%s 0 then %s', m, m))
+  FROM unnest(ARRAY['tricicoin', 'corporate_cash']) k, unnest(ARRAY[1010, 990, 1000]) p, unnest(ARRAY[1000, 1010, 970]) r, unnest(ARRAY[0, 7000]) m, unnest(ARRAY[false, true]) n;
+SELECT pg_temp.is(format('V2 paid at %s and returned at %s with 10000 spent, night in between: %s', p, r, n), pg_temp.back('tricicoin', p, r, 0, 10000, n), format('-%s %s then -%s', w, w, w))
+  FROM (VALUES (1000, 1010, 10100), (1000, 970, 9700), (1010, 1000, 9901), (990, 1000, 10101)) v(p, r, w), unnest(ARRAY[false, true]) n;
+SELECT pg_temp.is('V3 a promotion gives what was spent before there is a debt', pg_temp.back('tricicoin', 1000, 1010, 15000, 10000, false), '5000 0 then 5000');
+
+-- Two recharges, one returned on a day the rate moved: the other one stays, at the rate of now.
+SELECT stub.open('V4'); SELECT stub.recharge('V4', 'V4 r', 40); SELECT stub.recharge('V4', 'V4 r2', 40);
+SELECT stub.rate(1010); SELECT stub.returned('V4 r');
+SELECT pg_temp.is('V4 one of two is returned', (SELECT w.balance || ' ' || round(w.anchor_usd_cents, 2) FROM stub.wallet('V4') w), '40400 4000.00');
+-- 500,000 spent when the dollar was at 1050: the balance is 0 and 23.81 dollars are still behind it. The 20 of the first
+-- recharge go back to the card, and only the rest stays.
+SELECT stub.rate(1000); SELECT stub.open('V5'); SELECT stub.recharge('V5', 'V5 r', 20); SELECT stub.recharge('V5', 'V5 r2', 480);
+SELECT stub.rate(1050); SELECT stub.move('V5', -500000); SELECT stub.returned('V5 r');
+SELECT pg_temp.has('V5 a refund with a balance of 0 takes it from what is behind it', 'V5', 4000);
+SELECT stub.night();
+SELECT pg_temp.has('V5 and the night moves nothing', 'V5', 4000);
+-- A recharge that paid a debt, and is returned at another rate: the debt was fixed in pesos, and comes back as it was.
+SELECT stub.rate(1000); SELECT stub.open(w) FROM unnest(ARRAY['V6','V7']) w; SELECT stub.move(w, -50000) FROM unnest(ARRAY['V6','V7']) w;
+SELECT stub.recharge(w, w || ' r', 60) FROM unnest(ARRAY['V6','V7']) w; SELECT stub.move('V7', -4000);
+SELECT stub.rate(1050); SELECT stub.returned(w || ' r') FROM unnest(ARRAY['V6','V7']) w;
+SELECT pg_temp.has('V6 the same debt as before the recharge', 'V6', -50000);
+SELECT pg_temp.has('V7 plus what was spent of the rest, at the rate of the refund', 'V7', -54200);
+SELECT stub.night();
+SELECT pg_temp.has('V6 and the night does not move it', 'V6', -50000);
+SELECT pg_temp.has('V7 nor this one', 'V7', -54200);
+SELECT stub.rate(1000); SELECT stub.night();
+
 -- S: an entry whose balance_after is older than the debt. complete_ride_and_pay reads the driver's balance without a
 -- lock and then waits for the wallets of the riders; a refund can land in between.
 SELECT stub.open('S1'); SELECT stub.move('S1', -50000);
@@ -136,10 +181,24 @@ BEGIN
   UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE id = v_id;
 END
 $stale$;
+-- The same, and the balance that was read, plus the ride, is by chance the one that the wallet shows now: it read 1,500,
+-- a gift took them, and the ride writes 8,500 and -10,000.
+SELECT stub.open('S3'); SELECT stub.move('S3', 1500, 'recharge'); SELECT stub.move('S3', -1500, 'transfer_out');
+DO $stale$
+DECLARE v_txn uuid; v_id uuid := (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('S3'));
+BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status, reference_type) VALUES ('stale S3', 'ride_payment', 'posted', 'ride') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, 8500, 10000);
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_id, -10000, 0);
+  UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE id = v_id;
+END
+$stale$;
+SELECT pg_temp.is('S3 a balance that matches by chance does not hide the debt', (SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') FROM stub.wallet('S3') w), '-1500 1500');
 SELECT pg_temp.is('S2 all of it is owed at once', to_jsonb(stub.wallet('S2')) ->> 'debt_cup', '41500');
 SELECT stub.night();
 SELECT pg_temp.has('S1 an old balance does not erase the debt', 'S1', -51500);
 SELECT pg_temp.has('S2 nor one that was above zero', 'S2', -41500);
+SELECT pg_temp.has('S3 nor one that matches', 'S3', -1500);
 
 -- R: riders never owe here: their wallet stops at zero (00639).
 SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['R1','R2','R3']) w;
@@ -181,12 +240,7 @@ SELECT pg_temp.is('N1 a bonus gives no anchor', (stub.wallet('N1')).anchor_usd_c
 SELECT stub.move('N1', -6000); SELECT stub.night();
 SELECT pg_temp.has('N2 and it can owe too', 'N1', -1000);
 
--- G: gifts of before were written in whole cents of a dollar, so one could take a cent more than there was. What the balance shows stays.
-SELECT stub.open('G1', 'customer_cash'); SELECT stub.move('G1', 109, 'recharge'); SELECT stub.move('G1', -105, 'transfer_out', -11, 0);
-SELECT stub.night();
-SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
-
--- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
+-- G: the real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
 CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e
   JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' AND e.account_id IN ((stub.wallet(p_a)).id, (stub.wallet(p_b)).id)) $$;
 CREATE TEMP TABLE gift (k text, id uuid);

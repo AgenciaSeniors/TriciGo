@@ -21,8 +21,9 @@
 -- A rider's wallet stops at zero (CHECK wallet_accounts_customer_balance_non_negative), so it never owes here: what
 -- a refund could not take from it is recorded in payment_intents (00639).
 --
--- Goes after 00860 (TG-493), which makes a returned recharge take the dollars that it put in. Without that, one that
--- was paid at another rate than the one it was asked at, and that nobody spent, would leave a debt.
+-- Goes after 00860 (TG-493): its recharges write down how many dollars they put in, and here a returned one takes those
+-- from any wallet. Without that, one that was paid at another rate than the one it was asked at, and that nobody spent,
+-- would leave a debt.
 --
 -- Every function starts from the body production had on 2026-12-26; any other body stops this file.
 --
@@ -35,7 +36,7 @@ DECLARE r record; v_md5 text;
 BEGIN
   IF to_regprocedure('public._recover_recharge_shortfall(uuid)') IS NULL THEN RAISE EXCEPTION '00862: 00860 goes first'; END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '5e9ef6041e8c277d16155f3dd056b095'),
+    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', 'c644a8720393a5a01ffad8026818fdbd'),
     ('public.revalue_anchored_wallets()',      'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '3e64936230d1929f6af1fb54e3485c52')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -150,7 +151,7 @@ BEGIN
     END IF;
   ELSIF v_rate IS NOT NULL AND (v_dir IS NOT NULL OR v_txn_type <> 'promo_credit') THEN
     -- What has to be left, at the rate of now. Below zero, that is a debt.
-    v_left := v_anchor / 100 * v_rate + v_unbacked - v_debt + NEW.amount;
+    v_left := (v_anchor + v_usd) / 100 * v_rate + v_unbacked + v_cup - v_debt;
     IF v_anchor + v_usd < 0 THEN
       -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
       v_cup := ROUND(v_left) - v_unbacked;
@@ -262,32 +263,83 @@ BEGIN
 END;
 $function$;
 
--- A gift, and an administrator who takes it back: the dollars with their decimals. Only that changes in both.
-DO $gifts$
-DECLARE r record; v_md5 text; v_def text; c_old constant text := 'ROUND(v_backed_used / v_rate * 100)';
+-- ── The functions that move the dollars of a wallet ──────────
+-- * A gift, and an administrator who takes it back: the dollars with their decimals.
+-- * A recharge writes down how much of it paid a debt.
+-- * A recharge that comes back takes from a driver or a company what 00860 takes from a rider: the dollars it put in, and
+--   from the balance the part of it that those dollars were. What is not behind the wallet any more is owed, at the rate
+--   of now; and what had paid a debt is that debt again, in the same pesos. So one that nobody spent leaves at once the
+--   balance of before it. With the dollars of the card at the rate of now, it could leave it below zero.
+DO $patches$
+DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '6506c1fadff13fa1229c7d113f0d6830'),
-    ('public.admin_reverse_gift(uuid,uuid)',                              '87c784a97d0f98d6f08844fba76cb323', '8ee5044db0bcd72b2904377c07750175')) v(fn, before, after)
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '6506c1fadff13fa1229c7d113f0d6830',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'v_backed_used / v_rate * 100']),
+    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '8ee5044db0bcd72b2904377c07750175',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'v_backed_used / v_rate * 100']),
+    ('public.process_recharge_payment(uuid,jsonb)', 'ed16a0053b01e6419627e2aba90954a2', 'c040841863497e8aa95d0deedd190f6e', ARRAY[
+$p$ ELSE '{}'::jsonb END,  -- 00860
+$p$,
+$p$ ELSE '{}'::jsonb END  -- 00860
+      || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
+                    WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00862
+$p$]),
+    ('public.process_recharge_refund(uuid,jsonb)', '247fdc555ed28f1c1d389b2c39bbe175', '1dd333bca830c7187e8121baf5648f3e', ARRAY[
+$p$-- 00860: what this recharge put behind the wallet of a rider.$p$,
+$p$-- 00860: what this recharge put behind the wallet. 00862: any wallet.$p$,
+$p$ WHERE lt.id = v_intent.transaction_id AND v_account_type = 'customer_cash'),$p$,
+$p$ WHERE lt.id = v_intent.transaction_id),$p$,
+$p$jsonb_build_object('refund_shortfall_cup', v_shortfall); END IF;
+  END IF;
+$p$,
+$p$jsonb_build_object('refund_shortfall_cup', v_shortfall); END IF;
+  ELSIF v_orig_usd_cents > 0 THEN
+    -- 00862: the same for a driver or a company, whose wallet goes below zero and keeps what it owes in debt_cup.
+    v_covered := COALESCE((SELECT (metadata ->> 'debt_paid_cup')::integer FROM ledger_transactions WHERE id = v_intent.transaction_id), 0);
+    IF v_covered > 0 THEN
+      v_orig_usd_cents := v_orig_usd_cents * (1 - v_covered / v_intent.amount_cup::numeric) + v_covered / v_rate_today * 100;
+    END IF;
+    v_missing_cup := ROUND(GREATEST(v_orig_usd_cents - v_anchor, 0) / 100.0 * v_rate_today)::int;
+    v_debit_cup := v_missing_cup
+      + ROUND(GREATEST(v_bal_before - v_unbacked + (SELECT debt_cup FROM wallet_accounts WHERE id = v_account_id), 0)
+              * CASE WHEN v_orig_usd_cents < v_anchor THEN v_orig_usd_cents / v_anchor ELSE 1 END)::int;
+    v_metadata := v_metadata || jsonb_build_object('refund_debited_cup', v_debit_cup, 'anchor_directives', jsonb_build_array(
+      jsonb_build_object('account_id', v_account_id, 'anchor_usd_cents_delta', -v_orig_usd_cents)));
+  END IF;
+$p$,
+$p$    UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
+  END IF;
+$p$,
+$p$    UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
+  ELSIF v_debit_cup = 0 THEN
+    UPDATE wallet_accounts SET anchor_usd_cents = GREATEST(v_anchor - v_orig_usd_cents, 0) WHERE id = v_account_id;  -- 00862
+  END IF;
+$p$])) v(fn, before, after, pairs)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     CONTINUE WHEN v_md5 = r.after;
-    IF v_md5 IS DISTINCT FROM r.before OR (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
-      RAISE EXCEPTION '00862: unexpected body of %: %', r.fn, COALESCE(v_md5, 'missing');
-    END IF;
-    EXECUTE replace(v_def, c_old, 'v_backed_used / v_rate * 100');
+    IF v_md5 IS DISTINCT FROM r.before THEN RAISE EXCEPTION '00862: unexpected body of %: %', r.fn, COALESCE(v_md5, 'missing'); END IF;
+    FOR i IN 1 .. array_length(r.pairs, 1) / 2 LOOP
+      v_old := replace(r.pairs[2 * i - 1], chr(13), '');
+      IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
+        RAISE EXCEPTION '00862: % does not have exactly once: %', r.fn, v_old;
+      END IF;
+      v_def := replace(v_def, v_old, replace(r.pairs[2 * i], chr(13), ''));
+    END LOOP;
+    EXECUTE v_def;
     SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v_md5 IS DISTINCT FROM r.after THEN RAISE EXCEPTION '00862: % patched to md5 %, expected %', r.fn, v_md5, r.after; END IF;
   END LOOP;
 END
-$gifts$;
+$patches$;
 
 RESET lock_timeout;
 
 DO $check$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '5e9ef6041e8c277d16155f3dd056b095'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
+  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', 'c644a8720393a5a01ffad8026818fdbd'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.fn::regprocedure AND prosecdef AND md5(replace(prosrc, chr(13), '')) = r.want) THEN
       RAISE EXCEPTION '00862: % is not the body of this file', r.fn;
