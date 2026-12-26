@@ -328,7 +328,7 @@ describe('the arrival', () => {
     await act(async () => { startMotion(); });
     await renderScreen(() => <CharacterStage look={CAST.looks.yoel} mode="arrive" height={318} label="Yoel" colors={{ paper: '#fff', ink: '#000' }} />);
     const at = () => {
-      const picture = [...document.querySelectorAll<HTMLElement>('[style*="translateX"]')].find((element) => element.querySelector('img[src*="yoel-llega"]'));
+      const picture = Array.from(document.querySelectorAll<HTMLElement>('[style*="translateX"]')).find((element) => element.querySelector('img[src*="yoel-llega"]'));
       return parseFloat(/translateX\((-?[\d.]+)px\)/.exec(picture!.style.transform)![1]!);
     };
     const start = at();
