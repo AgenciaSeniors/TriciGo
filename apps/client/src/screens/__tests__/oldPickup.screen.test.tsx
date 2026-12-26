@@ -518,6 +518,69 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('Vuelve y escribe la recogida en el buscador.');
   });
 
+  // Codex, fifth review: the streets and the address are of the point under the pin, not of the one before.
+  describe('the map taken to another neighbourhood, on a slow network', () => {
+    let answer!: () => void;
+    const goTo = async (point: Point) => {
+      mapStandIn.center = [point.longitude, point.latitude];
+      await moveCamera({ zoom: 17, center: mapStandIn.center });
+    };
+    const idle = (point?: Point) => act(async () => {
+      (mapStandIn.mapProps.onMapIdle as (state?: unknown) => void)(point && { properties: { center: [point.longitude, point.latitude] } });
+    });
+    const nothingConfirmed = () => {
+      expect(mapIsOpen()).toBe(true);
+      expect(pickup()).toMatchObject({ automatic: true, location: CAPITOLIO });
+    };
+    beforeEach(async () => {
+      await ask();
+      await drawMap();
+      await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+      const late = new Promise<void>((resolve) => { answer = resolve; });
+      backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', async () => {
+        await late;
+        return json([{ main_street: 'Calle 42', cross_streets: ['5ta', '7ma'], municipality: 'Playa' }]);
+      });
+    });
+
+    // Each one in a place of its own: the phone remembers the addresses it asked for.
+    it.each([['before any street was drawn', false, -82.4320], ['after the streets of the first place were drawn', true, -82.4350]])(
+      '%s, it cannot be confirmed with what was seen before', async (_when, drawn, longitude) => {
+        const there = { latitude: 23.1120, longitude };
+        if (drawn) await idle(CAPITOLIO);
+        await goTo(there);
+        expect(isDisabled(confirmButton())).toBe(true);
+        await sleep(700);
+        // This one is late: it was said of the place before.
+        await idle(CAPITOLIO);
+        expect(isDisabled(confirmButton())).toBe(true);
+        expect(screenText()).not.toContain('Prado');
+        await act(async () => { confirmButton().click(); });
+        await sleep(50);
+        nothingConfirmed();
+
+        // The address of the new point comes, without waiting for its streets.
+        await act(async () => { answer(); });
+        await waitFor(() => expect(screenText()).toContain('Calle 42'));
+        await press(confirmButton());
+        await waitFor(() => expect(pickup()?.location).toEqual(there));
+        expect(pickup()?.automatic).toBeUndefined();
+      });
+
+    it('nor when it goes there after the tap', async () => {
+      const there = { latitude: 23.1120, longitude: -82.4380 };
+      await goTo({ latitude: CAPITOLIO.latitude + 0.00005, longitude: CAPITOLIO.longitude });
+      await act(async () => { confirmButton().click(); });
+      await goTo(there);
+      await sleep(1_200);
+      nothingConfirmed();
+      // Its streets are enough too.
+      await idle(there);
+      await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+      await act(async () => { answer(); });
+    });
+  });
+
   it('a map that does not load says the other way to choose the pickup, and that way requests', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

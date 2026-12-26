@@ -103,6 +103,9 @@ without a map.
    "Solicitar". For this question it is off until the veil is gone and there is something to judge
    by: the streets, or the address or place when they do not come. With neither («Punto en el mapa»), it
    stays off until the streets come, and says to go back and type the pickup (Codex, fourth review).
+   Both belong to the point under the pin (20 m) and to this load of the map: moved further, neither counts, the
+   address of the new point is asked for when the map stops, and "Confirmar" looks again at where it stopped
+   (Codex, fifth review).
 4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
    the previous price was lost each time it was built again. The promo result now carries the fare it
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the
