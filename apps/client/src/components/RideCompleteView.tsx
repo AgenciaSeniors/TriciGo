@@ -800,7 +800,7 @@ export function RideCompleteView() {
           </View>
 
           {/* Your share: the requester's wallet can fall short too (00637) */}
-          <View className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
+          <View className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-cuban-dark-border">
             <View className="flex-row items-center gap-1 flex-1 mr-2">
               <Text variant="bodySmall">
                 {t('ride.split_you', { defaultValue: 'Tú' })}
@@ -834,7 +834,7 @@ export function RideCompleteView() {
           {splitBreakdown.participants.map((part) => {
             const split = splitsById.get(part.id);
             return (
-              <View key={part.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
+              <View key={part.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-cuban-dark-border">
                 <View className="flex-row items-center gap-1 flex-1 mr-2">
                   <Text variant="bodySmall" numberOfLines={1}>
                     {split?.user_name || formatPhoneForDisplay(split?.user_phone) || '...'}
@@ -1039,7 +1039,7 @@ export function RideCompleteView() {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel }}
                         accessibilityLabel={`${pct}% · ${formatRideAmount(activeRide, amount)}`}
-                        className={`flex-1 items-center py-3 rounded-2xl border ${isSel ? 'bg-primary-500 border-primary-500' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent'}`}
+                        className={`flex-1 items-center py-3 rounded-2xl border ${isSel ? 'bg-primary-500 border-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1 border-transparent dark:border-cuban-dark-border'}`}
                       >
                         <Text variant="body" className={`font-bold ${isSel ? 'text-white' : 'text-neutral-900 dark:text-white'}`}>
                           {pct}%
@@ -1162,7 +1162,7 @@ export function RideCompleteView() {
                       className={`px-3 py-1.5 rounded-full border ${
                         isSelected
                           ? 'bg-primary-500/10 border-primary-500'
-                          : 'bg-neutral-100 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                          : 'bg-neutral-100 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                       }`}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: isSelected }}

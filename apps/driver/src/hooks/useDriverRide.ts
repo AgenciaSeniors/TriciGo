@@ -1223,6 +1223,12 @@ export function useDriverRideActions() {
           }),
           type: 'info',
         },
+        // 00861: his vehicle changed as he accepted. Saved a moment earlier, the offer is just gone.
+        vehicle_cannot_carry: {
+          title: i18next.t('driver:common.vehicle_cannot_carry'),
+          subtitle: i18next.t('driver:common.vehicle_cannot_carry_sub'),
+          type: 'info',
+        },
       };
       const entry = errorMessages[rawMsg];
       // TG-96 point 1: no answer is not a "no". The accept may have landed with its answer lost:

@@ -11,7 +11,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { exchangeRateService } from '@tricigo/api';
@@ -136,6 +136,33 @@ it('a canceled trip says nothing was charged, not its estimate (TG-109, TG-123)'
   expect(card.textContent).not.toContain(formatCUP(1544));
   expect(card.getAttribute('aria-label')).not.toContain(formatCUP(1544));
   expect(card.textContent).not.toContain('USD');
+});
+
+// TG-489: elTOQUE's terms ask to be named where its rate is shown: once, under the first dollars of the list.
+describe('TG-489: the dollars of the list say whose rate they use', () => {
+  const canceled = (i: number, fee: number | null) => ({ ...TRIPS[i]!, status: 'canceled', final_fare_cup: null, cancellation_fee_cup: fee });
+  const SOURCE = 'Tasa informal de elTOQUE';
+
+  it.each([
+    ['of elTOQUE, with two trips in dollars', 'eltoque_api', [canceled(0, null), canceled(1, 1540), canceled(2, 1390)], 'Obispo y Bernaza'],
+    ['typed by an admin', 'manual', [canceled(1, 1540)], null],
+    ['of elTOQUE, and no trip in dollars', 'eltoque_api', [canceled(0, null)], null],
+  ] as const)('a rate %s', async (_whose, source, rows, namedOn) => {
+    exchangeRateService.invalidateCache();
+    let asked = 0;
+    backend.onPath('/rest/v1/exchange_rates', (req) => { asked += 1; return restRowsResponse(req, [{ usd_cup_rate: 695, source }]); });
+    backend.onPath('/rest/v1/rides', (req) =>
+      restRowsResponse(req, new URL(`http://x${req.path}`).searchParams.get('status') === 'in.(canceled)' ? [...rows] : []));
+    await renderScreen(TripsScreen);
+    await press(await waitFor(() => getButton('Filtros')));
+    await press(getByText('Cancelado'));
+    await waitFor(() => expect(cardOf(rows[0]!.pickup_address)).toBeTruthy());
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    if (rows.some((row) => row.cancellation_fee_cup)) await waitFor(() => expect(queryAllByText(/≈ .*USD/).length).toBeGreaterThan(0));
+    await flush();
+    expect(queryAllByText(SOURCE)).toHaveLength(namedOn ? 1 : 0);
+    if (namedOn) expect(cardOf(namedOn).textContent).toContain(SOURCE);
+  });
 });
 
 describe.each([
