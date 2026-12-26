@@ -33,24 +33,29 @@ describe('homeMapControlsLayout', () => {
 });
 
 describe('homeAssistantBottom: the button of the assistant, on the left edge (TG-38)', () => {
-  const RECENTER = 44;
+  // A phone of 800 whose tab bar takes 100: the map goes on under the bar, and the home ends where it starts.
+  const phone = { windowH: 800, containerH: 700, recenterBottom: 380, ceiling: 84 };
+  /** Where it is drawn, from the top of the window. */
+  const drawn = (args: Parameters<typeof homeAssistantBottom>[0]) => {
+    const bottom = homeAssistantBottom(args);
+    return bottom === null ? null : { top: args.containerH - bottom - HOME_ASSISTANT_H, end: args.containerH - bottom };
+  };
   it('leaves the row of the logo and the "i" of the map free, at the height of the recenter button', () => {
-    expect(homeAssistantBottom({ windowH: 800, recenterBottom: 380, recenterSide: 'right', ceiling: 84 })).toBe(380 + 24 + 8);
+    expect(drawn({ ...phone, recenterSide: 'right' })!.end).toBe(800 - 380 - 24 - 8);
   });
   it('goes over the recenter button when that one moved to its side', () => {
-    expect(homeAssistantBottom({ windowH: 800, recenterBottom: 380, recenterSide: 'left', ceiling: 84 })).toBe(380 + RECENTER + 8);
+    expect(drawn({ ...phone, recenterSide: 'left' })!.end).toBe(800 - 380 - 44 - 8);
   });
   it('is not drawn where it would touch what is above: the header, or the banner of the zones with demand', () => {
-    const at = (ceiling: number) => homeAssistantBottom({ windowH: 640, recenterBottom: 412, recenterSide: 'right', ceiling });
-    // Its top is at 640 - 444 - 52 = 144.
-    expect(at(136)).toBe(444);
+    const at = (ceiling: number) => drawn({ windowH: 640, containerH: 576, recenterBottom: 412, recenterSide: 'right', ceiling });
+    expect(at(136)).toEqual({ top: 144, end: 196 });
     expect(at(137)).toBeNull();
   });
   it('before the window is known it is where it would be with room', () => {
-    expect(homeAssistantBottom({ windowH: 0, recenterBottom: 80, recenterSide: 'right', ceiling: 60 })).toBe(112);
+    expect(homeAssistantBottom({ windowH: 0, containerH: 0, recenterBottom: 80, recenterSide: 'right', ceiling: 60 })).toBe(112);
   });
   it('on any window and with the sheet at any height, it is over nothing', () => {
-    let drawn = 0;
+    let seen = 0;
     for (let windowH = 480; windowH <= 960; windowH += 40) {
       for (const [safeTop, safeBottom] of [[0, 0], [24, 48], [59, 34]] as const) {
         const containerH = windowH - homeTabBarHeight(safeBottom);
@@ -59,17 +64,17 @@ describe('homeAssistantBottom: the button of the assistant, on the left edge (TG
           for (const columnBottom of [0, safeTop + 168 + 44]) {
             for (const ceiling of [topInset, safeTop + 64 + 56]) {
               const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
-              const bottom = homeAssistantBottom({ windowH, recenterBottom, recenterSide, ceiling });
-              if (bottom === null) continue;
-              drawn += 1;
-              expect(windowH - bottom - HOME_ASSISTANT_H).toBeGreaterThanOrEqual(ceiling + 8);
-              expect(bottom).toBeGreaterThanOrEqual(recenterBottom + (recenterSide === 'left' ? RECENTER : 24) + 8);
-              expect(bottom).toBeGreaterThan(windowH - containerH + sheetH);
+              const pill = drawn({ windowH, containerH, recenterBottom, recenterSide, ceiling });
+              if (!pill) continue;
+              seen += 1;
+              expect(pill.top).toBeGreaterThanOrEqual(ceiling + 8);
+              expect(pill.end + 8).toBeLessThanOrEqual(windowH - recenterBottom - (recenterSide === 'left' ? 44 : 24));
+              expect(pill.end).toBeLessThan(containerH - sheetH);
             }
           }
         }
       }
     }
-    expect(drawn).toBeGreaterThan(500);
+    expect(seen).toBeGreaterThan(500);
   });
 });

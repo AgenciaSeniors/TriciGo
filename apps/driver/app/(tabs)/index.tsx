@@ -929,7 +929,7 @@ function NativeDriverHomeScreen() {
   const hotZones = isOnline && !simpleMapMode && demandHotspots.length > 0;
   const hotZonesTop = insets.top + 64;
   const [hotZonesH, setHotZonesH] = useState(56);
-  const assistantBottom = homeAssistantBottom({ windowH: SCREEN_HEIGHT, ...homeMap, ceiling: hotZones ? hotZonesTop + hotZonesH : sheetTopInset });
+  const assistantBottom = homeAssistantBottom({ windowH: SCREEN_HEIGHT, containerH: homeContainerH, ...homeMap, ceiling: hotZones ? hotZonesTop + hotZonesH : sheetTopInset });
   const [vehiclePreview, setVehiclePreview] = useState(false);
   useEffect(() => {
     if (!vehiclePreviewAvailable) return;

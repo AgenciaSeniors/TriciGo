@@ -182,13 +182,17 @@ const ATTRIBUTION_H = 24;
  * recenter button when it moved to this side. `ceiling` is the window y where what is above on that edge ends: the
  * header, or the banner of the zones with demand. null: it does not fit between the two and is not drawn, because Help
  * and the wallet have it too.
+ *
+ * It is a `bottom` of the home's container, which ends where the tab bar starts. The map and `recenterBottom` go to
+ * the end of the window, under that bar.
  */
 export function homeAssistantBottom({
-  windowH, recenterBottom, recenterSide, ceiling,
-}: { windowH: number; recenterBottom: number; recenterSide: 'right' | 'left'; ceiling: number }): number | null {
-  const bottom = recenterBottom + (recenterSide === 'left' ? RECENTER_H : ATTRIBUTION_H) + RECENTER_GAP;
-  // The window's height is not known yet (0): nothing to fit it against.
-  return windowH <= 0 || windowH - bottom - HOME_ASSISTANT_H >= ceiling + RECENTER_GAP ? bottom : null;
+  windowH, containerH, recenterBottom, recenterSide, ceiling,
+}: { windowH: number; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left'; ceiling: number }): number | null {
+  const fromWindow = recenterBottom + (recenterSide === 'left' ? RECENTER_H : ATTRIBUTION_H) + RECENTER_GAP;
+  // While the window's height is not known (0) there is nothing to fit it against.
+  if (windowH > 0 && windowH - fromWindow - HOME_ASSISTANT_H < ceiling + RECENTER_GAP) return null;
+  return fromWindow - Math.max(0, windowH - containerH);
 }
 
 /**

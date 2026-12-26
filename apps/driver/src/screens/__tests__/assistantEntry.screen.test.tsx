@@ -252,9 +252,10 @@ describe('while working', () => {
       await renderScreen(HomeScreen);
       await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
       const pill = entry();
-      const bottom = pill && parseFloat(pill.style.bottom);
+      // The home ends where the tab bar starts (64), and the map goes on under it to the end of the window.
+      const end = pill && height - 64 - parseFloat(pill.style.bottom);
       await cleanupScreens();
-      return bottom === null ? null : { top: height - bottom - 52, overTheRecenter: bottom - map.recenterBottom, side: map.recenterSide };
+      return end === null ? null : { top: end - 52, overTheRecenter: height - map.recenterBottom - end, side: map.recenterSide };
     };
     for (const hot of [false, true]) {
       const pill = (await at(800, hot))!;
