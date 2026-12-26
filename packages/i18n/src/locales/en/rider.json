@@ -545,7 +545,7 @@
     "extra_fare": "Estimated extra fare",
     "estimating_stop": "Calculating extra cost...",
     "add_stop_failed": "We couldn't add the stop. Please try again.",
-    "stop_company_refused_title": "The company doesn't pay for this stop",
+    "stop_company_refused_title": "The company won't pay",
     "add_stop_invalid_location": "We couldn't locate that address. Try another one.",
     "estimate_stop_failed": "We couldn't calculate the extra cost. You can confirm anyway.",
     "stop_driver_arrived": "Driver at Stop {{n}}",

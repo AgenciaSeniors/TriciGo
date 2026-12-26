@@ -9,7 +9,7 @@
 
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Alert } from 'react-native';
+import { Alert, Dimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -152,8 +152,24 @@ it('says why the company does not pay the stop, and keeps it on screen without a
   await choose(NEARBY);
   await waitFor(() => getButton('Confirmar parada'));
   await press(getButton('Confirmar parada'));
-  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('La empresa no paga esta parada', refusal));
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('La empresa no la cubre', refusal));
   expect(stopInserts()).toHaveLength(1);
   expect(Toast.show).not.toHaveBeenCalled();
   expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+});
+
+// TG-480: at 200 % the amount left the sheet and «Confirmar» was cut in the middle.
+it.each([[1, 'row'], [2, 'column-reverse']])('with text at %s times, the two buttons are in a %s and the cost goes under its label', async (scale, direction) => {
+  vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: scale });
+  await choose(NEARBY);
+  await waitFor(() => getButton('Confirmar parada'));
+  const rowOf = (...words: string[]) => {
+    let row = getButton('Confirmar parada') as HTMLElement;
+    if (!words.includes('Confirmar parada')) row = Array.from(document.querySelectorAll<HTMLElement>('*')).find((e) => e.children.length === 0 && e.textContent === words[0])!;
+    while (!words.every((w) => row.textContent!.includes(w))) row = row.parentElement!;
+    return getComputedStyle(row);
+  };
+  expect(rowOf('Confirmar parada', 'Cancelar').flexDirection).toBe(direction);
+  expect(rowOf('Distancia adicional', ' km').flexWrap).toBe('wrap');
+  expect(rowOf('Tarifa adicional estimada', 'CUP').flexWrap).toBe('wrap');
 });

@@ -1,6 +1,6 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, useWindowDimensions } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -42,6 +42,7 @@ import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { isLargeText } from '@tricigo/ui/largeText';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
@@ -71,8 +72,13 @@ const SOS_CORNER = { top: 12, right: 12, width: 56, height: 56 } as const;
 const ROUTE_ETA_MAX_DISTANCE_M = 300;
 const ROUTE_ETA_MAX_AGE_MS = 60_000;
 
+/** A line of the cost of a stop: label and amount. */
+const STOP_COST_ROW = { flexWrap: 'wrap', columnGap: 8 } as const;
+
 export function RideActiveView() {
   const { t } = useTranslation('rider');
+  // TG-480: in the sheet of a stop, «Confirmar» was cut in the middle at 200 %. One button to a line then.
+  const stopButtonsStack = isLargeText(useWindowDimensions().fontScale);
   const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
@@ -1779,7 +1785,8 @@ export function RideActiveView() {
             ) : (
             <>
             <View className="bg-surface-elev rounded-2xl p-4 mb-4">
-              <View className="flex-row justify-between items-center mb-2">
+              {/* What it costs goes under its label, whole, when both do not fit in the line. */}
+              <View className="flex-row justify-between items-center mb-2" style={STOP_COST_ROW}>
                 <Text variant="caption" color="secondary">
                   {t('ride.extra_distance', { defaultValue: 'Distancia adicional' })}
                 </Text>
@@ -1790,7 +1797,7 @@ export function RideActiveView() {
                   +{pendingStop.extraDistanceKm.toFixed(1)} km
                 </Text>
               </View>
-              <View className="flex-row justify-between items-center">
+              <View className="flex-row justify-between items-center" style={STOP_COST_ROW}>
                 <Text variant="caption" color="secondary">
                   {t('ride.extra_fare', { defaultValue: 'Tarifa adicional estimada' })}
                 </Text>
@@ -1814,8 +1821,8 @@ export function RideActiveView() {
             {/* Each Button sits in a flex-1 View rather than relying on Button's
                 fullWidth (= w-full), so the two buttons share the row and never
                 overflow on a 320px screen. */}
-            <View className="flex-row gap-3">
-              <View className="flex-1">
+            <View style={{ flexDirection: stopButtonsStack ? 'column-reverse' : 'row', gap: 12 }}>
+              <View style={stopButtonsStack ? undefined : { flex: 1 }}>
                 <Button
                   title={t('common.cancel', { defaultValue: 'Cancelar' })}
                   variant="outline"
@@ -1825,7 +1832,7 @@ export function RideActiveView() {
                   fullWidth
                 />
               </View>
-              <View className="flex-1">
+              <View style={stopButtonsStack ? undefined : { flex: 1 }}>
                 <Button
                   title={t('ride.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
                   variant="primary"
