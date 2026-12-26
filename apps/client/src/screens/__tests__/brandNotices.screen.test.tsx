@@ -128,6 +128,18 @@ describe('ETA badge (TG-103)', () => {
   });
 });
 
+describe('ETA badge with letters at 200 % (TG-8)', () => {
+  // "0.7 km · 3 min · llega ~8:11 p. m." is wider than the phone then, and both ends were cut.
+  it('goes on to a second line inside its parent instead of growing past it', async () => {
+    const { container } = await renderScreen(() => <ETABadge label="0.7 km · 3 min · llega ~8:11 p. m." variant="light" />);
+    const text = container.querySelector<HTMLElement>('[dir="auto"]')!;
+    expect(window.getComputedStyle(text).flexShrink).toBe('1');
+    // react-native-web's `numberOfLines` is one of these two.
+    expect([window.getComputedStyle(text).whiteSpace, text.style.webkitLineClamp || '']).toEqual(['pre-wrap', '']);
+    expect(window.getComputedStyle(text.parentElement!).maxWidth).toBe('100%');
+  });
+});
+
 describe('quick replies (TG-103)', () => {
   it.each(['light', 'dark'] as const)('%s: the reply icons are Go Orange', async (variant) => {
     const replies = [

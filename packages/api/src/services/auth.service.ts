@@ -7,7 +7,7 @@ import type { EmailConfirmationStatus, MarketingOptInSource, User } from '@trici
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
 import { forgetOnDevice } from '../accountDeletion';
-import { currentCallerId } from './_caller';
+import { askIfGone, endSessionOf, readSession, requireSession } from './_caller';
 import { uploadFileFromUri } from './_storage-upload';
 
 /**
@@ -111,6 +111,36 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   e.retryAfterSec = retryAfterSec > 0 ? retryAfterSec : 300;
   if (reason) e.reason = reason;
   return e;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** When to look again at an account that was asked to be deleted. Its token answers for an hour. */
+const LATER_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000];
+
+/** Ends the session here of an account that is gone, now or as soon as the phone lets it. */
+async function leaveDeletedAccount(userId: string, waits: number[]): Promise<boolean> {
+  for (const ms of waits) {
+    if (await endSessionOf(userId)) return true;
+    await wait(ms);
+  }
+  return endSessionOf(userId);
+}
+
+/**
+ * The deletion was asked for and it is not known how it ended. With the app open, GoTrue is asked
+ * until it says the account is gone; then nothing of it stays here.
+ */
+async function finishDeletion(userId: string, token: string): Promise<void> {
+  for (const ms of LATER_MS) {
+    await wait(ms);
+    const account = await askIfGone(token);
+    if (account === 'refused') return;
+    if (account === 'unknown') continue;
+    await forgetOnDevice(userId);
+    await leaveDeletedAccount(userId, LATER_MS);
+    return;
+  }
 }
 
 export const authService = {
@@ -430,8 +460,8 @@ export const authService = {
   /** True when this session's account can sign in with Apple. Read from the session on the phone; false when unknown. */
   async hasAppleIdentity(): Promise<boolean> {
     try {
-      const { data } = await getSupabaseClient().auth.getSession();
-      const providers: unknown = data.session?.user?.app_metadata?.providers;
+      const session = await readSession();
+      const providers: unknown = session?.user?.app_metadata?.providers;
       return Array.isArray(providers) && providers.includes('apple');
     } catch {
       return false;
@@ -464,6 +494,9 @@ export const authService = {
    * code starts with DELETION_ and whose message is the server's Spanish
    * text, ready to show (see isAccountDeletionRefusal).
    *
+   * When this device cannot say who is signed in, it throws before asking
+   * the server for anything: the person can try again.
+   *
    * `apple` is a fresh code of Apple's sheet, and the app that showed it: with it the server also revokes
    * TriciGo's permission at Apple, after the deletion. Without it, everything
    * else is the same. `appleRevoked` is true only when the server says so (an
@@ -471,10 +504,12 @@ export const authService = {
    */
   async deleteAccount(apple?: { code: string; app: 'client' | 'driver' }): Promise<{ appleRevoked: boolean }> {
     const supabase = getSupabaseClient();
-    // Read now: once the server deletes it, any other request can end the session before we are back.
-    const userId = await currentCallerId(supabase);
+    // Without knowing whose account it is, nothing is deleted: what this device keeps of it would
+    // stay. The request carries this same session's token, so the account deleted is this one.
+    const { userId, token } = await requireSession(supabase);
     const { data, error } = await supabase.functions.invoke('delete-account', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
       body: apple ? { apple } : {},
     });
     if (error) {
@@ -496,12 +531,15 @@ export const authService = {
         }
       }
       // The answer can be lost after the server deleted the account. GoTrue knows.
-      const { error: noUser } = await supabase.auth.getUser();
-      if (noUser?.code !== 'user_not_found') throw error;
+      if (await askIfGone(token) !== 'gone') {
+        // No connection, or the server has not finished: the account can still go away.
+        void finishDeletion(userId, token);
+        throw error;
+      }
     }
-    if (userId) await forgetOnDevice(userId);
-    // Sign out locally after server hard-delete succeeds.
-    await this.signOut();
+    await forgetOnDevice(userId);
+    // The account is gone: a session that cannot be read now does not turn it into a failed deletion.
+    if (!(await leaveDeletedAccount(userId, [250, 750]))) void leaveDeletedAccount(userId, LATER_MS);
     return { appleRevoked: data?.apple === 'revoked' };
   },
 

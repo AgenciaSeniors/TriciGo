@@ -1283,7 +1283,7 @@ function AdminDriverDetailPage() {
               />
               <Metric
                 label={t('drivers.acceptance_rate', { defaultValue: 'Aceptación' })}
-                value={`${Number(profile.acceptance_rate ?? 100).toFixed(0)}%`}
+                value={profile.acceptance_rate == null ? '—' : `${Number(profile.acceptance_rate).toFixed(0)}%`}
               />
             </div>
             {/* Match score mini */}
