@@ -68,6 +68,13 @@ describe('ridePaymentView', () => {
     expect(ridePaymentView({ ...base, estimated_fare_cup: 0, estimated_fare_trc: 0 })).toBeNull();
   });
 
+  it('reads the CUP number: before 00379 the TriciCoin fields held USD cents (TG-102)', () => {
+    const old = { ...base, payment_method: 'tricicoin', estimated_fare_trc: 158, final_fare_trc: 158 };
+    expect(ridePaymentView(old)).toMatchObject({ kind: 'tricicoin', walletTrc: 1544 });
+    expect(ridePaymentView({ ...old, payment_method: 'mixed', wallet_ratio: 0.6 })).toMatchObject({ walletTrc: 926, cashCup: 618 });
+    expect(ridePaymentView({ ...old, status: 'completed', final_fare_cup: 1544, tip_amount: 100 })).toMatchObject({ walletTrc: 1644 });
+  });
+
   it('mixed splits like complete_ride_and_pay, and clamps a bad ratio', () => {
     expect(ridePaymentView({ ...base, payment_method: 'mixed', wallet_ratio: 0.6 })).toMatchObject({ walletTrc: 926, cashCup: 618 });
     expect(ridePaymentView({ ...base, payment_method: 'mixed', wallet_ratio: null })).toMatchObject({ walletTrc: 0, cashCup: 1544 });

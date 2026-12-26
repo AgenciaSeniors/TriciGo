@@ -26,9 +26,7 @@
 import { completedSplitBreakdown, isChargedSplit, splitAmountTrc } from './fareSplit';
 import {
   riderChargedTotal,
-  riderChargedTotalTrc,
   riderExpectedFareCup,
-  riderExpectedFareTrc,
 } from './farePresentation';
 import { formatCUP, formatTRC } from './currency';
 import { roundLikeServer } from './serverRounding';
@@ -133,7 +131,8 @@ export function ridePaymentView(
     tipTrc: whole(tipTrc),
   });
   const fareCup = riderExpectedFareCup(ride);
-  const fareTrc = riderExpectedFareTrc(ride) ?? fareCup;
+  // 1 TriciCoin = 1 CUP. Never a *_trc field: on rides completed before 00379 it holds USD cents (TG-102).
+  const fareTrc = fareCup;
   if (!fixed && fareCup <= 0) return null;
 
   // add_tip always takes the tip from the rider's balance (customer_cash), never
@@ -158,7 +157,7 @@ export function ridePaymentView(
       // add_tip takes the tip from the wallet, so it is on the wallet's side.
       return view('mixed', ride.cash_amount_cup ?? 0, whole(ride.wallet_amount_cup) + whole(ride.tip_amount));
     }
-    return view('tricicoin', 0, riderChargedTotalTrc(ride) ?? riderChargedTotal(ride));
+    return view('tricicoin', 0, riderChargedTotal(ride));
   }
 
   if (method === 'cash') return view('cash', fareCup, 0);
