@@ -70,6 +70,29 @@ const STATUS_COLORS: Record<string, string> = {
   arrived_at_destination: '#14B8A6', // teal — last leg, distinct from both
 };
 
+/* The text of a chip never uses the map's hex: on its own tint, in the light theme, it was between
+   1.6:1 and 3.7:1. Same hue, a readable shade: -700 in light and -400 in dark; yellow, orange and
+   green go to -800, because their -700 stays under 4.5:1 on the page (4.2:1). Measured in both
+   themes by src/browser/liveMapContrast.browser.test.ts. The dots and the markers keep the hex. */
+const CHIP = {
+  yellow: 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-400',
+  orange: 'bg-orange-500/10 text-orange-800 dark:text-orange-400',
+  green: 'bg-green-500/10 text-green-800 dark:text-green-400',
+  teal: 'bg-teal-500/10 text-teal-700 dark:text-teal-400',
+  blue: 'bg-blue-500/10 text-blue-700 dark:text-blue-400',
+  violet: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  gray: 'bg-gray-500/10 text-gray-700 dark:text-gray-400',
+  slate: 'bg-slate-500/10 text-slate-700 dark:text-slate-400',
+};
+const STATUS_CHIPS: Record<string, string> = {
+  searching: CHIP.yellow,
+  accepted: CHIP.blue,
+  driver_en_route: CHIP.blue,
+  arrived_at_pickup: CHIP.violet,
+  in_progress: CHIP.green,
+  arrived_at_destination: CHIP.teal,
+};
+
 /* `arrived_at_destination` was missing here, and this list is what the poll
    below queries status by status — so a trip vanished from the live map the
    moment the driver reached the destination and only the driver marker stayed,
@@ -94,6 +117,13 @@ const STATE_COLORS: Record<DriverState, string> = {
   on_break: '#9CA3AF',      // gray — pausa
   idle: '#22C55E',          // green — online sin ride
   no_signal: '#64748B',     // slate — la app no da señal hace más de 3 min
+};
+const STATE_CHIPS: Record<DriverState, string> = {
+  in_progress: CHIP.orange,
+  en_route: CHIP.yellow,
+  on_break: CHIP.gray,
+  idle: CHIP.green,
+  no_signal: CHIP.slate,
 };
 
 function getDriverState(d: OnlineFleetDriver): DriverState {
@@ -343,15 +373,16 @@ export default function LiveMapPage() {
             {t('live_map.title', { defaultValue: 'Mapa en vivo' })}
           </h1>
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Drivers layer toggle — solid dot icon doubles as legend */}
+            {/* Drivers layer toggle — solid dot icon doubles as legend. Off, only the dot fades:
+                the words stay readable. */}
             <button
               onClick={() => setShowDrivers((v) => !v)}
               aria-pressed={showDrivers}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                showDrivers ? 'border-line bg-surface-sunken' : 'border-line opacity-50'
+                showDrivers ? 'border-line bg-surface-sunken' : 'border-line text-ink-subtle'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm" />
+              <span className={`w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm ${showDrivers ? '' : 'opacity-50'}`} />
               {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })} ({onlineCount})
             </button>
             {/* Rides layer toggle — hollow ring icon doubles as legend */}
@@ -359,10 +390,10 @@ export default function LiveMapPage() {
               onClick={() => setShowRides((v) => !v)}
               aria-pressed={showRides}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                showRides ? 'border-line bg-surface-sunken' : 'border-line opacity-50'
+                showRides ? 'border-line bg-surface-sunken' : 'border-line text-ink-subtle'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-blue-500 bg-transparent" />
+              <span className={`w-2.5 h-2.5 rounded-full border-2 border-blue-500 bg-transparent ${showRides ? '' : 'opacity-50'}`} />
               {t('live_map.layer_rides', { defaultValue: 'Viajes' })} ({rides.length})
             </button>
           </div>
@@ -377,10 +408,9 @@ export default function LiveMapPage() {
                 onClick={() => setDriverFilter(driverFilter === s ? 'all' : s)}
                 aria-pressed={driverFilter === s}
                 aria-label={`${driverStateLabels[s]}: ${driverStateCounts[s]}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${STATE_CHIPS[s]} ${
                   driverFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
                 }`}
-                style={{ backgroundColor: `${STATE_COLORS[s]}20`, color: STATE_COLORS[s] }}
               >
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
                 {driverStateLabels[s]}: {driverStateCounts[s]}
@@ -392,10 +422,9 @@ export default function LiveMapPage() {
                 onClick={() => setRideFilter(rideFilter === s ? 'all' : s)}
                 aria-pressed={rideFilter === s}
                 aria-label={`${statusLabels[s]}: ${rideStatusCounts[s] ?? 0}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${STATUS_CHIPS[s]} ${
                   rideFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
                 }`}
-                style={{ backgroundColor: `${STATUS_COLORS[s]}20`, color: STATUS_COLORS[s] }}
               >
                 <span className="w-2 h-2 rounded-full border" style={{ borderColor: STATUS_COLORS[s] }} />
                 {statusLabels[s]}: {rideStatusCounts[s] ?? 0}
@@ -521,11 +550,7 @@ export default function LiveMapPage() {
                   <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken">
                     <td className="px-4 py-2">
                       <span
-                        className="inline-block px-2 py-0.5 rounded-full text-xs font-medium"
-                        style={{
-                          backgroundColor: `${STATUS_COLORS[ride.status] ?? '#999'}20`,
-                          color: STATUS_COLORS[ride.status] ?? '#999',
-                        }}
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_CHIPS[ride.status] ?? CHIP.gray}`}
                       >
                         {statusLabels[ride.status] ?? otherLabel(t)}
                       </span>

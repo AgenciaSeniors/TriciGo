@@ -124,6 +124,12 @@ describe('generate-recharge-receipt handler', () => {
     expect(db.drawn).toContain('Cargo total a la tarjeta');
     expect(db.drawn).not.toContain('Cargo total a tu tarjeta');
   });
+  // TG-120: the unit is "TriciCoin" everywhere a person reads it, the PDF included.
+  it('the PDF names the credited amount in TriciCoin, never "TC" or "TRC"', async () => {
+    await call();
+    expect(db.drawn.filter((text) => /\bTRC\b|\bTC\b/.test(text))).toEqual([]);
+    expect(db.drawn.some((text) => /\d TriciCoin$/.test(text))).toBe(true);
+  });
   // "10.000" is ten thousand in Spain and ten in Cuba. The e-mail that carries this PDF writes 10,000.
   it('the PDF writes the amounts as the e-mail and the apps do', async () => {
     await call();

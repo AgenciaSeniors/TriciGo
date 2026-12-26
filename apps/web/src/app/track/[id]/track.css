@@ -728,7 +728,11 @@
     right: 0;
     bottom: 0;
     z-index: 1;
-    height: calc(var(--track-panel-pct, 55) * 1vh);
+    /* TG-8: at its highest it stops 44px under the header, the strip of map with Mapbox's logo
+       and credits. Its handle and one row (88px) come first: where both do not fit, the strip
+       gives way. lib/trackPanelSnap.ts works out the stops with the same numbers, and TrackPanel
+       writes --track-panel-top. */
+    height: max(88px, min(calc(var(--track-panel-pct, 55) * 1vh), calc(100vh - var(--track-panel-top, var(--covered-top, 69px)) - 44px)));
     max-height: none;
     overflow: hidden;
     gap: 0;
@@ -745,7 +749,7 @@
 
   @supports (height: 1dvh) {
     .track-panel {
-      height: calc(var(--track-panel-pct, 55) * 1dvh);
+      height: max(88px, min(calc(var(--track-panel-pct, 55) * 1dvh), calc(100dvh - var(--track-panel-top, var(--covered-top, 69px)) - 44px)));
     }
   }
 

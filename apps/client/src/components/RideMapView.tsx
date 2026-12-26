@@ -20,8 +20,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import {
-  coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
-  triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint, type MapThemeName,
+  coordsEqual, formatVehicleEtaMinutes, isNearScreenPoint, mapboxOrnaments, mapLabelLocale, mapLogger, poiNameFromFeature, triggerHaptic,
+  triggerSelection, MAP_THEME, POI_LAYER_ID, POI_SOURCE_ID, type GeoPoint, type MapOrnamentCovers, type MapThemeName,
 } from '@tricigo/utils';
 import type { SearchingDriverPresence } from '@tricigo/types';
 import { useThemeStore } from '@/stores/theme.store';
@@ -126,6 +126,12 @@ interface RideMapViewProps {
    * ignored, so the camera does not move on every layout pass.
    */
   fitPadding?: { top: number; bottom: number } | 'hold' | null;
+  /**
+   * What covers the map on the screen now, measured: the Mapbox logo and the "i" go in what is
+   * left free (placeMapOrnaments). Apart from `fitPadding`, which holds while a sheet moves.
+   * Without it, `bottomOverlay`.
+   */
+  ornamentCovers?: MapOrnamentCovers | null;
 }
 
 /**
@@ -140,6 +146,9 @@ const BOOKING_SIDE_PADDING = 60;
 /** What takes up, in the frame of the search, a vehicle around and the face of a driver who looks at the ride. */
 const NEARBY_BOX = square(16);
 const FACE_BOX = square(26);
+/** "Recentrar", and the least between it and SOS. */
+const RECENTRE_SIZE = 44;
+const CONTROL_GAP = 8;
 /** A padding change smaller than this keeps the current one. */
 const FIT_PADDING_STEP = 8;
 
@@ -233,6 +242,7 @@ function RideMapViewInner({
   onPlacePress,
   show3dBuildings = false,
   fitPadding,
+  ornamentCovers,
 }: RideMapViewProps, ref: React.Ref<RideMapViewHandle>) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
@@ -308,6 +318,13 @@ function RideMapViewInner({
       : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the object is new on every render of the screen
   }), [bottomOverlay, width, cornerOverlay?.top, cornerOverlay?.right, cornerOverlay?.width, cornerOverlay?.height]);
+
+  const ornaments = ornamentCovers ?? { mapHeight: laidOut?.height, bottom: bottomOverlay };
+  // Over a tall banner on a short phone, "Recentrar" reached SOS: then it goes beside it.
+  const recentreBottom = 14 + bottomOverlay;
+  const besideCorner = cornerOverlay != null
+    && tall - recentreBottom - RECENTRE_SIZE < cornerOverlay.top + cornerOverlay.height + CONTROL_GAP;
+  const recentreAt = { bottom: recentreBottom, right: besideCorner ? cornerOverlay.right + cornerOverlay.width + CONTROL_GAP : 14 };
 
   const [seenZoom, setSeenZoom] = useState<number | null>(null);
   const handleCameraChanged = useCallback((state: { properties?: { zoom?: number } }) => {
@@ -540,9 +557,10 @@ function RideMapViewInner({
           ]}
           camera={paused ? null : stop}
           onGesture={handleTouch}
+          topCover={ornaments.top ?? 0}
           style={{ flex: 1 }}
         />
-        {following && paused && <Recentre onPress={resume} bottom={14 + bottomOverlay} theme={theme} ink={tokens.base.labelStrong} />}
+        {following && paused && <Recentre onPress={resume} {...recentreAt} theme={theme} ink={tokens.base.labelStrong} />}
       </View>
     );
   }
@@ -559,8 +577,8 @@ function RideMapViewInner({
         style={{ flex: 1 }}
         styleURL={map.styleURL}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // The Mapbox logo and the attribution stay on the map, uncovered (Mapbox's terms).
+        {...mapboxOrnaments(ornaments)}
         compassEnabled={false}
         scaleBarEnabled={false}
         zoomEnabled={true}
@@ -675,12 +693,12 @@ function RideMapViewInner({
       <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
 
       {/* Only while the rider paused the follow (after touching the map during the search or a ride). */}
-      {following && paused && <Recentre onPress={resume} bottom={14 + bottomOverlay} theme={theme} ink={tokens.base.labelStrong} />}
+      {following && paused && <Recentre onPress={resume} {...recentreAt} theme={theme} ink={tokens.base.labelStrong} />}
     </View>
   );
 }
 
-function Recentre({ onPress, bottom, theme, ink }: { onPress: () => void; bottom: number; theme: MapThemeName; ink: string }) {
+function Recentre({ onPress, right, bottom, theme, ink }: { onPress: () => void; right: number; bottom: number; theme: MapThemeName; ink: string }) {
   const { t } = useTranslation('rider');
   return (
     <TouchableOpacity
@@ -690,10 +708,10 @@ function Recentre({ onPress, bottom, theme, ink }: { onPress: () => void; bottom
       activeOpacity={0.85}
       style={{
         position: 'absolute',
-        right: 14,
+        right,
         bottom,
-        width: 44,
-        height: 44,
+        width: RECENTRE_SIZE,
+        height: RECENTRE_SIZE,
         borderRadius: 22,
         backgroundColor: theme === 'dark' ? cubanDark.bg.elev1 : colors.brand.white,
         alignItems: 'center',

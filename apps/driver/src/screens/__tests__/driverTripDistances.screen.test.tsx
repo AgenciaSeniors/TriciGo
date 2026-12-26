@@ -19,15 +19,15 @@ import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { advance, flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 import { driverService } from '@tricigo/api';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
-import { colors } from '@tricigo/theme';
-import { allClasses, compileNativewind, hex, textColor } from './support/nativewindColors';
+import { colors, midnightEmber } from '@tricigo/theme';
+import { allClasses, compileNativewind, contrast, hex, paints, textColor } from './support/nativewindColors';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
 const mapSignals = vi.hoisted(() => {
@@ -162,7 +162,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-import { haversineDistance } from '@tricigo/utils';
+import { MAP_ORNAMENT_ROW_WIDTH, haversineDistance } from '@tricigo/utils';
 import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import Toast from 'react-native-toast-message';
 import { rideService } from '@tricigo/api';
@@ -352,7 +352,7 @@ function stepAction(weight: 'primary' | 'secondary'): string | null {
   return document.querySelector(`[data-testid="trip-step-action-${weight}"]`)?.textContent ?? null;
 }
 
-/** The step button's own background: the phase's orange at full weight, none when outlined. */
+/** The step button's own background, present when it is filled. */
 function stepActionBackground(weight: 'primary' | 'secondary'): string {
   const el = document.querySelector(`[data-testid="trip-step-action-${weight}"]`) as HTMLElement | null;
   if (!el) throw new Error(`No ${weight} step action on screen`);
@@ -430,7 +430,7 @@ beforeEach(() => {
   mapSignals.localizeLabels = undefined;
   sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
-  useTripSheetStore.setState({ rideId: null, height: 0 });
+  useTripSheetStore.setState({ rideId: null, place: null });
   routeRequests.length = 0;
   routesAnswer = true;
   backend = installFakeSupabase();
@@ -454,6 +454,43 @@ afterEach(() => {
 });
 
 describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
+  it('keeps the primary button brand orange through all five phases and preserves the phase dots', async () => {
+    const phases = [
+      ['accepted', 'action_en_route', 'step_accepted', PICKUP, midnightEmber.accent[500]],
+      ['driver_en_route', 'action_arrived', 'step_en_route', PICKUP, midnightEmber.accent[500]],
+      ['arrived_at_pickup', 'action_start', 'step_arrived', PICKUP, midnightEmber.accent[600]],
+      ['in_progress', 'action_arrived_destination', 'step_in_progress', DROPOFF, midnightEmber.accent[700]],
+      ['arrived_at_destination', 'action_finish', 'step_at_destination', DROPOFF, midnightEmber.state.success],
+    ] as const;
+    useLocationStore.setState({ ...westOf(PICKUP, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(DriverTripView);
+    const sample = document.createElement('div');
+
+    for (const [status, action, step, target, dotColor] of phases) {
+      await setRide(status);
+      await moveDriverTo(westOf(target, 30));
+
+      sample.style.backgroundColor = colors.brand.orange;
+      expect(stepAction('primary'), status).toBe(tr(`trip.${action}`, D));
+      expect(stepActionBackground('primary'), status).toBe(sample.style.backgroundColor);
+
+      const button = getButton(tr(`trip.${action}`, D));
+      const label = getByText(tr(`trip.${action}`, D));
+      const nw = await compileNativewind(allClasses(button));
+      for (const scheme of ['light', 'dark'] as const) {
+        const background = paints(button, 'backgroundColor', nw, scheme)!.color;
+        const foreground = textColor(label, nw, scheme)!.color;
+        expect.soft(contrast(foreground, background), `${status} label in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const rail = getByText(tr(`trip.${step}`, D)).previousElementSibling!;
+      const activeDot = Array.from(rail.querySelectorAll<HTMLElement>('div')).find((dot) => dot.style.width === '24px');
+      sample.style.backgroundColor = dotColor;
+      expect(activeDot?.style.backgroundColor, status).toBe(sample.style.backgroundColor);
+    }
+  });
+
   it('2.5 km from the destination: arrival stays available in outline, becoming primary only within 100 m', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 2500), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('in_progress') });
@@ -1060,10 +1097,10 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(recenterBottom()).toBeCloseTo(579.6 + 12), WAIT_MS);
     // Fully up (v3 R1), the summary still leaves the map band: the camera's center stays above it.
     await act(async () => { sheetSignals.move?.(0); });
-    await waitFor(() => expect(useTripSheetStore.getState().height).toBe(644), WAIT_MS);
+    await waitFor(() => expect(useTripSheetStore.getState().place).toEqual({ top: 800 - 644 }), WAIT_MS);
     const { paddingTop, paddingBottom } = padding();
     const cameraCenterY = (paddingTop + (800 - paddingBottom)) / 2;
-    expect(cameraCenterY).toBeLessThan(800 - useTripSheetStore.getState().height);
+    expect(cameraCenterY).toBeLessThan(800 - 644);
     expect(recenterBottom()).toBe(644 + 12);
   });
 });
@@ -1463,10 +1500,11 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
 });
 
 // TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
-// never sits on the right column of round buttons when the sheet rises.
+// never sits on the right column of round buttons when the sheet rises. On the left it goes after the
+// Mapbox logo and its "i" (TG-8).
 describe('driver home recenter button side (TG-110 m2 B6)', () => {
   const recenter = () => getButton(tr('map.recenter', D));
-  it.each([['left', '16px', ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
+  it.each([['left', `${MAP_ORNAMENT_ROW_WIDTH}px`, ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
     await renderScreen(() => (
       <RideMapView
         height={800}
