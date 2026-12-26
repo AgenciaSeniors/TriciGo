@@ -209,3 +209,26 @@ describe('m3 B4: the lowest snap holds the summary and the action', () => {
     expect(homeSummaryVariant({ containerH: 736, topInset: 84, isOnline: true, isOnBreak: true, reachable: true, withLastRide: true })).toBe('full');
   });
 });
+
+// TG-110 round 3, B1: gorhom keeps the driver's place as an index, so a height never goes away.
+describe('two heights always, and never the same', () => {
+  it('on any window and with any content, under the header, with the action and the map reserve kept', () => {
+    for (const topInset of [60, 84, 119]) for (const containerH of [0, 40, 84, 120, 200, 296, 296.5, 336, 416, 576, 736, 900, 1300]) {
+      for (const peekH of [0, 90, 150, 430, 2000]) for (const footerH of [0, 64, 104, 180]) for (const mustShowH of [0, 158, 170, 260]) {
+        const points = homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH });
+        const what = JSON.stringify({ containerH, topInset, peekH, footerH, mustShowH, points });
+        expect(points, what).toHaveLength(2);
+        expect(points[0], what).toBeGreaterThan(0);
+        expect(points[1] - points[0], what).toBeGreaterThanOrEqual(0.5);
+        const room = containerH - topInset;
+        if (room < 2) continue;
+        expect(points[1], what).toBeLessThanOrEqual(room);
+        // What is never cut: all of it, or all the room but the pixel the other height needs.
+        const keep = Math.max(footerH > 0 ? HOME_SHEET_HANDLE_H + footerH : 0, mustShowH);
+        expect(points[0], what).toBeGreaterThanOrEqual(Math.min(keep, room - 1));
+        // The map gives way only to that, and to the same pixel.
+        expect(points[1], what).toBeLessThanOrEqual(Math.max(room - HOME_SHEET_MIN_MAP_H, keep + 1, 2));
+      }
+    }
+  });
+});

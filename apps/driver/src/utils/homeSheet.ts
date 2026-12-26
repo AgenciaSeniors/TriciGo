@@ -41,8 +41,14 @@ export interface HomeSheetSizes {
   mustShowH?: number;
 }
 
-/** Pixel snap points, lowest first: the measured opening height, and most of the room. */
-export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH = 0 }: HomeSheetSizes): number[] {
+/**
+ * Pixel snap points, lowest first: the measured opening height, and most of the room.
+ *
+ * Always two, and never the same height. gorhom keeps the driver's place as an index: with the sheet pulled up
+ * and one height left (the window got smaller, or a long notice came), that place had no height and the sheet
+ * stayed where it was, not at the height the camera and the pinned action were told.
+ */
+export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH, mustShowH = 0 }: HomeSheetSizes): [number, number] {
   const room = Math.max(0, containerH - topInset);
   // The pinned action (with the handle) is never cut, nor (m3 B4) the day's numbers above it
   // (mustShowH, homeSheetMustShow); above that, the map keeps its minimum.
@@ -54,7 +60,11 @@ export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH, must
   const lowest = Math.min(cap, Math.max(keep, measured
     ? HOME_SHEET_HANDLE_H + Math.round(peekH) + Math.round(footerH)
     : Math.round(room * FALLBACK_SHARE)));
-  return lowest >= high ? [lowest] : [lowest, high];
+  if (lowest < high) return [lowest, high];
+  // Content that fills what the sheet may take: one pixel apart, inside the map reserve unless the lowest
+  // is already what is never cut. With no room at all (or not known yet), two heights all the same.
+  const top = Math.max(2, lowest > keep ? lowest : Math.min(room, lowest + 1));
+  return [top - 1, top];
 }
 
 /** The sheet's height at a snap index (0 when closed). */
