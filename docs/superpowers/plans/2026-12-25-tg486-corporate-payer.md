@@ -49,7 +49,7 @@ company. With a company chosen:
   the company's administrators (`get_corporate_balance`). Telling them before needs a migration.
 - **The stops of a company ride can go free, in the server, since before this change.** The ride is inserted at the price
   without its stops, and `tg_recalc_fare_on_waypoint_change` (00341) swallows the refusal when the stops do not fit in the
-  balance or in the month. The web could already reach it. It needs a migration, before the first company is approved.
+  balance or in the month. The web could already reach it. Fixed since then by 00834 (#2153), in production.
 - A scheduled ride whose answer was lost, asked for again with another payer, can be saved twice: the payer is part of the
   key that recognizes the earlier request (TG-90). It was already so between cash and TriciCoin.
 - The web keeps its own copy of the choice, without the reasons written before the request. It does get rules 2 and 7,

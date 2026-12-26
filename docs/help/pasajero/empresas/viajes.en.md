@@ -35,6 +35,11 @@ The company pays from a balance that is topped up in advance. If you manage the 
 
 For someone else to travel on the company's account, use **Employees** → **Add employee**. That person must already have a TriciGo account with a confirmed phone.
 
+To remove someone, tap the ✕ next to their name. Before you confirm, you will see how many rides they have on the company's account:
+
+- The ones that do not have a driver yet, scheduled ones too, are canceled. We tell them they can request them again and pay for them themselves.
+- The ones that already have a driver go on, and the company pays for them.
+
 To request a ride on the company's account, set the pickup and the destination in the rider app or on [the website](https://tricigo.com/book). When the price appears, look for **Charge to** and tap the name of the company. If you do not see this option in the app, update it.
 
 Every ride starts charged to you: choose the company each time. In the app, if the company does not pay for that ride, the reason appears next to the request button. A promo code does not work on a ride the company pays for.

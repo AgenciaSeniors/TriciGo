@@ -35,6 +35,11 @@ A empresa paga com um saldo recarregado antes. Se você administra a conta, abra
 
 Para que outra pessoa viaje por conta da empresa, use **Funcionários** → **Adicionar funcionário**. Essa pessoa já deve ter uma conta do TriciGo com o telefone confirmado.
 
+Para remover alguém, toque no ✕ ao lado do nome. Antes de confirmar, você verá quantas viagens a pessoa tem por conta da empresa:
+
+- As que ainda não têm motorista, também as agendadas, são canceladas. Avisamos que ela pode pedi-las de novo e pagar por conta própria.
+- As que já têm motorista continuam, e a empresa paga.
+
 Para pedir uma viagem por conta da empresa, marque a partida e o destino no app de passageiro ou no [site](https://tricigo.com/book). Quando aparecer o preço, procure **Cobrar de** e toque no nome da empresa. Se você não vê essa opção no app, atualize-o.
 
 Cada viagem começa por sua conta: escolha a empresa a cada vez. No app, se a empresa não paga essa viagem, o motivo aparece ao lado do botão de pedir. Um código promocional não vale para uma viagem paga pela empresa.

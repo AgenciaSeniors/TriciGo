@@ -44,7 +44,7 @@
     "delivery_mode_busy": "Está llegando una oferta. Inténtalo de nuevo.",
     "idle_status_deliveries": "En línea · Buscando envíos",
     "offer_raised_label": "+{{amount}} del pasajero",
-    "offer_discount_covered": "El pasajero tiene un descuento de {{amount}}. Lo paga TriciGo, no tú.",
+    "offer_discount_covered": "+{{amount}} de promoción, los paga TriciGo",
     "go_online": "Conectarme",
     "system_drop_title": "Te desconectamos a las {{time}}",
     "system_drop_subtitle": "Dejamos de recibir tu ubicación. Toca Conectarme para seguir recibiendo viajes.",
@@ -613,7 +613,8 @@
     "load_error": "No pudimos cargar tu desempeño. Revisa tu conexión e inténtalo de nuevo.",
     "retry": "Reintentar",
     "acceptance_label": "Aceptación",
-    "acceptance_hint": "Últimos viajes ofrecidos",
+    "acceptance_hint": "Sin los viajes que tomó otro conductor",
+    "acceptance_hint_few": "Aún no hay datos suficientes",
     "cancellation_label": "Cancelaciones",
     "cancellation_hint": "Política: <15%",
     "completion_label": "Completitud",
@@ -628,8 +629,8 @@
     "trend_unavailable": "Tendencia diaria no disponible aún. Vuelve en unos días.",
     "alert_cancellation_title": "Cancelaste {{pct}}% de tus viajes — sobre el límite del 15%",
     "alert_cancellation_body": "Cancelaciones repetidas bajan tu puntuación y tus ofertas. Si pasó algo puntual, ignora este aviso.",
-    "alert_acceptance_title": "Tu acceptance rate bajó {{pct}}% esta semana",
-    "alert_acceptance_body": "¿Algo cambió? Aceptar más viajes mejora tu posición en el matching."
+    "alert_acceptance_title": "Tu aceptación bajó {{points}} puntos esta semana",
+    "alert_acceptance_body": "Es la comparación con la semana anterior. No cuentan los viajes que tomó otro conductor."
   },
 
   "earnings": {
@@ -1254,7 +1255,7 @@
     "pay_with_card": "Pagar con tarjeta",
     "recharge_inapp_hint": "Pagas de forma segura sin salir de la app.",
     "available_balance": "Saldo disponible",
-    "commission_credit": "Crédito de comisión",
+    "commission_credit": "Saldo TriciCoin",
     "commission_credit_hint": "Este saldo se usa solo para pagar comisiones de plataforma. No es retirable ni reembolsable.",
     "hold_balance": "En retención",
     "earning_goals": "Metas de ganancia",
