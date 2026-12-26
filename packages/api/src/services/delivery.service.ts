@@ -98,6 +98,11 @@ export interface PublicDeliveryView {
   delivery_photo_url: string | null;
 }
 
+/** Who sends a shipment of a business (00844). `name` is null when TriciGo staff wrote no name for it. */
+export interface DeliveryBusiness {
+  name: string | null;
+}
+
 /** Result of validate_delivery_otp RPC. */
 export interface ValidateOtpResult {
   success: boolean;
@@ -284,6 +289,21 @@ export const deliveryService = {
     }
     const row = Array.isArray(data) ? data[0] : data;
     return (row ?? null) as PublicDeliveryView | null;
+  },
+
+  /**
+   * The business behind a tracking link (00844), or null when the delivery is not a shipment of a
+   * business, the link no longer opens, or the function is not there yet.
+   */
+  async getDeliveryBusinessByToken(token: string): Promise<DeliveryBusiness | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_delivery_business_by_token', { p_token: token });
+    if (error) {
+      if (error.code === 'PGRST202') return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as { business_name: string | null } | null | undefined;
+    return row ? { name: row.business_name ?? null } : null;
   },
 
   /**
