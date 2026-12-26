@@ -71,6 +71,8 @@ vi.mock('@expo/vector-icons', async (original) => {
 });
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+// The camera, which jsdom does not have.
+vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
 vi.mock('@/hooks/useDriverPosition', () => ({
   useDriverPosition: () => null,
   useDriverPositionWithCache: () => ({ position: null, isCached: false, cachedAt: null, isStale: false }),
