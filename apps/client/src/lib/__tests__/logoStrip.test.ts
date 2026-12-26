@@ -62,6 +62,23 @@ describe('the booking sheet with the keyboard closed', () => {
       .toEqual({ maxHeight: 640 - 330 - MAP_ORNAMENT_STRIP, noticeInList: true });
   });
 
+  // Letters at 200 % too, where the line of a lost connection takes two rows.
+  it.each([[24, 1], [48, 1.3], [72, 2]] as const)('a line of %i over the button, letters x%f: a vehicle and the logo while there is room, and the notice does not move with it', (offlineLine, scale) => {
+    for (const h of [568, 600, 640, 667, 700, 740, 780, 800, 844, 915]) for (const topReserved of [150, 180, ...Object.values(CARD[scale])])
+      for (const safe of [0, 24, 34]) for (const notice of [0, 110, NOTICE[scale]]) for (const isDelivery of [false, true]) {
+        const fixed = fixedWith(safe);
+        const [without, withIt] = [0, offlineLine].map((line) => bookingSheetLayout({ mapHeight: h, topReserved, isDelivery, fixed, line, offlineLine, notice }));
+        const where = JSON.stringify({ h, topReserved, safe, notice, isDelivery });
+        expect(withIt!.noticeInList, where).toBe(without!.noticeInList);
+        for (const [line, { maxHeight, noticeInList }] of [[0, without!], [offlineLine, withIt!]] as const) {
+          const under = fixed + line + (noticeInList ? 0 : notice);
+          // Half the screen is the most a sheet with nothing else to show takes.
+          if (h / 2 >= fixed + line + LIST) expect(maxHeight - under, where).toBeGreaterThanOrEqual(LIST);
+          if (h - topReserved - MAP_ORNAMENT_STRIP >= fixed + line + LIST) expect(h - maxHeight - topReserved, where).toBeGreaterThanOrEqual(MAP_ORNAMENT_STRIP);
+        }
+      }
+  });
+
   it('never taller than it was', () => {
     for (const { h, scale, card, safe, isDelivery } of cells) {
       const at = { mapHeight: h, topReserved: CARD[scale][card], isDelivery, fixed: fixedWith(safe) };

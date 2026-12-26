@@ -121,19 +121,27 @@ function heightUnderLogo(mapHeight: number, top: number, raised = 0): number {
  * vehicle. Large letters or a short phone leave none, and what is in the list (the vehicles, the
  * ways to pay, the promo code) could not be reached: then the notice goes first in the list, and the
  * sheet is as tall as before up to half the screen. `fixed`: the handle, the button and the bottom of
- * the phone. `line`: what is said between the notice and the button; it comes and goes, with the
- * connection for one, so it does not choose the place of the notice.
+ * the phone.
+ *
+ * `line`: what is said between the notice and the button now: that there is no connection, or why a tap
+ * failed. It comes and goes, and the notice must not come and go with it: its place is the one that is
+ * good with the line and without it. `offlineLine` is how tall the line of the connection will be, known
+ * before it comes. `inListAlready`: a line that was not foreseen moved the notice, which stays there.
  *
  * Three stops, or large letters on a short phone, leave the trip no strip of map. The Mapbox logo
  * still keeps its own (44 points) while the button is on the screen and the list shows a vehicle: the
  * sheet gives way, and the notice goes into the list if that is what makes the room. When there is no
  * room for both, the sheet stays as tall as it was.
  */
-export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, line, notice }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; line: number; notice: number }): { maxHeight: number; noticeInList: boolean } {
+export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, line, offlineLine = 0, notice, inListAlready = false }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; line: number; offlineLine?: number; notice: number; inListAlready?: boolean }): { maxHeight: number; noticeInList: boolean } {
   const tallest = (under: number) => bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed: under });
   const underLogo = heightUnderLogo(mapHeight, topReserved);
-  const noticeHidesLogo = tallest(fixed + notice) > underLogo && underLogo < fixed + notice + SHEET_LIST_FLOOR && underLogo >= fixed + SHEET_LIST_FLOOR;
-  const noticeInList = notice > 0 && (tallest(fixed + notice) - fixed - notice < SHEET_LIST_FLOOR || noticeHidesLogo);
+  const noRoomOver = (under: number) => {
+    const height = tallest(under + notice);
+    const need = under + notice + SHEET_LIST_FLOOR;
+    return height < need || (height > underLogo && underLogo < need && underLogo >= under + SHEET_LIST_FLOOR);
+  };
+  const noticeInList = notice > 0 && (inListAlready || noRoomOver(fixed) || noRoomOver(fixed + Math.max(line, offlineLine)));
   const maxHeight = tallest(fixed + line + notice);
   const wanted = noticeInList ? Math.min(maxHeight, Math.max(mapHeight / 2, tallest(fixed + line))) : maxHeight;
   const need = fixed + line + (noticeInList ? 0 : notice) + SHEET_LIST_FLOOR;

@@ -634,16 +634,48 @@ describe('TG-8: the notice of a short balance on a sheet with no room for it', (
     expect(list().scrollTop).toBe(300);
   }, 30_000);
 
-  // 360 x 740 with the usual letters: 74 points of list are left, and the line of a lost connection takes 24.
-  it('a connection that comes and goes does not move the notice nor the list', async () => {
+  // 360 x 740 with the usual letters: the notice over the button leaves 74 points of list, and the line of a
+  // lost connection takes 24. It was left over the button, with 50 for a vehicle that needs 72.
+  const connection = async (online: boolean) => {
+    await act(async () => setOnlineStatus(online));
+    await waitFor(() => expect(getButton(/^Solicitar viaje Triciclo · /).getAttribute('aria-disabled')).toBe(online ? null : 'true'));
+    await layOut(byId('booking-sheet-footer'), { width: 328, height: online ? 64 : 64 + 24 });
+  };
+  it('a connection that comes and goes does not move the notice nor the list: its line is counted before it comes', async () => {
     await shortOn({ height: 740, bar: 216, noticeHeight: 200 });
-    expect(list().contains(notice())).toBe(false);
+    const measure = byId('booking-offline-line');
+    // Measured, not seen nor read.
+    expect(measure.textContent).toContain('Necesitas conexión');
+    expect([getComputedStyle(measure).opacity, getComputedStyle(measure).position, measure.getAttribute('aria-hidden')]).toEqual(['0', 'absolute', 'true']);
+    await layOut(measure, { width: 328, height: 24 });
+    expect(list().contains(notice())).toBe(true);
     list().scrollTop = 300;
-    await act(async () => setOnlineStatus(false));
-    await waitFor(() => expect(byId('booking-sheet-footer').textContent).toContain('Necesitas conexión'));
-    await layOut(byId('booking-sheet-footer'), { width: 328, height: 64 + 24 });
+    for (const online of [false, true, false]) {
+      await connection(online);
+      expect(list().contains(notice())).toBe(true);
+      expect(sheetHeight()).toBe(370);
+      expect(list().scrollTop).toBe(300);
+    }
+  }, 30_000);
+
+  it('a notice that the connection did move, because its banner made the map shorter, does not come back with it', async () => {
+    await shortOn({ height: 800, bar: 216, noticeHeight: 200 });
+    await layOut(byId('booking-offline-line'), { width: 328, height: 24 });
     expect(list().contains(notice())).toBe(false);
+    const map = (height: number) => layOut(byId('booking-sheet').parentElement, { width: 360, height });
+    await connection(false);
+    await map(740);
+    expect(list().contains(notice())).toBe(true);
+    list().scrollTop = 300;
+    await connection(true);
+    await map(800);
+    expect(list().contains(notice())).toBe(true);
     expect(list().scrollTop).toBe(300);
+    // Paid another way and back: there is room for it over the button again.
+    await press(getButton('Pagar en efectivo'));
+    await press(getButton('TriciCoin'));
+    await waitFor(() => getByText(WALLET_SHORT));
+    expect(list().contains(notice())).toBe(false);
   }, 30_000);
 
   it('comes in while something is being written: it is brought into view when the keyboard closes, once', async () => {

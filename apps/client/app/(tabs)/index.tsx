@@ -4573,6 +4573,8 @@ function SelectingView({ openPicker }: {
   const [sheetFooter, setSheetFooter] = useState(SHEET_BUTTON);
   // The notice of a short balance is measured on its own: it is over the button or in the list.
   const [walletNoticeHeight, setWalletNoticeHeight] = useState(0);
+  // The line that says there is no connection, measured before there is one: the place of the notice counts it.
+  const [offlineLine, setOfflineLine] = useState(0);
   const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
@@ -4582,16 +4584,22 @@ function SelectingView({ openPicker }: {
     stops: draft.waypoints.flatMap((wp) => (wp.location ? [wp.location] : [])),
   });
   const mapFitPadding = sheetShown && sheetBottom === 0 ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
+  const lineHeight = Math.max(0, sheetFooter - SHEET_BUTTON);
+  const noticeMoved = useRef(false);
   // The trip keeps its strip of map: with stops the address card is tall and the sheet gives way
   // (TG-8). On the keyboard it is half the screen at most, and the notice stays where it was.
   const sheetLayout = mapHeight != null && topBarBottom != null
     ? bookingSheetLayout({
       mapHeight, topReserved: topBarBottom, isDelivery,
-      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: Math.max(0, sheetFooter - SHEET_BUTTON),
-      notice: walletShort ? walletNoticeHeight : 0,
+      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: lineHeight, offlineLine,
+      notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
     })
     : null;
   const noticeInList = sheetLayout?.noticeInList ?? false;
+  // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
+  // A notice that went into the list then does not come back with the connection: the list would jump each time.
+  if (!walletShort) noticeMoved.current = false;
+  else if (noticeInList && lineHeight > 0) noticeMoved.current = true;
   // On the keyboard the logo of the map keeps its strip too, if the address card can step aside for it.
   const raisedLayout = sheetShown && sheetBottom > 0 && mapHeight != null
     ? keyboardSheetLayout({
@@ -5597,6 +5605,17 @@ function SelectingView({ openPicker }: {
           </View>
           {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {walletShort && (
+            <View
+              testID="booking-offline-line"
+              onLayout={(e) => setOfflineLine(e.nativeEvent.layout.height)}
+              pointerEvents="none"
+              aria-hidden
+              style={{ position: 'absolute', left: 0, right: 0, opacity: 0 }}
+            >
+              <Text variant="caption" style={{ marginTop: 8, textAlign: 'center' }}>{t('ride.request_offline')}</Text>
+            </View>
+          )}
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
