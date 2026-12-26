@@ -21,7 +21,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, movementNote, movementNoteLines, walletTxnIcon } from '@tricigo/utils';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
 import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
@@ -191,7 +191,8 @@ export function RecentActivitySection({
                     </View>
                     <Text
                       variant="bodySmall"
-                      style={{ ...MOVEMENT_ROW_AMOUNT, color: txColor, fontWeight: '600' }}
+                      color="error"
+                      style={{ ...MOVEMENT_ROW_AMOUNT, color: isCredit ? midnightEmber.state.success : colors.error.dark, fontWeight: '600' }}
                     >
                       {signedAmount}
                     </Text>

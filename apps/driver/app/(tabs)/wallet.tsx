@@ -407,7 +407,7 @@ function WalletView({ userId }: { userId?: string }) {
               </Text>
               {!note && lastLine}
             </View>
-            <Text style={{ ...MOVEMENT_ROW_AMOUNT, color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
+            <Text color="error" style={[{ ...MOVEMENT_ROW_AMOUNT, fontWeight: '700', fontSize: 15, ...TABULAR }, isCredit && { color: colors.success.DEFAULT }]}>
               {amount}
             </Text>
             {note && (

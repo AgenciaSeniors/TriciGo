@@ -15,8 +15,6 @@ import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
-  formatTriciCoinUsd,
-  formatCupApprox,
   formatCUP,
   formatUSD,
   trcToUsd,
@@ -458,7 +456,6 @@ function WebWalletScreen() {
           {/* Wallet v2 phase 2: one-time migration announcement on web. */}
           {!migrationBannerDismissed && balance.availableUsdCents != null && (
             <WalletMigrationBanner
-              balanceUsdCents={balance.availableUsdCents}
               bonusPct={balance.migrationBonusPct ?? 0}
               card="tricicoin"
               onDismiss={dismissWebMigrationBanner}
@@ -540,12 +537,9 @@ function WebWalletScreen() {
                 // The net of the transaction on this wallet, never 0 (00778).
                 const amount = movement.net_amount;
                 const isCredit = amount > 0;
-                // Wallet v2 phase 2: USD-equivalent caption per txn using
-                // the wallet's stamped migration_rate (provides a stable
-                // bridge from historical CUP-pegged amounts to the new
-                // unit-of-account without rewriting historical data).
-                const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
+                // TG-102: one rate per screen. The stamped migration rate priced the rows at
+                // one rate while the balance used today's: every figure uses today's read.
+                const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = movement.payment_intent_id ? receiptByPiId.get(movement.payment_intent_id) : null;
                 const canDownload = !!receipt?.pdf_storage_path;
@@ -584,7 +578,7 @@ function WebWalletScreen() {
                       <View style={{ alignItems: 'flex-end' }}>
                         <Text
                           variant="body"
-                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}
+                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
                           {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
@@ -1316,11 +1310,8 @@ function NativeWalletScreen() {
     // The net of the transaction on this wallet, never 0 (00778).
     const amount = item.net_amount;
     const isCredit = amount > 0;
-    // Wallet v2 phase 2: USD-equivalent caption per txn (uses the
-    // wallet's stamped migration_rate as a stable bridge from
-    // historical CUP-pegged amounts to the new unit-of-account).
-    const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-    const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
+    // TG-102: today's rate, the same read as the balance (one rate per screen).
+    const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
     // Wallet v2 PR 4: only a recharge by card has a receipt.
     const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
@@ -1465,15 +1456,11 @@ function NativeWalletScreen() {
     );
   }
 
-  // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
-  // hand-rolled premium hero shows the same figures (no display regression).
-  const heroRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-  const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
-  const heroPrimary = balanceKind === 'unknown'
-    ? '—'
-    : heroUsdMode
-      ? formatTriciCoinUsd(balance.availableUsdCents ?? 0)
-      : formatTriciCoin(displayBalance);
+  // Hero balance display. TG-102 R1-01: the CUP balance is the source of truth, for the available
+  // and the held part. balance_usd_cents is computed by the 00285 trigger at the wallet's
+  // migration_rate, so it is never shown nor converted back: the dollars are the CUP amounts at
+  // today's confirmed rate, the same read the movements use. With no rate, only CUP shows.
+  const heroPrimary = balanceKind === 'unknown' ? '—' : formatTriciCoin(displayBalance);
   const heroNotice = balanceKind === 'cached'
     ? t('home.balance_last_known', { ns: 'rider', defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
     : balanceKind === 'unknown'
@@ -1481,25 +1468,27 @@ function NativeWalletScreen() {
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
   // With no rate read the line is left out rather than priced at the constant.
+  // While the figure counts up after a recharge, its protected part is not said: that one is of the
+  // final balance, and could be more dollars than the figure next to it.
+  const counting = displayBalance !== balance.available;
   const usd = isUsableUsdCupRate(exchangeRate)
     ? walletUsdBreakdown({
       balanceCup: displayBalance, usdCupRate: exchangeRate,
-      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+      anchorUsdCents: counting ? null : balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
     })
     : null;
-  const heroSubtitle = heroUsdMode
-    ? (isUsableUsdCupRate(heroRate) ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate) : null)
-    // "≈ $0.00" says nothing (D34).
-    : usd && usd.equivalentUsd >= 0.005 && `≈ ${formatUSD(usd.equivalentUsd)}${
-      usd.allProtected
-        ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
-        : usd.protectedUsd != null
-          ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
-          : ''
-    }`;
-  const heroHasHeld = heroUsdMode ? (balance.heldUsdCents ?? 0) > 0 : balance.held > 0;
-  const heroHeldText = heroUsdMode
-    ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
+  // "≈ $0.00" says nothing (D34).
+  const heroSubtitle = usd && usd.equivalentUsd >= 0.005 && `≈ ${formatUSD(usd.equivalentUsd)}${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
+  const heroHasHeld = balance.held > 0;
+  const heldUsd = isUsableUsdCupRate(exchangeRate) ? trcToUsd(balance.held, exchangeRate) : 0;
+  const heroHeldText = heldUsd >= 0.005
+    ? `${formatTriciCoin(balance.held)} ≈ ${formatUSD(heldUsd)}`
     : formatTriciCoin(balance.held);
 
   // One line per figure: in thirds of the screen "Valor de los viajes" took three lines
@@ -1577,9 +1566,8 @@ function NativeWalletScreen() {
               {/* Wallet v2 phase 2: one-time migration announcement (dismissible). */}
               {!migrationBannerDismissed && balance.availableUsdCents != null && (
                 <WalletMigrationBanner
-                  balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
-                  card={heroUsdMode ? 'usd' : 'tricicoin'}
+                  card="tricicoin"
                   onDismiss={dismissMigrationBanner}
                 />
               )}

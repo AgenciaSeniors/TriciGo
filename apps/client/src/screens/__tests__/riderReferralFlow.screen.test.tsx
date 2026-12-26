@@ -1,5 +1,5 @@
 import { act, createElement } from 'react';
-import { Share } from 'react-native';
+import { Keyboard, Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { i18n } from '@tricigo/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -322,6 +322,17 @@ it.each([
     type: 'error', text2: tr(`profile.referral_error_${message}`),
   }));
   expect(screenText()).not.toContain(accepted);
+});
+
+it('closes the keyboard with the tap that sends the code, so a rejection is not read behind it', async () => {
+  backend.onPath(applyPath, () => json({ code: 'P0001', message: 'Rejected' }, { status: 400 }));
+  const dismiss = vi.spyOn(Keyboard, 'dismiss');
+  await renderScreen(ReferralScreen);
+  await typeInto(getField(placeholder), 'NOCODE01');
+  expect(dismiss).not.toHaveBeenCalled();
+  await press(getButton(send));
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect((getField(placeholder) as HTMLInputElement).value).toBe('NOCODE01');
 });
 
 it('lets the rider correct an invalid code and sends the corrected one once while pending', async () => {
