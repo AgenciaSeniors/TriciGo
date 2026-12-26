@@ -1418,7 +1418,7 @@
     "wallet_migration_banner": {
       "notice_usd": "Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP).",
       "notice_tricicoin": "Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP).",
-      "bonus_gift": "Te regalamos ~${{usd}} ({{pct}}%) como bienvenida al nuevo modelo.",
+      "bonus_gift": "Te regalamos un bono del {{pct}}% como bienvenida al nuevo modelo.",
       "a11y_bonus": "TriciCoin actualizado. Te regalamos un bono del {{pct}} por ciento de bienvenida.",
       "a11y": "TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.",
       "title_bonus": "🎁 ¡Nuevo TriciCoin con bono!",
