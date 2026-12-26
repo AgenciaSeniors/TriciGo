@@ -44,7 +44,7 @@ vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxMo
 
 import CorporatePage from '@/app/profile/corporate/page';
 import styles from '@/components/ui/ui.module.css';
-import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
+import { finishStyle, markersOf, onMap, placeOf, resetMapbox } from './support/fakeMapbox';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ANA = { id: uuid(1), phone: '+5355550101' };
@@ -214,6 +214,19 @@ describe('the places of a pilot business', { timeout: 30_000 }, () => {
     const body = writes('business_pickups')[0]!.body as Pickup;
     expect(body).toMatchObject({ lat: 23.1305, lng: -82.3702, instructions: null });
     expect(body.address).toContain('Reina e/ Águila y Ángeles');
+  });
+
+  it('the pin is where the map was tapped, and goes when the address is written again', async () => {
+    await newPlace();
+    await press(button(place('pick'))!);
+    await finishStyle();
+    const pins = () => markersOf('map-dropoff').map(placeOf);
+    await onMap('click', { lngLat: { lat: 23.1302, lng: -82.3702 } });
+    expect(pins()).toEqual([[-82.3702, 23.1302]]);
+    await onMap('click', { lngLat: { lat: 23.15, lng: -82.42 } });
+    expect(pins()).toEqual([[-82.42, 23.15]]);
+    await typeInto(addressField(), 'Calle 2');
+    expect(pins()).toEqual([]);
   });
 
   it('the street of an older point never names a newer one', async () => {
