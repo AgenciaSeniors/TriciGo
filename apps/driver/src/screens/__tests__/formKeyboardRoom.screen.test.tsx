@@ -98,10 +98,13 @@ const PAGES = [
   { page: '"Enviar regalo"', file: 'app/wallet/gift.tsx', open: gift, button: tr('gift.send'), start: 0, end: NAVIGATION_BAR, under: AIR },
 ];
 
+/** Looked at elsewhere: a sheet that asks for it only on iOS (cancelTripSheet.screen.test.tsx, TG-150). */
+const IOS_ONLY = ['src/components/trip/CancelTripSheet.tsx'];
+
 // A page not in the list above is not looked at with its own padding.
 it('every page of the app with a list of its own is here', () => {
   keyboard = fakeKeyboard();
-  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual(PAGES.map(({ file }) => file).sort());
+  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual([...PAGES.map(({ file }) => file), ...IOS_ONLY].sort());
 });
 
 describe('Android, with the keyboard open', { timeout: 30_000 }, () => {

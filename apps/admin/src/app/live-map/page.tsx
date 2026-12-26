@@ -69,6 +69,7 @@ const MapZoomWatcherDynamic = dynamic(
 const MapFitBoundsDynamic = dynamic(() => import('@/components/maps/MapFitBounds'), { ssr: false });
 
 // ---- Rides layer ----
+// For dots and markers, never for text: on its own tint it was between 1.6:1 and 3.7:1.
 const STATUS_COLORS: Record<string, string> = {
   searching: '#EAB308',     // yellow
   accepted: '#3B82F6',      // blue
@@ -368,15 +369,16 @@ export default function LiveMapPage() {
             {t('live_map.title', { defaultValue: 'Mapa en vivo' })}
           </h1>
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Drivers layer toggle — solid dot icon doubles as legend */}
+            {/* Drivers layer toggle — solid dot icon doubles as legend. Off, only the dot fades:
+                the words stay readable. */}
             <button
               onClick={() => setShowDrivers((v) => !v)}
               aria-pressed={showDrivers}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                showDrivers ? 'border-line bg-surface-sunken' : 'border-line opacity-50'
+                showDrivers ? 'border-line bg-surface-sunken' : 'border-line text-ink-subtle'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm" />
+              <span className={`w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm ${showDrivers ? '' : 'opacity-50'}`} />
               {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })}{fleetKnown ? ` (${onlineCount})` : ''}
             </button>
             {/* Rides layer toggle — hollow ring icon doubles as legend */}
@@ -384,10 +386,10 @@ export default function LiveMapPage() {
               onClick={() => setShowRides((v) => !v)}
               aria-pressed={showRides}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                showRides ? 'border-line bg-surface-sunken' : 'border-line opacity-50'
+                showRides ? 'border-line bg-surface-sunken' : 'border-line text-ink-subtle'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-blue-500 bg-transparent" />
+              <span className={`w-2.5 h-2.5 rounded-full border-2 border-blue-500 bg-transparent ${showRides ? '' : 'opacity-50'}`} />
               {t('live_map.layer_rides', { defaultValue: 'Viajes' })}{!loading && !someRidesFailed ? ` (${rides.length})` : ''}
             </button>
           </div>

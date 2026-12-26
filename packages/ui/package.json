@@ -34,6 +34,7 @@
     "./HistoryFilters": "./src/HistoryFilters.tsx",
     "./IconButton": "./src/IconButton.tsx",
     "./Input": "./src/Input.tsx",
+    "./oneLineText": "./src/oneLineText.ts",
     "./KeyboardAwareView": "./src/KeyboardAwareView.tsx",
     "./keyboardInset": "./src/keyboardInset.ts",
     "./largeText": "./src/largeText.ts",

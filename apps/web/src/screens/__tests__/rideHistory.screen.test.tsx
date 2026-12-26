@@ -8,7 +8,7 @@
 // ============================================================
 
 import { act, type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -97,6 +97,31 @@ describe('web /rides', () => {
     await press(retry);
     await waitFor(() => expect(shown()).toEqual([1]));
     expect(statuses()).toHaveLength(0);
+  });
+
+  // TG-84: /book sends here with the hour when the ride of a first try, whose answer was lost, is the one that stays.
+  describe('sent here with a ride that was already booked', () => {
+    beforeEach(() => { history = []; });
+    afterEach(() => { window.history.replaceState(null, '', '/'); });
+    const notice = () => document.querySelector('.rides-kept');
+
+    it('says that it is the one of the first try, with its hour, and only once', async () => {
+      window.history.replaceState(null, '', '/rides?kept=2026-12-28T15%3A30%3A00.000Z');
+      await renderScreen(RidesPage);
+      await waitFor(() => expect(notice()).not.toBeNull());
+      expect(notice()!.getAttribute('role')).toBe('status');
+      expect(notice()!.textContent).toContain('Ya estaba programado desde tu primer intento, con el descuento de ese momento');
+      expect(notice()!.textContent).toMatch(/28.*11:30/);
+      expect(window.location.search).toBe('');
+    });
+
+    it.each(['/rides', '/rides?kept=x'])('says nothing at %s', async (url) => {
+      window.history.replaceState(null, '', url);
+      await renderScreen(RidesPage);
+      await waitFor(() => expect(backend.requests.some(isHistory)).toBe(true));
+      await flush();
+      expect(notice()).toBeNull();
+    });
   });
 
   it('shows nothing of the first account to the one that signs in after it', async () => {

@@ -3,7 +3,7 @@ import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform,
 import { Motion } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmberScreen } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 20 : 8,
   },
   containerDark: {
-    backgroundColor: '#141418',
+    backgroundColor: cubanDark.bg.paper,
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
   containerLight: {
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   textInputDark: {
-    backgroundColor: '#1c1c24',
+    backgroundColor: cubanDark.bg.elev1,
     borderColor: 'rgba(255,255,255,0.08)',
     color: '#F1F1F3',
   },

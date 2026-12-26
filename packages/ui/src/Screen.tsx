@@ -55,7 +55,7 @@ export interface ScreenProps extends ViewProps {
 const bgClasses = {
   white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
-  dark: 'bg-[#0d0d1a]',
+  dark: 'bg-cuban-dark-paper',
   mapDark: 'bg-[#0a0a0f]',
   lightPrimary: 'bg-[#F8FAFC]',
   cuban: 'bg-cuban-paper dark:bg-cuban-dark-paper',
@@ -105,7 +105,7 @@ export function Screen({
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
-    statusBarBg = '#111111';
+    statusBarBg = cubanDark.bg.paper;
     resolvedBarStyle = 'light-content';
   } else if (bg === 'mapDark') {
     statusBarBg = '#0a0a0f';

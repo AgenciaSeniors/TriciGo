@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
-import { midnightEmberScreen } from '@tricigo/theme';
+import { midnightEmberScreen, cubanDark } from '@tricigo/theme';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 
 interface TypingIndicatorProps {
@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   bubbleDark: {
-    backgroundColor: '#1c1c24',
+    backgroundColor: cubanDark.bg.elev1,
   },
   bubbleLight: {
     backgroundColor: '#E5E7EB',
