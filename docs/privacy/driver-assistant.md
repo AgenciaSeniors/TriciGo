@@ -4,7 +4,7 @@ The privacy policy lives in the database (`cms_content`, page `privacy`) and is 
 This is the paragraph to add before the assistant is turned on. Eduardo approved the Spanish text on
 2026-12-23, and on 2026-12-25 decided to publish it without a lawyer: the company has none.
 
-**Added on 2026-12-26, for Eduardo to approve:** three things that the assistant reads and the approved
+**Added on 2026-12-26, and approved by Eduardo that day:** three things that the assistant reads and the approved
 text did not name (the distance to the pickup, the time online with what holds the offers back, and what
 the driver chose not to receive), and that the point where they are is not sent.
 
