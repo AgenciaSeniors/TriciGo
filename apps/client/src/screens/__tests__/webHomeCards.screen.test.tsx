@@ -77,7 +77,7 @@ describe.each(['light', 'dark'] as const)('Expo Web home with no trip, %s theme'
     await waitFor(() => textElement('Ocupada · en un viaje'), 10000);
 
     const texts = [
-      'Hasta 3 personas', 'Rápido', 'Exclusiva', 'Cómodo', 'Premium',
+      'Hasta 6 personas', 'Rápido', 'Exclusiva', 'Cómodo', 'Premium',
       'Ocupada · en un viaje',
       'Selecciona origen y destino para ver el estimado',
     ];
