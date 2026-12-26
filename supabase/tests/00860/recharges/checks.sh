@@ -59,7 +59,7 @@ if [ "$MIG" != none ]; then
   while IFS='|' read -r type ref meta kind group; do
     case "$type" in ''|'#'*) continue;; esac
     check "K1 $type/$ref" "$(value "SELECT k || '|' || COALESCE(public._wallet_movement_group(k), '') FROM (SELECT public._wallet_movement_kind('$type', NULLIF('$ref', ''), NULLIF('$meta', '')) k) x")" "$kind|$group"
-  done < <(tr -d '\r' < "$PART/kinds.psv")
+  done < <(tr -d '\r' < "$DIR/kinds.psv")
 
   # Two recharges of one person are paid at the same moment by two sessions, both told 50,000: the second
   # one waits for the wallet and has to see what the first one covered. Nothing depends on timing.

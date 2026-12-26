@@ -285,14 +285,14 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     });
 
     it('nor its receipt', async () => {
-      let answer!: (response: Response) => void;
+      let answer: ((response: Response) => void) | undefined;
       backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [paid]));
       await pays();
       await waitFor(() => expect(toasts().join()).toMatch(/\+7.?000 TriciCoin/));
       backend.onPath('/rest/v1/wallet_receipts', () => (answer ? json([]) : new Promise<Response>((resolve) => { answer = resolve; })));
       await waitFor(() => expect(answer).toBeTypeOf('function'), 6000);
       await change();
-      await act(async () => answer(json([{ payment_intent_id: INTENT, receipt_no: 'R-1', pdf_storage_path: 'receipts/of-the-first.pdf' }])));
+      await act(async () => answer!(json([{ payment_intent_id: INTENT, receipt_no: 'R-1', pdf_storage_path: 'receipts/of-the-first.pdf' }])));
       await flush();
       expect(toasts()).toEqual([]);
     });
