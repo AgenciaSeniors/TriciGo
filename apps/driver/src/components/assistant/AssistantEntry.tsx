@@ -6,8 +6,9 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { ASSISTANT_CHARACTERS } from '@tricigo/utils';
+import { ASSISTANT_CHARACTERS, type MapThemeName } from '@tricigo/utils';
 import type { AssistantCharacter } from '@tricigo/types';
+import { MAP_BUTTON_SURFACE, MAP_EDGE } from '@/components/MapRoundButton';
 import { STREET } from './looks';
 import { CharacterFace, usePalette } from './parts';
 
@@ -47,15 +48,18 @@ export function AssistantCard({ title, character, registering, dark, style }: {
   );
 }
 
-/** Over the map of the home, on the left: the right edge has the map's own buttons. */
-export function AssistantPill({ character, bottom }: { character: AssistantCharacter | null; bottom: number }) {
+/** Over the map of the home, on the left: the right edge has the map's own buttons, and it looks like them. */
+export function AssistantPill({ character, bottom, theme }: { character: AssistantCharacter | null; bottom: number; theme: MapThemeName }) {
   const { t, face, who } = useWho(character);
+  const { fill, border, ink } = MAP_BUTTON_SURFACE[theme];
   return (
-    <Pressable testID="assistant-entry" onPress={() => open()} accessibilityRole="button" accessibilityLabel={`${t('assistant.entry_home')} ${who}`} style={{ position: 'absolute', left: 12, bottom }}>
-      <View style={{ minHeight: 52, borderRadius: 26, paddingLeft: 6, paddingRight: 16, gap: 9, flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFBF5', elevation: 4, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
-        <CharacterFace character={face} size={40} round />
-        <Text variant="body" style={{ color: '#1A1414', fontWeight: '700' }}>{t('assistant.entry_home')}</Text>
-      </View>
+    <Pressable testID="assistant-entry" onPress={() => open()} accessibilityRole="button" accessibilityLabel={`${t('assistant.entry_home')} ${who}`} style={{ position: 'absolute', left: MAP_EDGE, bottom }}>
+      {({ pressed }) => (
+        <View style={{ minHeight: 52, borderRadius: 26, borderWidth: 1, paddingLeft: 6, paddingRight: 16, gap: 9, flexDirection: 'row', alignItems: 'center', backgroundColor: fill, borderColor: border, opacity: pressed ? 0.7 : 1, elevation: 4, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+          <CharacterFace character={face} size={40} round />
+          <Text variant="body" style={{ color: ink, fontWeight: '700' }}>{t('assistant.entry_home')}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }

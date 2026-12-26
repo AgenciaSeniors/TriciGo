@@ -11,7 +11,7 @@ import { router } from 'expo-router';
 import * as Router from 'expo-router';
 import { getSupabaseClient } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
@@ -21,6 +21,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { MAP_BUTTON_SURFACE } from '@/components/MapRoundButton';
+import { parseColor } from './support/nativewindColors';
 import HomeScreen from '../../../app/(tabs)/index';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import HelpScreen from '../../../app/profile/help';
@@ -29,7 +32,10 @@ import PendingScreen from '../../../app/onboarding/pending';
 import OnboardingLayout from '../../../app/onboarding/_layout';
 
 // As the other tests of the home: the native map, the overlay, the voice and the system's tasks.
-vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+const map = vi.hoisted(() => ({ recenterBottom: NaN }));
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: (props: { recenterBottom: number }) => { map.recenterBottom = props.recenterBottom; return null; },
+}));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 vi.mock('@/components/IncomingRideCard', () => ({ IncomingRideCard: () => null }));
 vi.mock('../../../modules/driver-overlay', () => ({
@@ -169,6 +175,20 @@ describe('while working', () => {
     expect(entry()).toBeNull();
     await act(async () => { useDriverRideStore.setState({ incomingRequests: [] }); });
     await shown();
+  });
+  it.each(['light', 'dark'] as const)('over the %s map it looks like the other buttons, and leaves the row of the logo of the map free', { timeout: 30_000 }, async (scheme) => {
+    phoneSchemeStore.setState({ scheme });
+    useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
+    await renderScreen(HomeScreen);
+    const pill = await shown();
+    const { fill, border, ink } = MAP_BUTTON_SURFACE[scheme];
+    const box = getComputedStyle(pill.firstElementChild!);
+    expect(parseColor(box.backgroundColor)).toEqual(parseColor(fill));
+    expect(parseColor(box.borderTopColor)).toEqual(parseColor(border));
+    expect(parseColor(getComputedStyle(getByText(tr('assistant.entry_home'))).color)).toEqual(parseColor(ink));
+    // Mapbox asks for its logo and its "i" in view (TG-8): 24 points, on the left, at the height of
+    // the button that centres the map, and 8 between them and this one.
+    expect(parseFloat(pill.style.bottom)).toBeGreaterThanOrEqual(map.recenterBottom + 24 + 8);
   });
   it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
     const trip = (status: string | null) => act(async () => { useDriverRideStore.setState({ activeTrip: status && { id: 'r-1', status } } as never); });

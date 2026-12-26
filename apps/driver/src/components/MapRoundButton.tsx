@@ -28,7 +28,7 @@ export const MAP_BUTTON_SURFACE = {
 };
 
 /** From the edge of the screen, in line with the header over the map. */
-const MAP_EDGE = 16;
+export const MAP_EDGE = 16;
 
 /**
  * A round button over the driver's map. The place and the size are a plain style

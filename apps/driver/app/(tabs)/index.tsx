@@ -1487,9 +1487,9 @@ function NativeDriverHomeScreen() {
         </View>
       )}
 
-      {/* La Piquera (TG-38): never over an offer; with a trip this whole branch is not drawn. The
-          height is the recenter button's, on the other side. */}
-      {assistant && !firstRide && <AssistantPill character={assistant.character} bottom={SCREEN_HEIGHT * 0.45 + 16} />}
+      {/* La Piquera (TG-38): never over an offer; with a trip this whole branch is not drawn. Under it,
+          at the height of the recenter button, is the row of Mapbox's logo and "i" (TG-8). */}
+      {assistant && !firstRide && <AssistantPill character={assistant.character} theme={mapTheme} bottom={SCREEN_HEIGHT * 0.45 + 16 + 32} />}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
