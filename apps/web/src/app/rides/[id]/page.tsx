@@ -672,7 +672,11 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                 };
                 return (
                   <section className="track-card">
-                    <h2 className="track-card-title">{t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}</h2>
+                    <h2 className="track-card-title">
+                      {/* The driver can open one too (TG-496). */}
+                      {dispute.opened_by === userId
+                        ? t('dispute.your_dispute', { defaultValue: 'Tu disputa' }) : t('dispute.title', { defaultValue: 'Disputa de viaje' })}
+                    </h2>
                     <div className="ride-detail-case">
                       <span>{t(`dispute.reason_${dispute.reason}`, { defaultValue: dispute.reason })}</span>
                       <span className={`ride-status-badge ride-status-badge--${tone}`}>{statusLabels[dispute.status] ?? dispute.status}</span>
