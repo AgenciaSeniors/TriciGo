@@ -64,6 +64,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
+import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
@@ -441,6 +442,7 @@ function IncomingRideCardInner({
 
   // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
   const vehicle = offerVehicle(ride.service_type);
+  const passengers = ridePassengers(ride);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -501,6 +503,14 @@ function IncomingRideCardInner({
             <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: midnightEmber.state.danger, opacity: bar.last }} />
           </Animated.View>
         </View>
+
+        {/* How many people travel decides whether to accept (TG-478): above the part that scrolls,
+             so it is in view with any text size. */}
+        {passengers !== null && (
+          <View testID="offer-passengers" style={{ flexDirection: 'row', flexShrink: 0, marginBottom: 10 }}>
+            <Chip icon="person-outline" label={t('home.passenger_count', { count: passengers })} variant="accent" />
+          </View>
+        )}
 
         {/* With large text the card can be taller than the screen: the offer scrolls and the two
              buttons stay in view. */}
@@ -923,6 +933,8 @@ interface ChipProps {
 
 function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
+  // The brown of the brand on this orange is 3.8:1, below the 4.5:1 a small text needs.
+  const ink = isAccent ? midnightEmber.map.text.onAccent : midnightEmber.map.text.secondary;
   return (
     <View
       style={{
@@ -945,7 +957,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
         <Ionicons
           name={icon}
           size={13}
-          color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+          color={ink}
         />
       )}
       {image && (
@@ -959,7 +971,7 @@ function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps
       {label && (
         <RNText style={{
           ...midnightEmber.text.caption,
-          color: isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary,
+          color: ink,
         }}>
           {label}
         </RNText>
