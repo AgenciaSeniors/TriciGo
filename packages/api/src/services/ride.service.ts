@@ -104,6 +104,8 @@ const pendingBookings = new Map<string, {
   waypointIds: string[];
   /** Sent through create_ride_with_delivery: a saved ride has its package details and stops. */
   atomic?: boolean;
+  /** The promotion of each request sent under this id: a lost one can still be the one saved. */
+  promosSent?: (string | null)[];
 }>();
 
 /** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
@@ -1385,9 +1387,11 @@ export const rideService = {
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
-    const otherPromo = !!scheduledKey && !!previous && (previous.params.promo_code_id ?? null) !== (validParams.promo_code_id ?? null);
+    const promoNow = validParams.promo_code_id ?? null;
+    const promosBefore = scheduledKey ? previous?.promosSent ?? [] : [];
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
-    let savedBefore = !!recovered;
+    let savedBefore = !!recovered; // surely by an earlier request
+    let savedBySome = false; // by this request or an earlier one: the answer to this one was lost
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
@@ -1536,6 +1540,7 @@ export const rideService = {
         const pending = pendingBookings.get(recoveryKey);
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
+        booking.promosSent = [...(booking.promosSent ?? []), promoNow];
       }
       const stopsWithIds = waypointRows.map((wp, index) => ({
         ...(booking && { id: booking.waypointIds[index] }),
@@ -1605,6 +1610,7 @@ export const rideService = {
           if (existing) {
             // Meeting its own id: an earlier request got there first.
             if (error.code === '23505') savedBefore = true;
+            else savedBySome = true;
             data = existing;
             error = null;
             // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
@@ -1919,7 +1925,10 @@ export const rideService = {
     // The earlier request was saved, and is now whole, but it is not the draft just
     // confirmed: the screens open the active ride and say so (TG-10 review v4, B1).
     if (earlierBookingKept) throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
-    if (savedBefore && otherPromo) options?.onEarlierBookingKept?.();
+    // When the answer was lost now too, the promotion the ride was saved with says whose it is.
+    const promoKept = (data as Ride | null)?.promo_code_id ?? null;
+    if (promoKept !== promoNow && promosBefore.some((promo) => promo !== promoNow)
+      && (savedBefore || (savedBySome && promosBefore.includes(promoKept)))) options?.onEarlierBookingKept?.();
     return bookedRide;
   },
 

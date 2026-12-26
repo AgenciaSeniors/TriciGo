@@ -1,5 +1,6 @@
 import { getSupabaseClient } from '../client';
 import type { PartnerPlace, PartnerDiscount } from '@tricigo/types';
+import { isMissingRpc } from './_ops-rpc';
 
 /**
  * A partner place as the admin panel sees it: the public shape plus how the
@@ -99,6 +100,9 @@ export const partnerPlaceService = {
       // feature must never fail in.
       p_ride_mode: rideMode,
     });
+    // Nobody answered whether there is one: no discount is shown, and the caller can tell it from a
+    // "no" (a code spent against a larger discount of the place gives nothing back, 00559).
+    if (error && !isMissingRpc(error)) return { found: false, unread: true };
     // A null payload must not read as a discount: the server is the authority
     // on whether one applies, and silence is not a yes.
     if (error || !data) return { found: false };

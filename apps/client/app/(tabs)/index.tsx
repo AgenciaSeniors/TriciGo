@@ -28,7 +28,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -3967,7 +3967,7 @@ function SelectingView({ openPicker, homePromoCode }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!draft.pickup && !!draft.dropoff]);
   /** What the place at the destination takes off now, for a ride that is on its way (confirmRide). */
-  const partnerNowRef = useRef({ cup: 0, pending: false });
+  const partnerNowRef = useRef({ cup: 0, pending: false, unknown: false });
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
@@ -4143,14 +4143,17 @@ function SelectingView({ openPicker, homePromoCode }: {
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
   const homeCodeInField = useRideStore((s) => s.promoEntry.origin === 'home');
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const { discount: partnerDiscount, pending: partnerPending } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const { discount: partnerDiscount, pending: partnerPending, unknown: partnerUnknown } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
-  partnerNowRef.current = { cup: partnerDiscountCup, pending: partnerPending };
+  partnerNowRef.current = { cup: partnerDiscountCup, pending: partnerPending, unknown: partnerUnknown };
+  // Nobody said what the place takes off: the home's code would be spent for nothing if it is more, so
+  // it gives no discount and does not go, unless the rider asks for it. The line below says so (TG-467).
+  const codeWaitsForTap = useRideStore(promoIsAutomatic) && partnerUnknown && !!promoResult?.valid;
+  const promoDiscountCup = promoResult?.valid && !codeWaitsForTap ? (promoResult.discountAmount ?? 0) : 0;
   // The home's code loses to a larger discount of the place and is not sent then, so the price
   // waits for that answer (TG-84). A code the rider brought goes either way.
   const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;
@@ -5639,7 +5642,7 @@ function SelectingView({ openPicker, homePromoCode }: {
           )}
           {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
               where the sign-up code does not apply: «Aplicar» is off there. */}
-          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine onPress={showPromoField} />}
+          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}

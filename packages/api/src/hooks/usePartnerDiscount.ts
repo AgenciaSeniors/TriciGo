@@ -24,30 +24,31 @@ const PARTNER_WAIT_MS = 5000;
 /**
  * The same, telling «there is none» from «the answer is still on its way» (TG-84). `pending` lasts
  * PARTNER_WAIT_MS at most: a line that does not answer must not hold the booking. A later answer
- * still counts.
+ * still counts. `unknown`: the wait is over, or the read failed, and nobody said whether the place
+ * takes something off. It is not "it takes nothing": a code nobody asked for does not go then.
  */
 export function usePartnerDiscountRead(
   dropoff: { latitude: number; longitude: number } | null | undefined,
   fareCup: number,
   rideMode: 'passenger' | 'cargo',
   quote: unknown,
-): { discount: PartnerDiscount | null; pending: boolean } {
-  const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null }>();
+): { discount: PartnerDiscount | null; pending: boolean; unknown: boolean } {
+  const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null; unknown: boolean }>();
   const key = dropoff && fareCup > 0 ? [dropoff.latitude, dropoff.longitude, fareCup, rideMode].join(',') : null;
 
   useEffect(() => {
     if (!key || !dropoff) return;
     let current = true;
     partnerPlaceService.getDiscountForDropoff(dropoff.latitude, dropoff.longitude, fareCup, rideMode)
-      .catch((): PartnerDiscount => ({ found: false }))
-      .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null }); });
+      .catch((): PartnerDiscount => ({ found: false, unread: true }))
+      .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null, unknown: !!d.unread }); });
     const giveUp = setTimeout(() => {
-      if (current) setRead((read) => (read?.key === key && read.quote === quote ? read : { key, quote, discount: null }));
+      if (current) setRead((read) => (read?.key === key && read.quote === quote ? read : { key, quote, discount: null, unknown: true }));
     }, PARTNER_WAIT_MS);
     return () => { current = false; clearTimeout(giveUp); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
   }, [key, quote]);
 
   const landed = !!read && read.key === key && read.quote === quote;
-  return { discount: landed ? read.discount : null, pending: key !== null && !landed };
+  return { discount: landed ? read.discount : null, pending: key !== null && !landed, unknown: landed && read.unknown };
 }

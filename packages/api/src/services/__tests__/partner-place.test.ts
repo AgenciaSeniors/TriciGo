@@ -89,9 +89,9 @@ describe('partnerPlaceService', () => {
       expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false });
     });
 
-    it('returns found:false on any other error rather than throwing', async () => {
+    it('on any other error does not throw, shows no discount, and says that nobody answered', async () => {
       mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
-      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false });
+      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false, unread: true });
     });
 
     // The server is the authority; a null payload must not become `found: true`.

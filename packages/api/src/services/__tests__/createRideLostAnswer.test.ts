@@ -39,6 +39,8 @@ const server = {
   hasNotesColumn: true,
   /** Runs before the server answers a request (the rider edits the draft meanwhile). */
   beforeAnswer: null as ((request: string) => void) | null,
+  /** The promotion of the rider's sign-up code: the server puts it on a ride that carries none (00665). */
+  signupPromo: null as string | null,
 };
 
 const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
@@ -48,7 +50,7 @@ function answer(request: string, data: Row | Row[]) {
 }
 
 function insertRide(row: Row): Row {
-  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
+  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0, promo_code_id: row.promo_code_id ?? server.signupPromo };
   server.rides.set(ride.id as string, ride);
   return ride;
 }
@@ -249,6 +251,7 @@ beforeEach(() => {
   server.hasRedispatchColumn = true;
   server.hasNotesColumn = true;
   server.beforeAnswer = null;
+  server.signupPromo = null;
   resetRideProjectionSchemaCache();
 });
 
@@ -705,6 +708,63 @@ describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
     expect(retried.id).toBe(committed!.id);
     expect(scheduledRides()).toHaveLength(1);
     expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex, b6f181807, B2: the retry gets "Failed to fetch" too, so nothing says which of the two was saved.
+  describe('the answer to the retry is lost too', () => {
+    /** The first request is sent with A and nobody knows what became of it. */
+    async function firstWithA() {
+      server.loseAnswerOf.add('insert:rides');
+      server.loseAnswerOf.add('read:rides');
+      await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+      const [committed] = scheduledRides();
+      server.loseAnswerOf.clear();
+      server.rides.clear();
+      return committed!;
+    }
+
+    it.each([['another promotion', PROMO_B], ['none', undefined]])('the first one was saved and the retry carried %s: the caller knows', async (_, second) => {
+      const committed = await firstWithA();
+      // It lands while the retry, which never gets through, is on its way.
+      server.refuse.add('insert:rides');
+      server.beforeAnswer = () => { server.rides.set(committed.id as string, committed); };
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: second }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id).toBe(PROMO_A);
+      expect(scheduledRides()).toHaveLength(1);
+      expect(kept).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['another promotion', PROMO_B], ['none', undefined]])('the retry itself was saved, with %s: nothing to tell', async (_, second) => {
+      await firstWithA();
+      server.loseAnswerOf.add('insert:rides');
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: second }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id ?? undefined).toBe(second);
+      expect(kept).not.toHaveBeenCalled();
+    });
+
+    it('and the third request finds the first one: it is told, though the second carried the same as the third', async () => {
+      const committed = await firstWithA();
+      server.refuse.add('insert:rides');
+      await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_B })).rejects.toThrow();
+      server.rides.set(committed.id as string, committed);
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_B }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id).toBe(PROMO_A);
+      expect(kept).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('the retry is answered and the server puts the sign-up promotion back on it: it is not the first one', async () => {
+    server.signupPromo = PROMO_A;
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+    server.refuse.clear();
+    const kept = vi.fn();
+    const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: undefined }, { onEarlierBookingKept: kept });
+    expect(ride.promo_code_id).toBe(PROMO_A);
+    expect(kept).not.toHaveBeenCalled();
   });
 
   it('the same promotion on the retry: nothing to tell', async () => {

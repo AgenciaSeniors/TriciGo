@@ -15,7 +15,7 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -159,13 +159,19 @@ const confirmedOf = (d: ReturnType<typeof useRideStore.getState>['draft'], promo
 /**
  * The code that goes with the ride: the one in the field with a discount that counts now. The server
  * takes the larger of its discount and the partner place's, and spends its use even when it loses or
- * takes nothing off (00559, 00665). A code the home put there does not go for that.
+ * takes nothing off (00559, 00665). A code the home put there does not go for that, and without the
+ * place's answer it goes only if the rider asked for it.
  */
-function promoToSend(s: Parameters<typeof promoResultOf>[0], partnerDiscountCup: number) {
+function promoToSend(s: Parameters<typeof promoResultOf>[0], place: PlaceDiscount) {
   const r = promoResultOf(s);
   if (!r?.valid) return null;
-  return s.promoEntry.origin === 'home' && (!(r.discountAmount > 0) || partnerDiscountWins(r.discountAmount, partnerDiscountCup)) ? null : r;
+  if (s.promoEntry.origin !== 'home') return r;
+  if (promoIsAutomatic(s) && (place.pending || place.unknown)) return null;
+  return !(r.discountAmount > 0) || partnerDiscountWins(r.discountAmount, place.cup) ? null : r;
 }
+
+/** What the partner place at the destination takes off, as far as the sheet knows (usePartnerDiscountRead). */
+interface PlaceDiscount { cup: number; pending: boolean; unknown: boolean }
 
 /**
  * Ride actions for the customer flow.
@@ -509,7 +515,7 @@ export function useRideActions() {
    * `opts.partnerDiscount`: what the partner place at the destination takes off, as the sheet shows it
    * when it is asked. It is asked again before the ride goes: the place can answer after the tap.
    */
-  const confirmRide = useCallback(async (opts?: { partnerDiscount?: () => { cup: number; pending: boolean } }) => {
+  const confirmRide = useCallback(async (opts?: { partnerDiscount?: () => PlaceDiscount }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
@@ -540,11 +546,11 @@ export function useRideActions() {
     // what is sent: a canceled ride carries its code to the next booking only if it had one.
     const promoResult = promoResultOf(useRideStore.getState());
     if (promoResult !== lastPromoResult) setPromoResult(promoResult);
-    const placeAtTap = opts?.partnerDiscount?.().cup ?? 0;
-    /** A renewed quote asks the place again: until it answers, what counted at the tap. */
+    const placeAtTap = opts?.partnerDiscount?.() ?? { cup: 0, pending: false, unknown: false };
+    /** A renewed quote asks the place again: without its answer, what counted at the tap. */
     const placeNow = () => {
       const place = opts?.partnerDiscount?.();
-      return !place || place.pending ? placeAtTap : place.cup;
+      return !place || place.pending || place.unknown ? placeAtTap : place;
     };
     const sentPromo = promoToSend(useRideStore.getState(), placeAtTap);
     const confirmedFare = promoFareOf(useRideStore.getState());
@@ -594,7 +600,7 @@ export function useRideActions() {
     const discountChanged = (now: ReturnType<typeof useRideStore.getState>) => {
       // The place answered after the tap and gives more than the home's code: sent, the code would
       // spend its only use for nothing (00559), whatever its own answer says now.
-      if (sentPromo && promoEntry.origin === 'home' && partnerDiscountWins(sentPromo.discountAmount, placeNow())) return true;
+      if (sentPromo && promoEntry.origin === 'home' && partnerDiscountWins(sentPromo.discountAmount, placeNow().cup)) return true;
       const answer = promoResultOf(now);
       if (!answer || now.promoValidating) return false;
       if (answer.valid && promoFareOf(now) !== confirmedFare) return false;

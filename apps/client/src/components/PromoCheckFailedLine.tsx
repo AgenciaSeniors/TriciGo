@@ -15,12 +15,16 @@ let announcedEntry = 0;
  * state of the field's entry (promoCheckFailedOf), so a late answer about an older code cannot
  * show or hide it. The price and the request do not change.
  *
+ * `waitsForTap`: the home's code was accepted, but the partner place at the destination did not answer
+ * what it takes off. The larger discount counts and the code is spent either way (00559), so it gives
+ * nothing until the rider taps "Aplicar". The same line says it.
+ *
  * "Aplicar" is inside the folded code field, so a tap on the line opens it (Eduardo, 2026-12-25).
  */
-export function PromoCheckFailedLine({ onPress }: { onPress: () => void }) {
+export function PromoCheckFailedLine({ waitsForTap = false, onPress }: { waitsForTap?: boolean; onPress: () => void }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
-  const failed = useRideStore(promoCheckFailedOf);
+  const failed = useRideStore(promoCheckFailedOf) || waitsForTap;
   const entryId = useRideStore((s) => s.promoEntry.id);
   const code = useRideStore((s) => s.promoCode.trim().toUpperCase());
   const line = t('ride.promo_check_failed_line', { code });

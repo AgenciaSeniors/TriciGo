@@ -274,6 +274,14 @@ export function promoCodeHeld(s: Pick<RideState, 'promoEntry' | 'signupPromoKnow
   return s.promoEntry.origin === 'home' && (!s.signupPromoKnown || s.homeHistory.proof !== 'empty');
 }
 
+/**
+ * The code in the field is the home's and nobody asked for it with a tap: the sheet put it there, and
+ * the sheet answers for its use. It goes with a ride only when it is known that it takes something off.
+ */
+export function promoIsAutomatic(s: Pick<RideState, 'promoEntry'>): boolean {
+  return s.promoEntry.origin === 'home' && !s.promoEntry.tapped;
+}
+
 /** A refusal (or failure) answered for a fare: it holds at any fare and stays until the code changes. */
 export function isLastingPromoRefusal(r: PromoResult | null): boolean {
   return !!r && !r.valid && r.fareCup != null;
