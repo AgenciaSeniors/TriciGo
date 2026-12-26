@@ -129,7 +129,8 @@ const CASES: { name: string; base?: Record<Scheme, string>; show: () => Promise<
     name: 'onboarding: why the application was rejected',
     show: async () => {
       backend.onPath('/rest/v1/driver_profiles', (req) => restRowsResponse(req, [{ id: PROFILE, user_id: DRIVER, status: 'rejected' }]));
-      backend.onPath('/rest/v1/admin_actions', (req) => restRowsResponse(req, [{ reason: 'La licencia no se lee' }]));
+      // Where the app reads it since 00822 (#2098, in master).
+      backend.onPath('/rest/v1/rpc/get_my_driver_rejection_reason', () => json('La licencia no se lee'));
       await renderScreen(PendingScreen);
       await waitFor(() => getByText('La licencia no se lee'));
       return getByText('La licencia no se lee');
