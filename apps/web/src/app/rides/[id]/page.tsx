@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
+import { rideService, exchangeRateService, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideFareBreakdown, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, requesterOwnPayment, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
@@ -15,6 +15,7 @@ import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { mergeRideDetail } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { FareLines } from '@/components/FareLines';
+import { RateSource } from '@/components/RateSource';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
@@ -130,6 +131,9 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
   //    planned route as before. ──
   const [trail, setTrail] = useState<{ rideId: string; points: DetailPoint[] | null } | null>(null);
 
+  /** The ride whose rate is elTOQUE's. */
+  const [elToque, setElToque] = useState<{ rideId: string; theirs: boolean | null } | null>(null);
+
   // ── Dispute + lost-item status for completed/disputed rides ──
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
@@ -205,6 +209,19 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rideId, ride?.id, ride?.status]);
+
+  // elTOQUE is named beside the ride's rate only when that rate is known to be theirs (TG-489).
+  // A read that failed is not a no: it is asked again when the connection or the tab comes back.
+  const lastSource = useRef(0);
+  const readSource = useCallback(() => {
+    const read = ++lastSource.current;
+    if (!ride || !isUsableUsdCupRate(ride.exchange_rate_usd_cup)) return;
+    void exchangeRateService.wasRideRateFromElToque(ride)
+      .then((theirs) => { if (read === lastSource.current) setElToque({ rideId: ride.id, theirs }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ride?.id, ride?.exchange_rate_usd_cup, ride?.completed_at]);
+  useEffect(() => { readSource(); return () => { lastSource.current++; }; }, [readSource]);
+  useReadAgain(readSource, !!ride && elToque?.rideId === ride.id && elToque.theirs === null);
 
   // Fetch dispute + lost-item status (parity con el detalle móvil, que los
   // carga para viajes completed/disputed y completed respectivamente).
@@ -564,6 +581,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                     {t('web:ride_detail.rate_at_time', { defaultValue: 'Tasa al momento: 1 USD = {{rate}} CUP', rate: ride.exchange_rate_usd_cup })}
                   </p>
                 )}
+                {elToque?.rideId === ride.id && elToque.theirs && isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <RateSource style={{ fontSize: '0.7rem' }} />}
               </div>
               )}
 
