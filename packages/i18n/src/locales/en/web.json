@@ -838,6 +838,8 @@
     "step_at_destination": "At destination",
     "pickup_point": "Pickup point",
     "dropoff_point": "Destination point",
+    "sent_by": "Sent by",
+    "sent_by_business": "a business",
     "recipient": "Recipient",
     "package": "Package",
     "delivery_photo_alt": "Photo of the delivery",
