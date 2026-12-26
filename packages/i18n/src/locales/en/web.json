@@ -452,6 +452,8 @@
     "estimating": "Calculating...",
     "get_estimate": "Get estimate",
     "estimated_fare": "Estimated fare",
+    "route_goes_around": "{{place}}: this vehicle can't go through there. The trip goes around it and is {{distance}} long.",
+    "route_may_be_longer": "{{place}}: this vehicle can't go through there, and we couldn't work out the way around. The trip may be longer.",
     "payment_method": "Payment method",
     "payment_cash": "Cash",
     "payment_tricicoin": "TriciCoin",

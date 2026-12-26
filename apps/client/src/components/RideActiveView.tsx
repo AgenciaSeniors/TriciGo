@@ -59,7 +59,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { pickRideEtaMinutes, rideEtaPhase, sameStops, tripLeftGuessM, tunnelBetween, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -121,17 +121,18 @@ export function RideActiveView() {
   const {
     waypoints, all: waypointPoints, visible: visibleWaypoints, pending: pendingWaypointPoints, onMap: stopsOnMap, addStop, refetch: refetchStops,
   } = useRideActiveStops(activeRide?.id ?? null);
-  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM } = useRideLines({
+  const { trip: tripRoute, approach: driverToPickupRoute, plannedDistanceM, goesAround } = useRideLines({
     pickup: activeRide?.pickup_location ?? null,
     dropoff: activeRide?.dropoff_location ?? null,
     status: activeRide?.status ?? null,
     driver: driverPosition,
     stops: waypointPoints,
     pendingStops: pendingWaypointPoints,
+    service: activeRide?.service_type,
   });
   const routeCoordinates = tripRoute?.coordinates ?? null;
 
-  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
@@ -244,13 +245,17 @@ export function RideActiveView() {
   ], pendingWaypointPoints);
   const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
   // Without a route, the same vehicle model as every other figure here (TG-107).
+  // Not across the bay for a vehicle that has to go round it (TG-89): the guess would be far too short.
   const nextStopGuess = driverPosition && nextStop && activeRide
+    && !(carRouteForbidden && tunnelBetween([driverPosition, nextStop].map((p) => ({ lat: p.latitude, lng: p.longitude })), activeRide.service_type))
     ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
     : null;
   const nextStopMinutes = nextStop
     ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
-  const displayDistanceKm = currentRouteETA?.distanceKm ?? (
+  // TG-89: across the bay the minutes are of the way round, so the distance is too.
+  const aroundPickupKm = etaPhase === 'pickup' && carRouteForbidden && distanceRemainingM !== null ? distanceRemainingM / 1000 : null;
+  const displayDistanceKm = currentRouteETA?.distanceKm ?? aroundPickupKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null
@@ -1034,6 +1039,7 @@ export function RideActiveView() {
           // the live line starts at the driver (#1390 review).
           routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
+          routeGoesAround={goesAround}
           driverToPickupRoute={driverToPickupRoute}
           {...stopsOnMap}
           // The camera keeps the driver and where they are going in view, from

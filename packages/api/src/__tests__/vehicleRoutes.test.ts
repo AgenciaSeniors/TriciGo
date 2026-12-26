@@ -1,0 +1,308 @@
+// TG-89: when a vehicle gets another route than a car, and everything that must not stop a ride.
+// The router is a fake at the HTTP level that answers with real routes of Havana.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { routeFixture, routePlace } from '../../../utils/src/__tests__/fixtures/vehicleRoutes';
+import { fetchVehicleNavigationRoute, fetchVehicleRoute, quoteRoutes, resetVehicleRoutes } from '../vehicleRoutes';
+import { clearRouteCache } from '@tricigo/utils';
+
+const db = vi.hoisted(() => ({ read: () => Promise.resolve({ data: null as unknown, error: null as unknown }) }));
+vi.mock('../client', () => {
+  const query = { select: () => query, eq: () => query, maybeSingle: () => db.read() };
+  return { getSupabaseClient: () => ({ from: () => query }) };
+});
+
+const HOME = routePlace('habana-vieja');
+const MORRO = routePlace('morro');
+const PUNTA = routePlace('la-punta');
+const car = routeFixture('habana-vieja', 'morro', 'today');
+const round = routeFixture('habana-vieja', 'morro', 'allowed');
+const near = routeFixture('habana-vieja', 'la-punta', 'today');
+
+type Answer = ReturnType<typeof routeFixture> | null;
+let asked: string[][];
+let router: (points: string[]) => Answer;
+let flagReads: number;
+let stalled: boolean;
+let flag: () => Promise<{ data: unknown; error: unknown }>;
+
+const isRound = (points: string[]) => points.some((p) => Number(p.split(',')[1]) < 23.121);
+const on = async () => ({ data: { value: true }, error: null });
+
+beforeEach(() => {
+  vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'token');
+  asked = [];
+  flagReads = 0;
+  stalled = false;
+  flag = on;
+  router = (points) => (isRound(points) ? round : car);
+  clearRouteCache();
+  resetVehicleRoutes();
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (!url.includes('/driving/')) throw new TypeError(`unexpected request ${url}`);
+    const points = url.split('/driving/')[1]!.split('?')[0]!.split(';');
+    if (url.includes('mapbox')) asked.push(points);
+    const answer = router(points);
+    if (!answer) throw new TypeError('Network request failed');
+    if (stalled) return new Promise<Response>(() => {});
+    return new Response(JSON.stringify({ routes: [json(answer, points.length - 1)] }));
+  }));
+  db.read = () => { flagReads += 1; return flag(); };
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** A Directions answer; each leg is a departure, a turn and an arrival. */
+function json(route: NonNullable<Answer>, legs: number) {
+  const at = { type: 'turn', modifier: 'left', location: [-82.35, 23.13] };
+  const step = (type: string, distance: number) => ({ distance, duration: distance / 10, name: 'Vía', maneuver: { ...at, type }, geometry: { coordinates: [] } });
+  const each = route.distance_m / legs;
+  return {
+    distance: route.distance_m,
+    duration: route.duration_s,
+    geometry: { coordinates: route.coordinates.map(([lat, lng]) => [lng, lat]) },
+    legs: Array.from({ length: legs }, () => ({ steps: [step('depart', each / 2), step('turn', each / 2), step('arrive', 0)] })),
+  };
+}
+
+describe('today stays as it is', () => {
+  it('for a car: one request and nobody reads the switch', async () => {
+    const route = await fetchVehicleRoute([HOME, MORRO], 'auto_standard');
+    expect(route).toEqual({ ...car });
+    expect([asked.length, flagReads]).toEqual([1, 0]);
+  });
+
+  it('for a tricycle that does not meet the tunnel', async () => {
+    router = () => near;
+    expect(await fetchVehicleRoute([HOME, PUNTA], 'triciclo_basico')).toEqual({ ...near });
+    expect([asked.length, flagReads]).toEqual([1, 0]);
+  });
+
+  it.each<[string, () => Promise<{ data: unknown; error: unknown }>]>([
+    ['off', async () => ({ data: { value: false }, error: null })],
+    ['not created yet', async () => ({ data: null, error: null })],
+    ['unreadable', async () => ({ data: null, error: { message: 'down' } })],
+    ['failing', async () => { throw new TypeError('Network request failed'); }],
+  ])('while the switch is %s', async (_name, read) => {
+    flag = read;
+    expect(await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico')).toEqual({ ...car });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('when the switch does not answer in 3 seconds', async () => {
+    vi.useFakeTimers();
+    flag = () => new Promise(() => {});
+    const pending = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toEqual({ ...car });
+  });
+
+  it('without any route there is none, as before', async () => {
+    router = () => null;
+    expect(await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico')).toBeNull();
+  });
+
+  it('reads the switch while the router answers, not after it', async () => {
+    vi.useFakeTimers();
+    const slow = <T>(value: T) => new Promise<T>((done) => { setTimeout(() => done(value), 1000); });
+    const normal = fetch;
+    vi.stubGlobal('fetch', async (url: string) => slow(await normal(url)));
+    flag = () => slow({ data: { value: false }, error: null });
+    let done = 0;
+    const count = () => { done += 1; };
+    void fetchVehicleRoute([HOME, MORRO], 'triciclo_basico').then(count);
+    void fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico').then(count);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(done).toBe(2);
+  });
+});
+
+// Turning it off has to reach everybody: what the server said is kept for 5 minutes, and a read that
+// fails after them is off, not what it said before (Codex on #2076).
+describe('the switch, once the server said it', () => {
+  const status = async () => (await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status;
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const MINUTES = 60_000;
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(await status()).toBe('avoided');
+    later(6 * MINUTES);
+  });
+
+  it.each<[string, typeof flag]>([
+    ['an error', async () => ({ data: null, error: { message: 'down' } })],
+    ['no network', async () => { throw new TypeError('Network request failed'); }],
+    ['no answer in 3 seconds', () => new Promise(() => {})],
+  ])('is off after %s, as if it never was on, and is asked for again in half a minute', async (_name, read) => {
+    vi.useFakeTimers({ now: Date.now() });
+    flag = read;
+    asked = [];
+    const pending = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toEqual({ ...car });
+    expect(asked.length).toBeLessThanOrEqual(1); // the car's, and nothing round the bay
+    expect(flagReads).toBe(2);
+    later(31_000);
+    flag = on;
+    expect(await status()).toBe('avoided');
+  });
+
+  it.each<[string, unknown]>([['turned off', { value: false }], ['its row deleted', null]])('%s, it is off', async (_name, data) => {
+    flag = async () => ({ data, error: null });
+    expect(await status()).toBeUndefined();
+    later(6 * MINUTES);
+    flag = async () => { throw new TypeError('Network request failed'); };
+    expect(await status()).toBeUndefined();
+  });
+});
+
+it('an answer of the switch that comes after 3 seconds counts from then on', async () => {
+  vi.useFakeTimers();
+  flag = () => new Promise((done) => { setTimeout(() => done({ data: { value: true }, error: null }), 3200); });
+  const first = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+  await vi.advanceTimersByTimeAsync(3000);
+  expect((await first)?.vehicle_route).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(300);
+  expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  expect(flagReads).toBe(1);
+});
+
+describe('with the switch on', () => {
+  it.each(['triciclo_basico', 'moto_standard', 'bicicleta_envio'])('%s goes round the bay', async (service) => {
+    const route = await fetchVehicleRoute([HOME, MORRO], service);
+    expect(route).toEqual({ ...round, vehicle_route: { status: 'avoided', place: 'Túnel de la bahía' } });
+    expect(asked[1]).toEqual(['-82.35873,23.1375', '-82.32352,23.12', '-82.35621,23.15072']);
+  });
+
+  it.each<[string, Answer]>([
+    ['does not come', null],
+    ['comes back through the tunnel', car],
+    ['is a straight line over the water', { ...round, coordinates: [car.coordinates[0]!, car.coordinates.at(-1)!] }],
+  ])("keeps the car's route and says so when the way round %s", async (_name, answer) => {
+    router = (points) => (isRound(points) ? answer : car);
+    expect(await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))
+      .toEqual({ ...car, vehicle_route: { status: 'unavoidable', place: 'Túnel de la bahía' } });
+  });
+
+  // Codex on #2076: it was kept for half an hour, and nobody asked for a good one.
+  it('one that comes back through the tunnel is not kept', async () => {
+    router = () => car;
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('unavoidable');
+    router = (points) => (isRound(points) ? round : car);
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+
+  it('does not keep the rider waiting for a way round that never answers', async () => {
+    vi.useFakeTimers();
+    const normal = fetch;
+    vi.stubGlobal('fetch', (url: string) => (url.includes('-82.32352') ? new Promise(() => {}) : normal(url)));
+    const pending = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await pending)?.vehicle_route?.status).toBe('unavoidable');
+  });
+
+  it('with a stop, goes round in the leg that crosses and keeps the stop where it was', async () => {
+    router = (points) => {
+      if (points.length === 2) return points[1] === '-82.35868,23.14555' ? near : car;
+      return isRound(points) ? round : car;
+    };
+    const route = await fetchVehicleRoute([HOME, PUNTA, MORRO], 'triciclo_basico');
+    expect(route?.vehicle_route?.status).toBe('avoided');
+    expect(asked.at(-1)).toEqual(['-82.35873,23.1375', '-82.35868,23.14555', '-82.32352,23.12', '-82.35621,23.15072']);
+  });
+
+  it('with three stops on a slow network it still finds the way round', async () => {
+    vi.useFakeTimers();
+    const normal = fetch;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const answer = await normal(url);
+      await new Promise((done) => { setTimeout(done, 3000); });
+      return answer;
+    });
+    router = (points) => (points.length === 2 ? near : isRound(points) ? round : car);
+    const crossing = `${MORRO.lng},${MORRO.lat}`;
+    const legs = router;
+    router = (points) => (points.length === 2 && points[1] === crossing ? car : legs(points));
+    const stops = [1, 2, 3].map((i) => ({ lat: PUNTA.lat - i / 1000, lng: PUNTA.lng }));
+    const route = fetchVehicleRoute([HOME, ...stops, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(9500);
+    expect((await route)?.vehicle_route?.status).toBe('avoided');
+  });
+
+  it('asks for the way round once for all the vehicles that need it', async () => {
+    const [moto, trike] = await Promise.all(['moto_standard', 'triciclo_basico'].map((s) => fetchVehicleRoute([HOME, MORRO], s)));
+    expect(moto).toEqual(trike);
+    expect(asked.filter(isRound)).toHaveLength(1);
+  });
+
+  it('a way round that failed is asked for again next time', async () => {
+    router = (points) => (isRound(points) ? null : car);
+    await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    router = (points) => (isRound(points) ? round : car);
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+
+  it('an answer that stalls is not kept: the next trip asks again', async () => {
+    vi.useFakeTimers();
+    const answered = router;
+    router = (points) => { if (isRound(points)) stalled = true; return answered(points); };
+    const first = fetchVehicleRoute([HOME, MORRO], 'triciclo_basico');
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect((await first)?.vehicle_route?.status).toBe('unavoidable');
+    router = answered;
+    stalled = false;
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+});
+
+describe('the voice', () => {
+  it("reads the car's route it was given, not another provider's for the same trip", async () => {
+    // The line without steps came the way round already; the one with steps goes through the tunnel.
+    let requests = 0;
+    router = (points) => (isRound(points) || requests++ > 0 ? round : car);
+    expect((await fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+
+  it('guides round the bay without announcing the point it goes by', async () => {
+    const route = await fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico');
+    expect(route?.vehicle_route?.status).toBe('avoided');
+    expect(route?.steps.map((s) => s.maneuver_type)).toEqual(['depart', 'turn', 'turn', 'arrive']);
+    expect(route?.steps.some((s) => s.waypoint_index !== undefined)).toBe(false);
+    expect(route?.steps.reduce((m, s) => m + s.distance_m, 0)).toBeCloseTo(round.distance_m);
+  });
+
+  it("says the car's route when there is no other, marked", async () => {
+    router = (points) => (isRound(points) ? null : car);
+    const route = await fetchVehicleNavigationRoute([HOME, MORRO], 'moto_standard');
+    expect(route?.vehicle_route).toEqual({ status: 'unavoidable', place: 'Túnel de la bahía' });
+    expect(route?.steps.length).toBeGreaterThan(0);
+  });
+
+  it('is today\'s for a car', async () => {
+    const route = await fetchVehicleNavigationRoute([HOME, MORRO], 'auto_standard');
+    expect(route?.vehicle_route).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+});
+
+// Codex on #2076, seventh round: only the first route that did not come was looked at.
+describe('a quote with a stop and neither route', () => {
+  const FROM = { lat: 23.1375, lng: -82.35873 };
+  const STOP = { lat: 23.105, lng: -82.338 };
+  const TO = { lat: 23.15941, lng: -82.32786 };
+  const quote = (points: (typeof FROM)[], service = 'triciclo_basico') => quoteRoutes(null, null, points, service);
+
+  it('says it when only the direct trip crosses the bay', async () => {
+    expect((await quote([FROM, STOP, TO])).notice).toMatchObject({ status: 'unavoidable' });
+  });
+  it('and when only the way through the stop does', async () => {
+    expect((await quote([FROM, TO, STOP])).notice).toMatchObject({ status: 'unavoidable' });
+  });
+  it('not for a car, nor with the switch off', async () => {
+    expect((await quote([FROM, STOP, TO], 'auto_standard')).notice).toBeUndefined();
+    flag = async () => ({ data: null, error: null });
+    expect((await quote([FROM, STOP, TO])).notice).toBeUndefined();
+  });
+});

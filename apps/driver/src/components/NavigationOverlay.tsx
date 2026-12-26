@@ -6,6 +6,7 @@ import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { formatDistance, legMinutes } from '@tricigo/utils';
 import type { LegProgress, NavigationStep, TripLeg } from '@tricigo/utils';
+import type { VehicleRouteNotice } from '@tricigo/types';
 import { getManeuverIcon, getManeuverLabel } from '@/hooks/useInAppNavigation';
 
 interface NavigationOverlayProps {
@@ -20,7 +21,11 @@ interface NavigationOverlayProps {
   nextManeuverDistance_m: number | null;
   /** The leg this navigation guides: names its final arrival. */
   leg: TripLeg | null;
+  /** The ride's vehicle may not use all of the car's route (TG-89). */
+  vehicleRoute?: VehicleRouteNotice | null;
   isRerouting: boolean;
+  /** The route is of the stops, or the vehicle, of before: the new one is on its way (TG-89). */
+  isStale?: boolean;
   onStop: () => void;
   /** TTS voice-guidance toggle state (N1 from ride-flow review). */
   voiceEnabled?: boolean;
@@ -37,6 +42,8 @@ const TEXT = {
   remaining: colors.brand.white,
   next: colors.neutral[300],
   rerouting: colors.neutral[300],
+  /** A warning, not guidance: it has to stand out from the grey lines around it. */
+  notForVehicle: colors.warning.DEFAULT,
   /** On the red tint of the exit pill: error.DEFAULT is 3.2:1 there, error.light passes 4.5:1. */
   stop: colors.error.light,
 } as const;
@@ -49,39 +56,43 @@ function NavigationOverlayInner({
   progress,
   nextManeuverDistance_m,
   leg,
+  vehicleRoute,
   isRerouting,
+  isStale = false,
   onStop,
   voiceEnabled,
   onToggleVoice,
 }: NavigationOverlayProps) {
   const { t } = useTranslation('driver');
 
-  if (!currentStep) return null;
+  // TG-89: no maneuver to show, the warning says why. The bar stays, with what is left and the way out.
+  const forbidden = vehicleRoute?.status === 'unavoidable';
+  if (!currentStep && !forbidden && !isStale) return null;
 
   const tt = t as (key: string, opts?: Record<string, unknown>) => string;
 
-  let icon: string;
-  let label: string;
-  try {
-    icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? 'navigate-outline';
-    label = getManeuverLabel(
-      currentStep.maneuver_type,
-      currentStep.maneuver_modifier,
-      currentStep.name,
-      tt,
-      currentStep.maneuver_exit,
-      { leg, waypointIndex: currentStep.waypoint_index },
-    ) ?? currentStep.name ?? '';
-  } catch {
-    icon = 'navigate-outline';
-    label = currentStep.name ?? '';
+  const recalculating = t('nav.rerouting', { defaultValue: 'Recalculando...' });
+  let icon = isStale ? 'sync' : 'navigate-outline';
+  let label = isStale ? recalculating : currentStep?.name ?? '';
+  if (currentStep && !isStale) {
+    try {
+      icon = getManeuverIcon(currentStep.maneuver_type, currentStep.maneuver_modifier) ?? icon;
+      label = getManeuverLabel(
+        currentStep.maneuver_type,
+        currentStep.maneuver_modifier,
+        currentStep.name,
+        tt,
+        currentStep.maneuver_exit,
+        { leg, waypointIndex: currentStep.waypoint_index },
+      ) ?? label;
+    } catch { /* the name of the street */ }
   }
 
   // BUG-238: compact 2-line nav overlay (was 4 stacked sections ~200pt
   // dominating the bottom sheet). Now ~80pt: line 1 = current maneuver +
   // distance + total km, line 2 = next step + voice + exit. Frees up
   // ~120pt for the map. Inspired by Waze/Google Maps in-app nav strip.
-  const nextStepLabel = nextStep
+  const nextStepLabel = nextStep && !forbidden && !isStale
     ? getManeuverLabel(
         nextStep.maneuver_type,
         nextStep.maneuver_modifier,
@@ -94,7 +105,7 @@ function NavigationOverlayInner({
 
   // What is left of this step, live. On the last step the right side already
   // says the same distance, so it is not repeated.
-  const stepDistance = nextStep && nextManeuverDistance_m != null && nextManeuverDistance_m > 0
+  const stepDistance = nextStepLabel && nextManeuverDistance_m != null && nextManeuverDistance_m > 0
     ? formatDistance(nextManeuverDistance_m)
     : null;
   const remaining = progress
@@ -112,16 +123,22 @@ function NavigationOverlayInner({
   return (
     <View className="mb-2" testID="nav-banner">
       <View className="bg-cuban-dark-elev1/95 rounded-2xl overflow-hidden shadow-xl">
-        {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
+        {/* Line 1: current maneuver (or why there is none) + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
           {/* The arrow is what is looked for in one glance: black on white, 18.9:1. */}
-          <View className="w-9 h-9 rounded-lg items-center justify-center" style={{ backgroundColor: colors.brand.white }} testID="nav-maneuver">
+          {forbidden ? <Ionicons name="warning" size={20} color={TEXT.notForVehicle} /> : <View className="w-9 h-9 rounded-lg items-center justify-center" style={{ backgroundColor: colors.brand.white }} testID="nav-maneuver">
             <Ionicons name={icon as any} size={20} color={colors.brand.black} />
-          </View>
-          <View className="flex-1 flex-row items-baseline gap-2">
-            <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
-              {label}
-            </Text>
+          </View>}
+          <View className="flex-1 flex-row items-baseline gap-2" testID={forbidden ? 'nav-vehicle-route' : undefined}>
+            {forbidden ? (
+              <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.notForVehicle }}>
+                {t('nav.not_for_vehicle', { place: vehicleRoute.place })}
+              </Text>
+            ) : (
+              <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
+                {label}
+              </Text>
+            )}
             {stepDistance && (
               <Text className="text-xs" style={{ color: TEXT.stepDistance }} testID="nav-step-distance">
                 {stepDistance}
@@ -137,8 +154,18 @@ function NavigationOverlayInner({
           )}
         </View>
 
+        {/* TG-89: the route leaves out what this vehicle may not use. */}
+        {vehicleRoute?.status === 'avoided' && (
+          <View className="flex-row items-center px-3 pb-2 gap-2" testID="nav-vehicle-route">
+            <Ionicons name="checkmark-circle" size={14} color={TEXT.next} />
+            <Text className="text-xs flex-1" style={{ color: TEXT.next }}>
+              {t('nav.avoids', { place: vehicleRoute.place })}
+            </Text>
+          </View>
+        )}
+
         {/* Line 2: next step + voice + exit (only when next step exists) */}
-        {(nextStepLabel || isRerouting || onToggleVoice) && (
+        {(nextStepLabel || isRerouting || onToggleVoice || forbidden || isStale) && (
           <View className="flex-row items-center px-3 bg-cuban-dark-elev2 gap-2">
             {nextStepLabel && (
               <>
@@ -153,9 +180,9 @@ function NavigationOverlayInner({
                 </Text>
               </>
             )}
-            {isRerouting && (
+            {isRerouting && !isStale && (
               <Text className="text-xs flex-1" style={{ color: TEXT.rerouting }} numberOfLines={1}>
-                {t('nav.rerouting', { defaultValue: 'Recalculando...' })}
+                {recalculating}
               </Text>
             )}
             {onToggleVoice && (

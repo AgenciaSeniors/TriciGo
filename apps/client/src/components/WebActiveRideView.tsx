@@ -69,6 +69,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
   const { trip, approach, plannedDistanceM } = useRideLines({
     pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
+    service: activeRide?.service_type,
   });
 
   // ETA

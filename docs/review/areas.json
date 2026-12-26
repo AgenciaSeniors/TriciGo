@@ -259,7 +259,7 @@
         "^apps/driver/src/hooks/(useParcel|useDriverLocation|useDriverProximityAlert|useLiveDriverRoute|useNearDropoffPulse|useRiderLocation|useTripAutoNavigation|useWaypointProximity|useSystemOfflineRecovery|useInAppNavigation|useDriverETA|useOverlayBubble|useFinishRide|finishRidePhase|useOnlineStatus|useRideCloseState|useDestinationArrival)\\.ts$",
         "^apps/(client|driver)/src/stores/ride\\.store\\.ts$",
         "^apps/driver/src/stores/tripOwner\\.ts$",
-        "^apps/driver/src/stores/(driver|location|offerPause|homeCover)\\.store\\.ts$",
+        "^apps/driver/src/stores/(driver|location|offerPause|homeCover|navRoute)\\.store\\.ts$",
         "^apps/admin/src/lib/(rideAssist|rideCancel|supportRides)\\.ts$",
         "^apps/driver/app/\\(tabs\\)/profile\\.tsx$",
         "^apps/web/src/hooks/(useDriverPosition|useSearchingDrivers|useSearchingRide|useTripProgress|useMotoDeportivaStatus|useTripShare)\\.ts$"

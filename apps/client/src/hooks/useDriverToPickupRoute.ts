@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState, useRef } from 'react';
-import { onDeviceReconnect } from '@tricigo/api';
-import { fetchRoute, fetchMultiStopRoute, haversineDistance, distanceToPolyline } from '@tricigo/utils';
+import { fetchVehicleRoute, onDeviceReconnect } from '@tricigo/api';
+import { haversineDistance, distanceToPolyline } from '@tricigo/utils';
 import type { GeoPoint, TripRoute } from '@tricigo/utils';
 
 /**
@@ -52,19 +52,22 @@ const OPEN_MS = 30_000;
  *
  * Optional `waypoints` are intermediate stops the rider added mid-ride
  * (in visit order). When present the live route threads driver → wp₁ → …
- * → target via fetchMultiStopRoute, instead of pointing straight at the
+ * → target, instead of pointing straight at the
  * target — so a newly added stop is actually drawn on the rider's map.
  * A change in the waypoint list forces an immediate refetch.
  *
  * The route comes with the stops it was asked to go through: until the new one
  * answers, the one returned is still the previous route, which skips a stop
  * just added.
+ *
+ * `service` is the ride's: some vehicles may not use all of the car's route (TG-89).
  */
 export function useLiveDriverRoute(
   driverPosition: GeoPoint | null,
   target: GeoPoint | null,
   enabled: boolean,
   waypoints?: GeoPoint[],
+  service?: string | null,
 ): TripRoute | null {
   const [route, setRoute] = useState<TripRoute | null>(null);
   const lastFetchTimeRef = useRef(0);
@@ -80,7 +83,7 @@ export function useLiveDriverRoute(
   // Looks again whether a route is needed. Without it only a new position did, and a driver who
   // waits at a light says the same one for a minute (TG-8).
   const [looked, lookAgain] = useReducer((n: number) => n + 1, 0);
-  /** The line the map needs now: this target through these stops. '' when it needs none. */
+  /** The line the map needs now: this target through these stops, for this vehicle. '' when it needs none. */
   const wantedRef = useRef<string>('');
 
   useEffect(() => {
@@ -119,7 +122,7 @@ export function useLiveDriverRoute(
     // a fresh fetch so the route re-threads through it immediately (the
     // driver may still be "on" the old polyline, so deviation alone wouldn't
     // trigger a refetch).
-    const wanted = [target, ...(waypoints ?? [])].map(w => `${w.latitude},${w.longitude}`).join('|');
+    const wanted = [...[target, ...(waypoints ?? [])].map(w => `${w.latitude},${w.longitude}`), service].join('|');
     if (wanted !== askedKeyRef.current) {
       askedKeyRef.current = wanted;
       currentRouteRef.current = null;
@@ -191,16 +194,10 @@ export function useLiveDriverRoute(
     if (retryRef.current) clearTimeout(retryRef.current);
 
     (async () => {
-      const asked = (waypoints && waypoints.length > 0)
-        ? fetchMultiStopRoute([
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            ...waypoints.map(w => ({ lat: w.latitude, lng: w.longitude })),
-            { lat: target.latitude, lng: target.longitude },
-          ])
-        : fetchRoute(
-            { lat: driverPosition.latitude, lng: driverPosition.longitude },
-            { lat: target.latitude, lng: target.longitude },
-          );
+      const asked = fetchVehicleRoute(
+        [driverPosition, ...(waypoints ?? []), target].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        service,
+      );
       let open: ReturnType<typeof setTimeout> | undefined;
       const result = await Promise.race([
         asked.catch(() => null),
@@ -243,6 +240,7 @@ export function useLiveDriverRoute(
     target?.longitude,
     // Re-thread the live route when the rider's stop list changes (by value).
     JSON.stringify(waypoints),
+    service,
     looked,
   ]);
 
@@ -257,11 +255,14 @@ export function useDriverToPickupRoute(
   driverPosition: GeoPoint | null,
   pickupLocation: GeoPoint | null,
   rideStatus: string | null,
+  service?: string | null,
 ): GeoPoint[] | null {
   const route = useLiveDriverRoute(
     driverPosition,
     pickupLocation,
     rideStatus === 'accepted' || rideStatus === 'driver_en_route',
+    undefined,
+    service,
   );
   return route?.coordinates ?? null;
 }

@@ -86,6 +86,7 @@ import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 // layer without losing the info.
 // import { ETABadge } from '@tricigo/ui/ETABadge';
 import { useInAppNavigation } from '@/hooks/useInAppNavigation';
+import { useNavRouteStore } from '@/stores/navRoute.store';
 import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { useLocationStore } from '@/stores/location.store';
@@ -249,7 +250,7 @@ export function useActiveTripMapData() {
   // with a 5 s min interval, so when the driver takes a parallel street
   // the polyline catches up within seconds. Replaces the old combo of
   // `useRoutePolyline(driverLocation, target)` + `useRoutePolyline(pickup,
-  // dropoff)` fallback + a never-started `useInAppNavigation` instance —
+  // dropoff)` fallback —
   // that combo refetched on every GPS sample (cache-busting itself) or
   // stayed glued to the original line, depending on OSRM rate-limit.
   //
@@ -263,11 +264,18 @@ export function useActiveTripMapData() {
   // the live route so it threads driver → stops → dropoff during the trip
   // instead of pointing straight at the dropoff (which ignored the stop).
   const pendingMapWaypoints = mapWaypoints.filter((_, i) => mapWaypointStatuses[i] !== 'completed');
+  // While the navigation guides this ride's leg, its route is the line: with two requests the map
+  // could go through the tunnel and the voice round it (TG-89).
+  const navRoute = useNavRouteStore((s) =>
+    s.route && activeTrip && s.route.rideId === activeTrip.id && s.route.leg === navigationLegFor(activeTrip.status) ? s.route : null);
   const liveLegRoute = useLiveDriverRoute(
     driverLocationMap,
     legTo,
+    // Also while the navigation's line is the one drawn: turning it off and on asked for a route
+    // each time the driver entered and left the guide.
     !!legTo,
     isOnTripPhase ? pendingMapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // 00341: pass waypoints so the full pickup→dropoff polyline includes the
   // detour. The legRoute (driver→nextTarget) is still the primary display,
@@ -278,13 +286,13 @@ export function useActiveTripMapData() {
     activeTrip?.pickup_location ?? null,
     activeTrip?.dropoff_location ?? null,
     mapWaypoints.length > 0 ? mapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // Prefer the live driver→leg polyline once it has at least one road
   // segment (≥ 4 points). Until OSRM responds the first time, fall back
   // to the full pickup→dropoff line so the map isn't blank.
   const routeCoordinates =
     liveLegRoute && liveLegRoute.length >= 4 ? liveLegRoute : fullRoute;
-  const inAppNavMap = useInAppNavigation(driverLocationMap);
 
   // BUG-218 (UX): markers visible at all phases EXCEPT when driver is so
   // close to pickup that they share the same pixel on screen. In that case
@@ -301,9 +309,7 @@ export function useActiveTripMapData() {
     pickupLocation: driverNearPickup ? null : (activeTrip?.pickup_location ?? null),
     dropoffLocation: activeTrip?.dropoff_location ?? null,
     riderLocation: isPickupPhase ? riderLocation : null,
-    routeCoordinates: inAppNavMap.isNavigating && inAppNavMap.routeCoordinates.length > 0
-      ? inAppNavMap.routeCoordinates.map(([lat, lng]: [number, number]) => ({ latitude: lat, longitude: lng }))
-      : routeCoordinates,
+    routeCoordinates: navRoute?.coordinates ?? routeCoordinates,
     // 00341: expose to the parent wrapper so RideMapView can render
     // numbered StopMarker components for each passenger-added stop.
     waypointLocations: mapWaypoints,
@@ -483,7 +489,16 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
 
   // ── In-app navigation (with TTS voice guidance toggle) ──
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useVoiceGuidancePref();
-  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled);
+  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled, activeTrip?.service_type);
+
+  // The map behind the sheet draws the route of the navigation (TG-89).
+  const guidedLeg = activeTrip && inAppNav.isNavigating && !inAppNav.isStale ? inAppNav.leg : null;
+  useEffect(() => {
+    const coordinates = inAppNav.routeCoordinates.map(([latitude, longitude]) => ({ latitude, longitude }));
+    if (!activeTrip?.id || !guidedLeg || coordinates.length < 2) return;
+    useNavRouteStore.getState().setRoute({ rideId: activeTrip.id, leg: guidedLeg, coordinates });
+    return () => useNavRouteStore.getState().setRoute(null);
+  }, [activeTrip?.id, guidedLeg, inAppNav.routeCoordinates]);
 
   // ── Driver proximity haptic alert ──
   useDriverProximityAlert(
@@ -1342,7 +1357,9 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
           progress={inAppNav.progress}
           nextManeuverDistance_m={inAppNav.nextManeuverDistance_m}
           leg={inAppNav.leg}
+          vehicleRoute={inAppNav.vehicleRoute}
           isRerouting={inAppNav.isRerouting}
+          isStale={inAppNav.isStale}
           onStop={inAppNav.stopNavigation}
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}

@@ -12,6 +12,8 @@ export * from './rideLength';
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
 export * from './tripLeg';
+export * from './vehicleRoutes';
+export * from './vehicleRouteRules';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';

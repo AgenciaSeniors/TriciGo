@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import type { ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
@@ -38,6 +39,8 @@ export interface ETAResult {
   etaStops: GeoPoint[];
   /** Distance remaining to destination in meters */
   distanceRemainingM: number | null;
+  /** The car's route uses a stretch this ride's vehicle may not (TG-89): a straight line says little. */
+  carRouteForbidden: boolean;
   /** Whether we're currently recalculating */
   isCalculating: boolean;
 }
@@ -80,6 +83,7 @@ export function useETA({
   const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
   const [etaStops, setEtaStops] = useState<GeoPoint[]>(NO_STOPS);
   const [distanceRemainingM, setDistanceRemainingM] = useState<number | null>(null);
+  const [carRouteForbidden, setCarRouteForbidden] = useState(false);
   const [isCalculating, setIsCalculating] = useState(false);
   const lastCalcRef = useRef(0);
   const lastDriverPosRef = useRef<GeoPoint | null>(null);
@@ -164,13 +168,14 @@ export function useETA({
       setEtaMinutes(serviceType ? vehicleTripMinutes(guessM, serviceType) : toMinutes(guessM / FALLBACK_SPEED_MS));
       setEtaPhase(phase);
       setEtaStops(stops);
+      setCarRouteForbidden(false);
     };
 
     try {
-      const [from, ...rest] = [driverLocation, ...stops, destination].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-      const route = stops.length > 0
-        ? await fetchMultiStopRoute([from!, ...rest])
-        : await fetchRoute(from!, rest[0]!);
+      const route = await fetchVehicleRoute(
+        [driverLocation, ...stops, destination].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+        serviceType,
+      );
 
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
@@ -179,6 +184,7 @@ export function useETA({
         setEtaPhase(phase);
         setEtaStops(stops);
         setDistanceRemainingM(route.distance_m);
+        setCarRouteForbidden(!!route.vehicle_route);
       } else {
         guess();
       }
@@ -206,8 +212,8 @@ export function useETA({
 
   return useMemo(
     () => (estimatedMinutes !== null
-      ? { etaMinutes: estimatedMinutes, etaPhase: 'dropoff' as const, etaStops: pendingStops, distanceRemainingM, isCalculating }
-      : { etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating }),
-    [estimatedMinutes, pendingStops, etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating],
+      ? { etaMinutes: estimatedMinutes, etaPhase: 'dropoff' as const, etaStops: pendingStops, distanceRemainingM, carRouteForbidden, isCalculating }
+      : { etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating }),
+    [estimatedMinutes, pendingStops, etaMinutes, etaPhase, etaStops, distanceRemainingM, carRouteForbidden, isCalculating],
   );
 }

@@ -739,6 +739,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     pickup: ride?.pickup_location,
     dropoff: ride?.dropoff_location,
     stops: tripStops,
+    service: ride?.service_type,
   });
 
   // Driver "stuck" detection — flips on when the driver's coordinates have
@@ -942,6 +943,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
             // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
             vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            service={ride.service_type}
             etaMinutes={left?.min ?? null}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({

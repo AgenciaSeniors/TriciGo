@@ -47,6 +47,8 @@ export interface TrackingMapProps {
   /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
    *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
+  /** The ride's service: some vehicles may not use all of the car's route (TG-89). */
+  service?: string | null;
   nearbyVehicles?: NearbyVehicleOnMap[];
   /** Intermediate stops in visit order (pickup → waypoints → dropoff). One with
    *  `departed_at` is behind the driver: neither drawn nor part of the route. */
@@ -123,6 +125,7 @@ export default function TrackingMap({
   driverLng,
   driverHeading,
   vehicleType,
+  service,
   nearbyVehicles,
   waypoints,
   rideStatus,
@@ -200,7 +203,7 @@ export default function TrackingMap({
     () => (pickup && dropoff ? [pickup, ...stops.map((s) => s.point), dropoff] : []),
     [pickup, dropoff, stops],
   );
-  const plan = usePlannedRoute(planPoints, created && phase !== 'trail' && phase !== 'trip');
+  const plan = usePlannedRoute(planPoints, created && phase !== 'trail' && phase !== 'trip', service);
   const via = useMemo(() => pending.map((s) => s.point), [pending]);
   const toPickup = useDriverRoute({
     active: created && !!pickup && phase === 'approach',
@@ -209,6 +212,7 @@ export default function TrackingMap({
     to: pickup ?? NOWHERE,
     wayKey: `${pickupLat},${pickupLng}`,
     arrivedM: AT_PICKUP_M,
+    service,
   });
   const toDropoff = useDriverRoute({
     active: created && !!dropoff && phase === 'trip',
@@ -217,6 +221,7 @@ export default function TrackingMap({
     to: dropoff ?? NOWHERE,
     wayKey: `${dropoffLat},${dropoffLng}|${waypointsKey}`,
     arrivedM: AT_DROPOFF_M,
+    service,
   });
   // Until the way from the driver comes, the planned one does: it is nearly always the same.
   const following = phase === 'approach' ? toPickup : phase === 'trip' ? toDropoff ?? plan : null;

@@ -53,6 +53,8 @@ interface RideMapViewProps {
   /** What the driver's phone says. 0 and null can mean it does not know: see vehicleTrack. */
   driverHeading?: number | null;
   routeCoordinates?: GeoPoint[] | null;
+  /** The route goes far from both ends (TG-89: round the bay): frame it again when it arrives. */
+  routeGoesAround?: boolean;
   waypointLocations?: GeoPoint[];
   /** Original stop numbers when completed stops are omitted. */
   waypointNumbers?: number[];
@@ -212,6 +214,7 @@ function RideMapViewInner({
   driverLocation,
   driverHeading,
   routeCoordinates,
+  routeGoesAround,
   waypointLocations,
   waypointNumbers,
   waypointStatuses,
@@ -414,7 +417,7 @@ function RideMapViewInner({
     // `reducedMotion` says how to move, not when. `bounds` also changes with every live route (BUG-286); only the ride and its stops count,
     // and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitKey, hasBounds, padTop, padBottom, padSide]);
+  }, [fitKey, hasBounds, padTop, padBottom, padSide, routeGoesAround]);
 
   const cameraStop = stop
     // A finger on the map pauses the follow; it does not send the camera anywhere.

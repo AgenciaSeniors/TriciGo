@@ -9,7 +9,8 @@
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, type GeoPoint } from '@tricigo/utils';
+import { fetchVehicleRoute } from '@tricigo/api';
+import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { joinedTo, placeOnPath, routePath, type RoutePath } from './path';
 
 export interface RideRoute {
@@ -35,12 +36,12 @@ function straightRoute(points: readonly GeoPoint[]): RideRoute | null {
   return path && { path, durationS: null, straight: true };
 }
 
-/** The route through some points, or null when nobody could tell. */
-async function askRoute(points: readonly GeoPoint[]): Promise<RideRoute | null> {
+/** The route through some points for the vehicle of the ride (TG-89), or null when nobody could tell. */
+async function askRoute(points: readonly GeoPoint[], service: string | null | undefined): Promise<RideRoute | null> {
   const stops = points.map((p) => ({ lat: p.latitude, lng: p.longitude }));
-  let answer: Awaited<ReturnType<typeof fetchRoute>> = null;
+  let answer: Awaited<ReturnType<typeof fetchVehicleRoute>> = null;
   try {
-    answer = stops.length > 2 ? await fetchMultiStopRoute(stops) : await fetchRoute(stops[0]!, stops[1]!);
+    answer = await fetchVehicleRoute(stops, service);
   } catch {
     // The same as no answer.
   }
@@ -64,25 +65,27 @@ function useBackOnline(wanted: boolean): number {
 }
 
 /** The planned trip, through its stops. */
-export function usePlannedRoute(points: readonly GeoPoint[], active: boolean): RideRoute | null {
+export function usePlannedRoute(points: readonly GeoPoint[], active: boolean, service?: string | null): RideRoute | null {
   const [route, setRoute] = useState<(RideRoute & { key: string }) | null>(null);
   const asked = useRef<string | null>(null);
   const line = lineOf(points);
   const online = useBackOnline(active && !!route?.straight);
-  const key = `${line}#${online}`;
+  const key = `${line}#${online}#${service ?? ''}`;
   const latest = useRef(points);
   latest.current = points;
+  const request = useRef(0);
 
   useEffect(() => {
     if (!active || asked.current === key) return;
     asked.current = key;
     const from = latest.current;
-    void askRoute(from).then((answer) => {
-      if (asked.current !== key) return;
+    const id = ++request.current;
+    void askRoute(from, service).then((answer) => {
+      if (request.current !== id) return;
       const found = answer ?? straightRoute(from);
       setRoute(found && { ...found, key: line });
     });
-  }, [active, key, line]);
+  }, [active, key, line, service]);
 
   // The route of other points is not this trip.
   return route?.key === line ? route : null;
@@ -98,10 +101,12 @@ interface DriverRouteOptions {
   wayKey: string;
   /** Nearer than this to the end there is nothing to draw. */
   arrivedM: number;
+  /** The ride's service. */
+  service?: string | null;
 }
 
 /** From the driver to a point, asked again when the driver takes another street. */
-export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: DriverRouteOptions): RideRoute | null {
+export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM, service }: DriverRouteOptions): RideRoute | null {
   const [route, setRoute] = useState<(RideRoute & { wayKey: string }) | null>(null);
   const request = useRef({ id: 0, at: 0, waiting: false, way: '', alongM: null as number | null, failed: 0 });
   const online = useBackOnline(active && !!route && (route.straight || route.wayKey !== wayKey));
@@ -113,7 +118,7 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
     timer.current = setTimeout(() => setLooks((n) => n + 1), ms);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
-  const way = `${wayKey}#${online}`;
+  const way = `${wayKey}#${online}#${service ?? ''}`;
   const latest = useRef({ driver, via, to, route, wayKey });
   latest.current = { driver, via, to, route, wayKey };
 
@@ -151,7 +156,7 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
     const id = state.id + 1;
     Object.assign(state, { id, at: now, waiting: true });
     lookAgainIn(LOST_MS);
-    void askRoute([from, ...stops, end]).then((answer) => {
+    void askRoute([from, ...stops, end], service).then((answer) => {
       if (request.current.id !== id) return;
       const failed = answer ? 0 : request.current.failed + 1;
       Object.assign(request.current, { at: Date.now(), waiting: false, alongM: null, failed });
@@ -164,7 +169,7 @@ export function useDriverRoute({ active, driver, via, to, wayKey, arrivedM }: Dr
         return found && { ...found, wayKey: goes };
       });
     });
-  }, [active, driver?.latitude, driver?.longitude, way, arrivedM, looks]);
+  }, [active, driver?.latitude, driver?.longitude, way, arrivedM, looks, service]);
 
   // The route of before a stop was added does not go by it. Until the new one comes, straight through what is left.
   const line = lineOf([...via, to]);

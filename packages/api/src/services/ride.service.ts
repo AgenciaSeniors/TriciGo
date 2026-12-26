@@ -86,6 +86,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { quoteRoutes, readFlagAhead } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -949,6 +950,8 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
+    // TG-89: with the rest, so the quote does not wait for the switch after the route.
+    readFlagAhead(allRoutePoints, params.service_type);
     const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
@@ -1074,10 +1077,12 @@ export const rideService = {
     // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
     // grows from such an answer, never shrinks. A plausible route is unchanged.
     const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
-    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
-    const directRoute = directRouteResult
-      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
-      : null;
+    // TG-89: the router answers for a car. A vehicle that may not use the bay tunnel is quoted the
+    // way round it, when vehicle_routes_enabled is on; otherwise this is the same route.
+    const ends = [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!];
+    const forVehicle = await quoteRoutes(routeResult, directRouteResult, allRoutePoints, params.service_type);
+    const route = forVehicle.route ? plausibleRoute(forVehicle.route, allRoutePoints.map(toGeo)) : null;
+    const directRoute = forVehicle.directRoute ? plausibleRoute(forVehicle.directRoute, ends.map(toGeo)) : null;
 
     let roadDistance: number;
     let displayDuration: number;
@@ -1281,6 +1286,8 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(forVehicle.notice ? { vehicle_route: forVehicle.notice } : {}),
+        quoted_route: forVehicle.quoted,
         ...(pricingBand ? { pricing_band: pricingBand } : {}),
         ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };
