@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ActivityIndicator, View, Alert, Pressable, TextInput } from 'react-native';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
@@ -13,6 +13,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
+import { useCompanyBilling } from '@/hooks/useCompanyBilling';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AppError, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
@@ -27,7 +28,7 @@ import Toast from 'react-native-toast-message';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
-import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
+import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, EmployeeReport } from '@tricigo/types';
 
 const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
   triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo' },
@@ -119,9 +120,12 @@ export default function CorporateProfileScreen() {
   // Stale-on-mount: on focus / app foreground, re-check the request status (bump
   // the version) and re-fetch the accounts list, so an admin approval/denial
   // shows without a full restart.
+  // An open "Facturación" is read again too: its figures are as old as the rest.
+  const readOpenBillingRef = useRef<() => void>(() => {});
   const refetchCorporate = useCallback(() => {
     setRequestVersion((v) => v + 1);
     refetchAccounts();
+    readOpenBillingRef.current();
   }, [refetchAccounts]);
   useRefreshOnFocus(refetchCorporate);
 
@@ -167,10 +171,15 @@ export default function CorporateProfileScreen() {
 
   // Billing state
   const [billingExpanded, setBillingExpanded] = useState<string | null>(null);
-  const [billingSummary, setBillingSummary] = useState<CorporateBillingSummary | null>(null);
-  const [corporateBalance, setCorporateBalance] = useState<number | null>(null);
-  const [corporateRides, setCorporateRides] = useState<CorporateRide[]>([]);
-  const [loadingBilling, setLoadingBilling] = useState(false);
+  const { billingOf, readBilling, readCredited } = useCompanyBilling();
+  const [retryingBilling, setRetryingBilling] = useState<string | null>(null);
+  // For what ends after a wait (a payment takes up to 40 s): the list and the section of now.
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  readOpenBillingRef.current = () => { if (billingExpanded) void readBilling(billingExpanded); };
+  // The month ended with the section open.
+  const openMonthEnded = billingExpanded !== null && billingOf(billingExpanded).monthEnded;
+  useEffect(() => { if (openMonthEnded) readOpenBillingRef.current(); }, [openMonthEnded]);
 
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
@@ -268,6 +277,10 @@ export default function CorporateProfileScreen() {
     );
   };
 
+  const roleName = (role: CorporateEmployeeRole) => role === 'admin'
+    ? t('corporate.role_admin', { defaultValue: 'Administrador' })
+    : t('corporate.role_employee', { defaultValue: 'Empleado' });
+
   const handleRemoveEmployee = async (empUserId: string, empName: string) => {
     if (!expandedAccountId) return;
     setReadingRidesOf(empUserId);
@@ -280,30 +293,26 @@ export default function CorporateProfileScreen() {
     }
   };
 
-  const handleToggleBilling = useCallback(async (accountId: string) => {
+  const handleToggleBilling = (accountId: string) => {
     if (billingExpanded === accountId) {
       setBillingExpanded(null);
       return;
     }
     setBillingExpanded(accountId);
-    setLoadingBilling(true);
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      setBillingSummary(null);
-      setCorporateBalance(null);
-      setCorporateRides([]);
-    } finally {
-      setLoadingBilling(false);
-    }
-  }, [billingExpanded]);
+    void readBilling(accountId);
+  };
+
+  /** The companies of one creator share a wallet: a payment to one changes the balance of all. */
+  const readCreditedWallet = (accountId: string) => {
+    const owner = accountsRef.current.find((a) => a.id === accountId)?.created_by;
+    return readCredited(accountId, accountsRef.current.filter((a) => owner && a.created_by === owner).map((a) => a.id));
+  };
+
+  const retryBilling = async (accountId: string) => {
+    setRetryingBilling(accountId);
+    await readBilling(accountId);
+    setRetryingBilling((now) => (now === accountId ? null : now));
+  };
 
   const handleDownloadInvoice = async (accountId: string) => {
     setGeneratingInvoice(true);
@@ -384,21 +393,6 @@ export default function CorporateProfileScreen() {
   // catches the universal-link return and redirects here with ?intent=.
   const RETURN_URL_BASE = 'https://tricigo.com/app/client/profile/corporate';
 
-  const refreshBilling = useCallback(async (accountId: string) => {
-    try {
-      const [summary, balance, rides] = await Promise.all([
-        corporateService.getBillingSummary(accountId),
-        corporateService.getCorporateBalance(accountId),
-        corporateService.getCorporateRides(accountId, 0, 10),
-      ]);
-      setBillingSummary(summary);
-      setCorporateBalance(balance);
-      setCorporateRides(rides);
-    } catch {
-      // best-effort refresh
-    }
-  }, []);
-
   const handleRecharge = async (accountId: string) => {
     if (!userId) return;
     const amountUsd = parseFloat(rechargeAmount.trim());
@@ -451,7 +445,7 @@ export default function CorporateProfileScreen() {
           text1: t('corporate.recharge_success', { defaultValue: 'Recarga exitosa' }),
         });
         setRechargeAmount('');
-        await refreshBilling(accountId);
+        await readCreditedWallet(accountId);
       } else if (final.status === 'failed') {
         Alert.alert(
           t('common:errors.generic_title', { defaultValue: 'Error' }),
@@ -474,9 +468,14 @@ export default function CorporateProfileScreen() {
   // present on mount, poll status and refresh balance. The bridge route
   // (apps/client/app/app/client/profile/corporate.tsx) forwards us here.
   const { intent: returnIntent } = useLocalSearchParams<{ intent?: string }>();
+  const hasAccounts = accounts.length > 0;
+  const handledIntent = useRef<string | null>(null);
   useEffect(() => {
-    if (!returnIntent || accounts.length === 0) return;
+    // The list can arrive after the screen: the payment waits for it, and is asked about once.
+    if (!returnIntent || !hasAccounts || handledIntent.current === returnIntent) return;
+    handledIntent.current = returnIntent;
     let cancelled = false;
+    let answered = false;
     (async () => {
       Toast.show({
         type: 'info',
@@ -485,6 +484,7 @@ export default function CorporateProfileScreen() {
       try {
         const final = await paymentService.pollIntentStatus(returnIntent, 20, 2000);
         if (cancelled) return;
+        answered = true;
         if (final.status === 'completed') {
           Toast.show({
             type: 'success',
@@ -494,16 +494,19 @@ export default function CorporateProfileScreen() {
           const intentCorpId = final.corporate_account_id;
           if (intentCorpId) {
             setBillingExpanded(intentCorpId);
-            await refreshBilling(intentCorpId);
+            await Promise.all([readBilling(intentCorpId), readCreditedWallet(intentCorpId)]);
           }
         }
       } catch {
         // silent on return-url poll failure
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (!answered) handledIntent.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntent]);
+  }, [returnIntent, hasAccounts]);
 
   const handleToggleReports = useCallback(async (accountId: string) => {
     if (reportsExpanded === accountId) {
@@ -726,10 +729,14 @@ export default function CorporateProfileScreen() {
 
       {accounts.map((acc) => {
         const isAdmin = roleMap[acc.id] === 'admin';
+        const { month: monthRead, balance: balanceRead } = billingOf(acc.id);
+        const month = monthRead && monthRead.value;
+        const balance = balanceRead && balanceRead.value;
         const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
-          <View className="flex-row items-center justify-between mb-3">
+          {/* With a large font, or a long name, the state goes under the name whole. */}
+          <View className="flex-row items-center justify-between mb-3" style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}>
             <Text variant="h4">{acc.name}</Text>
             <StatusBadge
               label={t(statusBadge.labelKey, { defaultValue: statusBadge.label })}
@@ -834,12 +841,12 @@ export default function CorporateProfileScreen() {
                       <Text variant="bodySmall" className="font-medium">
                         {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
                       </Text>
-                      <View className="flex-row items-center gap-2">
+                      <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
                         <Text variant="caption" color="secondary">
                           {formatPhoneForDisplay(emp.users?.phone)}
                         </Text>
                         <StatusBadge
-                          label={emp.role}
+                          label={roleName(emp.role)}
                           variant={emp.role === 'admin' ? 'info' : 'neutral'}
                         />
                         {!emp.is_active && (
@@ -1019,49 +1026,85 @@ export default function CorporateProfileScreen() {
 
               {billingExpanded === acc.id && (
                 <View className="mt-2">
-                  {loadingBilling ? (
+                  {month === undefined && balance === undefined ? (
                     <Text variant="bodySmall" color="secondary" className="text-center py-3">
                       {t('common:loading', { defaultValue: 'Cargando...' })}
                     </Text>
                   ) : (
                     <>
-                      {/* Billing summary card */}
-                      {billingSummary && (
-                        <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                      {/* Billing summary card: what could not be read says so, never a 0 (TG-459) */}
+                      <Card variant="filled" padding="md" className="mb-3 bg-primary-50">
+                        {month ? (
                           <View className="flex-row justify-between mb-2">
                             <View>
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_rides', { defaultValue: 'Viajes este mes' })}
                               </Text>
-                              <Text variant="h4">{billingSummary.total_rides}</Text>
+                              <Text variant="h4">{month.summary.total_rides}</Text>
                             </View>
                             <View className="items-end">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_total_spent', { defaultValue: 'Total gastado' })}
                               </Text>
-                              <Text variant="h4" color="accent">{formatTRC(billingSummary.total_spent_trc)}</Text>
+                              <Text variant="h4" color="accent">{formatTRC(month.summary.total_spent_trc)}</Text>
                             </View>
                           </View>
-                          <View className="flex-row justify-between">
-                            <View>
+                        ) : (
+                          <Text variant="body" className="mb-2" accessibilityRole={month === null ? 'alert' : undefined}>
+                            {month === null ? t('corporate.billing_load_error') : t('common:loading')}
+                          </Text>
+                        )}
+                        {monthRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mb-2" accessibilityLiveRegion="polite">
+                            {t('corporate.billing_last_known')}
+                          </Text>
+                        )}
+                        <View className="flex-row justify-between">
+                          {month && (
+                            <View className="flex-1 pr-3">
                               <Text variant="caption" color="secondary">
                                 {t('corporate.billing_budget_remaining', { defaultValue: 'Presupuesto restante' })}
                               </Text>
                               <Text variant="body" className="font-semibold">
-                                {formatTRC(billingSummary.budget_remaining_trc)}
+                                {month.summary.budget_remaining_trc < 0
+                                  ? t('corporate.billing_unlimited')
+                                  : formatTRC(month.summary.budget_remaining_trc)}
                               </Text>
                             </View>
-                            {corporateBalance !== null && (
-                              <View className="items-end">
-                                <Text variant="caption" color="secondary">
-                                  {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
-                                </Text>
-                                <Text variant="body" className="font-semibold">{formatTRC(corporateBalance)}</Text>
-                              </View>
+                          )}
+                          <View className={month ? 'flex-1 items-end' : 'flex-1'}>
+                            <Text variant="caption" color="secondary">
+                              {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
+                            </Text>
+                            {typeof balance !== 'number' ? (
+                              <Text
+                                variant="body"
+                                className={month ? 'text-right' : undefined}
+                                accessibilityRole={balance === null ? 'alert' : undefined}
+                              >
+                                {balance === null ? t('corporate.balance_load_error') : t('common:loading')}
+                              </Text>
+                            ) : (
+                              <Text variant="body" className="font-semibold">{formatTRC(balance)}</Text>
                             )}
                           </View>
-                        </Card>
-                      )}
+                        </View>
+                        {balanceRead?.lastKnown && (
+                          <Text variant="caption" color="secondary" className="mt-1" accessibilityLiveRegion="polite">
+                            {t('home.balance_last_known')}
+                          </Text>
+                        )}
+                        {(month === null || balance === null || monthRead?.lastKnown || balanceRead?.lastKnown) && (
+                          <Button
+                            title={t('common:retry')}
+                            variant="outline"
+                            size="md"
+                            className="mt-3"
+                            loading={retryingBilling === acc.id}
+                            onPress={() => { void retryBilling(acc.id); }}
+                          />
+                        )}
+                      </Card>
 
                       {/* Recharge button (admin) — corporate $100–$10,000 USD per PR F design */}
                       <View className="mb-3">
@@ -1139,12 +1182,12 @@ export default function CorporateProfileScreen() {
                       </View>
 
                       {/* Recent corporate rides */}
-                      {corporateRides.length > 0 && (
+                      {month && month.rides.length > 0 && (
                         <View>
                           <Text variant="bodySmall" color="secondary" className="mb-2">
                             {t('corporate.billing_recent_rides', { defaultValue: 'Viajes recientes' })}
                           </Text>
-                          {corporateRides.map((ride) => (
+                          {month.rides.map((ride) => (
                             <View key={ride.id} className="flex-row items-center justify-between py-2 border-b border-neutral-50">
                               <Text variant="caption" color="secondary">
                                 {new Date(ride.created_at).toLocaleDateString('es-CU', {
@@ -1159,12 +1202,6 @@ export default function CorporateProfileScreen() {
                             </View>
                           ))}
                         </View>
-                      )}
-
-                      {!billingSummary && corporateRides.length === 0 && (
-                        <Text variant="bodySmall" color="secondary" className="text-center py-3">
-                          {t('corporate.billing_no_data', { defaultValue: 'Sin datos de facturación' })}
-                        </Text>
                       )}
                     </>
                   )}
@@ -1302,9 +1339,7 @@ export default function CorporateProfileScreen() {
               accessibilityState={{ selected: newRole === role }}
             >
               <Text variant="bodySmall" color={newRole === role ? 'accent' : 'secondary'}>
-                {role === 'admin'
-                  ? t('corporate.role_admin', { defaultValue: 'Administrador' })
-                  : t('corporate.role_employee', { defaultValue: 'Empleado' })}
+                {roleName(role)}
               </Text>
             </Pressable>
           ))}

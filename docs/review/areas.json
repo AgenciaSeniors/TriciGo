@@ -146,7 +146,7 @@
         "^apps/(client|driver)/src/components/NetopiaCheckout\\.tsx$",
         "^apps/client/app/profile/corporate\\.tsx$",
         "^apps/admin/src/app/disputes/",
-        "^apps/client/src/hooks/(useConfirmedUsdCupRate|useCorporateAccounts|useHomeBalance|useSignupPromotion)\\.ts$",
+        "^apps/client/src/hooks/(useCompanyBilling|useConfirmedUsdCupRate|useCorporateAccounts|useHomeBalance|useSignupPromotion)\\.ts$",
         "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide|useWaitRules|useRechargeRate|useDriverWalletRides|useRecentCommission|useRideCloseState)\\.ts$",
         "^apps/driver/src/services/pendingRideClose\\.ts$",
         "^apps/driver/src/lib/rechargeCredit\\.ts$",
