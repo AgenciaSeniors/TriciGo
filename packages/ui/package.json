@@ -35,6 +35,7 @@
     "./Input": "./src/Input.tsx",
     "./KeyboardAwareView": "./src/KeyboardAwareView.tsx",
     "./keyboardInset": "./src/keyboardInset.ts",
+    "./largeText": "./src/largeText.ts",
     "./useRevealFocusedField": "./src/useRevealFocusedField.ts",
     "./QuickReplyBar": "./src/QuickReplyBar.tsx",
     "./RouteSummary": "./src/RouteSummary.tsx",
@@ -57,6 +58,7 @@
     "./motion/openingTimeline": "./src/motion/openingTimeline.ts",
     "./motion/hopsTimeline": "./src/motion/hopsTimeline.ts",
     "./motion/openingCover": "./src/motion/openingCover.ts",
+    "./hooks/useReducedMotion": "./src/hooks/useReducedMotion.ts",
     "./hooks/useResponsive": "./src/hooks/useResponsive.ts",
     "./hooks/useSampledAnimatedValues": "./src/hooks/useSampledAnimatedValues.ts",
     "./StatCard": "./src/StatCard.tsx",
@@ -70,6 +72,7 @@
     "./WalletMigrationBanner": "./src/WalletMigrationBanner.tsx",
     "./SubmitPoiSheet": "./src/SubmitPoiSheet.tsx",
     "./useSubmitPoi": "./src/useSubmitPoi.ts",
+    "./useAndroidKeyboardRoom": "./src/useAndroidKeyboardRoom.ts",
     "./SourceAttribution": "./src/SourceAttribution.tsx"
   },
   "dependencies": {

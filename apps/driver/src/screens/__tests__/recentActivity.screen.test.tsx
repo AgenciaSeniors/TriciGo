@@ -14,7 +14,7 @@ describe('earnings movement timestamps (TG-111)', () => {
       id: 'tx-recharge', transaction_id: 'tx-recharge', created_at, kind: 'recharge',
       account_id: 'driver-wallet', account_type: 'tricicoin', net_amount: 371, leg_amounts: [371],
       txn_type: 'recharge', txn_status: 'posted', reference_category: null, ride_id: null,
-      payment_intent_id: null, gift_note: null, gift_reversed: null,
+      payment_intent_id: null, gift_note: null, description: null, gift_reversed: null,
     };
     await renderScreen(RecentActivitySection, {
       transactions: [tx], accountId: 'driver-wallet', loading: false, hasMore: false, onLoadMore: () => {},

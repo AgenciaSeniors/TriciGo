@@ -12,10 +12,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import AccountDeletePage from '@/app/account/delete/page';
+import '@/lib/chatOutbox';
 
 const auth = vi.hoisted(() => ({ isAuthenticated: false, isLoading: false }));
 vi.mock('@/app/providers', () => ({ useAuth: () => auth }));
@@ -74,4 +75,36 @@ it.each([
   await renderScreen(AccountDeletePage);
   expect(screenText()).toContain(text);
   expect(screenText()).not.toMatch(old);
+});
+
+// Codex, chat-queue-everywhere-v4 (B1): the account was deleted and its messages stayed in the browser.
+it.each([
+  { reads: 'fail for a moment', ms: 100, deleted: true },
+  { reads: 'keep failing', ms: 60_000, deleted: false },
+])('the reads of the session $reads: the messages go away only with the account', async ({ ms, deleted }) => {
+  const ME = '11111111-1111-4111-8111-111111111471';
+  const OTHER = '22222222-2222-4222-8222-222222222471';
+  const waiting = (senderId: string) => ['tricigo_chat_outgoing_queue', senderId, 'ride-1', 'local-1'].join(':');
+  localStorage.clear();
+  for (const senderId of [ME, OTHER]) {
+    localStorage.setItem(waiting(senderId), JSON.stringify({ localId: 'local-1', rideId: 'ride-1', senderId, body: 'Ya llego', queuedAt: 1 }));
+  }
+  auth.isAuthenticated = true;
+  await i18n.changeLanguage('es');
+  const backend = installFakeSupabase();
+  backend.onPath('/auth/v1/', () => json({}));
+  backend.onFunction('delete-account', () => json({ success: true }));
+  await backend.signIn({ id: ME });
+  // The page leaves for the home when it is done, and jsdom cannot.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await renderScreen(AccountDeletePage);
+  await typeInto(document.querySelector<HTMLInputElement>('main input')!, 'ELIMINAR');
+  backend.failSessionReads(ms);
+  await press(getButton(tr('account_delete.now_cta', { ns: 'web' })));
+  const kept = () => Object.keys(localStorage).filter((key) => key.startsWith('tricigo_chat_outgoing_queue:')).sort();
+  if (deleted) await waitFor(() => expect(kept()).toEqual([waiting(OTHER)]), 5000);
+  else await waitFor(() => expect(screenText()).toContain(tr('account_delete.delete_error', { ns: 'web' })), 5000);
+
+  expect(backend.calls('delete-account')).toHaveLength(deleted ? 1 : 0);
+  expect(kept()).toEqual((deleted ? [OTHER] : [ME, OTHER]).map(waiting));
 });

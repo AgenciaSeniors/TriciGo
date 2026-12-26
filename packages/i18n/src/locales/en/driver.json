@@ -44,7 +44,7 @@
     "delivery_mode_busy": "An offer is coming in. Try again.",
     "idle_status_deliveries": "Online · Looking for deliveries",
     "offer_raised_label": "+{{amount}} from the rider",
-    "offer_discount_covered": "The passenger has a discount of {{amount}}. TriciGo pays it, not you.",
+    "offer_discount_covered": "+{{amount}} promo, paid by TriciGo",
     "go_online": "Go online",
     "system_drop_title": "We took you offline at {{time}}",
     "system_drop_subtitle": "Your location stopped reaching us. Tap Go online to keep getting rides.",
@@ -289,6 +289,7 @@
     "tip_received": "You received a tip of {{amount}}!",
     "surge_active": "Bad weather surcharge {{multiplier}}x",
     "not_found": "Trip not found",
+    "not_found_body": "It may belong to another account. Your trips are in My trips.",
     "distance": "Distance",
     "duration": "Duration",
     "payment": "Payment",
@@ -612,7 +613,8 @@
     "load_error": "We could not load your performance. Check your connection and try again.",
     "retry": "Try again",
     "acceptance_label": "Acceptance",
-    "acceptance_hint": "Recent offered rides",
+    "acceptance_hint": "Without the rides another driver took",
+    "acceptance_hint_few": "Not enough data yet",
     "cancellation_label": "Cancellations",
     "cancellation_hint": "Policy: <15%",
     "completion_label": "Completion",
@@ -627,8 +629,8 @@
     "trend_unavailable": "Daily trend not available yet. Check back in a few days.",
     "alert_cancellation_title": "You canceled {{pct}}% of rides — over the 15% policy",
     "alert_cancellation_body": "Repeated cancellations affect your match score and the offers you receive. Ignore this if it was a one-off.",
-    "alert_acceptance_title": "Your acceptance dropped {{pct}}% this week",
-    "alert_acceptance_body": "Did something change? Accepting more rides improves your matching position."
+    "alert_acceptance_title": "Your acceptance dropped {{points}} points this week",
+    "alert_acceptance_body": "Compared with the week before. Rides another driver took do not count."
   },
 
   "earnings": {
@@ -950,6 +952,12 @@
   },
 
   "chat": {
+    "not_sent": "This may not have been sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message may not have been sent",
+    "not_sent_count_many": "{{count}} messages may not have been sent",
+    "not_sent_count_other": "{{count}} messages may not have been sent",
+    "not_sent_closed": "The chat is closed. Tap to see it.",
+    "not_sent_open": "Tap to open the chat.",
     "title": "Chat",
     "in_chat": "In the chat",
     "rider": "Passenger",
@@ -986,7 +994,6 @@
     "no_messages_hint": "Tap a quick reply or type below",
     "queued": "Message queued",
     "queued_hint": "It will be sent when you're back online",
-    "audio_message_a11y": "Audio message",
     "send_message_a11y": "Send message"
   },
 
@@ -1248,7 +1255,7 @@
     "pay_with_card": "Pay by card",
     "recharge_inapp_hint": "You pay securely without leaving the app.",
     "available_balance": "Available balance",
-    "commission_credit": "Commission credit",
+    "commission_credit": "TriciCoin balance",
     "commission_credit_hint": "This balance is used only to pay platform commissions. It is not withdrawable or refundable.",
     "hold_balance": "On hold",
     "earning_goals": "Earning goals",

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Request a company account and travel on it",
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "audience": "pasajero",
   "features": [
     "corporate"
@@ -33,5 +33,10 @@ If the form is still open, try again with the same details once you are connecte
 The company pays from a balance that is topped up in advance. If you manage the account, open **Corporate** in the app, find **Billing**, enter the amount and tap **Top up**. Payment is by card and does not work from Cuba. Without enough balance, a ride cannot be charged to the company.
 
 For someone else to travel on the company's account, use **Employees** → **Add employee**. That person must already have a TriciGo account with a confirmed phone.
+
+To remove someone, tap the ✕ next to their name. Before you confirm, you will see how many rides they have on the company's account:
+
+- The ones that do not have a driver yet, scheduled ones too, are canceled. We tell them they can request them again and pay for them themselves.
+- The ones that already have a driver go on, and the company pays for them.
 
 To request a ride on the company's account, use [the website](https://tricigo.com/book). When the price appears, look for **Charge to** and tap the name of the company. The app does not have this option yet.

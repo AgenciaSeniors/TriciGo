@@ -3,6 +3,9 @@ export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
+export { serverRefused } from './serverVerdict';
+export { checkTip, giveTip, type TipKeeper, type TipMark, type TipOutcome, type TipTurn } from './tip/giveTip';
+export { browserTipKeeper } from './tip/browserTipKeeper';
 export type { SupabaseClient } from './client';
 export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
@@ -34,8 +37,9 @@ export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFa
 export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
+export { onAccountDeleted } from './accountDeletion';
 export { createChatQueue } from './chatQueue';
-export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, QueuedChatMessage } from './chatQueue';
+export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, ChatQueueWatcher, QueuedChatMessage } from './chatQueue';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
@@ -196,6 +200,7 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,

@@ -27,7 +27,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
-  driverFare, driverFareRows, fareAmount, formatCUP, formatTRC, generateReceiptHTML, paidMixed, triggerHaptic, TRICICOIN_NAME,
+  driverFare, driverFareRows, driverRideAmount, driverRideUnit, fareAmount, formatCUP, generateReceiptHTML, paidMixed, triggerHaptic,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
@@ -173,15 +173,14 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const awaitingInput = showExcessSheet || (ratingShown && !rated);
 
   const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
-  // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
-  // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
-  // RideCompleteView (showTrc = payment_method === 'tricicoin').
-  const isTrc = activeTrip.payment_method === 'tricicoin';
-  const fmtMoney = (cup: number) => (isTrc ? formatTRC(cup) : formatCUP(cup));
+  // TG-102: the trip's amounts in its unit, as the trip detail and the trips list (driverRideUnit):
+  // TriciCoin when it goes to the driver's TriciCoin balance (1 TriciCoin = 1 CUP, the CUP number),
+  // CUP in cash or mixed.
+  const unit = driverRideUnit(activeTrip);
+  const fmtMoney = (cup: number) => driverRideAmount(activeTrip, cup);
   // TG-36: the lines of the trip's detail, the PDF and the e-mail. The commission and the subsidy
   // are the ones the server recorded; until they are read, neither they nor what stays is worked
   // out here: the general rate gave a wrong commission on a company ride.
-  const unit = isTrc ? TRICICOIN_NAME : undefined;
   const income = driverFare(
     { ...activeTrip, final_fare_cup: fare },
     money ?? { commissionCup: null, commissionRate: null, subsidyCup: null },
@@ -192,7 +191,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   // wallet paid: it can fall short and leave a part in cash (00637), and the row starts at 0 and 0.
   const paidByCompany = activeTrip.payment_method === 'corporate';
   const paidWithTricicoin = activeTrip.final_fare_cup != null
-    && (mixed ? mixed.cashCup === 0 && mixed.walletCup >= fare : isTrc);
+    && (mixed ? mixed.cashCup === 0 && mixed.walletCup >= fare : activeTrip.payment_method === 'tricicoin');
 
   // BUG-291: defensive display clamp. If actual_distance_m landed on a
   // garbage value (e.g. corrupt GPS samples summed to thousands of km)
@@ -364,7 +363,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               key={row.word}
               label={t(`trip.${row.word}`, row.vars)}
               // The commission in TriciCoin too: that is the balance it comes off (1 TriciCoin = 1 CUP).
-              amount={row.word.startsWith('platform_commission') && !isTrc
+              amount={row.word.startsWith('platform_commission') && unit === 'CUP'
                 ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
                 : row.amount}
             />
@@ -418,7 +417,7 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
               />
               <Text variant="body" style={{ flex: 1, color: midnightEmber.map.text.primary }}>
                 {t('trip.tip_received', {
-                  amount: formatTRC(activeTrip.tip_amount!),
+                  amount: fmtMoney(activeTrip.tip_amount!),
                   defaultValue: '¡Recibiste una propina de {{amount}}!',
                 })}
               </Text>

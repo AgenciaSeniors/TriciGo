@@ -182,8 +182,6 @@ const DARK: TextCase[] = [
  * worst ratio measured on 2026-12-09: a change may raise it, never lower it.
  */
 const DARK_KNOWN_BELOW_AA: Record<string, number> = {
-  'cubanDark.ink.subtle': 3.87,
-  'preset.cuban-dark.ink-3': 3.87,
   'darkColors.text.tertiary': 4.29,
   'driverDarkColors.text.tertiary': 2.9,
   'driverMapDarkColors.text.tertiary': 2.6,
@@ -259,6 +257,31 @@ describe('TG-100 small link text', () => {
 });
 
 describe('TG-100 component surfaces', () => {
+  it('keeps the payment hints of the booking sheet readable on every card, chosen or not', () => {
+    // «Al conductor», «Saldo: …» and «TriciCoin + efectivo» under Efectivo, TriciCoin and Mixto.
+    // The chosen card is #FFF5F0 in light and the orange glow over the dark sheet (elev1) in dark;
+    // neutral-500 measured 4.42:1 on the light one and the old dark subtle (#6B7F8F) 3.19:1 on the dark one.
+    const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
+    expect(source).toContain("style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>");
+    expect(source).toContain("backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff')");
+    expect(cubanDark.accent.orangeGlow).toBe('rgba(255, 77, 0, 0.25)');
+    const light = { chosen: '#FFF5F0', other: colors.brand.white };
+    const dark = { chosen: blend(cubanDark.accent.orange, 0.25, cubanDark.bg.elev1), other: cubanDark.bg.elev2 };
+    for (const bg of Object.values(light)) expect(contrast(cubanLight.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
+    for (const bg of Object.values(dark)) expect(contrast(cubanDark.ink.subtle, bg)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.neutral[500], light.chosen)).toBeLessThan(AA);
+    expect(contrast('#6B7F8F', dark.chosen)).toBeLessThan(AA);
+  });
+
+  it('writes the chosen payment method in the orange for text on the light chosen card', () => {
+    // «Efectivo» was Go Orange: 3.10:1 on #FFF5F0. The dark card keeps Go Orange (3.98:1) until
+    // TG-101 has an orange for text on dark.
+    const source = readFileSync(join(REPO, 'apps/client/app/(tabs)/index.tsx'), 'utf8');
+    expect(source).toContain("color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>");
+    expect(contrast(colors.link.onLight, '#FFF5F0')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.brand.orange, '#FFF5F0')).toBeLessThan(AA);
+  });
+
   it('keeps flat trends readable over light surfaces and the forced-dark stat card', () => {
     for (const bg of Object.values(textComponentLightSurfaces)) {
       expect(contrast(colors.text.tertiary, bg)).toBeGreaterThanOrEqual(AA);
@@ -286,5 +309,77 @@ describe('TG-100 component surfaces', () => {
     expect(source).toContain('footerText: { color: colors.neutral[400]');
     expect(contrast(colors.neutral[400], header!)).toBeGreaterThanOrEqual(AA);
     expect(contrast(colors.neutral[400], header!)).toBeGreaterThan(contrast('#9A9A9A', header!));
+  });
+});
+
+// ---------- TG-100: the red of `<Text color="error">` ----------
+
+/** Preset hex of `text-error`, `text-error-dark`, `text-error-light` or `text-error-on-dark`. */
+function errorClassColor(cls: string): string {
+  const m = /^text-error(?:-(dark|light|on-dark))?$/.exec(cls);
+  if (!m) throw new Error(`Unknown error text class ${cls}`);
+  const scale = (presetColors as unknown as { error: Record<string, string> }).error;
+  return scale[m[1] ?? 'DEFAULT']!;
+}
+
+function textErrorColors(): { light: string; dark: string } {
+  const src = readFileSync(join(REPO, 'packages/ui/src/Text.tsx'), 'utf8');
+  const line = /\n\s*error: '([^']+)',/.exec(src);
+  if (!line) throw new Error('error colour not found in Text.tsx');
+  const classes = line[1]!.split(/\s+/);
+  const light = classes.find((c) => c.startsWith('text-'));
+  const dark = classes.find((c) => c.startsWith('dark:text-'))?.slice('dark:'.length);
+  if (!light) throw new Error('No light error class in Text.tsx');
+  return { light: errorClassColor(light), dark: errorClassColor(dark ?? light) };
+}
+
+describe('TG-100 error text reaches AA in both themes', () => {
+  const ink = textErrorColors();
+  // The surfaces that follow the theme, with the tinted error boxes
+  // (`bg-error-light` in light, `dark:bg-error/20` in dark).
+  const light: Record<string, string> = {
+    ...textComponentLightSurfaces,
+    errorLight: colors.error.light,
+    driverScreenCanvas: midnightEmberScreen.bg.canvas,
+    driverScreenSunken: midnightEmberScreen.bg.sunken,
+  };
+  const darkBase: Record<string, string> = {
+    ...textComponentDarkSurfaces,
+    neutral900: presetColors.neutral['900']!,
+    neutral950: presetColors.neutral['950']!,
+    driverDark: driverDarkColors.background.primary,
+    driverDarkSecondary: driverDarkColors.background.secondary,
+  };
+  const dark: Record<string, string> = { ...darkBase };
+  for (const [name, bg] of Object.entries(darkBase)) dark[`${name}+error/20`] = blend(colors.error.DEFAULT, 0.2, bg);
+
+  it.each(Object.entries(light))('light ink on %s', (_name, bg) => {
+    expect(contrast(ink.light, bg)).toBeGreaterThanOrEqual(AA);
+  });
+  it.each(Object.entries(dark))('dark ink on %s', (_name, bg) => {
+    expect(contrast(ink.dark, bg)).toBeGreaterThanOrEqual(AA);
+  });
+  // Eduardo, 23/12: in dark the error text is #FCA5A5, a red that does not
+  // read as white (#FEE2E2 did). #FEE2E2 stays the light theme's error box.
+  it('draws the dark red ink, not the near-white background red', () => {
+    expect(colors.error.onDark).toBe('#FCA5A5');
+    expect(ink).toEqual({ light: colors.error.dark, dark: '#FCA5A5' });
+    expect(colors.error.light).toBe('#FEE2E2');
+  });
+  it('the fixed inks read on the fixed surfaces of either theme', () => {
+    // Always-dark driver screens (Screen bg="dark") take the light ink.
+    expect(contrast(colors.error.onDark, '#0d0d1a')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.onDark, cubanDark.bg.elev1)).toBeGreaterThanOrEqual(AA);
+    // Always-light boxes (bg-red-50, the driver's white ticket bar) take the dark ink.
+    expect(contrast(colors.error.dark, '#FEF2F2')).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.error.dark, midnightEmberScreen.bg.surface)).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+describe('TG-100 the destructive menu row on a forced-dark list', () => {
+  it('draws its label in the dark error ink, not the near-white background red', () => {
+    const src = readFileSync(join(REPO, 'packages/ui/src/MenuRow.tsx'), 'utf8');
+    expect(src).toContain('color: destructive ? colors.error.onDark');
+    expect(src).not.toContain('colors.error.light');
   });
 });

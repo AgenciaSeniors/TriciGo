@@ -67,6 +67,7 @@ import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
 import i18next from 'i18next';
 import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
+import { useDriverStore } from '@/stores/driver.store';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
 import { bootI18n } from '@/lib/i18nStartup';
@@ -573,12 +574,16 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   // INSERT their own rows. If the upload fails (offline, token
   // expired), buffer for later flush by the foreground hook on next
   // network event.
+  const opened = useDriverStore.getState().profile;
+  const openedByAnother = !!opened && opened.id !== ctx.driverId;
   for (const loc of locations) {
     // 00537: mint the idempotency id at capture and carry the REAL fix
     // timestamp + accuracy. Without recorded_at the row got the server
     // insert time — the mixed-clock duplicate signature from the incident.
     const clientEventId = newClientEventId();
     try {
+      // TG-477: another account opened the app since this shift. Its session is not this ride's.
+      if (openedByAnother) throw new Error('another account is signed in');
       await locationService.recordRideLocation({
         ride_id: rideId,
         driver_id: ctx.driverId,

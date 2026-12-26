@@ -23,7 +23,7 @@ beforeEach(() => {
 describe('the wait timer', () => {
   it('before the agreed hour: 00:00, and from when it counts on Cuba\'s clock', async () => {
     const hour = new Date(Math.ceil((Date.now() + 15 * 60_000) / 60_000) * 60_000);
-    await renderScreen(WaitTimer, { startsAt: hour.toISOString(), rules });
+    await renderScreen(WaitTimer, { startsAt: hour.toISOString(), rules, paymentMethod: 'cash' });
     await waitFor(() => expect(screenText()).toContain('La espera cuenta desde las'), 3000);
     expect(screenText()).toContain('00:00');
     expect(screenText()).not.toMatch(/-\d/);
@@ -32,14 +32,14 @@ describe('the wait timer', () => {
   });
 
   it('once it started: the minutes waited and the free time left', async () => {
-    await renderScreen(WaitTimer, { startsAt: new Date(Date.now() - 2 * 60_000 - 5_000).toISOString(), rules });
+    await renderScreen(WaitTimer, { startsAt: new Date(Date.now() - 2 * 60_000 - 5_000).toISOString(), rules, paymentMethod: 'cash' });
     await waitFor(() => expect(screenText()).toContain('Espera gratis: quedan'), 3000);
     expect(screenText()).toMatch(/02:0[5-9]/);
     expect(screenText()).not.toContain('La espera cuenta desde las');
   });
 
   it('after the free minutes it says the minutes past the free ones', async () => {
-    await renderScreen(WaitTimer, { startsAt: new Date(Date.now() - 8 * 60_000 - 5_000).toISOString(), rules });
+    await renderScreen(WaitTimer, { startsAt: new Date(Date.now() - 8 * 60_000 - 5_000).toISOString(), rules, paymentMethod: 'cash' });
     await waitFor(() => expect(screenText()).toContain('Pasado el tiempo gratis: 3 min'), 3000);
   });
 });

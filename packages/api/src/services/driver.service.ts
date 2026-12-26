@@ -9,6 +9,7 @@ import type {
   DriverMatchPreferences,
   DriverDocument,
   DriverPeakHourCell,
+  DriverAcceptanceTrendDay,
   DriverPerformanceTrendDay,
   DriverActiveWorkSession,
   DriverWorkAdherenceDay,
@@ -327,6 +328,17 @@ export const driverService = {
       .maybeSingle();
     if (error) throw error;
     return data as DriverProfile | null;
+  },
+
+  /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
   },
 
   /**
@@ -876,11 +888,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**
@@ -1657,7 +1674,7 @@ export const driverService = {
    * weekly/monthly ride counts, avg response time, rating, and match score.
    */
   async getDriverStats(driverId: string): Promise<{
-    acceptanceRate: number;
+    acceptanceRate: number | null;
     cancellationRate: number;
     completionRate: number;
     totalRidesOffered: number;
@@ -1766,10 +1783,11 @@ export const driverService = {
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
-      // percentage (0-100, default 100.0). Other rate fields below are
-      // computed as decimals (0-1). Normalize everything to decimal here
-      // so the UI can uniformly multiply by 100 once for display.
-      acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
+      // percentage (0-100). Other rate fields below are computed as
+      // decimals (0-1). Normalize everything to decimal here so the UI can
+      // uniformly multiply by 100 once for display. NULL is "too few offers
+      // to tell" (00853), not 0 %.
+      acceptanceRate: profile.acceptance_rate == null ? null : profile.acceptance_rate / 100,
       cancellationRate,
       completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
@@ -1838,6 +1856,23 @@ export const driverService = {
       throw error;
     }
     return (data as DriverPerformanceTrendDay[] | null) ?? [];
+  },
+
+  /**
+   * The offers a driver answered or let expire, day by day (00853): "Aceptación · 30 días" of his
+   * performance page. One row per day. Empty while the function is not in the database.
+   */
+  async getAcceptanceTrend(driverId: string, days = 30): Promise<DriverAcceptanceTrendDay[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_driver_acceptance_trend', {
+      p_driver_id: driverId,
+      p_days: days,
+    });
+    if (error) {
+      if (error.code === 'PGRST202') return [];
+      throw error;
+    }
+    return (data as DriverAcceptanceTrendDay[] | null) ?? [];
   },
 
   /**
