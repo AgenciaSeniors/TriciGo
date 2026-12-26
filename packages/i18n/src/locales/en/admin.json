@@ -965,6 +965,7 @@
     "label_circulation": "TriciCoin in circulation",
     "col_driver": "Driver",
     "col_amount": "Amount",
+    "csv_amount": "Amount (TriciCoin)",
     "col_date": "Date",
     "no_recharges": "No pending recharges",
     "col_user": "User",

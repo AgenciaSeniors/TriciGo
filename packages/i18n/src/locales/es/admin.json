@@ -965,6 +965,7 @@
     "label_circulation": "TriciCoin en circulación",
     "col_driver": "Conductor",
     "col_amount": "Monto",
+    "csv_amount": "Monto (TriciCoin)",
     "col_date": "Fecha",
     "no_recharges": "Sin recargas pendientes",
     "col_user": "Usuario",

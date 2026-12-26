@@ -25,6 +25,7 @@ vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: 'admin-1',
 import CodePerformancePage from '@/app/code-performance/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReferralsPage from '@/app/referrals/page';
+import WalletPage from '@/app/wallet/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 import { approvalToast } from '@/lib/approvalBonus';
 
@@ -46,6 +47,18 @@ const kpi = (label: string) => {
   expect(value.nextElementSibling).toBeNull();
   return [value.textContent, card.querySelectorAll('p')[1]?.textContent];
 };
+
+/** Keeps the file that an export downloads. The returned function reads it, line by line. */
+function csvLines() {
+  let file: Blob | undefined;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { file = blob as Blob; return 'blob:x'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  return async () => (await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(file!);
+  })).split('\n').map((line) => line.split(','));
+}
 
 beforeEach(async () => {
   backend = installFakeSupabase();
@@ -144,9 +157,7 @@ describe('Rendimiento de códigos', () => {
       promo_rides: 0, driver_bonus_cup, drivers_bonus_paid, driver_bonus_paid_cup,
     });
     backend.onPath('/rest/v1/rpc/admin_signup_code_stats', () => json([code('VIGO', 1000, 2, 2000), code('NADA', 0, 0, 0)]));
-    let file: Blob | undefined;
-    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { file = blob as Blob; return 'blob:x'; });
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const csv = csvLines();
     await open(CodePerformancePage);
     await tab('Códigos de origen');
     expect(cells('VIGO')).toContain('2 · 2,000 TriciCoin');
@@ -158,11 +169,7 @@ describe('Rendimiento de códigos', () => {
     expect(screenText()).toContain('1,000 CUP → 1,500 CUP');
 
     await press(getButton(/CSV/));
-    const [header, ...lines] = (await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.readAsText(file!);
-    })).split('\n').map((line) => line.split(','));
+    const [header, ...lines] = await csv();
     expect(header!.slice(13, 16)).toEqual(['Saldo para choferes (CUP)', 'Choferes con bono', 'Bonos pagados (TriciCoin)']);
     expect(lines.find(([name]) => name === 'VIGO')!.slice(13, 16)).toEqual(['1000', '2', '2000']);
   });
@@ -170,6 +177,29 @@ describe('Rendimiento de códigos', () => {
   it('names the unit of the CSV column in the three languages', () => {
     for (const lng of ['es', 'en', 'pt']) {
       expect(i18n.t('code_performance.csv_driver_bonus_paid_cup', { ns: 'admin', lng })).toMatch(/ \(TriciCoin\)$/);
+    }
+  });
+});
+
+describe('Movimientos de la billetera', () => {
+  // Cross-review of this task, c4 R1-03: the texts stopped saying the unit, and the column of the file said only «Monto».
+  it.each([['es', 'Monto (TriciCoin)'], ['en', 'Amount (TriciCoin)'], ['pt', 'Valor (TriciCoin)']])('in %s, the CSV names the unit of its amounts', async (lng, amount) => {
+    const movement = (id: string, type: string, description: string, value: number) => ({
+      id, type, status: 'posted', description, reference_type: null, reference_id: null, created_at: at, metadata: null, ledger_entries: [{ amount: value }],
+    });
+    table('/rest/v1/ledger_transactions', [
+      movement('m-1', 'recharge', 'Wallet recharge: $20.00 USD', 13501), movement('m-2', 'refund', 'Refund of wallet recharge: -350 CUP (~-$0.50 USD)', -350),
+    ]);
+    await i18n.changeLanguage(lng);
+    try {
+      const csv = csvLines();
+      await open(WalletPage);
+      await press(getButton(/CSV/));
+      const [header, ...lines] = await csv();
+      expect(header![2]).toBe(amount);
+      expect(lines.map((line) => line[2])).toEqual(['13501', '-350']);
+    } finally {
+      await i18n.changeLanguage('es');
     }
   });
 });

@@ -112,7 +112,7 @@ export default function WalletPage() {
       [
         { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },
         { key: 'type', label: t('wallet_admin.col_type', { defaultValue: 'Tipo' }) },
-        { key: 'amount', label: t('wallet_admin.col_amount', { defaultValue: 'Monto' }) },
+        { key: 'amount', label: t('wallet_admin.csv_amount') },
         { key: 'reference_id', label: t('wallet_admin.col_reference', { defaultValue: 'Referencia' }) },
         { key: 'created_at', label: t('wallet_admin.col_date', { defaultValue: 'Fecha' }) },
       ],

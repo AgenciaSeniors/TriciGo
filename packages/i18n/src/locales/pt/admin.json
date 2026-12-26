@@ -965,6 +965,7 @@
     "label_circulation": "TriciCoin em circulação",
     "col_driver": "Motorista",
     "col_amount": "Valor",
+    "csv_amount": "Valor (TriciCoin)",
     "col_date": "Data",
     "no_recharges": "Sem recargas pendentes",
     "col_user": "Usuário",
