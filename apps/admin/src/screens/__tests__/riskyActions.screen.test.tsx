@@ -92,6 +92,8 @@ beforeEach(async () => {
 describe('switches', () => {
   it('weather: "Desactivar" explains the effect and writes only after confirming', async () => {
     table('/rest/v1/platform_config', [{ key: 'weather_surge_enabled', value: 'true' }]);
+    // It reads the weather of each area through a function: a POST, but not a write.
+    backend.onPath('/rest/v1/rpc/get_area_weather_status', () => json([]));
     await open(WeatherPage);
     await press(getButton('Desactivar'));
     expect(writes).toHaveLength(0);
