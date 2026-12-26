@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import * as Speech from 'expo-speech';
 import { fetchVehicleNavigationRoute } from '@tricigo/api';
 import {
@@ -271,6 +271,15 @@ export function useInAppNavigation(
       resetAnnouncements();
     }
   }, [resetAnnouncements]);
+  /**
+   * The one rule before a route is said, advanced or ended: it is still the one to follow. An effect
+   * works with the route of its render, and the vehicle or a stop can change in that same render: the
+   * record already knows (Codex on #2076, seventh round).
+   */
+  const isInForce = useCallback(
+    (candidate: NavigationRouteResult | null) => candidate !== null && routeInForce(navRef.current) === candidate,
+    [],
+  );
   /** Says `text` once the current utterance stops, if its navigation is still the current one. */
   const speakAfterStop = useCallback((text: string) => {
     const epoch = speechEpochRef.current;
@@ -440,8 +449,9 @@ export function useInAppNavigation(
     if (now) await aimAt({ ...now, stops: waypoints, service });
   }, [service, aimAt]);
 
-  // Another vehicle, like another stop (TG-89).
-  useEffect(() => {
+  // Another vehicle, like another stop (TG-89). In the layout phase, so the record is the one of this
+  // render before any effect that speaks, advances or ends: see `isInForce`.
+  useLayoutEffect(() => {
     const now = navRef.current.goal;
     if (now) void aimAt({ ...now, service });
   }, [service, aimAt]);
@@ -510,7 +520,7 @@ export function useInAppNavigation(
       return;
     }
     // Nothing is said while the vehicle may not follow the route, the welcome neither: it comes with the guide.
-    if (!voiceEnabledRef.current || !guides) return;
+    if (!voiceEnabledRef.current || !guides || !isInForce(route)) return;
     if (departAnnouncedRef.current) return;
     const step = steps[0];
     if (!step) return;
@@ -547,7 +557,7 @@ export function useInAppNavigation(
           speakDepart();
         }
       });
-  }, [isNavigating, steps, guides, leg, resetAnnouncements]);
+  }, [isNavigating, route, steps, guides, leg, resetAnnouncements, isInForce]);
 
   // Cleanup: stop TTS if the hook unmounts mid-utterance.
   useEffect(() => {
@@ -601,8 +611,9 @@ export function useInAppNavigation(
       reachedRef.current = { route, alongM: driverAlongM };
     }
 
+    const inForce = isInForce(route);
     // Mid-route: pre-announce + imminent + advance to next step.
-    if (!isStale && currentStepIndex < steps.length - 1) {
+    if (inForce && currentStepIndex < steps.length - 1) {
       const targetIdx = currentStepIndex + 1;
       const nextStep = steps[targetIdx];
       const targetAlongM = maneuverAlongM[targetIdx];
@@ -650,7 +661,7 @@ export function useInAppNavigation(
     // Last step → arrival. Prefer along-route distance; fall back to straight-
     // line so arrival still fires if GPS drifts off-route near the destination.
     // Never on a route of before: its end is not the end while a stop is pending.
-    if (!isStale && currentStepIndex === steps.length - 1) {
+    if (inForce && currentStepIndex === steps.length - 1) {
       const lastStep = steps[steps.length - 1]!;
       const lastAlongM = maneuverAlongM[steps.length - 1] ?? 0;
       const alongToEnd = Math.max(0, lastAlongM - driverAlongM);
@@ -694,7 +705,7 @@ export function useInAppNavigation(
       });
       void askRoute(true);
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, leg, clearNavigation, nav.flight, isStale, askRoute, speakAfterStop]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, leg, clearNavigation, nav.flight, isInForce, askRoute, speakAfterStop]);
 
   return {
     isNavigating,

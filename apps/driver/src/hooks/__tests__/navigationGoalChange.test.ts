@@ -194,3 +194,85 @@ it('back to the stops of before, the route of before is not taken up again: it i
   expect(nav.isStale).toBe(true);
   expect(asks).toHaveLength(before + 1);
 });
+
+// Seventh round: the change and a new position in the same render. The effects of that render still
+// hold the route of before, near its next corner or at its end.
+/** Out along one street and left into another at -82.378; `end` is where it finishes. */
+function cornered(status?: 'unavoidable') {
+  const old = road('Calle Vieja', status);
+  const [depart, arrive] = old.steps as [object, object];
+  return { ...old, steps: [
+    { ...depart, distance_m: 205 },
+    { ...depart, distance_m: 205, name: 'Calle Antigua', maneuver_type: 'turn', maneuver_modifier: 'left', maneuver_location: [23.13, -82.378] },
+    arrive,
+  ] };
+}
+const NEAR_CORNER = at(-82.3784); // 41 m before it
+const AT_CORNER = at(-82.3781); // 10 m before it
+const AT_END = at(-82.37605); // 5 m before the end
+
+describe.each([
+  ['the vehicle changes', { service: 'triciclo_basico' }],
+  ['a stop is added', { stops: [STOP, SECOND_STOP] }],
+] as [string, Partial<typeof trip>][])('%s as the driver moves', (_what, change) => {
+  beforeEach(async () => {
+    trip = { position: HERE, stops: [STOP], service: 'auto_standard', status: 'in_progress' };
+    await set({});
+    await answer(asks[0]!, cornered());
+    h.speak.mockClear();
+  });
+
+  it.each([['near the corner', NEAR_CORNER], ['at the corner', AT_CORNER]])('%s, the turn of before is not said', async (_where, position) => {
+    await set({ ...change, position });
+    expect(said()).toBe('');
+    expect(nav).toMatchObject({ isStale: true, currentStepIndex: 0 });
+    expect(asks).toHaveLength(2);
+  });
+
+  it.each([
+    ['never comes', undefined],
+    ['is lost', null],
+    ['is one this vehicle may not take', cornered('unavoidable')],
+  ])('nor when the new route %s', async (_how, route) => {
+    await set({ ...change, position: NEAR_CORNER });
+    if (route !== undefined) await answer(asks[1]!, route);
+    await set({ position: AT_CORNER });
+    expect(said()).toBe('');
+    expect(nav.steps).toEqual([]);
+  });
+
+  it('at the end of the route of before, the navigation goes on to the new one', async () => {
+    await set({ position: AT_CORNER });
+    await set({ position: at(-82.377) });
+    h.speak.mockClear();
+    await set({ ...change, position: AT_END });
+    expect(said()).toBe('');
+    expect(nav).toMatchObject({ isNavigating: true, isStale: true });
+    await answer(asks[1]!, road('Calle Nueva'));
+    expect(said()).toContain('Calle Nueva');
+  });
+});
+
+it('a route that comes in the same render as another vehicle is not said', async () => {
+  trip = { position: HERE, stops: [], service: 'auto_standard', status: 'in_progress' };
+  await set({});
+  await act(async () => {
+    asks[0]!.reply(road('Calle Vieja'));
+    await Promise.resolve();
+    trip = { ...trip, service: 'triciclo_basico' };
+    root.render(createElement(Harness));
+  });
+  expect(said()).toBe('');
+  expect(asks.at(-1)!.service).toBe('triciclo_basico');
+});
+
+it('without a change, the corner is said and passed as always', async () => {
+  trip = { position: HERE, stops: [], service: 'auto_standard', status: 'in_progress' };
+  await set({});
+  await answer(asks[0]!, cornered());
+  h.speak.mockClear();
+  await set({ position: NEAR_CORNER });
+  expect(said()).toContain('Calle Antigua');
+  await set({ position: AT_CORNER });
+  expect(nav.currentStepIndex).toBe(1);
+});

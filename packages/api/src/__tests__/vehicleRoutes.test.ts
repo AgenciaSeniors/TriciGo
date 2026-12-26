@@ -2,7 +2,7 @@
 // The router is a fake at the HTTP level that answers with real routes of Havana.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeFixture, routePlace } from '../../../utils/src/__tests__/fixtures/vehicleRoutes';
-import { fetchVehicleNavigationRoute, fetchVehicleRoute, resetVehicleRoutes } from '../vehicleRoutes';
+import { fetchVehicleNavigationRoute, fetchVehicleRoute, quoteRoutes, resetVehicleRoutes } from '../vehicleRoutes';
 import { clearRouteCache } from '@tricigo/utils';
 
 const db = vi.hoisted(() => ({ read: () => Promise.resolve({ data: null as unknown, error: null as unknown }) }));
@@ -284,5 +284,25 @@ describe('the voice', () => {
     const route = await fetchVehicleNavigationRoute([HOME, MORRO], 'auto_standard');
     expect(route?.vehicle_route).toBeUndefined();
     expect(asked).toHaveLength(1);
+  });
+});
+
+// Codex on #2076, seventh round: only the first route that did not come was looked at.
+describe('a quote with a stop and neither route', () => {
+  const FROM = { lat: 23.1375, lng: -82.35873 };
+  const STOP = { lat: 23.105, lng: -82.338 };
+  const TO = { lat: 23.15941, lng: -82.32786 };
+  const quote = (points: (typeof FROM)[], service = 'triciclo_basico') => quoteRoutes(null, null, points, service);
+
+  it('says it when only the direct trip crosses the bay', async () => {
+    expect((await quote([FROM, STOP, TO])).notice).toMatchObject({ status: 'unavoidable' });
+  });
+  it('and when only the way through the stop does', async () => {
+    expect((await quote([FROM, TO, STOP])).notice).toMatchObject({ status: 'unavoidable' });
+  });
+  it('not for a car, nor with the switch off', async () => {
+    expect((await quote([FROM, STOP, TO], 'auto_standard')).notice).toBeUndefined();
+    flag = async () => ({ data: null, error: null });
+    expect((await quote([FROM, STOP, TO])).notice).toBeUndefined();
   });
 });

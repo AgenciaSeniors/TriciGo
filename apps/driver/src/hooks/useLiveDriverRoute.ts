@@ -47,54 +47,48 @@ export function useLiveDriverRoute(
   const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
   const lastFetchTimeRef = useRef(0);
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
-  // What the line is for: the target, its stops and the vehicle. A request goes on while the driver
-  // moves (the way round the bay takes two answers, TG-89); only another leg drops its answer.
+  // What the line is for: the target, its stops and the vehicle; null when no line is wanted. The
+  // request on its way and the line drawn are always of this leg: another one drops both at once,
+  // also without a position (Codex on #2076). While the driver only moves, the request goes on: the
+  // way round the bay takes two answers (TG-89).
   const legRef = useRef<string | null>(null);
-  const inFlightRef = useRef<string | null>(null);
+  const inFlightRef = useRef(false);
   /** One number per request: the same leg can be asked for again after another one. */
   const requestRef = useRef(0);
+  /** At the target there is no line, not even the one on its way. */
+  const nearRef = useRef(false);
   const mountedRef = useRef(true);
-  const lastLegRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
 
-  // Reset when disabled
   useEffect(() => {
-    if (!enabled) {
-      setCoordinates(null);
-      currentRouteRef.current = null;
-      lastFetchTimeRef.current = 0;
-      inFlightRef.current = null;
-      requestRef.current += 1;
-    }
-  }, [enabled]);
-
-  useEffect(() => {
-    if (!enabled || !target) legRef.current = null;
-    if (!enabled || !driverPosition || !target) return;
-    const leg = JSON.stringify([target.latitude, target.longitude, waypoints ?? [], service]);
-    legRef.current = leg;
-
+    const leg = enabled && target
+      ? JSON.stringify([target.latitude, target.longitude, waypoints ?? [], service])
+      : null;
     // Another target, stop or vehicle asks at once: the driver may still be "on" the
     // old polyline, so deviation alone wouldn't trigger a refetch.
-    if (leg !== lastLegRef.current) {
-      lastLegRef.current = leg;
+    if (leg !== legRef.current) {
+      legRef.current = leg;
+      requestRef.current += 1;
+      inFlightRef.current = false;
+      nearRef.current = false;
       currentRouteRef.current = null;
       lastFetchTimeRef.current = 0;
+      setCoordinates(null);
     }
+    if (!leg || !target || !driverPosition) return;
 
-    const distToTarget = haversineDistance(driverPosition, target);
-    if (distToTarget < NEAR_TARGET_M) {
+    nearRef.current = haversineDistance(driverPosition, target) < NEAR_TARGET_M;
+    if (nearRef.current) {
       setCoordinates(null);
       currentRouteRef.current = null;
-      legRef.current = null;
       return;
     }
 
-    if (inFlightRef.current === leg) return;
+    if (inFlightRef.current) return;
 
     const now = Date.now();
     const sinceLastFetch = now - lastFetchTimeRef.current;
@@ -128,7 +122,7 @@ export function useLiveDriverRoute(
       target: { lat: target.latitude.toFixed(5), lng: target.longitude.toFixed(5) },
     });
 
-    inFlightRef.current = leg;
+    inFlightRef.current = true;
     const request = ++requestRef.current;
 
     (async () => {
@@ -138,8 +132,8 @@ export function useLiveDriverRoute(
       );
 
       if (request !== requestRef.current) return;
-      inFlightRef.current = null;
-      if (legRef.current !== leg || !mountedRef.current) return;
+      inFlightRef.current = false;
+      if (nearRef.current || !mountedRef.current) return;
 
       lastFetchTimeRef.current = Date.now();
 

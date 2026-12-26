@@ -101,8 +101,11 @@ export async function quoteRoutes(
   const found = await Promise.all(asked.map((r) => avoid(r.base, r.points, service, (via) => fetchAround(via, service))));
   const lost = found.find((r) => r?.vehicle_route?.status === 'unavoidable')?.vehicle_route;
   if (lost) return made(through, direct, lost);
-  const unseen = asked.find((r) => checkRoute(r.base?.coordinates, service).status === 'unknown');
-  const place = unseen ? tunnelBetween(unseen.points, service) : null;
+  // Every route that did not come: the direct trip can stay on one side and only its stop cross.
+  const place = asked
+    .filter((r) => checkRoute(r.base?.coordinates, service).status === 'unknown')
+    .map((r) => tunnelBetween(r.points, service))
+    .find((name) => name !== null);
   if (place && (await isVehicleRoutesOn())) {
     return made(through, direct, { status: 'unavoidable', place });
   }

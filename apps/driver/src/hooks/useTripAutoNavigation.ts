@@ -33,7 +33,7 @@
  * would start one (the driver's «Guía») counts as that start: stopping it with
  * «Salir», or reaching its end, does not start another one.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { isSamePoint, navigationLegFor, type GeoPoint, type TripLeg } from '@tricigo/utils';
 
 interface InAppNavigation {
@@ -142,10 +142,11 @@ export function useTripAutoNavigation({
   // passenger added a stop, or the driver departed one). No-op (deduped inside
   // updateNavWaypoints) when the list is unchanged. Only the navigation to the
   // destination goes through the stops: a pickup navigation about to be stopped
-  // by effect 0 is left alone.
+  // by effect 0 is left alone. In the layout phase, before the effects that speak or end the route
+  // of the stops of before (Codex on #2076, seventh round).
   const pendingKey = pendingWaypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
   const navGoesToDropoff = navLeg === 'dropoff' && (navGoesToAllowed || (requested !== null && !requestIsStale));
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (status !== 'in_progress' || !navGoesToDropoff) return;
     inAppNav.updateNavWaypoints(pendingWaypoints);
     // eslint-disable-next-line react-hooks/exhaustive-deps
