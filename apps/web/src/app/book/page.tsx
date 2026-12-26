@@ -1077,8 +1077,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
 
   // The trip was priced and this vehicle has no price: offline, or an error of the server. Before, the
-  // card said "—" and the request button stayed off without a reason or a way to try again.
-  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && Object.keys(allEstimates).length > 0;
+  // card said "—" and the request button stayed off without a reason or a way to try again. A Moto
+  // Deportiva that is busy has its price and says its own reason.
+  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && !motoChosenLocked && Object.keys(allEstimates).length > 0;
   useEffect(() => {
     if (!faresFailed) return;
     const retry = () => { void handleEstimateAll(); };

@@ -83,6 +83,8 @@ describe('web /book: the chosen Moto Deportiva stops being available', () => {
     expect(screenText()).toContain(`Moto Deportiva: ${reason}`);
     expect(getRequestButton().disabled).toBe(true);
     expect(getRequestButton().textContent).not.toMatch(/\d/);
+    // Its price did arrive: nothing about the connection, nor a «Reintentar».
+    expect(screenText()).not.toContain(tr('book.error_estimate', { ns: 'web' }));
 
     await status('available');
     await waitFor(() => expect(!getRequestButton().disabled && getRequestButton().textContent!.includes('380')).toBe(true), 5000);
