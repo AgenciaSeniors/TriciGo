@@ -112,9 +112,11 @@ import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
 import {
   ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
+  WEB_SHEET_HANDLE_H, webTripSheetMax,
 } from '@/utils/tripSheet';
 import { arrivalWords, arrivalYesTooFar } from '@/utils/destinationConfirmation';
 import { TripSheetViewport } from './trip/TripSheetViewport';
+import { useTripSheetStore, type TripSheetKind } from '@/stores/tripSheet.store';
 import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
@@ -375,7 +377,11 @@ function NoShowAction({ status, start, onPress }: {
 
 // ─── Main component ──────────────────────────────────────────────────
 
-export function DriverTripView() {
+/**
+ * On the web the panel keeps the Mapbox logo's strip clear: `webScreenHeight` is the screen it is
+ * in, and `webTopCover` where the floating header ends, both measured (TG8-C3-06).
+ */
+export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeight?: number | null; webTopCover?: number | null } = {}) {
   const { t } = useTranslation('driver');
   // useResponsive carried `isTablet` in the original component but the
   // value was never read; keep the hook call to preserve its
@@ -880,6 +886,15 @@ export function DriverTripView() {
   const [stepActionH, setStepActionH] = useState(STEP_ACTION_H);
   const [arrivalContentH, setArrivalContentH] = useState(0);
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
+  // TG8-C3-06: on the web the trip panel stops under the measured header and the logo's strip,
+  // like its summary, as long as the handle, the pinned action and one row still fit.
+  const webTop = Math.max(sheetTopInset, typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webSheetMax = Platform.OS === 'web'
+    ? webTripSheetMax({ screenHeight: webScreenHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H + sheetFooterH })
+    : undefined;
+  const onWebSheetHeight = (px: number, sheet: TripSheetKind) => {
+    if (activeTrip) useTripSheetStore.getState().setPlace(activeTrip.id, { px }, sheet);
+  };
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -897,8 +912,12 @@ export function DriverTripView() {
     return (
       <TripCompleteView
         sheetMeasure={Platform.OS !== 'web'
-          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={topInset} sheet="complete" />
           : undefined}
+        // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
+        onWebHeight={(height) => onWebSheetHeight(height, 'complete')}
+        webScreenHeight={webScreenHeight}
+        webTopCover={webTopCover}
       />
     );
   }
@@ -1296,11 +1315,15 @@ export function DriverTripView() {
       // home indicator / gesture bar.
       bottomSafeArea
       topInset={mapSheetTopInset}
+      // TG-8: on the web the panel's own height is what covers the map (the native sheet
+      // reports through TripSheetViewport): the map's logo and "i" sit above it.
+      onWebHeight={(height) => onWebSheetHeight(height, 'trip')}
       footer={sheetFooter}
       onFooterHeight={setSheetFooterH}
+      style={webSheetMax !== undefined ? { maxHeight: webSheetMax } : undefined}
     >
       {Platform.OS !== 'web' && (
-        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={mapSheetTopInset} />
       )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel

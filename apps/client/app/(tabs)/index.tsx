@@ -16,7 +16,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -116,7 +116,7 @@ import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/use
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, type PriceMap } from '@/lib/defaultService';
 import { fitsPassengers, MAX_SEATS, maxSharedOccupied, noRoomReason, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayout, keyboardSheetMaxHeight, pickupPanelMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -4598,6 +4598,8 @@ function SelectingView({ openPicker, homePromoCode }: {
   const [sheetFooter, setSheetFooter] = useState(SHEET_BUTTON);
   // The notice of a short balance is measured on its own: it is over the button or in the list.
   const [walletNoticeHeight, setWalletNoticeHeight] = useState(0);
+  // The line that says there is no connection, measured before there is one: the place of the notice counts it.
+  const [offlineLine, setOfflineLine] = useState(0);
   const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
@@ -4607,22 +4609,32 @@ function SelectingView({ openPicker, homePromoCode }: {
     stops: draft.waypoints.flatMap((wp) => (wp.location ? [wp.location] : [])),
   });
   const mapFitPadding = sheetShown && sheetBottom === 0 ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
+  const lineHeight = Math.max(0, sheetFooter - SHEET_BUTTON);
+  const noticeMoved = useRef(false);
   // The trip keeps its strip of map: with stops the address card is tall and the sheet gives way
   // (TG-8). On the keyboard it is half the screen at most, and the notice stays where it was.
   const sheetLayout = mapHeight != null && topBarBottom != null
     ? bookingSheetLayout({
       mapHeight, topReserved: topBarBottom, isDelivery,
-      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: Math.max(0, sheetFooter - SHEET_BUTTON),
-      notice: walletShort ? walletNoticeHeight : 0,
+      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: lineHeight, offlineLine,
+      notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
+    })
+    : null;
+  const noticeInList = sheetLayout?.noticeInList ?? false;
+  // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
+  // A notice that went into the list then does not come back with the connection: the list would jump each time.
+  if (!walletShort) noticeMoved.current = false;
+  else if (noticeInList && lineHeight > 0) noticeMoved.current = true;
+  // On the keyboard the logo of the map keeps its strip too, if the address card can step aside for it.
+  const raisedLayout = sheetShown && sheetBottom > 0 && mapHeight != null
+    ? keyboardSheetLayout({
+      mapHeight, raised: sheetBottom, topInset, topReserved: topBarBottom ?? topInset,
+      max: Platform.OS === 'android' ? keyboardSheetMaxHeight(mapHeight, sheetBottom, topInset) : mapHeight / 2,
+      fixed: SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom + (walletShort && !noticeInList ? walletNoticeHeight : 0),
     })
     : null;
   const sheetMaxHeight: number | `${number}%` =
-    sheetBottom === 0 && sheetLayout
-      ? sheetLayout.maxHeight
-      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
-      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, topInset)
-      : '50%';
-  const noticeInList = sheetLayout?.noticeInList ?? false;
+    raisedLayout?.maxHeight ?? (sheetBottom === 0 ? sheetLayout?.maxHeight : undefined) ?? '50%';
   // The notice comes in at the start of the list, and the ways to pay are further down: it is brought
   // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
   const onKeyboard = sheetBottom > 0;
@@ -4646,6 +4658,27 @@ function SelectingView({ openPicker, homePromoCode }: {
   ) : null;
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
+  // What covers the map now, measured: the Mapbox logo and the "i" go in what is left free. The
+  // distance, or the hint, is over the sheet only where it leaves them their strip.
+  const [distanceHeight, setDistanceHeight] = useState(28);
+  const [hintHeight, setHintHeight] = useState(28);
+  const [pickupPanelHeight, setPickupPanelHeight] = useState<number | null>(null);
+  const mapTop = raisedLayout?.hideCard ? topInset : topBarBottom;
+  const overSheetTop = mapHeight != null && sheetTop != null ? sheetTop - 8 - (showDragHint ? hintHeight : distanceHeight) : null;
+  const overSheetFits = overSheetTop == null || mapTop == null || overSheetTop - mapTop >= MAP_ORNAMENT_STRIP;
+  const showsHint = !searchingField && showDragHint && overSheetFits;
+  const showsDistance = !searchingField && !showDragHint && overSheetFits && !tooClose
+    && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
+  const asksPickup = !searchingField && pickupMissing;
+  const ornamentCovers = {
+    mapHeight,
+    top: mapTop,
+    bottom: coverFromTops(mapHeight, [
+      sheetShown && sheetTop,
+      sheetShown && (showsHint || showsDistance) && overSheetTop,
+      asksPickup && mapHeight != null && pickupPanelHeight != null && mapHeight - pickupPanelHeight,
+    ]),
+  };
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
@@ -4719,6 +4752,7 @@ function SelectingView({ openPicker, homePromoCode }: {
         onPlacePress={(_name, lng, lat) => openPickerAt(lng, lat)}
         // TG-106: the trip in the band between the address card and the sheet.
         fitPadding={mapFitPadding}
+        ornamentCovers={ornamentCovers}
       />
 
       {/* "Center on my location". This fullscreen map was the only one
@@ -4786,7 +4820,7 @@ function SelectingView({ openPicker, homePromoCode }: {
 
 
       {/* Floating top bar: [X] + compact address summary */}
-      {!searchingField && (
+      {!searchingField && !raisedLayout?.hideCard && (
         <View
           testID="address-bar"
           onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
@@ -4914,8 +4948,8 @@ function SelectingView({ openPicker, homePromoCode }: {
       {/* One-time hint: the drag starts with a long-press on the pin. It takes the
           place of the distance for its seven seconds: at the top it was behind the
           address card, and under the card it was on the destination (TG-8). */}
-      {!searchingField && showDragHint && (
-        <View testID="drag-hint" pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+      {showsHint && (
+        <View testID="drag-hint" onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)} pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
@@ -5020,9 +5054,9 @@ function SelectingView({ openPicker, homePromoCode }: {
           keeps the previous trip's answer while it loads, so after swapping
           the points it could read another distance than the quote. No quote
           for this trip yet, no pill: the store drops another trip's prices. */}
-      {!searchingField && !showDragHint && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
+      {showsDistance && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View testID="route-distance" style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-distance" onLayout={(e) => setDistanceHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
@@ -5030,28 +5064,38 @@ function SelectingView({ openPicker, homePromoCode }: {
       )}
 
       {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
-      {!searchingField && pickupMissing && (
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
-          <Text variant="h4" accessibilityRole="header">
-            {choosePickupText}
-          </Text>
-          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
-            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
-          </Text>
-          <Button
-            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
-            size="lg"
-            fullWidth
-            onPress={() => setSearchingField('pickup')}
-          />
-          <Button
-            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
-            style={{ marginTop: 8 }}
-          />
+      {asksPickup && (
+        <View
+          testID="pickup-panel"
+          onLayout={(e) => setPickupPanelHeight(e.nativeEvent.layout.height)}
+          style={{
+            position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16,
+            maxHeight: mapHeight != null && topBarBottom != null ? pickupPanelMaxHeight({ mapHeight, topReserved: topBarBottom, fixed: insets.bottom + 36 }) : undefined,
+          }}
+        >
+          {/* With no room for all of it and the logo of the map, it scrolls. */}
+          <ScrollView testID="pickup-panel-list" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+            <Text variant="h4" accessibilityRole="header">
+              {choosePickupText}
+            </Text>
+            <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+              {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+            </Text>
+            <Button
+              title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+              size="lg"
+              fullWidth
+              onPress={() => setSearchingField('pickup')}
+            />
+            <Button
+              title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+              variant="outline"
+              size="lg"
+              fullWidth
+              onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+              style={{ marginTop: 8 }}
+            />
+          </ScrollView>
         </View>
       )}
 
@@ -5601,6 +5645,17 @@ function SelectingView({ openPicker, homePromoCode }: {
           </View>
           {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {walletShort && (
+            <View
+              testID="booking-offline-line"
+              onLayout={(e) => setOfflineLine(e.nativeEvent.layout.height)}
+              pointerEvents="none"
+              aria-hidden
+              style={{ position: 'absolute', left: 0, right: 0, opacity: 0 }}
+            >
+              <Text variant="caption" style={{ marginTop: 8, textAlign: 'center' }}>{t('ride.request_offline')}</Text>
+            </View>
+          )}
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
