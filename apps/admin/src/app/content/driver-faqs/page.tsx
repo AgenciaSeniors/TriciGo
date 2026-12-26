@@ -15,6 +15,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { PanelSupportFaq, SupportFaqDraft, SupportFaqVersion } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useToast } from '@/components/ui/AdminToast';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -182,7 +183,10 @@ export default function DriverFaqsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-[13.5px] leading-relaxed text-ink-muted">{t('driver_faqs.intro')}</p>
+        <div className="max-w-3xl">
+          <PageTitle eyebrow={t('driver_faqs.eyebrow')}>{t('sidebar.driver_faqs')}</PageTitle>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink-muted">{t('driver_faqs.intro')}</p>
+        </div>
         {canWrite ? (
           <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={!faqs || saving} onClick={() => go({ base: null, draft: blank(faqs ?? []) })}>
             <Plus className="h-4 w-4" aria-hidden="true" />{t('driver_faqs.new')}

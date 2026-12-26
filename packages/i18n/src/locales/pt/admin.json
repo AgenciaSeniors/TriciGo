@@ -4457,6 +4457,7 @@
     "lifetime_scope": "Dez motoristas atualmente aprovados, classificados pelo faturamento bruto histórico. Valores em CUP."
   },
   "driver_faqs": {
+    "eyebrow": "Conteúdo · ajuda",
     "intro": "São as perguntas da Ajuda do motorista e as respostas que o assistente usa. Uma mudança chega a todos os motoristas na hora, sem publicar uma nova versão. Cada texto guarda o nome de quem o escreveu, e dá para voltar a um anterior.",
     "new": "Nova pergunta",
     "list_label": "Perguntas",
@@ -4521,6 +4522,7 @@
     "history_replace_confirm": "Voltar a esse texto"
   },
   "assistant_page": {
+    "eyebrow": "Operação · conversas",
     "intro": "O que os motoristas perguntam para La Piquera e o que ela respondeu. Fica guardado por 90 dias.",
     "mode_on": "O assistente está ligado.",
     "mode_test": "O assistente está em teste: só as contas de teste veem.",

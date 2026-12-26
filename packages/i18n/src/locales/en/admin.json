@@ -4457,6 +4457,7 @@
     "lifetime_scope": "Ten currently approved drivers, ranked by lifetime gross fares. Amounts in CUP."
   },
   "driver_faqs": {
+    "eyebrow": "Content · help",
     "intro": "These are the questions of the driver’s Help and the answers the assistant uses. A change reaches every driver at once, without publishing a new version. Each text keeps the name of who wrote it, and you can go back to an earlier one.",
     "new": "New question",
     "list_label": "Questions",
@@ -4521,6 +4522,7 @@
     "history_replace_confirm": "Go back to that text"
   },
   "assistant_page": {
+    "eyebrow": "Operations · conversations",
     "intro": "What drivers ask La Piquera and what it answered. It is kept for 90 days.",
     "mode_on": "The assistant is on.",
     "mode_test": "The assistant is being tested: only test accounts see it.",

@@ -15,6 +15,7 @@ import { KpiCard } from '@/components/dashboard/KpiCard';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { FilterBar } from '@/components/data/FilterBar';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { TestChip } from '@/components/ui/TestChip';
 import { formatAdminDate } from '@/lib/formatDate';
 
@@ -79,7 +80,8 @@ export default function AssistantPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
-          <p className="text-[13.5px] leading-relaxed text-ink-muted">{t('assistant_page.intro')}</p>
+          <PageTitle eyebrow={t('assistant_page.eyebrow')}>{t('sidebar.assistant')}</PageTitle>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink-muted">{t('assistant_page.intro')}</p>
           {stats ? (
             <p className="mt-2 text-[13.5px] font-medium text-ink">
               {t(['on', 'test'].includes(stats.mode) ? `assistant_page.mode_${stats.mode}` : 'assistant_page.mode_off')} {t('assistant_page.daily_limit', { count: stats.dailyLimit })}

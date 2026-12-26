@@ -4457,6 +4457,7 @@
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
   },
   "driver_faqs": {
+    "eyebrow": "Contenido · ayuda",
     "intro": "Son las preguntas de la Ayuda del conductor y las respuestas que usa el asistente. Un cambio les llega a todos los conductores al momento, sin publicar una versión nueva. Cada texto guarda el nombre de quien lo escribió, y se puede volver a uno anterior.",
     "new": "Nueva pregunta",
     "list_label": "Preguntas",
@@ -4521,6 +4522,7 @@
     "history_replace_confirm": "Volver a ese texto"
   },
   "assistant_page": {
+    "eyebrow": "Operación · conversaciones",
     "intro": "Lo que los conductores le preguntan a La Piquera y lo que les contestó. Se guarda 90 días.",
     "mode_on": "El asistente está encendido.",
     "mode_test": "El asistente está en prueba: solo lo ven las cuentas de prueba.",

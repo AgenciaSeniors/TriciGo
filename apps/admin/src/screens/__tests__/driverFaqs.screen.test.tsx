@@ -80,6 +80,7 @@ describe('the questions of Help', () => {
   });
   it('the list says which are published and which miss a language', async () => {
     await open();
+    expect(document.querySelector('h1')!.textContent).toBe('Preguntas de Ayuda');
     expect(getButton(/^¿Para qué es mi saldo\?/).textContent).toContain(tr('published'));
     const other = getButton(/^¿Cómo me llegan los viajes\?/).textContent;
     expect(other).toContain(tr('withdrawn'));
