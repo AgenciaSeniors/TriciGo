@@ -16,7 +16,9 @@
 --   * A movement that takes dollars the wallet does not have takes the rest from its pesos.
 --   * A bonus taken back above what is left of it stays forgiven, as decided in 00446.
 --   * A gift moves the same dollars out of one wallet and into the other, with their decimals. They were rounded to a
---     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets.
+--     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets. And
+--     never more than there are: the balance shows the rate of the last night, so if the dollar fell since then, a gift
+--     of all of it made money.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- A rider's wallet stops at zero (CHECK wallet_accounts_customer_balance_non_negative), so it never owes here: what
 -- a refund could not take from it is recorded in payment_intents (00639).
@@ -279,7 +281,7 @@ END;
 $function$;
 
 -- ── The functions that move the dollars of a wallet ──────────
--- * A gift, and an administrator who takes it back: the dollars with their decimals.
+-- * A gift, and an administrator who takes it back: the dollars with their decimals, and no more than there are.
 -- * A recharge writes down how much of it paid a debt.
 -- * The refund of 00860 starts from what a driver or a company already owes, and what the recharge had paid of a debt is
 --   that debt again, in the same pesos. The trigger writes down what is owed afterwards.
@@ -287,10 +289,10 @@ DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '6506c1fadff13fa1229c7d113f0d6830',
-      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'v_backed_used / v_rate * 100']),
-    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '8ee5044db0bcd72b2904377c07750175',
-      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'v_backed_used / v_rate * 100']),
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '5ae3a0cdc8b59b13f8e7393714de9a64',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))']),
+    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '7997a8a570e56de40349ed3c768de275',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))']),
     ('public.process_recharge_payment(uuid,jsonb)', 'ed16a0053b01e6419627e2aba90954a2', 'c040841863497e8aa95d0deedd190f6e', ARRAY[
 $p$ ELSE '{}'::jsonb END,  -- 00860
 $p$,
@@ -298,7 +300,7 @@ $p$ ELSE '{}'::jsonb END  -- 00860
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00862
 $p$]),
-    ('public.process_recharge_refund(uuid,jsonb)', '9ff49e996c7933e06366bc7f75d4c490', 'ded2d4c395f6f0913d510aaea4688715', ARRAY[
+    ('public.process_recharge_refund(uuid,jsonb)', 'af0b6411d5fa153796bc3ec7bdd4e6ae', '9e0ddd453afe2fb550e2801af7b28a81', ARRAY[
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
 $p$,
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_bal_before, v_anchor, v_unbacked, v_below  -- 00862

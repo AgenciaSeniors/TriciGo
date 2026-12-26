@@ -23,7 +23,7 @@ It never happened: on 2026-12-25 no wallet of a driver or a company is below zer
 - What comes in pays the debt first. The rest is backed in the proportion of dollars and pesos it came with.
 - Dollars that the wallet does not have come out of its pesos (3).
 - The refund of a recharge is the one of 00860: it brings the wallet up to date with the rate of now, as the night does, and takes the dollars that the recharge put in, not the ones of the card. Here it starts from what is already owed, and the trigger writes down what is owed afterwards. What that recharge had paid of a debt comes back in the same pesos (`debt_paid_cup`). Its pesos are fixed when the payment opens; if the dollar rises before the bank confirms it, they buy fewer dollars, and a recharge nobody spent would leave a debt. For one paid before both migrations, they are its pesos at the rate of that moment.
-- A gift moves the same dollars out of one wallet and into the other. They were rounded to a whole cent, and the night paid the difference.
+- A gift moves the same dollars out of one wallet and into the other, and never more than there are. They were rounded to a whole cent, and the night paid the difference; and they were counted from the balance, which shows the rate of the last night, so a gift of all of it after the dollar fell made money.
 - What a debit leaves is read from the locked wallet and the movements of its transaction, not from `balance_after`, which `complete_ride_and_pay` takes without a lock. The one writer that updates the wallet first is known by its name (`admin_action`), not by the numbers matching.
 - A bonus taken back above what is left of it stays forgiven, as decided in 00446.
 - Riders stay as they are: their wallet stops at zero, and what a refund could not take is in `payment_intents` (00639; #2163 takes it from the next recharge).
@@ -39,7 +39,9 @@ It never happened: on 2026-12-25 no wallet of a driver or a company is below zer
 - [x] First round of Codex, 26/12: five errors, all with a case now. A balance read above zero before a refund (S2), a wallet already below zero when the migration arrives (H0 to H2), a recharge of before both migrations (L1), a rider with dollars and bonus money (R5) and the cents of a gift (G2 to G5).
 - [x] 3,710 movements of drivers and companies chosen at random, and 567 refunds, with the rate moving: a refund leaves in the balance what is behind the wallet, to the peso, and another movement forgives only what the dollar fell since the last night.
 - [x] New cycle of Codex, 26/12: seven errors. Four were of 00860 (#2163) or already fixed there; the others have their cases: a balance that matches by chance (S3), a refund at another rate (V1 to V7) and a bonus that had paid for a refund of before (H6, H7).
-- [ ] Second round of Codex.
+- [x] Second round, 26/12: three confirmed and four not. A gift after the dollar fell (G6 to G10, H8), and a debt of one peso (V8 to V11).
+- [x] 634 gifts and 201 taken back, chosen at random with the rate moving: the two wallets together are worth the same before and after each one.
+- [ ] New cycle of Codex.
 - [ ] Rehearsal in production inside a reverted block, and apply, with Eduardo's OK. Away from 04:30 UTC, when the night runs. Just before, look again for wallets of drivers and companies below zero: there were none on 2026-12-26. If there is one, or one that had a recharge returned, the migration stops until somebody looks at its movements and says what it really has (`app.m00862_worth`).
 
 ## For Eduardo
