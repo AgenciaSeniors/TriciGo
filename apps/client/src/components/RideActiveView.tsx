@@ -449,6 +449,12 @@ export function RideActiveView() {
     | null
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
+  const stopQuote = useRef(0);
+  /** The answer still on its way is for a stop given up or already added: it changes nothing. */
+  const dropStopQuote = () => {
+    stopQuote.current += 1;
+    setEstimatingStop(false);
+  };
 
   const handleAddStop = async (address: string, location: GeoPoint) => {
     if (!activeRide) return;
@@ -469,6 +475,8 @@ export function RideActiveView() {
       return;
     }
     setEstimatingStop(true);
+    // Closing the sheet meanwhile gives this stop up: its cost opens nothing when it comes.
+    const quote = ++stopQuote.current;
     try {
       const existing = waypoints.map((w) => ({
         latitude: w.latitude,
@@ -481,36 +489,31 @@ export function RideActiveView() {
         existing,
         { pickup: activeRide.pickup_location, dropoff: activeRide.dropoff_location },
       );
+      if (quote !== stopQuote.current) return;
       // The single add-stop sheet swaps from search → confirm purely off
       // `pendingStop`. We intentionally keep `addStopVisible` as-is (no second
       // Modal opened/closed in the same tick) to avoid the present-while-
       // dismissing race RN has with two overlapping modals.
       setPendingStop({ address, location, extraDistanceKm, extraFareCup });
     } catch (err) {
+      if (quote !== stopQuote.current) return;
       // TG-397: with this stop the ride is too long. The search stays open for a closer one.
       if (isRideTooFarError(err)) {
         Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
         return;
       }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
-      // Fall back to adding without a fare preview rather than blocking the
-      // feature, but tell the user the preview is missing.
-      Toast.show({
-        type: 'info',
-        text1: t('ride.estimate_stop_failed', {
-          defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
-        }),
-      });
-      // Without an estimate the sheet says so instead of showing "+0" next to
-      // a note that the amount is added (QA R8-09 review).
+      // Without the server's amount the sheet says so, never "+0" (QA R8-09 review), and does not add it.
       setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
-      setEstimatingStop(false);
+      // Another stop may be on its way by now: its button stays off until its own answer.
+      if (quote === stopQuote.current) setEstimatingStop(false);
     }
   };
 
   const confirmAddStop = async () => {
     if (!activeRide || !pendingStop) return;
+    dropStopQuote();
     setAddingStop(true);
     try {
       const wp = await rideService.addWaypointToActiveRide(
@@ -738,7 +741,7 @@ export function RideActiveView() {
           setMapPickerVisible(false);
           handleAddStop(address, location);
         }}
-        onClose={() => setMapPickerVisible(false)}
+        onClose={() => { dropStopQuote(); setMapPickerVisible(false); }}
       />
     );
   }
@@ -1762,7 +1765,7 @@ export function RideActiveView() {
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
         avoidKeyboard
-        onClose={() => { setAddStopVisible(false); setPendingStop(null); }}
+        onClose={() => { dropStopQuote(); setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (
           /* Confirm step — fare delta preview */
@@ -1778,9 +1781,20 @@ export function RideActiveView() {
               <View className="bg-surface-elev rounded-2xl p-4 mb-4">
                 <Text variant="caption" color="secondary" className="text-center">
                   {t('ride.stop_estimate_unavailable', {
-                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Vuelve a intentarlo para agregarla.',
                   })}
                 </Text>
+                <View style={{ marginTop: 12 }}>
+                  <Button
+                    title={t('common:retry')}
+                    variant="outline"
+                    size="md"
+                    onPress={() => { void handleAddStop(pendingStop.address, pendingStop.location); }}
+                    loading={estimatingStop}
+                    disabled={addingStop || estimatingStop}
+                    fullWidth
+                  />
+                </View>
               </View>
             ) : (
             <>
@@ -1827,7 +1841,7 @@ export function RideActiveView() {
                   title={t('common.cancel', { defaultValue: 'Cancelar' })}
                   variant="outline"
                   size="md"
-                  onPress={() => setPendingStop(null)}
+                  onPress={() => { dropStopQuote(); setPendingStop(null); }}
                   disabled={addingStop}
                   fullWidth
                 />
@@ -1839,6 +1853,7 @@ export function RideActiveView() {
                   size="md"
                   onPress={confirmAddStop}
                   loading={addingStop}
+                  disabled={estimatingStop || pendingStop.estimateFailed}
                   fullWidth
                 />
               </View>
@@ -1854,7 +1869,7 @@ export function RideActiveView() {
               autoFocus
               placeholder={t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
               onSelect={handleAddStop}
-              onPickOnMap={() => { setAddStopVisible(false); setMapPickerVisible(true); }}
+              onPickOnMap={() => { dropStopQuote(); setAddStopVisible(false); setMapPickerVisible(true); }}
             />
             {estimatingStop && (
               <View className="flex-row items-center justify-center mt-3">

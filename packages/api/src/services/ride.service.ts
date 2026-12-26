@@ -38,6 +38,7 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  stopsMayGoRoundBay,
   rideTooFarCause,
   usablePosition,
   plausibleRoute,
@@ -622,7 +623,8 @@ async function fetchFinishedRideDriver(
  * inserts the stops. Asked to the server (preview_stops_surcharge, the formula
  * of _waypoint_pricing) so the quote is the price charged; while 00633 is not
  * applied, the same formula on the device, with straight lines that can differ
- * from the server's by a few pesos.
+ * from the server's by a few pesos. Not across the bay: there that is the price of the tunnel
+ * (TG-89), so without an answer there is no price.
  */
 async function previewStopsSurcharge(args: {
   serviceType: ServiceTypeSlug;
@@ -654,6 +656,7 @@ async function previewStopsSurcharge(args: {
     ...args.stops.map((stop) => ({ latitude: stop.lat, longitude: stop.lng })),
     args.dropoff,
   ];
+  assertStopsPricedHere(points, args.serviceType);
   let pathM = 0;
   for (let i = 0; i < points.length - 1; i++) pathM += haversineDistance(points[i]!, points[i + 1]!);
   const extraRoadM = Math.max(pathM - haversineDistance(args.pickup, args.dropoff), 0) * 1.3;
@@ -798,6 +801,20 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
     ...(result.status ? { status: result.status } : {}),
     ...(typeof result.redispatched === 'boolean' ? { redispatched: result.redispatched } : {}),
   };
+}
+
+/** What the stops cost could not be read. getErrorMessage says it in the rider's language. */
+function stopsPriceUnavailable(): AppError {
+  return new AppError('stops_price_unavailable', 'STOPS_PRICE_UNAVAILABLE', 400);
+}
+
+const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** TG-89: the device cannot price a stop that may take the vehicle round the bay. */
+function assertStopsPricedHere(points: GeoPoint[], service: string | null | undefined): void {
+  if (stopsMayGoRoundBay(points.map((p) => ({ lat: p.latitude, lng: p.longitude })), service)) {
+    throw stopsPriceUnavailable();
+  }
 }
 
 /** RIDE_TOO_FAR: over the longest ride TriciGo does. getErrorMessage says it in the rider's language. */
@@ -3607,17 +3624,11 @@ export const rideService = {
   },
 
   /**
-   * Estimate the fare/distance delta of inserting a new waypoint into
-   * an active ride. Purely a preview — does not mutate the ride.
+   * What one more stop adds to a ride in course, before adding it. It does not change the ride.
    *
-   * Uses haversine legs against the ride's pickup/dropoff and any
-   * existing waypoints; the per-km rate comes from service_type_configs
-   * (same source as getLocalFareEstimate). No network route is fetched
-   * to keep the preview fast; the real route recalc happens after the
-   * waypoint lands and Mapbox re-runs the directions.
-   *
-   * I3 ride-flow review: drivers and riders need to see the incremental
-   * cost before committing the stop.
+   * The amount is the server's (00386): the same `_waypoint_pricing` that charges the stop. Without
+   * a whole answer there is no amount, STOPS_PRICE_UNAVAILABLE: the phone may not know yet the stops
+   * the ride has, and a sum without them came out far below the charge (review of #2128).
    *
    * With `ends`, a stop that takes the ride over the longest one TriciGo does
    * is refused with RIDE_TOO_FAR (TG-397), as when the ride is priced.
@@ -3626,79 +3637,19 @@ export const rideService = {
     rideId: string,
     latitude: number,
     longitude: number,
-    /**
-     * Existing waypoint coords (in visit order) that the caller has in
-     * local state. We use the last one — if empty, we fall back to the
-     * ride's pickup coords. Passed in rather than re-fetched to avoid
-     * having to parse PostGIS GEOGRAPHY on the client.
-     */
+    /** The stops the screen knows, in visit order: only for the longest ride. */
     existingWaypointsLatLng: Array<{ latitude: number; longitude: number }> = [],
     ends?: { pickup: GeoPoint; dropoff: GeoPoint },
-  ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup?: number }> {
+  ): Promise<{ extraDistanceKm: number; extraFareCup: number; newTotalCup: number }> {
     assertStopFits(usableEnds(ends), existingWaypointsLatLng, { latitude, longitude });
-    const supabase = getSupabaseClient();
-
-    // Server-authoritative preview (mig 00386): the same `_waypoint_pricing`
-    // helper the trigger uses to PERSIST the new fare, so the "+$Y" shown here
-    // == the increase actually charged. Falls back to the local estimate below
-    // if the RPC isn't deployed yet (migration not applied to prod).
-    try {
-      const { data, error } = await supabase.rpc('estimate_waypoint_surcharge_preview', {
-        p_ride_id: rideId,
-        p_lat: latitude,
-        p_lng: longitude,
-      });
-      if (!error && data && typeof data === 'object' && !('error' in (data as object))) {
-        const d = data as { extra_distance_km?: number; extra_fare_cup?: number; new_total_cup?: number };
-        return {
-          extraDistanceKm: Number(d.extra_distance_km ?? 0),
-          extraFareCup: Number(d.extra_fare_cup ?? 0),
-          newTotalCup: d.new_total_cup != null ? Number(d.new_total_cup) : undefined,
-        };
-      }
-    } catch {
-      // RPC missing or failed → fall through to the local estimate below.
-    }
-
-    const { data: ride, error: rideErr } = await supabase
-      .from('rides')
-      .select('service_type, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng')
-      .eq('id', rideId)
-      .maybeSingle();
-    if (rideErr) throw rideErr;
-    if (!ride) throw new Error('Ride not found');
-
-    const lastStop = existingWaypointsLatLng.length > 0
-      ? existingWaypointsLatLng[existingWaypointsLatLng.length - 1]!
-      : { latitude: ride.pickup_lat as number, longitude: ride.pickup_lng as number };
-
-    const dropoff = {
-      latitude: ride.dropoff_lat as number,
-      longitude: ride.dropoff_lng as number,
-    };
-    const newStop = { latitude, longitude };
-
-    // Extra haversine distance = (last→new) + (new→dropoff) − (last→dropoff)
-    const oldLegM = haversineDistance(lastStop, dropoff);
-    const newLegM =
-      haversineDistance(lastStop, newStop) +
-      haversineDistance(newStop, dropoff);
-    const extraStraightM = Math.max(0, newLegM - oldLegM);
-    const extraRoadM = estimateRoadDistance(extraStraightM);
-    const extraDistanceKm = Math.round((extraRoadM / 1000) * 100) / 100;
-
-    // Pull the per-km rate for this service so we can price the detour. On or
-    // off: the ride exists, and the server charges the stop either way (00816).
-    const { data: svc } = await supabase
-      .from('service_type_configs')
-      .select('per_km_rate_cup')
-      .eq('slug', ride.service_type)
-      .maybeSingle();
-
-    const perKm = (svc?.per_km_rate_cup as number | undefined) ?? 0;
-    const extraFareCup = Math.round((extraRoadM / 1000) * perKm);
-
-    return { extraDistanceKm, extraFareCup };
+    const answer = await Promise.resolve(getSupabaseClient().rpc('estimate_waypoint_surcharge_preview', {
+      p_ride_id: rideId,
+      p_lat: latitude,
+      p_lng: longitude,
+    })).then(({ data, error }) => (error ? null : data as Record<string, unknown> | null), () => null);
+    const [extraDistanceKm, extraFareCup, newTotalCup] = [answer?.extra_distance_km, answer?.extra_fare_cup, answer?.new_total_cup];
+    if (!isAmount(extraDistanceKm) || !isAmount(extraFareCup) || !isAmount(newTotalCup)) throw stopsPriceUnavailable();
+    return { extraDistanceKm, extraFareCup, newTotalCup };
   },
 
   /** The id of a stop about to be added, to keep for every try (addWaypointToActiveRide). createRide does the same. */
