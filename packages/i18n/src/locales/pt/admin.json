@@ -7,6 +7,7 @@
     "user_record": "Ver perfil do usuário"
   },
   "gifts": {
+    "note_hint": "A pessoa lê este texto com o presente dela: não escreva dados de outras pessoas nem notas internas.",
     "summary_all": "Todos os presentes"
   },
   "guest_ride": {
@@ -2474,6 +2475,15 @@
     "no_businesses": "Nenhuma conta corporativa",
     "reject_reason": "Motivo da rejeição",
     "suspend_reason": "Motivo da suspensão",
+    "suspend_cancels_one": "{{count}} viagem sem motorista é cancelada, e avisamos quem a pediu.",
+    "suspend_cancels_many": "{{count}} viagens sem motorista são canceladas, e avisamos quem as pediu.",
+    "suspend_cancels_other": "{{count}} viagens sem motorista são canceladas, e avisamos quem as pediu.",
+    "suspend_pays_one": "{{count}} viagem com motorista continua, e a empresa paga.",
+    "suspend_pays_many": "{{count}} viagens com motorista continuam, e a empresa paga.",
+    "suspend_pays_other": "{{count}} viagens com motorista continuam, e a empresa paga.",
+    "suspend_no_rides": "Não tem viagens em andamento nem agendadas.",
+    "suspend_rides_loading": "Contando as viagens…",
+    "suspend_rides_failed": "Não conseguimos contar as viagens. Se você suspender a empresa, as que não têm motorista são canceladas e a empresa paga as demais.",
     "not_found": "Empresa não encontrada",
     "pending_drivers_one": "{{count}} motorista para revisar",
     "pending_drivers_other": "{{count}} motoristas para revisar",
@@ -3621,6 +3631,7 @@
     "done_release": "A corrida voltou a buscar motorista",
     "done_advance": "Corrida atualizada",
     "done_complete": "Corrida finalizada. Valor cobrado: {{total}}",
+    "error_company_stopped_paying": "A empresa não paga mais esta corrida, então ela não pode ser dada a outro motorista.",
     "error_ride_changed": "A corrida mudou enquanto você olhava. Confira e tente de novo.",
     "error_amount_changed": "O valor mudou enquanto você olhava. Confira e tente de novo.",
     "error_ride_not_releasable": "Esta corrida não pode mais voltar à busca.",
@@ -3787,6 +3798,7 @@
     "checking": "Verificando sua conta…"
   },
   "admin_ops": {
+    "reason_hint": "A pessoa lê este texto no histórico dela: não escreva dados de outras pessoas nem notas internas. Ele também fica na auditoria e é enviado ao e-mail da equipe.",
     "adjust_success": "Saldo ajustado. Novo saldo: {{balance}}",
     "adjust_wallet_btn": "Ajustar saldo TC"
   },

@@ -5,10 +5,10 @@
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
 import { useEffect, useRef, useState } from 'react';
-import { AppError, businessService, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
+import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
-import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage } from '@tricigo/utils';
+import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { FormButton, FormMessage } from '@/components/FormField';
 import { WebErrorState } from '@/components/WebErrorState';
@@ -381,17 +381,29 @@ function Employees({ account, userId, isAdmin, pilot, pilotUnread }: {
   };
 
   const remove = async (person: CorporateEmployeeWithUser, name: string) => {
-    const ok = await confirm({
-      title: t('corporate_remove_employee_confirm'),
-      message: name,
-      confirmLabel: t('account.company_remove_confirm'),
-      destructive: true,
-    });
-    if (!ok) return;
+    if (removing) return;
     setError(null);
     setRemoving(person.id);
     try {
-      await corporateService.removeEmployee(account.id, person.user_id);
+      // What happens to their rides comes before the answer (TG-492). Null: the server has no rule for them yet.
+      let rides = await corporateService.getOpenRides(account.id, person.user_id);
+      for (let changed = false; ; changed = true) {
+        const ok = await confirm({
+          title: t('corporate_remove_employee_confirm'),
+          message: [name, ...(changed ? [t('common:company_rides.changed')] : []), ...(rides ? removedPersonRidesText(t, rides) : [])].join('\n\n'),
+          confirmLabel: t('account.company_remove_confirm'),
+          destructive: true,
+        });
+        if (!ok) return;
+        try {
+          await corporateService.removeEmployee(account.id, person.user_id, rides);
+          break;
+        } catch (err) {
+          // A driver took one meanwhile: the person decides again, with the numbers of now.
+          if (!(err instanceof AppError && err.code === CORPORATE_RIDES_CHANGED)) throw err;
+          rides = err.details as unknown as CompanyOpenRides;
+        }
+      }
       change(person, []);
       // Their permission went with them (00843).
       void bookers.reload();

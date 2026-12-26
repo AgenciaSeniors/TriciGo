@@ -31,7 +31,7 @@ vi.mock('@tricigo/api', () => ({
   AppError: Refusal,
   corporateService: {
     getRequestDetails: details, approveAccount: decide.approve, rejectAccount: decide.reject, reactivateAccount: decide.reactivate,
-    suspendAccount: decide.suspend,
+    suspendAccount: decide.suspend, getOpenRides: async () => ({ to_cancel: 0, to_pay: 0 }),
     getAccount: readAccount,
     getEmployeesPage: async () => ({ rows: [], total: null, hasMore: false }), getAccountEmployeeCount: async () => 0,
     getCorporateRides: async () => [],
