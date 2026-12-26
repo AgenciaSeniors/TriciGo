@@ -46,10 +46,13 @@ interface Reveal {
   y: number | null;
 }
 
-/** The list several sections open in, and the last one of them that was brought into view. */
+/**
+ * The list several sections open in, and the last one of them that was brought into view.
+ * Without `lastRef`, a list that something else of the screen also moves.
+ */
 interface RevealList {
   listRef: RefObject<ScrollView | null>;
-  lastRef: RefObject<Reveal | null>;
+  lastRef?: RefObject<Reveal | null>;
 }
 
 /**

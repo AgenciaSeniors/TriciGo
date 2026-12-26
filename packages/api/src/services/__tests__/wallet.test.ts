@@ -308,6 +308,21 @@ describe('walletService movements (TG-122)', () => {
     expect(page.degraded).toBe(false);
   });
 
+  it('brings the stored text of each movement, also of a gift from the team (00820)', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [row({ transaction_id: 'a', description: 'Devolución del viaje del 12/12' }), row({ transaction_id: 'b', description: '' }),
+             row({ transaction_id: 'c', description: { html: '<b>' } }), row({ transaction_id: 'd' }),
+             row({ transaction_id: 'e', kind: 'gift', description: 'Gracias por tu paciencia', gift_note: null }),
+             row({ transaction_id: 'f', kind: 'gift', description: null, gift_note: 'Para el café' })],
+      error: null,
+    });
+    const page = await walletService.getMovements({ accountId: W });
+    expect(page.items.map((m) => [m.transaction_id, m.description, m.gift_note])).toEqual([
+      ['a', 'Devolución del viaje del 12/12', null], ['b', null, null], ['c', null, null], ['d', null, null],
+      ['e', 'Gracias por tu paciencia', null], ['f', null, 'Para el café'],
+    ]);
+  });
+
   it('has no next page when the server says no more rows follow', async () => {
     mockRpc.mockResolvedValueOnce({ data: [row({ has_more: false })], error: null });
     const page = await walletService.getMovements({ accountId: W, limit: 20 });
@@ -359,6 +374,8 @@ describe('walletService movements (TG-122)', () => {
     ]);
     expect(page.items[0]!.gift_note).toBe('Para el café');
     expect(page.items[1]!.ride_id).toBe('ride-1');
+    // The text of the older reader is not used: the history is as before until 00820 is applied.
+    expect(page.items.map((m) => m.description)).toEqual([null, null]);
     expect(JSON.stringify(page.items)).not.toMatch(/anchor|idempotency|peer/);
     expect(page.next).toEqual({ offset: 3 });
     expect(mockFrom).not.toHaveBeenCalled();

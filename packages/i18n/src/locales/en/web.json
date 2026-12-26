@@ -1499,6 +1499,7 @@
     "draft_signed_out": "Your session ended, so we hid what you typed. To get it back, sign in with the same account in another tab, without reloading this one.",
     "storage_failed": "We couldn't save your request in this browser, so we didn't send it. Check that your browser allows saving data and try again.",
     "request_changed": "We already received this request with different details. Reload the page to see its status.",
+    "rides_too_many": "Enter a number of up to {{max}} rides per month.",
     "comment_too_long": "The comment can have up to {{max}} characters.",
     "storage_corrupt": "We couldn't read the request saved in this browser, so we didn't send anything to avoid a duplicate. Contact support so we can check it.",
     "lock_unavailable": "This browser can't send the request without risking a duplicate. Update it or use another browser.",

@@ -56,7 +56,7 @@ function colourOf(text: string): string {
 beforeEach(() => {
   useDriverStore.setState({ profile: { id: 'driver-1' } as never });
   vi.spyOn(driverService, 'getDriverStats').mockResolvedValue({
-    acceptance_rate: 0.9,
+    acceptanceRate: 0.9,
     cancellation_rate: 0.05,
     completion_rate: 0.95,
     total_rides: 40,
