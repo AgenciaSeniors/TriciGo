@@ -1,6 +1,6 @@
 import { act, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
@@ -75,6 +75,35 @@ describe('TG-167 web wallet optional conversions', () => {
   });
 });
 
+// TG-489: elTOQUE's terms ask to be named where its rate is shown, and naming them for another would be false.
+describe('TG-489: the rate of a ride', () => {
+  const made = '2026-12-20T15:00:00+00:00';
+  const paid = '2026-12-20T15:10:00+00:00';
+  it.each([
+    ['of elTOQUE', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
+    ['typed by an admin', { usd_cup_rate: 520, source: 'manual' }, false],
+    ['nobody knows whose', { usd_cup_rate: 520 }, false],
+    ['that is not the one in force that day', { usd_cup_rate: 970, source: 'eltoque_api' }, false],
+    ['of the booking, and typed by an admin with the same number before it was charged', { usd_cup_rate: 520, source: 'eltoque_api' }, false, { usd_cup_rate: 520, source: 'manual' }],
+    ['of elTOQUE when it was charged, after an old one of an admin', { usd_cup_rate: 500, source: 'manual' }, true, { usd_cup_rate: 520, source: 'eltoque_api' }],
+  ] as const)('%s', async (_whose, row, named, charged: { usd_cup_rate: number; source: string } | undefined = undefined) => {
+    const asked: string[] = [];
+    backend.onPath('/rest/v1/exchange_rates', (req) => {
+      const past = new URL(req.path, 'https://example.invalid').searchParams.get('created_at');
+      if (!past) return restRowsResponse(req, [{ usd_cup_rate: 970, source: 'eltoque_api', is_current: true }]);
+      asked.push(past);
+      return restRowsResponse(req, [past === `lte.${paid}` && charged ? charged : row]);
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, created_at: made, completed_at: paid, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(asked).toEqual([`lte.${made}`, `lte.${paid}`]));
+    await flush();
+    expect(screenText()).toContain('1 USD = 520 CUP');
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+});
+
 describe('TG-167 web historical conversions', () => {
   it.each([null, 0, -970, 520])('uses only the ride rate %s and keeps the original total', async (rate) => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
@@ -97,6 +126,7 @@ it('TG-167 web quote without FX keeps CUP and booking eligibility', async () => 
     ? [{ id: ACCOUNT, slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300,
       per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []));
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Capitolio', address: 'Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Vedado', latitude: 23.1436, longitude: -82.3815 },
   }));

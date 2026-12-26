@@ -31,30 +31,35 @@ describe.each(['android', 'ios'])('native schedule picker on %s', os => {
     await renderScreen(ScheduleRideRow, { value: pickup, onChange });
     await press(day());
 
-    // Android draws a calendar in the phone's zone: noon keeps the day (#1855).
-    if (os === 'android') {
-      expect(openPicker()).toMatchObject({
-        mode: 'date',
-        timeZoneName: undefined,
-        value: new Date(2027, 0, 1, 12),
-        minimumDate: new Date(2027, 0, 1, 12),
-        maximumDate: new Date(2027, 0, 7, 12),
-      });
-      await pickWallClock(2027, 1, 7, 12, 0);
-      expect(onChange).toHaveBeenCalledExactlyOnceWith(new Date('2027-01-07T04:45:00Z'));
-      return;
-    }
-
-    // The spinner displays Cuban wall time in UTC. Round the minimum up
-    // to the next full minute. Seven days from the server still ends on Jan 7.
+    // Both choose only a day, drawn in the phone's zone: noon keeps the day (#1855).
+    // Seven days from the server still ends on Jan 7.
     expect(openPicker()).toMatchObject({
       mode: 'date',
-      timeZoneName: 'UTC',
-      value: new Date('2027-01-01T00:45:00Z'),
-      minimumDate: new Date('2027-01-01T00:16:00Z'),
-      maximumDate: new Date('2027-01-07T23:45:00Z'),
+      timeZoneName: undefined,
+      value: new Date(2027, 0, 1, 12),
+      minimumDate: new Date(2027, 0, 1, 12),
+      maximumDate: new Date(2027, 0, 7, 12),
     });
+    await pickWallClock(2027, 1, 7, 12, 0);
+    if (os === 'ios') await press(getButton(tr('done')));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(new Date('2027-01-07T04:45:00Z'));
   });
+});
+
+// 17:16 in Havana on December 24. The rider chose 8:00 a. m. first, an hour that has already passed
+// today, and then the 26th. iOS moves a date before `minimumDate` up to it, hour included: with the
+// hour in the picker, the ride was booked for 5:46 p. m., and nothing said so (TG-90).
+it.each(['android', 'ios'])('changing the day keeps the hour that was chosen first, on %s', async os => {
+  platform.OS = os;
+  vi.spyOn(api, 'serverNowMs').mockReturnValue(Date.parse('2026-12-24T21:16:00Z'));
+  const onChange = vi.fn();
+  await renderScreen(ScheduleRideRow, { value: new Date('2026-12-24T12:00:00Z'), onChange });
+  await press(day());
+  const { value, minimumDate } = openPicker();
+  expect(value.getTime()).toBeGreaterThanOrEqual(minimumDate!.getTime());
+  await pickWallClock(2026, 12, 26, 12, 0);
+  if (os === 'ios') await press(getButton(tr('done')));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(new Date('2026-12-26T12:00:00Z'));
 });
 
 it('iOS commits only the last turn of the wheel when Done is pressed', async () => {
@@ -76,7 +81,7 @@ it('iOS forgets an unconfirmed time when the rider switches to the day field', a
   await press(hour());
   await pickWallClock(2027, 1, 1, 1, 30);
   await press(day());
-  expect(openPicker()).toMatchObject({ mode: 'date', value: new Date('2027-01-01T00:45:00Z') });
+  expect(openPicker()).toMatchObject({ mode: 'date', value: new Date(2027, 0, 1, 12) });
   await press(getButton(tr('done')));
   expect(onChange).not.toHaveBeenCalled();
 });

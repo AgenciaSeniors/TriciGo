@@ -8,6 +8,7 @@
  * / playSound / triggerFeedback) — only the native player implementation changed.
  */
 
+import { Platform } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { triggerHaptic } from './haptics';
 
@@ -41,7 +42,26 @@ export function registerSoundAssets(
 
 // Cache loaded AudioPlayer instances
 const soundCache = new Map<SoundEvent, AudioPlayer>();
-let audioConfigured = false;
+
+/** The driver has seconds to answer an offer, so an iPhone plays it with the silent switch on too. */
+const SOUNDS_IN_SILENCE: SoundEvent = 'new_request';
+
+/**
+ * The audio mode is one for the whole app, and the voice of the navigation follows it too: it is set
+ * before each sound. If the phone refuses it, the sound plays with the mode the phone already has.
+ */
+async function setAudioMode(playsInSilentMode: boolean): Promise<void> {
+  try {
+    await setAudioModeAsync({
+      playsInSilentMode,
+      shouldPlayInBackground: false,
+      // Android lowers the music meanwhile. On iOS expo-audio throws if that comes with playsInSilentMode: false.
+      interruptionMode: Platform.OS === 'ios' ? 'mixWithOthers' : 'duckOthers',
+    });
+  } catch {
+    // Not a reason to stay silent
+  }
+}
 
 /**
  * Play a short notification sound for a ride event.
@@ -52,15 +72,7 @@ export async function playSound(event: SoundEvent): Promise<void> {
   if (!asset) return;
 
   try {
-    // Configure audio mode once (respect silent switch on iOS, duck others)
-    if (!audioConfigured) {
-      await setAudioModeAsync({
-        playsInSilentMode: false,
-        shouldPlayInBackground: false,
-        interruptionMode: 'duckOthers',
-      });
-      audioConfigured = true;
-    }
+    await setAudioMode(event === SOUNDS_IN_SILENCE);
 
     // Release previous instance if exists
     const cached = soundCache.get(event);
@@ -87,6 +99,8 @@ export async function playSound(event: SoundEvent): Promise<void> {
           // Ignore release errors
         }
         soundCache.delete(event);
+        // The silent switch is in charge of the app again
+        if (event === SOUNDS_IN_SILENCE) void setAudioMode(false);
       }
     });
 

@@ -483,8 +483,8 @@ async function buildReceiptPdf(args: PdfArgs): Promise<Uint8Array> {
   page.drawText('RECARGA CONFIRMADA', {
     x: left, y: y - 22, size: 10, font: helvBold, color: rgb(1, 1, 1),
   });
-  // RECARGA V2: TC = CUP (no decimals). Format with es grouping so
-  // 10500 reads as "10.500 TC". 1 TC == 1 CUP, so the wallet "TriciCoin"
+  // RECARGA V2: TC = CUP (no decimals), written as in the apps and in the
+  // e-mail that carries this PDF: "10,500". 1 TC == 1 CUP, so the wallet "TriciCoin"
   // figure equals the CUP equivalent at the snapshot rate.
   const tcLabel = `${formatTcAmount(amounts.tcCredited)} TriciCoin acreditados`;
   page.drawText(tcLabel, {
@@ -740,15 +740,15 @@ function formatDateLong(iso: string): string {
 }
 
 function formatCup(cup: number): string {
-  return new Intl.NumberFormat('es', { maximumFractionDigits: 0 }).format(Math.round(cup)) + ' CUP';
+  return new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(cup)) + ' CUP';
 }
 
 // RECARGA V2: TC = CUP. The wallet stores integer CUP, so format with
-// the es thousands separator and zero decimals. The internal
+// the thousands separator of the apps (es-CU: "10,500") and zero decimals. The internal
 // representation may include a trailing .00 (from numeric columns),
 // hence the Math.round to drop float noise before grouping.
 function formatTcAmount(tc: number): string {
-  return new Intl.NumberFormat('es', { maximumFractionDigits: 0 }).format(Math.round(tc));
+  return new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(tc));
 }
 
 function capitalize(s: string): string {

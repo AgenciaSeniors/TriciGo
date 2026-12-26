@@ -13,8 +13,6 @@
 // The harnesses mount and unmount the sheet the way app/(tabs)/index.tsx does.
 // ============================================================
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { act } from 'react';
@@ -22,6 +20,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getButton, getByText, getField, press, renderScreen, typeInto } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
+import { tabBarHeight } from '@/lib/tabBar';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 
@@ -110,14 +109,6 @@ async function reopen() {
   await press(getButton('Abrir detalles'));
 }
 
-/** The client tab bar's height above the safe area, as app/(tabs)/_layout.tsx sets it. */
-function tabBarHeight(): number {
-  const layout = readFileSync(resolve(__dirname, '../../../app/(tabs)/_layout.tsx'), 'utf8');
-  const m = layout.match(/height:\s*(\d+)\s*\+\s*insets\.bottom/);
-  if (!m) throw new Error('the tab bar height is no longer "<n> + insets.bottom" in (tabs)/_layout.tsx');
-  return Number(m[1]);
-}
-
 describe('driver notes sheet', () => {
   it('keeps a typed note when a tap outside closes the sheet', async () => {
     await renderScreen(Harness, { address: 'Prado 101, Centro Habana' });
@@ -182,7 +173,7 @@ describe('driver notes sheet', () => {
     // Below the buttons, inside the sheet: a low tap hits the sheet, not what is under it.
     expect(save.compareDocumentPosition(clearance!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clearance!.closest('[style*="max-height"]')).toBe(noteField().closest('[style*="max-height"]'));
-    expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight());
+    expect(parseFloat(getComputedStyle(clearance!).height)).toBeGreaterThanOrEqual(tabBarHeight('idle', 'index', 0));
   });
 
   it('a kept note never shows to another account on the same phone', async () => {

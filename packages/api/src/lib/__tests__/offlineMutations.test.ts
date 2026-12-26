@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // Mock the service modules so registering handlers has no real side effects.
 const completeRide = vi.fn(async () => ({ final_fare_cup: 1000 }));
@@ -12,6 +12,7 @@ vi.mock('../../services/support.service', () => ({ supportService: { createTicke
 function createMockStorage() {
   const store = new Map<string, string>();
   return {
+    getAllKeys: vi.fn(async () => [...store.keys()]),
     getItem: vi.fn(async (key: string) => store.get(key) ?? null),
     setItem: vi.fn(async (key: string, value: string) => { store.set(key, value); }),
     removeItem: vi.fn(async (key: string) => { store.delete(key); }),
@@ -26,39 +27,13 @@ async function loadFresh() {
   return { queue, mutations };
 }
 
-describe('offlineMutations — ride.complete (G2)', () => {
-  let queue: Awaited<ReturnType<typeof loadFresh>>['queue'];
-  let mutations: Awaited<ReturnType<typeof loadFresh>>['mutations'];
-
-  beforeEach(async () => {
-    completeRide.mockClear();
-    ({ queue, mutations } = await loadFresh());
-    queue.initOfflineQueue(createMockStorage());
-    await new Promise((r) => setTimeout(r, 10));
+describe('offlineMutations', () => {
+  // The driver app closes trips on its own (pendingRideClose.ts). A charge must not wait here.
+  it('never charges a trip', async () => {
+    const { queue, mutations } = await loadFresh();
+    await queue.initOfflineQueue(createMockStorage());
     mutations.registerAllOfflineMutations();
-  });
-
-  it('registers ride.complete and routes to driverService.completeRide', async () => {
-    const params = { rideId: 'r1', driverId: 'd1', actualDistanceM: 2000, actualDurationS: 600 };
-    const result = await queue.executeOrQueue('ride.complete', params);
-    expect(result.executed).toBe(true);
-    expect(completeRide).toHaveBeenCalledWith(params);
-  });
-
-  it('queues the completion when offline and replays it on reconnect', async () => {
-    const params = { rideId: 'r2', driverId: 'd1', actualDistanceM: 1500, actualDurationS: 500 };
-    queue.setOnlineStatus(false);
-
-    const queued = await queue.executeOrQueue('ride.complete', params);
-    expect(queued.executed).toBe(false);
+    await expect(queue.executeOrQueue('ride.complete', { rideId: 'r1' })).rejects.toThrow('No handler registered');
     expect(completeRide).not.toHaveBeenCalled();
-    expect(queue.getPendingCount()).toBe(1);
-
-    // Reconnect → queue flushes → completion posts exactly once.
-    queue.setOnlineStatus(true);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(completeRide).toHaveBeenCalledTimes(1);
-    expect(completeRide).toHaveBeenCalledWith(params);
-    expect(queue.getPendingCount()).toBe(0);
   });
 });
