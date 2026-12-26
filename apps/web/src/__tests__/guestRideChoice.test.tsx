@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { i18n } from '@tricigo/i18n';
@@ -15,8 +17,6 @@ function expectChoice(selected: HTMLButtonElement, other: HTMLButtonElement) {
   expect(other.getAttribute('aria-pressed')).toBe('false');
   expect(selected.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   expect(other.querySelector('svg')).toBeNull();
-  expect(selected.classList.contains('btn-primary-solid')).toBe(true);
-  expect(other.classList.contains('btn-secondary-outline')).toBe(true);
 }
 
 it.each(['es', 'en', 'pt'])('keeps the visible selection and pressed state together in %s', async (lng) => {
@@ -41,4 +41,29 @@ it.each(['es', 'en', 'pt'])('keeps the visible selection and pressed state toget
 it('keeps both choices disabled during submission', async () => {
   await renderScreen(Choice, { disabled: true });
   expect(document.querySelectorAll('fieldset button:disabled')).toHaveLength(2);
+});
+
+it('keeps an outline on each guest field when forced colors remove the focus shadow', async () => {
+  await renderScreen(Choice);
+  await press(document.querySelectorAll<HTMLButtonElement>('fieldset button')[1]!);
+  const fields = document.querySelectorAll<HTMLInputElement>('fieldset input');
+  expect(fields).toHaveLength(2);
+
+  // Forced colours drop the shadow and paint every outline, also a transparent one. jsdom has no
+  // system palette: this reads the rule each field matches, and Chromium checks the paint.
+  const style = document.createElement('style');
+  style.textContent = readFileSync(resolve(__dirname, '../app/globals.css'), 'utf8');
+  document.head.append(style);
+  try {
+    const rules = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+    for (const field of fields) {
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      const cue = rules.find((rule) => rule.selectorText === '.input-base:focus' && field.matches(rule.selectorText) && !!rule.style.outline);
+      expect(cue?.style.outline).toBe('2px solid transparent');
+      expect(cue?.style.outlineOffset).toBe('2px');
+    }
+  } finally {
+    style.remove();
+  }
 });

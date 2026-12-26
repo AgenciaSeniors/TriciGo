@@ -112,6 +112,19 @@ describe('navigation banner text', () => {
     expect(m.ratio, `${m.text} (${m.from}) on ${m.bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('the arrow stands out as much as a sign on the road, and the orange is left to the step\'s button (TG-8)', async () => {
+    await renderBanner();
+    const banner = document.querySelector<HTMLElement>('[data-testid="nav-banner"]')!;
+    const tile = document.querySelector<HTMLElement>('[data-testid="nav-maneuver"]')!;
+    expect(contrast(parseColor('#111111')!, parseColor(tile.style.backgroundColor)!)).toBeGreaterThan(15);
+    expect(banner.innerHTML).not.toMatch(/255, ?77, ?0|FF4D00|primary-\d/i);
+  });
+
+  it('the next street is not cut short: it has a second line in the same row (TG-8)', async () => {
+    await renderBanner();
+    expect(getComputedStyle(getByText(/^Luego: /)).getPropertyValue('-webkit-line-clamp')).toBe('2');
+  });
+
   // The cause, so the fix is not undone: a color class on the banner's Text
   // loses to Text's own. This is why the banner colors are inline styles.
   it('a color class on the shared Text loses to its own in the driver (light NativeWind)', async () => {

@@ -84,6 +84,15 @@ describe('the saved places in the colours of the brand (TG-8)', () => {
     expect(theMap().container.querySelector('.mapboxgl-popup')!.textContent).toBe('TrabajoNeptuno');
   });
 
+  it.each([320, 390, 1024])('no place opens under the zoom buttons, in a map %i px wide', async (width) => {
+    Object.assign(mapSize, { width, height: 280 });
+    await renderScreen(SavedLocationsMap, { locations: PLACES });
+    await finishStyle();
+    const right = Math.max(...PLACES.map((p) => theMap().project([p.longitude, p.latitude]).x));
+    // The buttons are 44 px wide, 10 px from the edge; the pin, 44 px around its point.
+    expect(right + 22).toBeLessThanOrEqual(width - 54);
+  });
+
   it('with the keyboard, Enter takes the middle of the map while a point is being chosen', async () => {
     const onMapClick = vi.fn();
     await renderScreen(SavedLocationsMap, { locations: PLACES.slice(0, 1), selectMode: true, onMapClick });

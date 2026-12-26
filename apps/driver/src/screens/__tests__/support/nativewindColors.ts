@@ -116,10 +116,13 @@ function valueOf(raw: unknown): Rgba | null {
 
 /**
  * Compiles `classes` with the app's Tailwind config and returns a resolver
- * for the color a list of them paints in a scheme. Pressed and focused states
+ * for the color a list of them paints in a scheme. By default, pressed and focused states
  * (`active:`, `focus:`) are left out: they describe another moment.
  */
-export async function compileNativewind(classes: Iterable<string>, appConfig = tailwindConfig) {
+export async function compileNativewind(
+  classes: Iterable<string>,
+  { pressed = false, appConfig = tailwindConfig }: { pressed?: boolean; appConfig?: typeof tailwindConfig } = {},
+) {
   const list = [...new Set(classes)];
   const config = { ...appConfig, content: [{ raw: list.join(' '), extension: 'html' }] };
   // With no classes Tailwind only warns that the content is empty.
@@ -157,7 +160,8 @@ export async function compileNativewind(classes: Iterable<string>, appConfig = t
   function winner(classNames: string[], scheme: Scheme, sets: (rule: CompiledRule) => boolean) {
     let best: { rule: CompiledRule; name: string } | null = null;
     for (const name of classNames) {
-      if (/^(active|focus|hover|disabled):/.test(name.replace(/^dark:/, ''))) continue;
+      const utility = name.replace(/^dark:/, '');
+      if (/^(focus|hover|disabled):/.test(utility) || (!pressed && utility.startsWith('active:'))) continue;
       if (name.startsWith('dark:') && scheme === 'light') continue;
       const rule = compiled.get(name);
       if (!rule || !sets(rule)) continue;

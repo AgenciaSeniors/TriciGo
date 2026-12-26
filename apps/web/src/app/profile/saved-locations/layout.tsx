@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { privatePageMetadata } from '@/lib/siteMetadata';
 
-export const metadata = privatePageMetadata('Ubicaciones guardadas');
+export const metadata = privatePageMetadata('Lugares guardados');
 
 export default function ProfileSavedLocationsLayout({ children }: { children: ReactNode }) {
   return children;

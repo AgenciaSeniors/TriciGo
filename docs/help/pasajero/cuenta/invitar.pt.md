@@ -18,7 +18,7 @@
 ---
 
 1. No seu perfil, entre em **Indicações**. No site, chama-se **Programa de indicação**.
-2. No app, toque em **Compartilhar código** e escolha como enviá-lo. No site, toque em **Copiar** abaixo de **Link para compartilhar** e envie o link. Peça à pessoa que o use antes de fazer a primeira viagem. Se ela for nova, também pode digitá-lo ao se cadastrar, em **Código de convite (opcional)**.
+2. No app, toque em **Compartilhar código** e escolha como enviá-lo. No site, toque em **Compartilhar** se aparecer, ou em **Copiar link** e envie-o. Peça à pessoa que o use antes de fazer a primeira viagem. Se ela for nova, também pode digitá-lo ao se cadastrar, em **Código de convite (opcional)**.
 3. Para acompanhar, veja **Minhas indicações** no app ou **Quem você convidou** no site. Enquanto aparecer **Pendente**, o bônus ainda não está no seu saldo.
 
 O convite conta quando essa pessoa conclui a primeira viagem. Não conta uma viagem dirigida por você, nem um telefone que já foi usado em outro convite.

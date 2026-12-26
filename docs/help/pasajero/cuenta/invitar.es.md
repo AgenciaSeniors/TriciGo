@@ -18,7 +18,7 @@
 ---
 
 1. En tu perfil, entra en **Referidos**. En la web se llama **Programa de referidos**.
-2. En la app, toca **Compartir código** y elige cómo enviarlo. En la web, toca **Copiar** debajo de **Enlace para compartir** y envía el enlace. Pide a la persona que lo use antes de hacer su primer viaje. Si es nueva, también puede escribirlo al registrarse, en **Código de invitación (opcional)**.
+2. En la app, toca **Compartir código** y elige cómo enviarlo. En la web, toca **Compartir** si aparece, o **Copiar enlace** y envíalo. Pide a la persona que lo use antes de hacer su primer viaje. Si es nueva, también puede escribirlo al registrarse, en **Código de invitación (opcional)**.
 3. Para ver cómo va, mira **Mis referidos** en la app o **A quién invitaste** en la web. Mientras diga **Pendiente**, el bono todavía no está en tu saldo.
 
 La invitación cuenta cuando esa persona completa su primer viaje. No cuenta un viaje que conduzcas tú, ni un teléfono que ya se usó en otra invitación.

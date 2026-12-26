@@ -84,6 +84,7 @@ export const recurringRideService = {
     return data as RecurringRide;
   },
 
+  // The three below fail on a deleted ride: pausing one from an old list brought it back.
   async updateRecurringRide(
     id: string,
     updates: Partial<Pick<CreateRecurringRideParams, 'days_of_week' | 'time_of_day' | 'service_type' | 'payment_method'>>,
@@ -121,6 +122,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update(updatePayload)
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;
@@ -133,6 +135,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update({ status: 'paused', next_occurrence_at: null })
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;
@@ -164,6 +167,7 @@ export const recurringRideService = {
       .from('recurring_rides')
       .update({ status: 'active', next_occurrence_at: nextOccurrence })
       .eq('id', id)
+      .neq('status', 'deleted')
       .select()
       .single();
     if (error) throw error;

@@ -1,131 +1,100 @@
 'use client';
 
-import { useEffect, useRef, useMemo, useState } from 'react';
-import { projectPointOnPolyline, formatArrivalTime } from '@tricigo/utils';
-import type { GeoPoint } from '@tricigo/utils';
+import { useEffect, useRef, useState } from 'react';
+import { usablePosition, type GeoPoint } from '@tricigo/utils';
+import { pointsKey, pointsOf, routeThrough, type WayPoint } from '../app/track/[id]/tripWay';
 
-/** Minimum interval between recalculations (ms) */
-const THROTTLE_MS = 5_000;
+/** The same way is measured again as the driver moves, this often. */
+const MEASURE_MS = 30_000;
 
-interface UseTripProgressParams {
-  driverLocation: GeoPoint | null;
-  routeCoordinates: GeoPoint[] | null;
-  totalDistanceM: number | null;
-  etaMinutes: number | null;
-  rideStatus: string | null;
+interface TripProgress {
+  /** From the driver to the pickup, or by the stops that are left to the destination. Null while nobody knows. */
+  left: { min: number; distanceM: number } | null;
+  /** How much of the trip is behind, from 0 to 100. Null before the trip and while nobody knows. */
+  percent: number | null;
 }
 
-interface TripProgressResult {
-  progressPercent: number;
-  distanceRemainingM: number;
-  distanceRemainingKm: string;
-  etaMinutes: number | null;
-  arrivalTime: string | null;
-  isActive: boolean;
+interface Params {
+  status: string | undefined;
+  /** Who drives: another one starts from nothing. */
+  driverId: string | null | undefined;
+  driver: WayPoint | null;
+  /** The position is old: nothing measured from it is said. */
+  stale: boolean;
+  pickup: GeoPoint | null | undefined;
+  dropoff: GeoPoint | null | undefined;
+  /** The stops of the trip in order. `pending`: the driver has not marked it yet. */
+  stops: readonly (WayPoint & { pending: boolean })[];
 }
 
-const INACTIVE_RESULT: TripProgressResult = {
-  progressPercent: 0,
-  distanceRemainingM: 0,
-  distanceRemainingKm: '0.0',
-  etaMinutes: null,
-  arrivalTime: null,
-  isActive: false,
+const endKey = (point: GeoPoint | null | undefined) => {
+  const at = usablePosition(point?.latitude, point?.longitude);
+  return at ? pointsKey([{ lat: at.latitude, lng: at.longitude }]) : '';
 };
+const joined = (...keys: string[]) => keys.filter(Boolean).join('|');
 
 /**
- * Web port of the mobile client's `useTripProgress` (apps/client/src/hooks).
- * Calculates trip progress by projecting the driver's current position onto
- * the route polyline. Progress is monotonic (never decreases).
- *
- * Only active when rideStatus is 'in_progress' or 'arrived_at_destination'.
+ * What is left of the trip, from the driver's live position. The minutes, the meters and the bar are
+ * one measure: the route by what is left. It used to look for the driver on the planned line, and a
+ * trip that goes and comes back by one street passes twice by each place of it.
  */
-export function useTripProgress({
-  driverLocation,
-  routeCoordinates,
-  totalDistanceM,
-  etaMinutes,
-  rideStatus,
-}: UseTripProgressParams): TripProgressResult {
-  const isActive = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
+export function useTripProgress({ status, driverId, driver, stale, pickup, dropoff, stops }: Params): TripProgress {
+  const [measured, setMeasured] = useState<{ way: string; min: number; distanceM: number } | null>(null);
+  const [planned, setPlanned] = useState<{ way: string; distanceM: number } | null>(null);
+  const last = useRef({ way: '', at: 0 });
+  // The latest question wins. A cleanup that dropped the one in flight dropped them all: the driver
+  // moves before the router answers.
+  const question = useRef(0);
 
-  const [progress, setProgress] = useState({
-    progressPercent: 0,
-    distanceRemainingM: 0,
-  });
-
-  const lastCalcRef = useRef(0);
-  const maxProgressRef = useRef(0);
-
-  // Reset monotonic tracker when ride becomes inactive
   useEffect(() => {
-    if (!isActive) {
-      maxProgressRef.current = 0;
-      setProgress({ progressPercent: 0, distanceRemainingM: 0 });
-    }
-  }, [isActive]);
+    question.current += 1;
+    last.current = { way: '', at: 0 };
+    setMeasured(null);
+    setPlanned(null);
+  }, [driverId]);
 
-  // Recalculate progress when driver moves (throttled)
+  // Texts, so a read that brings the same points changes nothing.
+  const pickupKey = endKey(pickup);
+  const dropoffKey = endKey(dropoff);
+  // The stops come after the pickup: the way to it goes through none.
+  const ahead = status === 'accepted' || status === 'driver_en_route' ? pickupKey
+    : status === 'in_progress' && dropoffKey ? joined(pointsKey(stops.filter((stop) => stop.pending)), dropoffKey)
+    : '';
+  const from = driver ? pointsKey([driver]) : '';
   useEffect(() => {
-    if (!isActive) return;
-
-    // Force 100% when arrived at destination
-    if (rideStatus === 'arrived_at_destination') {
-      maxProgressRef.current = 100;
-      // The same state when it already is: since TG-356 the driver's position keeps arriving
-      // here, and a new object on each one re-rendered the page into a loop.
-      setProgress((prev) =>
-        prev.progressPercent === 100 && prev.distanceRemainingM === 0 ? prev : { progressPercent: 100, distanceRemainingM: 0 },
-      );
-      return;
-    }
-
-    if (!driverLocation || !routeCoordinates || routeCoordinates.length < 2 || !totalDistanceM) {
-      return;
-    }
-
-    // Throttle recalculation
+    if (!ahead || !from) { question.current += 1; setMeasured(null); return; }
     const now = Date.now();
-    if (now - lastCalcRef.current < THROTTLE_MS) return;
-    lastCalcRef.current = now;
+    // Another way (the trip started, a stop was added or left behind) does not wait for the last one's turn.
+    if (last.current.way === ahead && now - last.current.at < MEASURE_MS) return;
+    last.current = { way: ahead, at: now };
+    const asked = ++question.current;
+    routeThrough(pointsOf(joined(from, ahead)))
+      .then((r) => {
+        if (question.current === asked && r) setMeasured({ way: ahead, min: Math.max(1, Math.ceil(r.duration_s / 60)), distanceM: r.distance_m });
+      })
+      .catch(() => { /* the last answer of this way stays */ });
+  }, [driverId, from, ahead]);
 
-    const { distanceAlongRouteM } = projectPointOnPolyline(driverLocation, routeCoordinates);
-
-    const rawPercent = Math.min(100, (distanceAlongRouteM / totalDistanceM) * 100);
-
-    // Monotonic: never decrease
-    const clampedPercent = Math.max(rawPercent, maxProgressRef.current);
-    maxProgressRef.current = clampedPercent;
-
-    const remaining = Math.max(0, totalDistanceM - distanceAlongRouteM);
-
-    setProgress({
-      progressPercent: Math.round(clampedPercent * 10) / 10,
-      distanceRemainingM: remaining,
-    });
-  }, [isActive, driverLocation, routeCoordinates, totalDistanceM, rideStatus]);
-
-  return useMemo<TripProgressResult>(() => {
-    if (!isActive) return INACTIVE_RESULT;
-
-    const remainingKm = progress.distanceRemainingM / 1000;
-
-    // Scale ETA proportionally to remaining progress
-    let scaledEta: number | null = null;
-    if (etaMinutes != null && progress.progressPercent < 100) {
-      const remainingFraction = 1 - progress.progressPercent / 100;
-      scaledEta = Math.max(1, Math.round(etaMinutes * remainingFraction));
-    } else if (progress.progressPercent >= 100) {
-      scaledEta = 0;
-    }
-
-    return {
-      progressPercent: progress.progressPercent,
-      distanceRemainingM: progress.distanceRemainingM,
-      distanceRemainingKm: remainingKm.toFixed(1),
-      etaMinutes: scaledEta,
-      arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta) : null,
-      isActive: true,
+  // The whole trip, once it starts and once for each set of stops.
+  const whole = status === 'in_progress' && pickupKey && dropoffKey ? joined(pickupKey, pointsKey(stops), dropoffKey) : '';
+  useEffect(() => {
+    if (!whole) return;
+    let wanted = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      const r = await routeThrough(pointsOf(whole)).catch(() => null);
+      if (!wanted) return;
+      if (r) setPlanned({ way: whole, distanceM: r.distance_m });
+      else timer = setTimeout(ask, MEASURE_MS);
     };
-  }, [isActive, progress, etaMinutes]);
+    void ask();
+    return () => { wanted = false; clearTimeout(timer); };
+  }, [driverId, whole]);
+
+  // Nothing of another way: the minutes to the pickup say nothing of the destination, nor the ones
+  // without a stop just added.
+  const left = measured && measured.way === ahead && !stale ? measured : null;
+  const percent = left && planned && planned.way === whole && planned.distanceM > 0
+    ? Math.round(Math.max(0, 1 - left.distanceM / planned.distanceM) * 100) : null;
+  return { left, percent };
 }

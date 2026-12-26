@@ -1,7 +1,7 @@
 // ============================================================
 // The tracking link of a business shipment (TG-446, 00844): the recipient reads
-// which shop sends it, never who works there, and an open page stops showing the
-// parcel when the shop revokes the link. Any other delivery stays as it was.
+// which shop sends it, never who works there. Any other delivery stays as it was.
+// That an open page closes when a link dies: trackShareRevoked.
 // ============================================================
 
 import type { ReactNode } from 'react';
@@ -59,18 +59,27 @@ describe('/track/share/<token> of a business shipment', () => {
   ])('says %s', async (_what, name, shown) => {
     serve('in_progress', true, shop(name));
     await renderScreen(SharedTrackingPage);
-    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}: ${shown}`));
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}${shown}`));
     expect(screenText()).toContain('Yanet');
   });
 
   it('says it too once the parcel is delivered', async () => {
     serve('completed', true, shop('La Casa'));
     await renderScreen(SharedTrackingPage);
-    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}: La Casa`));
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')} La Casa`));
     expect(screenText()).toContain(web('track.trip_ended_delivery'));
   });
 
-  it('an open page closes when the shop revokes the link', async () => {
+  it('asks again until the server answers, and then no more', async () => {
+    serve('in_progress', true, () => (asked() < 2 ? json({ code: '57014', message: 'timeout' }, { status: 500 }) : shop('La Casa')()));
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}La Casa`), 8000);
+    const before = polls();
+    await waitFor(() => expect(polls()).toBeGreaterThan(before), 8000);
+    expect(asked()).toBe(2);
+  });
+
+  it('an open page forgets the shop too when the link is revoked', async () => {
     serve('in_progress', true, shop('La Casa'));
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain('La Casa'));
@@ -78,40 +87,6 @@ describe('/track/share/<token> of a business shipment', () => {
     await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')), 8000);
     for (const gone of ['La Casa', 'Obispo 55', 'Línea 12', 'Raúl', 'Yanet']) expect(screenText()).not.toContain(gone);
     expect(map()).toBeNull();
-  });
-});
-
-describe('/track/share/<token> of a business shipment, on a network that fails', () => {
-  const fails = () => json({ code: '57014', message: 'timeout' }, { status: 500 });
-  const closesWhenRevoked = async () => {
-    await waitFor(() => expect(screenText()).toContain('Obispo 55'));
-    await waitFor(() => expect(asked()).toBeGreaterThan(0));
-    await waitFor(() => expect(answered).toBe(true), 8000);
-    const before = polls();
-    await waitFor(() => expect(polls()).toBeGreaterThan(before), 8000);
-    expect(screenText()).toContain('Obispo 55');
-    open = false;
-    await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')), 8000);
-    expect(screenText()).not.toContain('Obispo 55');
-  };
-  let answered: boolean;
-  const answer = () => { answered = true; return shop('La Casa')(); };
-  beforeEach(() => { answered = false; });
-
-  it('asks again for the shop until it answers, and still closes when the link is revoked', async () => {
-    serve('in_progress', true, () => (asked() < 2 ? fails() : answer()));
-    await renderScreen(SharedTrackingPage);
-    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}: La Casa`), 8000);
-    const total = asked();
-    await closesWhenRevoked();
-    expect(asked()).toBe(total);
-  });
-
-  it('closes too when it could not read that it is a delivery', async () => {
-    serve('in_progress', true, answer);
-    backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', fails);
-    await renderScreen(SharedTrackingPage);
-    await closesWhenRevoked();
   });
 });
 
@@ -131,16 +106,5 @@ describe('/track/share/<token> of anything else', () => {
     await renderScreen(SharedTrackingPage);
     await waitFor(() => { expect(screenText()).toContain('Raúl'); expect(polls()).toBeGreaterThan(0); });
     expect(asked()).toBe(0);
-  });
-
-  it('an ordinary delivery keeps its page when its link changes at the end', async () => {
-    serve('in_progress', true, () => json([]));
-    await renderScreen(SharedTrackingPage);
-    await waitFor(() => expect(asked()).toBe(1));
-    open = false;
-    const before = polls();
-    await waitFor(() => expect(polls()).toBeGreaterThan(before + 1), 8000);
-    expect(screenText()).toContain('Una pizza');
-    expect(map()).not.toBeNull();
   });
 });

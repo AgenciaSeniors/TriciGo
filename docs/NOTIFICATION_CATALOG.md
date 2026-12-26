@@ -35,7 +35,7 @@ La lista completa de correos y SMS, con su texto actual, está en `docs/emails-a
 | `broadcast-emergency` | SMS | contactos de confianza (SOS) |
 | `notify_trusted_contacts_on_*` (00035/00165) | SMS | contactos de confianza |
 | `notify_delivery_recipient_on_accept` (00327) | SMS | receptor del paquete |
-| `send_ride_receipt_email` (00134) | email | customer |
+| `send_ride_receipt_email` (00134, 00817: breakdown and language, at the commit) | email | customer |
 
 ## Categorías válidas
 

@@ -30,7 +30,9 @@ import {
   StyleSheet,
   Text as RNText,
   useColorScheme,
+  type GestureResponderEvent,
 } from 'react-native';
+import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
@@ -55,6 +57,8 @@ const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nu
 // Semantic colors (Cuban-agnostic — same in light + dark)
 const STATE_SUCCESS = '#22C55E';
 const STATE_WARNING = '#F59E0B';
+/** The grey of the header's dot off shift. */
+const STATE_OFFLINE = '#737373';
 const STATE_DANGER = '#EF4444';
 const STATE_INFO = '#3B82F6';
 
@@ -155,8 +159,8 @@ export interface HomeBottomSheetProps {
 
   // ── Animations ──
   ctaScaleAnim: Animated.Value;
-  onCtaPressIn: () => void;
-  onCtaPressOut: () => void;
+  onCtaPressIn: (event: GestureResponderEvent) => void;
+  onCtaPressOut: (event: GestureResponderEvent) => void;
 }
 
 // ─── Snap configuration ───────────────────────────────────────────────────────
@@ -350,19 +354,20 @@ function SheetContent({
 
   // ── Status dot pulse ──
   const statusDotPulse = useRef(new Animated.Value(0.6)).current;
+  const still = useMotionLevel() === 'basic';
   React.useEffect(() => {
-    if (isOnline && !isOnBreak && reachable) {
-      Animated.loop(
+    if (isOnline && !isOnBreak && reachable && !still) {
+      Motion.loop(
         Animated.sequence([
-          Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
-          Animated.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+          Motion.timing(statusDotPulse, { toValue: 0.6, duration: 800, useNativeDriver: true }),
         ]),
       ).start();
     } else {
       statusDotPulse.stopAnimation();
       statusDotPulse.setValue(1);
     }
-  }, [isOnline, isOnBreak, statusDotPulse, reachable]);
+  }, [isOnline, isOnBreak, statusDotPulse, reachable, still]);
 
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
@@ -601,6 +606,9 @@ function SheetContent({
 
     return (
       <View style={styles.sheetContent}>
+        {/* The header shows only a grey dot off shift, so the words are here (TG-389). */}
+        <StatusPill variant="offline" label={t('home.offline')} palette={palette} />
+
         {/* Greeting */}
         <RNText
           style={{
@@ -645,10 +653,10 @@ function SheetContent({
                 minHeight: 60,
               }}
             >
-              <Ionicons name="power" size={22} color="#FFFFFF" />
+              <Ionicons name="power" size={22} color={colors.brand.black} />
               <RNText
                 style={{
-                  color: '#FFFFFF',
+                  color: colors.brand.black,
                   fontFamily: 'Inter_800ExtraBold',
                   fontSize: 17,
                   marginLeft: 10,
@@ -835,10 +843,10 @@ function SheetContent({
                   minHeight: 56,
                 }}
               >
-                <Ionicons name="play" size={18} color="#FFFFFF" />
+                <Ionicons name="play" size={18} color={colors.brand.black} />
                 <RNText
                   style={{
-                    color: '#FFFFFF',
+                    color: colors.brand.black,
                     fontFamily: 'Inter_800ExtraBold',
                     fontSize: 16,
                     marginLeft: 8,
@@ -1246,16 +1254,19 @@ function Banner({
 }
 
 interface StatusPillProps {
-  variant: 'online' | 'break';
+  variant: 'online' | 'break' | 'offline';
   label: string;
   pulseAnim?: Animated.Value;
   palette: Palette;
 }
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
-  const dotColor = variant === 'online' ? STATE_SUCCESS : STATE_WARNING;
-  // Amber on its own tint was 1.89:1 on the light sheet (TG-406).
-  const labelColor = variant === 'break' && palette === cubanLight ? colors.warning.dark : dotColor;
+  const dotColor = variant === 'online' ? STATE_SUCCESS : variant === 'offline' ? STATE_OFFLINE : STATE_WARNING;
+  // Amber on its own tint was 1.89:1 on the light sheet (TG-406). The grey is for the dot only.
+  const labelColor =
+    variant === 'offline' ? palette.ink.secondary
+      : variant === 'break' && palette === cubanLight ? colors.warning.dark
+        : dotColor;
   return (
     <View
       style={{

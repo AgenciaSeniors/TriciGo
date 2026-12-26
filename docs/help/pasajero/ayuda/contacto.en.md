@@ -18,7 +18,7 @@
 }
 ---
 
-If you cannot sign in, open [Support](https://tricigo.com/support) in your browser. You can read the frequently asked questions, write by email or WhatsApp, and call without signing in. Never share your access code.
+If you cannot sign in, open [Support](https://tricigo.com/support) in your browser. You can read the frequently asked questions and write by email or WhatsApp without signing in. Never share your access code.
 
 ## From the app
 
@@ -32,15 +32,17 @@ During a ride the app does not show **Profile**. If you need support at that mom
 
 ## From the website
 
-Sign in at [Support](https://tricigo.com/support). Under **Your tickets**, choose **+ New ticket**. Select the category and fill in the subject and the description. The website requires both. Select **Submit ticket**.
+Sign in at [Support](https://tricigo.com/support). Under **Your tickets**, choose **New ticket**. Select the category and fill in the subject and the description. The website requires both. Select **Submit ticket**.
 
-If the form closes, your ticket was sent. If it stays open with your text, the website could not confirm it: copy what you wrote, reload the page and check the list before you submit it again.
+If you see **We received your ticket. We'll answer you right here.**, it was sent. If the form stays open with your text, the website could not confirm it: copy what you wrote, reload the page and check the list before you submit it again.
+
+Support's answer appears in the ticket without reloading the page.
 
 ## If your reply does not appear
 
-If you see the notice "Your message could not be sent", your text stays in the reply field, but the conversation does not refresh by itself. Refresh it once you are connected and send again only if the message is missing.
+If you see the notice "Your message could not be sent", your text stays in the reply field. Refresh the conversation once you are connected and send again only if the message is missing.
 
 - In the app, go to your phone's home screen for a moment and come back to TriciGo. Your text is still there.
-- On the website, copy your text and reload the page.
+- On the website, switch to another tab for a moment and come back. Your text is still there.
 
 If the field is empty and there is no notice, your message was sent. Refresh the conversation the same way to see it and do not send it again.

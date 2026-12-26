@@ -18,7 +18,7 @@
 }
 ---
 
-Si no puedes iniciar sesión, abre [Soporte](https://tricigo.com/support) en el navegador. Puedes consultar las preguntas frecuentes, escribir por correo o WhatsApp y llamar sin entrar en tu cuenta. Nunca compartas tu código de acceso.
+Si no puedes iniciar sesión, abre [Soporte](https://tricigo.com/support) en el navegador. Puedes consultar las preguntas frecuentes, y escribir por correo o WhatsApp sin entrar en tu cuenta. Nunca compartas tu código de acceso.
 
 ## Desde la app
 
@@ -32,15 +32,17 @@ Durante un viaje la app no muestra **Perfil**. Si necesitas a soporte en ese mom
 
 ## Desde la web
 
-Inicia sesión en [Soporte](https://tricigo.com/support). En **Tus tickets**, elige **+ Nuevo ticket**. Selecciona la categoría y completa el asunto y la descripción. La web exige ambos campos. Pulsa **Enviar ticket**.
+Inicia sesión en [Soporte](https://tricigo.com/support). En **Tus tickets**, elige **Nuevo ticket**. Selecciona la categoría y completa el asunto y la descripción. La web exige ambos campos. Pulsa **Enviar ticket**.
 
-Si el formulario se cierra, el ticket se envió. Si sigue abierto con tu texto, la web no pudo confirmarlo: copia lo que escribiste, recarga la página y mira la lista antes de enviarlo otra vez.
+Si ves **Recibimos tu ticket. Te responderemos aquí mismo.**, se envió. Si el formulario sigue abierto con tu texto, la web no pudo confirmarlo: copia lo que escribiste, recarga la página y mira la lista antes de enviarlo otra vez.
+
+La respuesta de soporte aparece en el ticket sin recargar la página.
 
 ## Si tu respuesta no aparece
 
-Si ves el aviso «No se pudo enviar tu mensaje», el texto sigue en el campo de respuesta, pero la conversación no se actualiza sola. Actualízala cuando tengas conexión y envía otra vez solo si el mensaje no aparece.
+Si ves el aviso «No se pudo enviar tu mensaje», el texto sigue en el campo de respuesta. Actualiza la conversación cuando tengas conexión y envía otra vez solo si el mensaje no aparece.
 
 - En la app, ve un momento a la pantalla de inicio del teléfono y vuelve a TriciGo. Tu texto sigue ahí.
-- En la web, copia tu texto y recarga la página.
+- En la web, cambia un momento a otra pestaña y vuelve. Tu texto sigue ahí.
 
 Si el campo quedó vacío y no ves ningún aviso, el mensaje se envió. Actualiza la conversación de la misma forma para verlo y no lo envíes de nuevo.

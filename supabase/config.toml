@@ -547,6 +547,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.team-digest-unsubscribe]
 verify_jwt = false
+[functions.marketing-unsubscribe]
+verify_jwt = false
 [functions.team-invitation-code]
 verify_jwt = false
 [functions.notify-document-rejection]

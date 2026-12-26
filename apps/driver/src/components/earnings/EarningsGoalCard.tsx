@@ -28,7 +28,7 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { formatCUP } from '@tricigo/utils';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 
 const GOAL_STORAGE_KEY = '@tricigo/earnings_goal';
 const MILESTONE_STORAGE_PREFIX = '@tricigo/milestone_shown_';
@@ -239,7 +239,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
             <Text
               variant="body"
               className="font-semibold"
-              style={{ color: midnightEmber.screen.text.inverse }}
+              style={{ color: midnightEmber.screen.text.onAccent }}
             >
               {t('earnings.save_goal_short', { defaultValue: 'Guardar' })}
             </Text>
@@ -259,7 +259,7 @@ export function EarningsGoalCard({ currentEarnings }: EarningsGoalCardProps) {
           </Pressable>
         </View>
         {error && (
-          <Text variant="caption" accessibilityRole="alert" style={{ color: midnightEmber.state.danger, marginTop: 8 }}>
+          <Text variant="caption" color="error" accessibilityRole="alert" style={{ color: colors.error.dark, marginTop: 8 }}>
             {error}
           </Text>
         )}

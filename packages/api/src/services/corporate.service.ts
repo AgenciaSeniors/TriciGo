@@ -13,18 +13,22 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
+import type { CompanyOpenRides } from '@tricigo/utils';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
   corporateAllowsRide,
   corporateRequestCommentTooLong,
   corporateRideKind,
+  cubaTimeZone,
+  havanaLocalToUtcIso,
   logger,
 } from '@tricigo/utils';
 import { readPage, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
-import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
+import { callOpsRpc } from './_ops-rpc';
+import { postgrestQuote } from './_search';
 import { AppError, ValidationError } from '../errors';
 import { isCorporateRequestId } from './corporate-request-key';
 
@@ -36,7 +40,7 @@ import { isCorporateRequestId } from './corporate-request-key';
 export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
 
 type DirectoryAccount = Pick<CorporateAccount,
-  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'status' |
+  'id' | 'name' | 'is_fleet_owner' | 'contact_phone' | 'contact_email' | 'status' |
   'current_month_spent' | 'monthly_budget_trc' | 'created_at'>;
 
 const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
@@ -83,6 +87,56 @@ interface CorporateRequestDetails {
   comments: string | null;
 }
 
+/**
+ * A pending request. `erased_on_decision` comes from 00812: without it the server still keeps the
+ * data, and the panel must not say otherwise. A request sent before 00796 has no form.
+ */
+export type CorporateRequestPending =
+  | (CorporateRequestDetails & { erased_on_decision?: true })
+  | { erased_on_decision: true };
+
+/** What is left of a request once it is approved or rejected: 00812 erases the rest. */
+export interface CorporateRequestDecision {
+  resolution: 'approved' | 'rejected';
+  resolved_at: string;
+  /** null when it was decided outside the panel, or the account of who did is gone. */
+  resolved_by_name: string | null;
+  /** The phone and the email of the account went too (a rejected company). */
+  contact_erased: boolean;
+}
+
+/**
+ * Deciding erases what the company sent (00812) and cannot be undone, so it only counts on a request
+ * that is still pending. The button of a tab left open also rejected a company already approved, or
+ * approved one that was rejected and has no contact any more.
+ */
+function requestAlreadyDecided(): AppError {
+  return new AppError('La cuenta cambió mientras la revisabas. Recarga la página y vuelve a intentarlo.', 'account_changed', 409);
+}
+
+/** The update answered without the row: RLS does not let this account write it any more, or it is gone. */
+function assertWritten(rows: unknown[] | null): void {
+  if (!rows?.length) throw new AppError('The update wrote no row', 'NOTHING_WRITTEN', 400);
+}
+
+const DECIDE_UNAVAILABLE = 'CORPORATE_DECISION_UNAVAILABLE';
+
+/**
+ * Decides a request and logs who did, in one transaction: an answer that is lost leaves both or
+ * neither, and the same person who repeats the decision gets the same answer. False, with nothing
+ * written, while the database does not have the function (00812).
+ */
+async function decideRequest(accountId: string, decision: 'approved' | 'rejected', reason: string | null): Promise<boolean> {
+  try {
+    await callOpsRpc('admin_decide_corporate_request',
+      { p_account_id: accountId, p_decision: decision, p_reason: reason }, DECIDE_UNAVAILABLE);
+    return true;
+  } catch (err) {
+    if (err instanceof AppError && err.code === DECIDE_UNAVAILABLE) return false;
+    throw corporateServerRejection(err as Error) ?? err;
+  }
+}
+
 /** What get_corporate_client_request_receipt (00793) answers for an id. */
 export interface CorporateRequestReceipt {
   account_id: string;
@@ -90,6 +144,33 @@ export interface CorporateRequestReceipt {
   /** The company name the server has (null from a server that does not send it). */
   name: string | null;
 }
+
+/**
+ * The person's rides are not the ones the question showed: a driver took one,
+ * or left one, or they asked for another. Nobody was removed; `details` has
+ * the numbers of now (00855).
+ */
+export const CORPORATE_RIDES_CHANGED = 'CORPORATE_RIDES_CHANGED';
+
+/** The two numbers of corporate_open_rides. Anything else is an answer nobody can show. */
+function openRides(data: unknown): CompanyOpenRides {
+  const { to_cancel, to_pay } = (data ?? {}) as Partial<CompanyOpenRides>;
+  if (!Number.isInteger(to_cancel) || !Number.isInteger(to_pay)) {
+    throw new AppError('No pudimos leer sus viajes. Inténtalo de nuevo.', 'CORPORATE_OPEN_RIDES_UNREADABLE', 400);
+  }
+  return { to_cancel: to_cancel!, to_pay: to_pay! };
+}
+
+function notRemoved(): AppError {
+  return new AppError(
+    'No se pudo quitar a esta persona: ya no está en la empresa o ya no la administras.',
+    'CORPORATE_EMPLOYEE_NOT_REMOVED',
+    400,
+  );
+}
+
+/** Rows asked for at once: the server gives 1,000 at most and does not say when it cut the answer. */
+const ROWS_PAGE = 1000;
 
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
@@ -99,23 +180,128 @@ function isMissingFunctionError(error: { code?: string; message?: string }): boo
  * Every employee row of the company, active and former, newest first, with
  * each user's name and phone, through get_corporate_employees (00624): users
  * is own-or-admin, so a direct users(...) embed hides everyone else's name
- * from a company admin. Returns null when the function is not there yet or
- * the caller is not an admin of the company; callers then read what RLS lets
- * them see.
+ * from a company admin. Read in parts until they are all here: with more than
+ * 1,000, the oldest ones had no name in the invoice. Returns null when the
+ * function is not there yet or the caller is not an admin of the company;
+ * callers then read what RLS lets them see.
  */
 async function listCompanyEmployees(accountId: string): Promise<CorporateEmployeeWithUser[] | null> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('get_corporate_employees', { p_account_id: accountId });
-  if (error) {
-    if (isMissingFunctionError(error) || error.code === '42501') return null;
-    throw error;
+  const listed: Array<CorporateEmployee & { full_name: string | null; phone: string | null }> = [];
+  for (let last: (typeof listed)[number] | undefined; ;) {
+    let query = getSupabaseClient().rpc('get_corporate_employees', { p_account_id: accountId }, { count: 'exact' });
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.lt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    // The order of the function: after the last one, not from a position.
+    const { data, count, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(ROWS_PAGE);
+    if (error) {
+      // Only before the first part: later it is another session, and what was read is not the whole list.
+      if (!last && (isMissingFunctionError(error) || error.code === '42501')) return null;
+      throw error;
+    }
+    const part = (data ?? []) as typeof listed;
+    listed.push(...part);
+    // Those left from here, this part included.
+    if (Number.isInteger(count) ? part.length >= count! : part.length < ROWS_PAGE) break;
+    // Without a name, a ride would say "Sin nombre" of somebody who has one.
+    if (part.length === 0) throw new AppError('No pudimos leer a todos los empleados. Inténtalo de nuevo.', 'CORPORATE_EMPLOYEES_INCOMPLETE', 400);
+    last = part.at(-1);
   }
-  return ((data ?? []) as Array<CorporateEmployee & { full_name: string | null; phone: string | null }>).map(
-    ({ full_name, phone, ...employee }) => ({
-      ...employee,
-      users: { full_name: full_name ?? '', phone: phone ?? '' },
-    }),
-  );
+  return listed.map(({ full_name, phone, ...employee }) => ({
+    ...employee,
+    users: { full_name: full_name ?? '', phone: phone ?? '' },
+  }));
+}
+
+/**
+ * Who is behind each ride of a company, former employees included: they may
+ * have rides. The report and the invoice share it (TG-17): the invoice read
+ * users(...) itself, which RLS limits to one's own row, so its PDF said
+ * "Sin nombre" for everybody but the admin who made it.
+ */
+export async function readEmployeeNames(accountId: string): Promise<Map<string, { name: string; phone: string }>> {
+  let employees: Array<{ user_id: string; users: { full_name: string; phone: string } | null }> | null =
+    await listCompanyEmployees(accountId);
+  if (!employees) {
+    const { data, error } = await getSupabaseClient()
+      .from('corporate_employees')
+      .select('user_id, users(full_name, phone)')
+      .eq('corporate_account_id', accountId);
+    if (error) throw error;
+    employees = (data ?? []) as unknown as Array<{ user_id: string; users: { full_name: string; phone: string } | null }>;
+  }
+  return new Map(employees.map((e) => [e.user_id, { name: e.users?.full_name || NO_NAME, phone: e.users?.phone || '' }]));
+}
+
+/** What the report and the invoice call someone whose name nobody has. */
+export const NO_NAME = 'Sin nombre';
+
+/**
+ * A month in Cuba, from its first instant to the first one of the next month,
+ * which is not in it: from another country the browser's month starts at
+ * another hour. The server keeps microseconds, so "until the last millisecond"
+ * left out a ride of the last one, in this month and in the next.
+ */
+export function cubaMonthRange(year: number, month: number): { start: string; next: string } {
+  const first = (y: number, m: number) => havanaLocalToUtcIso(`${y}-${String(m).padStart(2, '0')}-01T00:00`);
+  return { start: first(year, month), next: month === 12 ? first(year + 1, 1) : first(year, month + 1) };
+}
+
+/** The month it is now in Cuba: the one getBillingSummary reads. */
+export function cubaMonthNow(): [year: number, month: number] {
+  const now = new Date();
+  const [year, month] = now.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(now) }).split('-').map(Number);
+  return [year!, month!];
+}
+
+/** One ride charged to a company. */
+type MonthRide = Pick<CorporateRide, 'id' | 'ride_id' | 'employee_user_id' | 'fare_trc' | 'created_at'>;
+
+/**
+ * Every ride of a company in a month of Cuba, oldest first: what its report and
+ * its invoice add up. Read in parts until they are as many as the server counts.
+ * If they cannot be, it throws: a total made from the part that arrived would
+ * look like a real, smaller one.
+ */
+export async function readMonthRides(accountId: string, year: number, month: number): Promise<MonthRide[]> {
+  const { start, next } = cubaMonthRange(year, month);
+  const rides = new Map<string, MonthRide>();
+  /** Those of the month when it started. Without the session of before, the next part is empty and says 0. */
+  let expected = 0;
+  for (let last: MonthRide | undefined; ;) {
+    let query = getSupabaseClient()
+      .from('corporate_rides')
+      .select('id, ride_id, employee_user_id, fare_trc, created_at', { count: 'exact' })
+      .eq('corporate_account_id', accountId)
+      .gte('created_at', start)
+      .lt('created_at', next);
+    // After the last one, not from a position: a ride charged meanwhile moves the positions.
+    if (last) {
+      const at = postgrestQuote(last.created_at);
+      query = query.or(`created_at.gt.${at},and(created_at.eq.${at},id.gt.${postgrestQuote(last.id)})`);
+    }
+    const { data, count, error } = await query
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(ROWS_PAGE);
+    if (error) throw error;
+    const part = (data ?? []) as MonthRide[];
+    // Those left from here, this part included. -1: the server did not count them (null, or NaN for "0-9/*").
+    const left = Number.isInteger(count) ? count! : -1;
+    if (!last) expected = left;
+    for (const ride of part) rides.set(ride.id, ride);
+    const wasLast = left >= 0 && part.length >= left;
+    if (wasLast && rides.size >= expected) return [...rides.values()];
+    if (wasLast || left < 0 || part.length === 0) {
+      // 400, as the other sentences of this file for the person: a 502 would show a generic one.
+      throw new AppError('No pudimos leer todos los viajes del mes. Inténtalo de nuevo.', 'CORPORATE_MONTH_INCOMPLETE', 400);
+    }
+    last = part.at(-1);
+  }
 }
 
 export const corporateService = {
@@ -268,20 +454,27 @@ export const corporateService = {
    * for the fleet. With the flag, dispatch offers the rides billed to the
    * account only to its active fleet drivers, once it has one (00336/00337).
    * An account with no fleet keeps whatever flag it had. Throws, approving
-   * nothing, when the fleet lookup fails.
+   * nothing, when the fleet lookup fails or the request is not pending any more
+   * ('account_changed'). 00812 also refuses a second decision in the database,
+   * whoever writes it: 'CORPORATE_REQUEST_DECIDED'. From 00812 on the server
+   * does all of this in one call; the steps below are for before it.
    */
   async approveAccount(accountId: string, adminId: string): Promise<void> {
+    if (await decideRequest(accountId, 'approved', null)) return;
     const supabase = getSupabaseClient();
     const hasFleet = (await fleetService.getAccountIdsWithFleet([accountId])).has(accountId);
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         approved_at: new Date().toISOString(),
         ...(hasFleet ? { is_fleet_owner: true } : {}),
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -291,13 +484,18 @@ export const corporateService = {
     });
   },
 
+  /** Throws 'account_changed', rejecting nothing, when the request is not pending any more. */
   async rejectAccount(accountId: string, adminId: string, reason: string): Promise<void> {
+    if (await decideRequest(accountId, 'rejected', reason)) return;
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({ status: 'rejected', suspended_reason: reason })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .eq('status', 'pending')
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    if (!data?.length) throw requestAlreadyDecided();
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -310,15 +508,17 @@ export const corporateService = {
 
   async suspendAccount(accountId: string, adminId: string, reason: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'suspended',
         suspended_at: new Date().toISOString(),
         suspended_reason: reason,
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -331,15 +531,17 @@ export const corporateService = {
 
   async reactivateAccount(accountId: string, adminId: string): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('corporate_accounts')
       .update({
         status: 'approved',
         suspended_at: null,
         suspended_reason: null,
       })
-      .eq('id', accountId);
-    if (error) throw error;
+      .eq('id', accountId)
+      .select('id');
+    if (error) throw corporateServerRejection(error) ?? error;
+    assertWritten(data);
 
     await supabase.from('admin_actions').insert({
       admin_id: adminId,
@@ -394,8 +596,50 @@ export const corporateService = {
     return former as CorporateEmployee;
   },
 
-  async removeEmployee(accountId: string, userId: string): Promise<void> {
+  /**
+   * How many rides removing this person would cancel, and how many the company
+   * would still pay (00855); without a person, the whole company, for the panel
+   * before it suspends one. Null when the server does not have the rule yet:
+   * removing somebody then touches no ride.
+   */
+  async getOpenRides(accountId: string, userId?: string): Promise<CompanyOpenRides | null> {
+    const { data, error } = await getSupabaseClient().rpc('corporate_open_rides', {
+      p_account_id: accountId,
+      ...(userId ? { p_user_id: userId } : {}),
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw error;
+    }
+    return openRides(data);
+  },
+
+  /**
+   * Takes the person out. Their rides without a driver are canceled in the same
+   * step, and the person gets a notice; the ones with a driver go on, paid by
+   * the company (00855). `seen` is what getOpenRides answered and the question
+   * showed: with other numbers the server removes nobody and this throws
+   * CORPORATE_RIDES_CHANGED.
+   */
+  async removeEmployee(accountId: string, userId: string, seen: CompanyOpenRides | null): Promise<void> {
     const supabase = getSupabaseClient();
+    if (seen) {
+      const { data, error } = await supabase.rpc('remove_corporate_employee', {
+        p_account_id: accountId,
+        p_user_id: userId,
+        p_expected_cancel: seen.to_cancel,
+        p_expected_pay: seen.to_pay,
+      });
+      if (error) throw corporateServerRejection(error) ?? error;
+      const answer = data as { removed?: boolean; error?: string } | null;
+      if (answer?.removed) return;
+      if (answer?.error === 'rides_changed') {
+        throw new AppError('Sus viajes cambiaron. Vuelve a intentarlo.', CORPORATE_RIDES_CHANGED, 400, { ...openRides(data) });
+      }
+      throw notRemoved();
+    }
+
+    // Before 00855.
     const { data, error } = await supabase
       .from('corporate_employees')
       .update({ is_active: false })
@@ -406,13 +650,7 @@ export const corporateService = {
     // RLS turns the update of anyone who does not manage the company into no
     // row, without an error. So does a list that went stale: the person's row
     // moves away when they delete their account.
-    if (!data?.length) {
-      throw new AppError(
-        'No se pudo quitar a esta persona: ya no está en la empresa o ya no la administras.',
-        'CORPORATE_EMPLOYEE_NOT_REMOVED',
-        400,
-      );
-    }
+    if (!data?.length) throw notRemoved();
   },
 
   async getEmployees(
@@ -563,25 +801,21 @@ export const corporateService = {
     return (data ?? []) as CorporateRide[];
   },
 
+  /**
+   * This month in Cuba, with the same rides as its report and its invoice.
+   * Throws when they cannot be read: "0 viajes" and a whole budget left would
+   * look like a fact.
+   */
   async getBillingSummary(accountId: string): Promise<CorporateBillingSummary> {
-    const supabase = getSupabaseClient();
-
-    // Get current month rides
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
-    const { data: rides } = await supabase
-      .from('corporate_rides')
-      .select('fare_trc')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', monthStart);
-
-    const totalRides = rides?.length ?? 0;
-    const totalSpent = (rides ?? []).reduce((sum: number, r: { fare_trc: number }) => sum + r.fare_trc, 0);
+    const rides = await readMonthRides(accountId, ...cubaMonthNow());
+    const totalRides = rides.length;
+    const totalSpent = rides.reduce((sum, r) => sum + r.fare_trc, 0);
 
     // Get budget
     const account = await this.getAccount(accountId);
-    const budgetRemaining = account && account.monthly_budget_trc > 0
+    // Without the company its budget is unknown, not unlimited (TG-459).
+    if (!account) throw new Error('CORPORATE_ACCOUNT_NOT_FOUND');
+    const budgetRemaining = account.monthly_budget_trc > 0
       ? Math.max(0, account.monthly_budget_trc - totalSpent)
       : -1; // -1 means unlimited
 
@@ -599,47 +833,14 @@ export const corporateService = {
     year?: number,
     month?: number,
   ): Promise<EmployeeReport[]> {
-    const supabase = getSupabaseClient();
+    const [thisYear, thisMonth] = cubaMonthNow();
+    const rides = await readMonthRides(accountId, year ?? thisYear, month ?? thisMonth);
 
-    // Determine date range
-    const now = new Date();
-    const y = year ?? now.getFullYear();
-    const m = month ?? now.getMonth() + 1;
-    const start = new Date(y, m - 1, 1).toISOString();
-    const end = new Date(y, m, 0, 23, 59, 59).toISOString();
-
-    // Fetch corporate rides for the period with employee info
-    const { data: rides, error } = await supabase
-      .from('corporate_rides')
-      .select('employee_user_id, fare_trc, created_at')
-      .eq('corporate_account_id', accountId)
-      .gte('created_at', start)
-      .lte('created_at', end);
-    if (error) throw error;
-
-    // Employee names, former employees included (they may have rides)
-    let employees: Array<{ user_id: string; users: { full_name: string; phone: string } | null }> | null =
-      await listCompanyEmployees(accountId);
-    if (!employees) {
-      const { data } = await supabase
-        .from('corporate_employees')
-        .select('user_id, users(full_name, phone)')
-        .eq('corporate_account_id', accountId);
-      employees = (data ?? []) as unknown as typeof employees;
-    }
-
-    const empMap = new Map<string, { name: string; phone: string }>();
-    for (const emp of employees ?? []) {
-      const u = emp.users;
-      empMap.set(emp.user_id, {
-        name: u?.full_name || 'Sin nombre',
-        phone: u?.phone || '',
-      });
-    }
+    const empMap = await readEmployeeNames(accountId);
 
     // Aggregate by employee
     const grouped = new Map<string, { total: number; count: number; lastAt: string | null }>();
-    for (const ride of rides ?? []) {
+    for (const ride of rides) {
       const uid = ride.employee_user_id;
       const existing = grouped.get(uid);
       if (existing) {
@@ -656,7 +857,7 @@ export const corporateService = {
     // Build report sorted by total spent descending
     const report: EmployeeReport[] = [];
     for (const [uid, agg] of grouped.entries()) {
-      const info = empMap.get(uid) ?? { name: uid, phone: '' };
+      const info = empMap.get(uid) ?? { name: NO_NAME, phone: '' };
       report.push({
         user_id: uid,
         name: info.name,
@@ -676,7 +877,7 @@ export const corporateService = {
 
   async listDirectoryPage(status: CorporateAccount['status'] | undefined, page: number): Promise<PanelPageResult<DirectoryAccount>> {
     let query = getSupabaseClient().from('corporate_accounts')
-      .select('id,name,is_fleet_owner,contact_phone,status,current_month_spent,monthly_budget_trc,created_at');
+      .select('id,name,is_fleet_owner,contact_phone,contact_email,status,current_month_spent,monthly_budget_trc,created_at');
     if (status) query = query.eq('status', status);
     return readPage<DirectoryAccount>(query, { page, pageSize: 20 }, ['created_at']);
   },
@@ -692,33 +893,15 @@ export const corporateService = {
     return count ?? 0;
   },
 
-  /**
-   * The available balance of the wallet that funds the company (its
-   * creator's corporate_cash). Only the company's admins may read it: anyone
-   * else, and any failure, gets 0, so a screen opened by a plain employee
-   * still loads.
-   */
-  async getCorporateBalance(accountId: string): Promise<number> {
-    try {
-      return (await readCorporateBalance(accountId)).available;
-    } catch (error) {
-      logger.warn('corporate_balance_unavailable', {
-        accountId,
-        error: String((error as { message?: string } | null)?.message ?? error),
-      });
-      return 0;
-    }
-  },
-
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────
 
-  /** Private details for pending corporate clients only (00796). */
-  async getRequestDetails(accountId: string): Promise<CorporateRequestDetails | null> {
+  /** Corporate clients only: what a pending request says (00796), or how it was decided (00812). */
+  async getRequestDetails(accountId: string): Promise<CorporateRequestPending | CorporateRequestDecision | null> {
     const { data, error } = await getSupabaseClient().rpc('get_corporate_request_details', {
       p_account_id: accountId,
     });
     if (error) throw error;
-    return data as CorporateRequestDetails | null;
+    return data as CorporateRequestPending | CorporateRequestDecision | null;
   },
 
   /**
@@ -857,9 +1040,15 @@ export const corporateService = {
    * is_fleet_owner (00418/00434), so an account with either one is skipped.
    * Without the row check a pending fleet showed here as a client request in
    * review, and a rejected one offered the client form to send it again.
-   * Returns null when a lookup fails; both screens treat that as no request.
+   * Returns null also when a lookup fails: the app treats that as no request.
+   * The web reads readRequestStatus, to say that it could not know (TG-17).
    */
   async getRequestStatus(userId: string): Promise<CorporateAccount | null> {
+    return corporateService.readRequestStatus(userId).catch(() => null);
+  },
+
+  /** The same, but it throws when it could not be read: that is not "no request" (TG-17). */
+  async readRequestStatus(userId: string): Promise<CorporateAccount | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('corporate_accounts')
@@ -868,14 +1057,11 @@ export const corporateService = {
       .eq('is_fleet_owner', false)
       .order('created_at', { ascending: false })
       .order('id', { ascending: true });
-    if (error) return null;
+    if (error) throw error;
     const accounts = (data ?? []) as CorporateAccount[];
     if (accounts.length === 0) return null;
 
-    const withFleet = await fleetService
-      .getAccountIdsWithFleet(accounts.map((a) => a.id))
-      .catch(() => null);
-    if (!withFleet) return null;
+    const withFleet = await fleetService.getAccountIdsWithFleet(accounts.map((a) => a.id));
     return accounts.find((a) => !withFleet.has(a.id)) ?? null;
   },
 

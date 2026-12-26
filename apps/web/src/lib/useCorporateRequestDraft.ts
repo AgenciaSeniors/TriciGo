@@ -16,13 +16,19 @@
 // - shownAccountId: the request the page already shows (a rejected one that
 //   can be sent again). A pointer to it is dropped and the form starts a new
 //   request.
+// - live: the owner is the one signed in. When they come back, the stored
+//   request is looked up again: one sent before they left may have arrived,
+//   and its answer was not shown to whoever was there.
 import { useEffect, useRef, useState } from 'react';
 import type { CorporateRequestDraft, CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
 
 type SubmitParams = Parameters<CorporateRequestDraft['submit']>[0];
 
-export function useCorporateRequestDraft(owner: string | null | undefined, shownAccountId?: string | null) {
+export function useCorporateRequestDraft(
+  owner: string | null | undefined,
+  { shownAccountId, live = true }: { shownAccountId?: string | null; live?: boolean } = {},
+) {
   const holder = useRef<{ owner: string; draft: CorporateRequestDraft } | null>(null);
   if (owner && holder.current?.owner !== owner) holder.current = { owner, draft: corporateRequests.draft(owner) };
   const mounted = useRef(false);
@@ -43,7 +49,7 @@ export function useCorporateRequestDraft(owner: string | null | undefined, shown
   shownRef.current = shownAccountId;
 
   useEffect(() => {
-    if (!owner || !holder.current) return;
+    if (!owner || !live || !holder.current) return;
     const draft = holder.current.draft;
     let alive = true;
     void (async () => {
@@ -60,8 +66,9 @@ export function useCorporateRequestDraft(owner: string | null | undefined, shown
     })();
     return () => {
       alive = false;
+      setCheckedFor(null);
     };
-  }, [owner]);
+  }, [owner, live]);
 
   const submit = async (params: SubmitParams): Promise<CorporateRequestOutcome | null> => {
     const current = holder.current;

@@ -380,6 +380,14 @@ describe('web blocked users page', () => {
   const LUIS = { blocked_id: '66666666-7777-4888-9999-000000000000', full_name: 'Luis Gómez', avatar_url: null, reason: null, created_at: '2026-11-29T10:00:00Z' };
   const UNBLOCK = tr('block.unblock');
 
+  /** The page's own dialog (TG-135): Cancel, then the action. Never the browser's confirm(). */
+  async function answerUnblock(yes: boolean) {
+    const buttons = document.querySelectorAll<HTMLElement>('[role="alertdialog"] button');
+    expect(buttons).toHaveLength(2);
+    await press(buttons[yes ? 1 : 0]!);
+    expect(confirmSpy).not.toHaveBeenCalled();
+  }
+
   it.each([0, 1])('R2: a stale successful read followed by the current failure offers retry (stale read %s)', async (staleIndex) => {
     const finish: Array<(response: Response) => void> = [];
     backend.onPath('/rest/v1/rpc/get_blocked_users', () => new Promise<Response>((resolve) => { finish.push(resolve); }));
@@ -414,9 +422,10 @@ describe('web blocked users page', () => {
     expect(screenText()).toContain('Ana López');
 
     await press(getButton(`${UNBLOCK}: Ana López`));
-    expect(confirmSpy).toHaveBeenCalledWith(
-      `${tr('block.unblock_title')}\n\n${tr('block.unblock_confirm', { name: 'Ana López' })}`,
-    );
+    const asked = document.querySelector('[role="alertdialog"]')!.textContent;
+    expect(asked).toContain(tr('block.unblock_title'));
+    expect(asked).toContain(tr('block.unblock_confirm', { name: 'Ana López' }));
+    await answerUnblock(true);
     await waitFor(() => {
       if (screenText().includes('Ana López')) throw new Error('still listed');
     });
@@ -431,6 +440,7 @@ describe('web blocked users page', () => {
     await renderScreen(BlockedUsersPage);
     const unblock = await waitFor(() => getButton(`${UNBLOCK}: Ana López`));
     await press(unblock);
+    await answerUnblock(true);
     await waitFor(() => {
       if (!screenText().includes(tr('blocked_users.unblock_failed', { ns: 'web' }))) throw new Error('no error yet');
     });
@@ -438,10 +448,10 @@ describe('web blocked users page', () => {
   });
 
   it('does not unblock when the rider says no', async () => {
-    confirmSpy.mockReturnValue(false);
     backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA]));
     await renderScreen(BlockedUsersPage);
     await press(await waitFor(() => getButton(`${UNBLOCK}: Ana López`)));
+    await answerUnblock(false);
     expect(posts('/rest/v1/rpc/unblock_user')).toHaveLength(0);
     expect(screenText()).toContain('Ana López');
   });
@@ -603,6 +613,7 @@ describe('web blocked users page', () => {
       if (!answer) throw new Error('second read not sent yet');
     });
     await press(getButton(`${UNBLOCK}: Ana López`));
+    await answerUnblock(true);
     await waitFor(() => {
       if (screenText().includes('Ana López')) throw new Error('still listed');
     });

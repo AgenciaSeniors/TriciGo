@@ -22,7 +22,7 @@ import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, stateOpacity } from '@tricigo/theme';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -274,7 +274,7 @@ export function FleetDashboard({
                               minHeight: 44,
                               minWidth: 44,
                               justifyContent: 'center',
-                              opacity: leavingId !== null ? 0.4 : pressed ? 0.6 : 1,
+                              opacity: leavingId !== null ? 0.4 : pressed ? stateOpacity.pressedText : 1,
                             }}
                           >
                             <Text variant="label" color="error">

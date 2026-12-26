@@ -6,11 +6,10 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { disputeService } from '@tricigo/api';
-import { getErrorMessage, formatCUP } from '@tricigo/utils';
+import { driverRideAmount, getErrorMessage, readErrorKey } from '@tricigo/utils';
 import { useAuth } from '@/lib/useAuth';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { colors } from '@tricigo/theme';
-import type { RideDispute } from '@tricigo/types';
 
 // The dispute reasons the rider can pick, with their Spanish defaults.
 const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
@@ -31,7 +30,7 @@ export default function DisputeRespondScreen() {
   const { t } = useTranslation('driver');
   const { userId } = useAuth();
 
-  const [dispute, setDispute] = useState<RideDispute | null>(null);
+  const [dispute, setDispute] = useState<Awaited<ReturnType<typeof disputeService.getDisputeById>>>(null);
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -49,7 +48,7 @@ export default function DisputeRespondScreen() {
     let cancelled = false;
     disputeService.getDisputeById(disputeId)
       .then((d) => { if (!cancelled) setDispute(d); })
-      .catch((err) => { if (!cancelled) setLoadError(getErrorMessage(err)); })
+      .catch((err) => { if (!cancelled) setLoadError(readErrorKey(err, 'driver/dispute')); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [disputeId]);
@@ -61,8 +60,8 @@ export default function DisputeRespondScreen() {
     try {
       await disputeService.respondToDispute(disputeId, userId, message.trim(), []);
       setSubmitted(true);
-    } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+    } catch (err) {
+      Alert.alert(t('common.error'), getErrorMessage(err, t));
     } finally {
       setSubmitting(false);
     }
@@ -117,7 +116,7 @@ export default function DisputeRespondScreen() {
               </Text>
               {dispute.ride_final_fare_trc != null && (
                 <Text variant="bodySmall" color="primary" className="mt-1">
-                  {formatCUP(dispute.ride_final_fare_trc)}
+                  {driverRideAmount(dispute.ride ?? {}, dispute.ride_final_fare_trc)}
                 </Text>
               )}
               {!!dispute.description && (
@@ -129,7 +128,7 @@ export default function DisputeRespondScreen() {
           )}
           {loadError && (
             <Text variant="bodySmall" color="primary" className="mt-2 opacity-80">
-              {loadError}
+              {t(loadError)}
             </Text>
           )}
         </TintedCard>

@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
 import Link from 'next/link';
+import { Icon, type IconName } from './Icon';
 import styles from './ui.module.css';
 
 /** primary: the one thing to do on the page. secondary: everything else. danger: ends or removes something. */
@@ -44,6 +45,22 @@ export function Button({ look, small, wide, busy, onClick, type = 'button', chil
       onClick={busy ? (event) => event.preventDefault() : onClick}
     >
       {children}
+    </button>
+  );
+}
+
+/** A button that is only a drawing. `label` says what it does and to what. */
+export function IconButton({ icon, label, busy, onClick }: { icon: IconName; label: string; busy?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={styles.iconButton}
+      aria-label={label}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      onClick={() => { if (!busy) onClick(); }}
+    >
+      <Icon name={icon} />
     </button>
   );
 }

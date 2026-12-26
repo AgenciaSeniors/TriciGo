@@ -87,7 +87,7 @@ export function totalRow(label: string, value: string): string {
       <td style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 16px; font-weight: 600; color: ${COLORS.ink};">
         ${escapeHtml(label)}
       </td>
-      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums;">
+      <td align="right" style="padding: 16px 0 4px; font-family: ${FONT_STACK}; font-size: 20px; font-weight: 700; color: ${COLORS.primary}; font-variant-numeric: tabular-nums; white-space: nowrap;">
         ${escapeHtml(value)}
       </td>
     </tr>`;
@@ -215,6 +215,17 @@ ${preheaderBlock}
 }
 
 // ── Utilities ────────────────────────────────────────────────────
+
+/**
+ * The small print of a marketing e-mail: how to stop getting them. `url` is the signed link of
+ * _shared/marketing-unsubscribe.ts. Without one (a caller deployed before it), it asks for a reply,
+ * which reaches support.
+ */
+export function unsubscribeNote(url?: string | null): string {
+  return url
+    ? `¿Ya no quieres recibir estos correos? <a href="${escapeHtml(url)}" style="color: ${COLORS.muted}; text-decoration: underline;">Date de baja aquí</a>.`
+    : '¿Ya no quieres recibir estos correos? Responde a este mensaje y te damos de baja.';
+}
 
 /**
  * The greeting of an e-mail that names its reader: "Hola, <strong>Ana</strong>." or, when the

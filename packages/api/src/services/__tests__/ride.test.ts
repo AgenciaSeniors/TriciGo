@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, assert } from 'vitest';
-import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { maskPhone, haversineDistance, logger, riderArrivalPrompt, SCHEDULE_PROBLEM_TEXT, estimateRoadDistance, calculateTripDuration } from '@tricigo/utils';
 import { createMockQueryChain, UUID } from './helpers/mockSupabase';
 
 // Mock the Supabase client
@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideTooFarError } from '../../errors';
+import { AppError, isRideRefusedByCompany, isRideTooFarError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -775,6 +775,44 @@ describe('rideService.addWaypointToActiveRide', () => {
     ride.mockResolvedValue({ data: null, error: { code: '', message: 'TypeError: Network request failed' } });
     await expect(rideService.addWaypointToActiveRide('r-1', 'Cojímar', 23.1597, -82.296, blind)).rejects.toMatchObject({ code: '' });
     expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
+  // Review of #2065: a second try looked for the stop and then inserted it, and the first one could be saved in
+  // between. The id of the row is the same in every try, so the server keeps one.
+  describe('the same stop sent twice, because the first answer was lost', () => {
+    const STOP = 'aaaaaaaa-0000-4000-8000-0000000000aa';
+    const again = () => rideService.addWaypointToActiveRide('r-1', 'Stop B', 23.13, -82.36, ends, STOP);
+    const mine = { ...stop(2, 23.13, -82.36), id: STOP };
+    /** The first try is saved right after this one read the stops, and the server refuses with `error`. */
+    const savedMeanwhile = (before: unknown[], after: unknown[], error: Record<string, unknown>) => {
+      mockRpc.mockResolvedValueOnce({ data: before, error: null }).mockResolvedValue({ data: after, error: null });
+      mockInsert.mockImplementation(() => ({ select: () => ({ single: () => Promise.resolve({ data: null, error }) }) }));
+    };
+
+    it('is the one it already has, without another insert', async () => {
+      mockRpc.mockResolvedValue({ data: [stop(1, 23.13, -82.37), mine, stop(3, 23.13, -82.38)], error: null });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 2 });
+      expect(mockInsert).not.toHaveBeenCalled();
+    });
+
+    it('is the one the server kept when the first try arrives between the read and the insert', async () => {
+      savedMeanwhile([stop(1, 23.13, -82.37)], [stop(1, 23.13, -82.37), mine], { code: '23505', message: 'duplicate key value violates unique constraint "ride_waypoints_pkey"' });
+      await expect(again()).resolves.toMatchObject({ id: STOP });
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockInsert.mock.calls[0]![0]).toMatchObject({ id: STOP });
+    });
+
+    it('also as the third stop, which the server refuses for the limit before it looks at the id', async () => {
+      const two = [stop(1, 23.13, -82.37), stop(2, 23.13, -82.38)];
+      savedMeanwhile(two, [...two, { ...mine, sort_order: 3 }], { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).resolves.toMatchObject({ id: STOP, sort_order: 3 });
+    });
+
+    it('a refusal of a stop that is not there is still a refusal', async () => {
+      const three = [1, 2, 3].map((n) => stop(n, 23.13, -82.37));
+      savedMeanwhile(three.slice(0, 2), three, { code: 'P0001', message: 'máximo', details: 'waypoint_limit' });
+      await expect(again()).rejects.toThrow('MAX_WAYPOINTS_REACHED');
+    });
   });
 
   it('saves nothing when the stops of the ride cannot be read', async () => {
@@ -3768,6 +3806,8 @@ describe('createRide — other rides the server refuses (00655)', () => {
     ['scheduled_limit', 'SCHEDULED_LIMIT', 'Puedes tener hasta 5 viajes programados pendientes. Cancela alguno para programar otro.'],
     ['schedule_too_soon', 'SCHEDULE_TOO_SOON', SCHEDULE_PROBLEM_TEXT.too_soon],
     ['schedule_too_far', 'SCHEDULE_TOO_FAR', SCHEDULE_PROBLEM_TEXT.too_far],
+    // The service was turned off between the quote and the request (00816).
+    ['service_type_inactive', 'SERVICE_TYPE_INACTIVE', 'Este servicio no está disponible en este momento. Elige otro.'],
     // The two booking functions, when the ride cannot be read back (00805).
     ['ride_not_readable', 'RIDE_NOT_READABLE', 'No pudimos crear tu viaje. Inténtalo de nuevo y, si vuelve a pasar, escribe a Soporte.'],
   ])("%s is shown with the server's Spanish message", async (details, code, message) => {
@@ -3786,6 +3826,39 @@ describe('createRide — other rides the server refuses (00655)', () => {
     expect((err as AppError).message).toBe(message);
     expect((err as AppError).code).toBe(code);
     expect((err as AppError).statusCode).toBe(400);
+  });
+});
+
+describe('estimateWaypointAddition — the local estimate, when the server preview fails', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('prices the detour of a ride whose service was turned off (00816)', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+    const ride = { service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1415, dropoff_lng: -82.383 };
+    // The row is there with is_active = false: a read that asks for active services gets nothing.
+    const rows: Record<string, Record<string, unknown>> = {
+      rides: ride,
+      service_type_configs: { slug: 'moto_standard', is_active: false, per_km_rate_cup: 120 },
+    };
+    mockFrom.mockImplementation((table?: string) => {
+      let row: Record<string, unknown> | null = rows[table ?? ''] ?? null;
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => {
+          if (row && column in row && row[column] !== value) row = null;
+          return chain;
+        },
+        maybeSingle: async () => ({ data: row, error: null }),
+      };
+      return chain;
+    });
+
+    const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition('ride-1', 23.12, -82.41);
+
+    expect(extraDistanceKm).toBeGreaterThan(1);
+    expect(Math.abs(extraFareCup - extraDistanceKm * 120)).toBeLessThan(2);
   });
 });
 
@@ -3820,6 +3893,22 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).message).toBe('Ya no puedes cambiar las paradas de este viaje.');
     expect((err as AppError).code).toBe('WAYPOINT_LOCKED');
+  });
+
+  it("a stop the company does not pay is refused with the server's sentence (00834)", async () => {
+    const message = 'No se puede agregar la parada. Con ella, el viaje cuesta 3500 CUP y la empresa paga hasta 3000 CUP por viaje.';
+    rejectInsertWith({ code: 'P0001', message, details: 'corporate_over_ride_cap' });
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(isRideRefusedByCompany(err)).toBe(true);
+    expect(err).toMatchObject({ code: 'CORPORATE_OVER_RIDE_CAP', message, statusCode: 400 });
+  });
+
+  it('another refusal of the server is not taken for the company\'s', async () => {
+    const error = { code: 'P0001', message: 'Esta parada no es de uno de tus viajes.', details: 'waypoint_not_your_ride' };
+    rejectInsertWith(error);
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(err).toEqual(error);
+    expect(isRideRefusedByCompany(err)).toBe(false);
   });
 });
 
@@ -3880,6 +3969,31 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
       p_stops: [{ lat: PLAZA.lat, lng: PLAZA.lng }],
       p_surge: 1,
     });
+  });
+
+  // TG-353 (cross-review B2): without a router the distance left the stop out,
+  // and since 00795 the server keeps the booked distance: a far stop stayed a
+  // short ride for the search, the trip and the long-trip dispatch filter.
+  it('without a router, the distance of a ride with stops goes through them; the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    mockFetchRoute.mockImplementation(() => Promise.resolve(null));
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve(null));
+    // Its own points: routes are deduped by their points for 20 s.
+    const pickup = { lat: 23.1, lng: -82.38 };
+    const dropoff = { lat: 23.11, lng: -82.38 };
+    const far = { lat: 23.16, lng: -82.38, address: 'Lejos' };
+    const trip = { ...base, pickup_lat: pickup.lat, pickup_lng: pickup.lng, dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng };
+    const direct = await rideService.getLocalFareEstimate(trip);
+    const withStop = await rideService.getLocalFareEstimate({ ...trip, waypoints: [far] });
+
+    const legs = haversineDistance({ latitude: pickup.lat, longitude: pickup.lng }, { latitude: far.lat, longitude: far.lng })
+      + haversineDistance({ latitude: far.lat, longitude: far.lng }, { latitude: dropoff.lat, longitude: dropoff.lng });
+    expect(withStop.estimated_distance_m).toBe(Math.round(estimateRoadDistance(legs)));
+    expect(withStop.estimated_distance_m).toBeGreaterThan(10_000);
+    expect(withStop.estimated_duration_s).toBe(calculateTripDuration(estimateRoadDistance(legs), 'triciclo_basico'));
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
 
   // Cross-review TG106-03: a route through the stop shorter than its straight
@@ -4740,7 +4854,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
   const DENIED = { data: null, error: { code: '42501', message: 'permission denied' }, status: 403 };
   type Answer = { data: unknown; error: unknown; status?: number };
 
-  function wire(o: { assigned?: Answer; parties?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
+  function wire(o: { assigned?: Answer; parties?: Answer; contact?: Answer; vehicle?: Answer; finished?: Answer; ride?: Record<string, unknown> } = {}) {
     const rideChain = createMockQueryChain({ data: o.ride ?? baseRide, error: null });
     const vehicleChain = createMockQueryChain((o.vehicle ?? { data: vehicleRow, error: null }) as never);
     // The direct users read is denied to a rider by RLS (PGRST116 from .single()).
@@ -4755,6 +4869,7 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
       if (fn === 'get_ride_party_profiles') {
         return createMockQueryChain((o.parties ?? { data: { driver_name: 'Carlos H.', driver_avatar_url: null, driver_rating: 4.8 }, error: null }) as never);
       }
+      if (fn === 'get_ride_contact_info') return createMockQueryChain((o.contact ?? { data: null, error: null }) as never);
       if (fn === 'get_finished_ride_driver') return createMockQueryChain((o.finished ?? { data: [], error: null }) as never);
       return createMockQueryChain({ data: null, error: null });
     }) as never);
@@ -4788,7 +4903,53 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBeNull();
     expect(r?.vehicle_plate).toBe('A222222');
-    expect(unresolved(r)).toEqual(['profile']);
+    expect(unresolved(r)).toEqual(['profile', 'contact']);
+  });
+
+  it('marks the phone unresolved when its read does not get through, and not when the server has none', async () => {
+    wire({ contact: NET });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toEqual(['contact']);
+    wire({ contact: DENIED });
+    expect(unresolved(await rideService.getRideWithDriver(RIDE_ID))).toBeUndefined();
+  });
+
+  describe('the ride changes driver while its card is read', () => {
+    const SECOND = 'd0000000-0000-4000-8000-00000000000b';
+    const party = (driver_id: string, driver_name: string) => ({ data: { driver_id, driver_name, driver_avatar_url: null, driver_rating: 5 }, error: null });
+
+    it('never puts the name of one with the plate of the other: it reads the whole card again', async () => {
+      let rides = 0;
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const base = mockFrom.getMockImplementation()!;
+      const second = { ...baseRide, driver_id: SECOND, vehicle_id: 'c0000000-0000-4000-8000-00000000000b' };
+      mockFrom.mockImplementation(((t: string) => {
+        if (t === 'rides') return createMockQueryChain({ data: ++rides === 1 ? baseRide : second, error: null });
+        if (t === 'vehicles') return createMockQueryChain({ data: rides === 1 ? vehicleRow : { ...vehicleRow, plate_number: 'B111111' }, error: null });
+        return base(t);
+      }) as never);
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: SECOND, driver_name: 'Beatriz S.', vehicle_plate: 'B111111', driver_phone: '+5352222222' });
+      expect(unresolved(r)).toBeUndefined();
+    });
+
+    it('twice in a row: the name and the phone are left for the next read', async () => {
+      wire({ parties: party(SECOND, 'Beatriz S.'), contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_id: DRIVER_ID, driver_name: null, driver_phone: null });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('and whose name it is could not be read: the phone, which may be of the other one, waits too', async () => {
+      wire({ parties: DOWN, contact: { data: { rider_phone: null, driver_phone: '+5352222222' }, error: null } });
+      const r = await rideService.getRideWithDriver(RIDE_ID);
+      expect(r).toMatchObject({ driver_name: null, driver_phone: null, driver_masked_phone: null, vehicle_plate: 'A222222' });
+      expect(unresolved(r)).toEqual(['profile', 'contact']);
+    });
+
+    it('a server that does not say whose name it is keeps working', async () => {
+      wire();
+      expect(await rideService.getRideWithDriver(RIDE_ID)).toMatchObject({ driver_name: 'Carlos H.', vehicle_plate: 'A222222' });
+    });
   });
 
   it('treats a 429 as retryable', async () => {
@@ -4807,11 +4968,11 @@ describe('rideService.getRideWithDriver — unresolved detail reads (TG-170)', (
     expect(unresolved(r)).toEqual(['vehicle']);
   });
 
-  it('a failed driver lookup marks driver, profile and vehicle unresolved even with a history name', async () => {
+  it('a failed driver lookup marks the whole card unresolved, even with a history name', async () => {
     wire({ assigned: NET, finished: { data: [{ driver_user_id: UUID.USER_2, driver_display_name: 'Carlos H.' }], error: null } });
     const r = await rideService.getRideWithDriver(RIDE_ID);
     expect(r?.driver_name).toBe('Carlos H.');
-    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle']);
+    expect(unresolved(r)).toEqual(['driver', 'profile', 'vehicle', 'contact']);
   });
 
   it.each([

@@ -18,7 +18,8 @@
 //   - The three languages have the same headings, steps and links, and name
 //     the same buttons in the same paragraph.
 //   - A link reaches a guide of the same audience and language, or a page the
-//     web still has.
+//     web still has. The one page of another company a guide links to is
+//     listed with our screen that opens it.
 //   - docs/help/README.md, the index, lists every guide with its title.
 //
 // When this fails because a button changed its text, change the guide. To
@@ -345,11 +346,18 @@ function hasPage(app: 'web' | 'admin', pathname: string): boolean {
   return dirs.some((dir) => existsSync(join(ROOT, dir, 'page.tsx')));
 }
 
+/** Pages that are not ours, and our screen that opens each one. */
+const OUTSIDE_LINKS: Record<string, string> = {
+  'https://support.apple.com/102571': 'apps/web/src/app/account/delete/page.tsx',
+};
+
 /** Links that reach nothing the reader can open. */
 function brokenLinks(all: Guides): string[] {
   const problems: string[] = [];
   for (const [path, guide] of all) {
     for (const link of guide.blocks.flatMap((block) => block.links)) {
+      const screen = OUTSIDE_LINKS[link];
+      if (screen && readFileSync(join(ROOT, screen), 'utf8').includes(link)) continue;
       if (/^https?:/.test(link)) {
         const { protocol, host, pathname } = new URL(link);
         const app = host === 'tricigo.com' ? 'web' : host === 'admin.tricigo.com' ? 'admin' : null;
