@@ -19,22 +19,34 @@ vi.mock('../_shared/rate-limiter.ts', () => limiter);
 const db = vi.hoisted(() => ({
   verify: { data: null as unknown, error: null as unknown },
   rpcs: [] as string[],
+  /** otp_codes, as the handler reads it. */
+  codes: [] as Array<Record<string, string>>,
+  /** The users row of somebody else with the same number. */
+  clash: [] as Array<Record<string, string>>,
+  linked: [] as unknown[],
+  logged: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     auth: {
       getUser: async () => ({ data: { user: { id: 'u-1', created_at: '2026-01-01T00:00:00Z' } }, error: null }),
-      admin: { updateUserById: async () => ({ error: null }) },
+      admin: { updateUserById: async (id: string, values: unknown) => { db.linked.push([id, values]); return { error: null }; } },
     },
-    rpc: async (fn: string) => {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
       db.rpcs.push(fn);
+      if (fn === 'log_rpc_attempt') db.logged.push(args);
       if (fn === 'verify_cuba_otp') return db.verify;
       return { data: null, error: null };
     },
-    from: () => {
+    from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const op of ['select', 'eq', 'neq', 'update']) q[op] = () => q;
-      q.limit = async () => ({ data: [], error: null });
+      const checks: Array<(row: Record<string, string>) => boolean> = [];
+      for (const op of ['select', 'neq', 'update']) q[op] = () => q;
+      q.eq = (key: string, value: string) => { if (table === 'otp_codes') checks.push((row) => row[key] === value); return q; };
+      q.gte = (key: string, value: string) => { checks.push((row) => row[key]! >= value); return q; };
+      q.limit = async () => ({
+        data: table === 'otp_codes' ? db.codes.filter((row) => checks.every((check) => check(row))) : db.clash, error: null,
+      });
       q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok);
       return q;
     },
@@ -68,6 +80,10 @@ beforeEach(() => {
   failSource = 'db';
   db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 3 }, error: null };
   db.rpcs = [];
+  db.codes = [];
+  db.clash = [];
+  db.linked = [];
+  db.logged = [];
 });
 
 // Where the fake limiter says it counted the day token (the real one answers 'memory'
@@ -152,5 +168,52 @@ describe('link-phone gives the day token back where the limiter counted it', () 
     db.verify = { data: null, error: { message: 'db down' } };
     expect((await link()).status).toBe(503);
     expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
+  });
+});
+
+// TG-499: the first request used the code up and linked the phone; the app hears the second one.
+describe('a link that arrives twice', () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  beforeEach(() => {
+    buckets();
+    db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
+  });
+
+  it('is linked, and gives the failed check back', async () => {
+    db.codes = [{ phone: PHONE, code: '123456', verified_at: ago(2_000) }];
+    const res = await link();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(db.linked).toEqual([['u-1', { phone: PHONE, phone_confirm: true }]]);
+    expect(failRefunds()).toHaveLength(1);
+    expect(db.logged.at(-1)).toMatchObject({ p_outcome: 'success', p_metadata: { repeated: true } });
+  });
+
+  it.each([
+    ['the code was used more than 3 minutes ago', { phone: PHONE, code: '123456', verified_at: '2020-01-01T00:00:00.000Z' }],
+    ['another code was used', { phone: PHONE, code: '654321', verified_at: ago(2_000) }],
+    ['it was a code of another number', { phone: '+5355599999', code: '123456', verified_at: ago(2_000) }],
+  ])('is refused when %s', async (_case, row) => {
+    db.codes = [row];
+    const res = await link();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'INVALID_CODE' });
+    expect(db.linked).toEqual([]);
+    expect(failRefunds()).toEqual([]);
+  });
+
+  it('a wrong code is wrong, whatever was used before', async () => {
+    db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 2 }, error: null };
+    db.codes = [{ phone: PHONE, code: '123456', verified_at: ago(2_000) }];
+    expect((await link()).status).toBe(400);
+    expect(db.linked).toEqual([]);
+  });
+
+  it('never takes the number of another account', async () => {
+    db.codes = [{ phone: PHONE, code: '123456', verified_at: ago(2_000) }];
+    db.clash = [{ id: 'u-2', created_at: '2026-01-01T00:00:00Z' }];
+    const res = await link();
+    expect(res.status).toBe(409);
+    expect(db.linked).toEqual([]);
   });
 });

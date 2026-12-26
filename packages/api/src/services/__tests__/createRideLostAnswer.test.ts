@@ -32,6 +32,10 @@ const server = {
   hasRedispatchColumn: true,
   /** Requests whose answer is lost after the server committed them. */
   loseAnswerOf: new Set<string>(),
+  /** Requests that arrive twice: the first copy is saved, and the app hears the answer to the second. */
+  secondCopy: new Map<string, Row>(),
+  /** Requests the server answers with this error, saving nothing. */
+  refuseWith: new Map<string, Row>(),
   /** Requests the network refuses before the server saves anything. */
   refuse: new Set<string>(),
   requests: [] as string[],
@@ -44,6 +48,8 @@ const server = {
 const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
 
 function answer(request: string, data: Row | Row[]) {
+  const second = server.secondCopy.get(request);
+  if (second) return { data: null, error: second, status: 409 };
   return server.loseAnswerOf.has(request) ? LOST : { data, error: null, status: 201 };
 }
 
@@ -122,6 +128,7 @@ const fakeSupabase = {
                 if (table === 'rides') {
                   server.beforeAnswer?.(request);
                   if (server.refuse.has(request)) return LOST;
+                  if (server.refuseWith.has(request)) return { data: null, error: server.refuseWith.get(request), status: 400 };
                   const candidate = row as Row;
                   if (!server.hasNotesColumn && ('pickup_notes' in candidate || 'dropoff_notes' in candidate)) {
                     return { data: null, error: { code: 'PGRST204', message: "Could not find the 'pickup_notes' column of 'rides' in the schema cache" } };
@@ -242,6 +249,8 @@ beforeEach(() => {
   server.stops.clear();
   server.offers.clear();
   server.loseAnswerOf.clear();
+  server.secondCopy.clear();
+  server.refuseWith.clear();
   server.refuse.clear();
   server.requests = [];
   server.hasAtomicFunction = true;
@@ -823,5 +832,57 @@ describe('a scheduled delivery when the answer is lost (TG-90 v6 B3)', () => {
     const ride = await svc.createRide(now);
     expect(deliveries()).toHaveLength(1);
     expect(ride.id).toBe(deliveries()[0]!.id);
+  });
+});
+
+// TG-499: on Android, OkHttp sends a request again by itself when the connection drops. The first copy
+// books the ride and the app hears only the answer to the second one, which is refused.
+describe('a booking that reaches the server twice (TG-499)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const NOW = { ...base, ride_mode: 'passenger' as const };
+  const STOP = { estimated_fare_cup: 2500, stops_surcharge_cup: 500, waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }] };
+  const BOOKED = { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"', details: 'ride_already_booked' };
+  const ACTIVE = { code: 'P0001', message: 'customer_has_active_ride', details: '' };
+  const SLOT = { code: '23505', message: 'duplicate key value violates unique constraint "rides_one_active_per_customer_slot"', details: '' };
+
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  it.each([
+    ['a ride for now, 00863 applied', NOW, 'insert:rides', BOOKED],
+    ['a ride for now, before 00863', NOW, 'insert:rides', ACTIVE],
+    ['a ride for now, refused by the index', NOW, 'insert:rides', SLOT],
+    ['a ride with a stop', { ...NOW, ...STOP }, 'rpc:create_ride_with_stops', BOOKED],
+    ['a scheduled ride', { ...NOW, scheduled_at: '2027-01-10T15:00:00.000Z' }, 'insert:rides', BOOKED],
+    ['a scheduled delivery', { ...DELIVERY, scheduled_at: '2027-01-10T15:00:00.000Z' }, 'rpc:create_ride_with_delivery', BOOKED],
+  ])('%s: the app gets the ride that was booked', async (_case, booking, request, second) => {
+    server.secondCopy.set(request, second);
+    const ride = await svc.createRide(booking, { recoverResponse: true });
+    expect(server.rides.size).toBe(1);
+    expect(ride.id).toBe([...server.rides.keys()][0]);
+    expect(server.requests.filter((r) => r === request)).toHaveLength(1);
+  });
+
+  it('a rider who does have another ride is told so, and nothing stays pending from it', async () => {
+    server.refuseWith.set('insert:rides', ACTIVE);
+    await expect(svc.createRide(NOW, { recoverResponse: true })).rejects.toThrow('customer_has_active_ride');
+    expect(server.rides.size).toBe(0);
+    server.refuseWith.clear();
+    const ride = await svc.createRide({ ...NOW, dropoff_address: 'Otro destino' }, { recoverResponse: true });
+    expect(ride.dropoff_address).toBe('Otro destino');
+  });
+
+  it('when the ride cannot be read back it is "no connection", and the next tap finds it', async () => {
+    server.secondCopy.set('insert:rides', ACTIVE);
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(NOW, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    server.secondCopy.clear();
+    server.loseAnswerOf.clear();
+    const ride = await svc.createRide(NOW, { recoverResponse: true });
+    expect(server.rides.size).toBe(1);
+    expect(ride.id).toBe([...server.rides.keys()][0]);
   });
 });

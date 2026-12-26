@@ -2949,6 +2949,16 @@ En un envío (`rides.ride_mode = 'cargo'`), quien lo manda casi nunca va en el a
 
 ---
 
+### Un pedido puede llegar dos o tres veces: el repetido cuenta uno solo (TG-499, 00863)
+
+En Android, OkHttp vuelve a mandar un POST por su cuenta si la conexión se corta después de salir: una vez más por la conexión que ya estaba abierta y una por cada dirección del servidor (medido: hasta 3). La app ve una sola llamada y la última respuesta. Quien no recibe respuesta y toca otra vez hace lo mismo. La medición, la lista de lo que escriben las dos apps y lo que se dejó como está: `docs/REPEATED_REQUESTS.md`.
+
+- **Toda escritura nueva de una app reconoce su repetido en el servidor** y le contesta lo mismo que al primero, no un error: con un id o una clave que la app conserva para ese intento, o por la fila misma. Vale para las apps instaladas, que no mandan claves.
+- **`tg_same_row_again`** (trigger `zz_same_row_again` en `lost_items`, `support_tickets`, `ticket_messages`, `incident_reports` y `ride_disputes`): la misma fila otra vez, de la misma persona y sin que nadie la haya tocado, es la que ya estaba, con su id y su hora. Tiene que ser el último trigger BEFORE INSERT de la tabla. **Antes de encender los viajes recurrentes, `recurring_rides` necesita ese trigger.**
+- **`rides_client_repeated`** va justo después de `rides_client_insert_time`: el id de un viaje ya pedido se contesta como tal antes que cualquier otra regla, y `createRide` lee su propio viaje; el mismo viaje programado dentro de 2 minutos no se pide otra vez.
+- **Una función que gasta algo de un solo uso (un código) o tiene un límite por minuto** contesta al repetido lo que consiguió el primero: `verify-otp` y `link-phone` aceptan el código que fue correcto hace menos de 3 minutos, y `broadcast-emergency` dice a cuántos contactos ya les avisó.
+- Ensayo: `supabase/tests/00863/run.sh`. **Estado:** 00863 sin aplicar; `link-phone` y `broadcast-emergency` sin desplegar. Van en cualquier orden; la 00863 necesita la 00814.
+
 ### Chat, soporte, objetos perdidos e incidentes: qué escribe un cliente (00653, 2026-10-11)
 
 Hasta la 00653, las políticas de estas cinco tablas solo miraban quién escribía, nunca qué. Medido en prod como cuentas reales, en bloques revertidos:

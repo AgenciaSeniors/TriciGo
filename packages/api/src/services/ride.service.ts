@@ -1586,14 +1586,18 @@ export const rideService = {
         }
       }
       if (recoveryKey && bookingId && error) {
-        if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
+        // One call can reach the server more than once: Android sends it again when the connection
+        // drops (TG-499). The copies after the first one find our own ride, as its id (00863) or as
+        // the active ride of this rider, so the id is asked for before any of that is an error.
+        const maybeOurs = error.code === '23505' || error.message === 'customer_has_active_ride';
+        if (isPostgrestTransportError(error) || maybeOurs) {
           const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
           if (existing) {
             data = existing;
             error = null;
             // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
             if (deliveryParams && insertedAtomically) deliverySaved = true;
-          } else if (error.code === '23505') {
+          } else if (maybeOurs) {
             if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
             if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
           }

@@ -197,7 +197,23 @@ Deno.serve(async (req) => {
       return jsonResponse(req, { error: 'Verification service unavailable' }, 503);
     }
     const result = rpcResult as { ok: boolean; error?: string; attempts_remaining?: number };
-    if (!result?.ok) {
+    // TG-499: the same request can arrive twice (Android sends it again when the connection drops), and
+    // a person whose answer was lost taps again. The first one used the code up, so the second one said
+    // it was wrong with the phone already linked. The same rule as verify-otp: the code that was right
+    // less than 3 minutes ago still is. What follows does nothing the second time, and somebody
+    // else's number still ends in PHONE_TAKEN.
+    let repeated = false;
+    if (!result?.ok && result?.error === 'no_active_code') {
+      const { data: recent } = await admin
+        .from('otp_codes')
+        .select('id')
+        .eq('phone', normalizedPhone)
+        .eq('code', code)
+        .gte('verified_at', new Date(Date.now() - 3 * 60 * 1000).toISOString())
+        .limit(1);
+      repeated = !!recent && recent.length > 0;
+    }
+    if (!result?.ok && !repeated) {
       console.log('[link-phone] code rejected:', result?.error ?? 'invalid');
       // `reason` distingue código vencido de código equivocado: si domina el
       // vencido, el problema es la demora de entrega del SMS, no el usuario.
@@ -292,6 +308,7 @@ Deno.serve(async (req) => {
     await logAttempt(admin, user.id, 'success', {
       prefix: phonePrefix(normalizedPhone),
       mirror_ok: !dbError,
+      ...(repeated && { repeated }),
     });
     return jsonResponse(req, { success: true }, 200);
   } catch (err) {
