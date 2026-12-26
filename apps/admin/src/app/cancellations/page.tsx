@@ -188,7 +188,7 @@ export default function CancellationReviewsPage() {
             {t('cancellations.title', { defaultValue: 'Revisión de cancelaciones' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
-            {t('cancellations.page_description', { defaultValue: 'Pares que cancelan repetido tras encontrarse — posible colusión para evadir la comisión.' })}
+            {t('panel_texts.cancellations_page_description')}
           </p>
         </div>
         {can('moderation.act') && (

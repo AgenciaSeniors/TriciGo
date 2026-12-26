@@ -16,7 +16,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, formatDistance, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -28,7 +28,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs, isRideTooFarError, isServiceNotPricedError } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -81,7 +81,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
+import type { FareEstimate, SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -267,11 +267,12 @@ function WebSearchingState({
   // ── Interactive searching: real-time driver presence ──
   const { shownAddress } = useShownAddress();
   const activeRideId = useRideStore((s) => s.activeRide?.id ?? null);
+  const activeRideService = useRideStore((s) => s.activeRide?.service_type);
   const { searchingDrivers, acceptedDriver } = useSearchingDrivers(activeRideId);
   // The map of the search is the phone's: the stops, the line through them and the vehicles around (TG-8).
   const stops = useRideStops(activeRideId, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
   const waypointLocations = useStopPoints(stops);
-  const { coordinates: routeCoordinates } = useRoutePolyline(pickup, dropoff, waypointLocations);
+  const { coordinates: routeCoordinates } = useRoutePolyline(pickup, dropoff, waypointLocations, activeRideService);
   const lookAround = acceptedDriver ? null : pickup;
   const nearbyVehicles = useNearbyVehicles(
     lookAround?.latitude,
@@ -903,6 +904,7 @@ function WebHomeScreen() {
 
   // Derived
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
+  const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
   // B1: no price without both points of the route on screen.
   const hasBothLocations = !!(pickup && dropoff);
   // A Moto Deportiva that stops being available stays chosen, says why and cannot be requested; the app
@@ -1006,7 +1008,7 @@ function WebHomeScreen() {
   const bookedStops = useMemo(() => fallbackStops.map(({ location }) => location), [fallbackStops]);
   // Not while a ride has the screen: it asks for its own.
   const formShown = useRideStore((s) => s.flowStep === 'idle' || s.flowStep === 'selecting') && !requestSuccess;
-  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops);
+  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops, routeService, selectedEstimate);
   const routeCoords = useMemo(
     () => (bookingRoute.coordinates ?? []).map((p) => [p.latitude, p.longitude] as [number, number]),
     [bookingRoute.coordinates],
@@ -2083,6 +2085,12 @@ function WebHomeScreen() {
                 />
               </div>
             )}
+            {/* TG-89: this vehicle may not use all of the car's route. */}
+            {selectedEstimate?.vehicle_route && (
+              <div data-testid="vehicle-route-note" style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
+                {vehicleRouteNote(selectedEstimate, t)}
+              </div>
+            )}
 
             {/* ═══ Delivery form ═══ */}
             {serviceType === 'mensajeria' && (
@@ -2557,6 +2565,10 @@ function WebHomeScreen() {
   );
 }
 
+/** The store's error says there was no connection: the text of the quote, in the rider's language, or the one of the request. */
+const saysNoConnection = (error: string | null, t: (key: string, options?: Record<string, unknown>) => string) =>
+  error === getErrorMessage({ status: 0 }) || error === getErrorMessage({ status: 0 }, t);
+
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
@@ -2566,8 +2578,8 @@ function NativeHomeScreen() {
     const { error, setError } = useRideStore.getState();
     // The store can still hold a transport error from an attempt before NetInfo
     // detected the outage. Leave server rejections visible.
-    if (error === getErrorMessage({ status: 0 })) setError(null);
-  }, [online]);
+    if (saysNoConnection(error, t)) setError(null);
+  }, [online, t]);
   const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
@@ -3855,6 +3867,17 @@ function isValidCoordinate(lat: number, lng: number): boolean {
   return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat === 0 && lng === 0);
 }
 
+/** TG-89: why this trip is longer than a car's, or may be. */
+function vehicleRouteNote(
+  estimate: Pick<FareEstimate, 'vehicle_route' | 'estimated_distance_m'>,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  const place = estimate.vehicle_route?.place;
+  return estimate.vehicle_route?.status === 'avoided'
+    ? t('rider:ride.route_goes_around', { place, distance: formatDistance(estimate.estimated_distance_m) })
+    : t('rider:ride.route_may_be_longer', { place });
+}
+
 // UBER-1.2: Format currency with thousand separators
 function formatCurrency(amount: number): string {
   return Math.round(amount).toLocaleString('es-CU');
@@ -4150,7 +4173,7 @@ function SelectingView({ openPicker, homePromoCode }: {
       .map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude })),
     [draft.waypoints],
   );
-  const { coordinates: routeCoordinates } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints, selectedFareSlug(draft), selectedFareOf({ draft, allFareEstimates }));
   // ── Which vehicles can actually carry this package ──
   // Dispatch filters cargo offers fail-closed on accepts_cargo, weight and
   // category (00326 wired up by 00512). A rider who picks a vehicle that
@@ -4906,6 +4929,7 @@ function SelectingView({ openPicker, homePromoCode }: {
         pickupLocation={draft.pickup?.location ?? null}
         dropoffLocation={draft.dropoff?.location ?? null}
         routeCoordinates={routeCoordinates ?? null}
+        routeGoesAround={goesAround}
         nearbyVehicles={vehiclePreview ? previewVehicles : (nearbyVehicles ?? [])}
         waypointLocations={draft.waypoints.filter((wp) => wp.location !== null).map((wp) => wp.location!)}
         // BUG-282 — open map at the user's actual location instead of the
@@ -5800,6 +5824,12 @@ function SelectingView({ openPicker, homePromoCode }: {
                         scheduled={!!draft.scheduledAt}
                       />
                     </View>
+                    {/* TG-89: this vehicle may not use all of the car's route. */}
+                    {selectedEstimate.vehicle_route ? (
+                      <Text testID="vehicle-route-note" variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                        {vehicleRouteNote(selectedEstimate, t)}
+                      </Text>
+                    ) : null}
                   </>
                 )}
               </KeptRoom>
@@ -5979,10 +6009,11 @@ function SearchingView() {
   // TG-8: the search drew a line straight past the stops, and no stop.
   const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
   const waypointLocations = useStopPoints(stops);
-  const { coordinates: routeCoordinates } = useRoutePolyline(
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
     waypointLocations,
+    activeRide?.service_type,
   );
   // TG-107: a delivery searched like a ride ("Buscando conductor cercano…", last step
   // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
@@ -6311,6 +6342,7 @@ function SearchingView() {
             searchingDrivers={searchingDrivers}
             acceptedDriverId={acceptedDriver?.driverId ?? null}
             isAcceptAnimating={isAcceptAnimating}
+            routeGoesAround={goesAround}
             acceptedDriverLocation={acceptedDriver?.location ?? null}
             // BUG-218: pass driver vehicle type so the map shows the
             // correct vehicle icon (almendrón / moto / triciclo / confort)
@@ -6517,7 +6549,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (online || error !== getErrorMessage({ status: 0 })) && (
+          {error && (online || !saysNoConnection(error, t)) && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>

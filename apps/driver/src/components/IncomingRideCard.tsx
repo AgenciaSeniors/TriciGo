@@ -52,9 +52,9 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { driverRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { driverRideAmount, driverExpectedFare, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
+import { fetchVehicleRoute, presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -99,7 +99,7 @@ interface IncomingRideCardProps {
 type ProfitTier = 'great' | 'good' | 'short';
 
 // The same offer can move between the main card and the list of other offers.
-const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchRoute>>();
+const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchVehicleRoute>>();
 
 function IncomingRideCardInner({
   ride,
@@ -174,7 +174,7 @@ function IncomingRideCardInner({
   const pickupLat = ride.pickup_location?.latitude;
   const pickupLng = ride.pickup_location?.longitude;
   const hasDriverPosition = Boolean(driverLat && driverLng);
-  const pickupRouteRequest = useRef<{ rideId: string; promise: ReturnType<typeof fetchRoute> } | null>(null);
+  const pickupRouteRequest = useRef<{ rideId: string; promise: ReturnType<typeof fetchVehicleRoute> } | null>(null);
   const [roadPickup, setRoadPickup] = useState<{ rideId: string; km: number } | null>(null);
 
   useEffect(() => {
@@ -185,7 +185,7 @@ function IncomingRideCardInner({
 
     // Keep the first request across updates to this offer's snapshot.
     const promise = pickupRouteRequest.current?.promise ?? pickupRouteRequests.get(ride)
-      ?? fetchRoute({ lat: latitude, lng: longitude }, { lat: pickupLat, lng: pickupLng });
+      ?? fetchVehicleRoute([{ lat: latitude, lng: longitude }, { lat: pickupLat, lng: pickupLng }], ride.service_type);
     pickupRouteRequests.set(ride, promise);
     pickupRouteRequest.current = { rideId: ride.id, promise };
 

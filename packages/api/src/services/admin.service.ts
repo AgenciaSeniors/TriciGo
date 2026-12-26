@@ -100,6 +100,7 @@ import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, 
 import { rideAssistService } from './ride-assist.service';
 import { AppError, NetworkError, isPostgrestTransportError, isServerUnavailable } from '../errors';
 import { requireCallerId } from './_caller';
+import { serverNowMs } from '../serverClock';
 
 /** getDriverContract could not read the contract (TG-271). */
 export const CONTRACT_READ_FAILED = 'CONTRACT_READ_FAILED';
@@ -559,12 +560,6 @@ function panelUserRow(row: Record<string, unknown>): User {
   return { ...row, email: realEmail(row.email as string | null | undefined) } as unknown as User;
 }
 
-function pricingQuery(serviceType?: string, head = false) {
-  const table = getSupabaseClient().from('pricing_rules');
-  const query = head ? table.select('id', exactHead) : table.select('*');
-  return serviceType ? query.eq('service_type', serviceType) : query;
-}
-
 type GiftTab = 'all' | 'gift' | 'reversed';
 type ReceiptFilters = { search?: string };
 type ReceiptRow = {
@@ -765,14 +760,6 @@ export const adminService = {
     } catch {
       return null;
     }
-  },
-
-  getPricingRulesPage(options: PanelPageOptions<{ serviceType?: string }>) {
-    return readPage<PricingRule>(pricingQuery(options.filters?.serviceType), options, ['service_type']);
-  },
-
-  getPricingRulesTotal(filters: { serviceType?: string } = {}, signal?: AbortSignal) {
-    return exactTotal(() => pricingQuery(filters.serviceType, true), signal);
   },
 
   getUsersPage(options: PanelPageOptions<UserListFilters>) {
@@ -1339,20 +1326,12 @@ export const adminService = {
 
   // ==================== PRICING RULES ====================
 
-  async getPricingRules(page = 0, pageSize = 20, serviceType?: string): Promise<PricingRule[]> {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-    let query = supabase
+  async getPricingRules(): Promise<PricingRule[]> {
+    const { data, error } = await getSupabaseClient()
       .from('pricing_rules')
       .select('*')
       .order('service_type')
-      // Rules of one service share the first key; the id keeps pages from overlapping.
-      .order('id')
-      .range(from, to);
-    // Filter before paginating, so a service tab never shows a page of another service's rules.
-    if (serviceType) query = query.eq('service_type', serviceType);
-    const { data, error } = await query;
+      .order('id');
     if (error) throw error;
     return data as PricingRule[];
   },
@@ -1424,10 +1403,12 @@ export const adminService = {
     // Weather surge is global now: the current multiplier + the last check
     // both live in platform_config (written by the sync-weather EF). The rain
     // declared by hand has its own two keys (00775, set_manual_rain_surge).
-    const { data: rows } = await supabase
+    const { data: rows, error } = await supabase
       .from('platform_config')
       .select('key, value')
       .in('key', ['weather_last_check', 'weather_surge_multiplier', 'weather_manual_surge_until', 'weather_manual_surge_multiplier']);
+    // The defaults below are for keys that are not there, never for a read that failed.
+    if (error) throw error;
     const map = new Map((rows ?? []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
 
     const readNumber = (raw: unknown, fallback: number) => {
@@ -1440,7 +1421,7 @@ export const adminService = {
     const rawUntil = map.get('weather_manual_surge_until');
     // Postgres writes microseconds; JavaScript dates are only sure to parse milliseconds.
     const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil.replace(/(\.\d{3})\d+/, '$1')) : NaN;
-    const manualUntil = Number.isFinite(untilMs) && untilMs > Date.now() ? new Date(untilMs).toISOString() : null;
+    const manualUntil = Number.isFinite(untilMs) && untilMs > serverNowMs() ? new Date(untilMs).toISOString() : null;
     // 00775 inserts weather_manual_surge_until (as JSON null) together with set_manual_rain_surge.
     const manualAvailable = map.has('weather_manual_surge_until');
     const manual = { manualUntil, manualMultiplier, manualAvailable };
