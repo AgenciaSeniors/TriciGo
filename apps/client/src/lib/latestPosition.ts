@@ -45,8 +45,11 @@ export const askNow = (): PositionQuestion => ({ askedAt: performance.now(), dat
  */
 export const lastKnownFix = (): Promise<Location.LocationObject | null> => Location.getLastKnownPositionAsync();
 
+/** With any other accuracy, or an interval, Android can answer with one older than MEASURED_BEFORE_MS. */
+export type FixAccuracy = Location.Accuracy.Balanced | Location.Accuracy.High;
+
 /** A position measured now. It counts when it arrives, also for who stopped waiting for it. */
-export async function newFix(options: Location.LocationOptions): Promise<Location.LocationObject> {
+export async function newFix(options: { accuracy: FixAccuracy; mayShowUserSettingsDialog?: boolean }): Promise<Location.LocationObject> {
   const question = askNow();
   const fix = await Location.getCurrentPositionAsync(options);
   noteNewFix(fix, question);
@@ -57,11 +60,13 @@ export async function newFix(options: Location.LocationOptions): Promise<Locatio
  * Whether the phone measured this for the question, or at most MEASURED_BEFORE_MS before. Android makes
  * sure of it, by its own uptime, and its date can be the GPS's: it is not read. iOS can answer with one
  * it had stored, dated on its own clock: only the date tells, and without one nobody knows how old it is.
+ * What it took to answer is counted by the uptime: the hour can move meanwhile.
  */
 export function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
   if (question.visit !== visit) return false;
-  return Platform.OS === 'android'
-    || (fix.timestamp >= question.date - MEASURED_BEFORE_MS && fix.timestamp <= Date.now() + MEASURED_BEFORE_MS);
+  if (Platform.OS === 'android') return true;
+  const answered = question.date + performance.now() - question.askedAt;
+  return fix.timestamp >= question.date - MEASURED_BEFORE_MS && fix.timestamp <= answered + MEASURED_BEFORE_MS;
 }
 
 /** Tells "Solicitar" what the phone answered. */

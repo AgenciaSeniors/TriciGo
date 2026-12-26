@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { askNow, isNewFix, newFix, recentPosition } from './latestPosition';
+import { askNow, isNewFix, newFix, recentPosition, type FixAccuracy } from './latestPosition';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
 
@@ -61,7 +61,7 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
  * themselves so they control the UX around a denial.
  */
 export async function getFreshPosition(
-  accuracy: Location.Accuracy = Location.Accuracy.Balanced,
+  accuracy: FixAccuracy = Location.Accuracy.Balanced,
 ): Promise<LatLng | null> {
   try {
     let known: LatLng | null = recentPosition();

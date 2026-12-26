@@ -4216,7 +4216,12 @@ function SelectingView({ openPicker, backFromMap, keptSizes }: {
   // know, so there nothing is promised.
   const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
-  const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
+  // The code that was taken off is being checked again (see the effect that asks, below). Until the
+  // answer nobody knows which of the two is taken: the whole price, and the line of the code waits.
+  const promoOutdated = useRideStore(isPromoOutdated);
+  const recheckingPromo = promoOutdated && !!promoResult?.valid;
+  const codeInCheck = recheckingPromo && promoResult.discountAmount > partnerDiscountCup;
+  const bestDiscountCup = codeInCheck ? 0 : Math.max(promoDiscountCup, partnerDiscountCup);
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
   const mixedWalletCup = Math.round(netCup * draft.walletRatio);
@@ -4522,6 +4527,8 @@ function SelectingView({ openPicker, backFromMap, keptSizes }: {
   useEffect(() => {
     const justMounted = justMountedRef.current;
     justMountedRef.current = false;
+    // What a code took off another booking says nothing about this one, also when this one starts without a price.
+    if (justMounted && !backFromMap) setPromoResult(null);
     if (draft.pickup?.location && draft.dropoff?.location) {
       // TG-355: this form is mounted again when the map closes, and a code already applied stays.
       if (justMounted && backFromMap && useRideStore.getState().promoResult?.valid) void refreshEstimate();
@@ -4536,13 +4543,11 @@ function SelectingView({ openPicker, backFromMap, keptSizes }: {
   // the box of the price does not move (TG-355).
   // It reads the store as the effects above leave it: one asks for a new price, which is waited for,
   // and another drops the result of a vehicle that is not the chosen one any more.
-  const promoOutdated = useRideStore(isPromoOutdated);
   useEffect(() => {
     if (validatingPromo) return;
     const now = useRideStore.getState();
     if (isPromoOutdated(now) && !isSelectedFarePending(now)) void validatePromo({ auto: true });
   }, [promoOutdated, isFareEstimating, validatingPromo, validatePromo]);
-  const recheckingPromo = promoOutdated && !!promoResult?.valid;
   const checkingPromo = validatingPromo || recheckingPromo;
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
@@ -4615,7 +4620,7 @@ function SelectingView({ openPicker, backFromMap, keptSizes }: {
   // TG-90: another hour, stop or point drops the price until the new one comes. What was on the
   // sheet because there was a price stays meanwhile, without an amount, so nothing moves.
   const showsFare = !!selectedEstimate && !tooClose;
-  const hadFare = useRef(false);
+  const hadFare = useRef('fare-box' in keptSizes); // Also before the map, in this same booking.
   if (showsFare) hadFare.current = true;
   else if (ctaState.kind !== 'calculating' && ctaState.kind !== 'no_price') hadFare.current = false;
   const keepsFare = !showsFare && hadFare.current;
@@ -5616,9 +5621,9 @@ function SelectingView({ openPicker, backFromMap, keptSizes }: {
                       <FareLines
                         fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                         tricicoin={draft.paymentMethod === 'tricicoin'}
-                        discountFrom={partnerDiscountCup > 0 && partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                        discountFrom={!codeInCheck && partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
                           : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
-                        checkingDiscount={recheckingPromo && promoResult.discountAmount > 0}
+                        checkingDiscount={codeInCheck}
                         waitTerms={selectedEstimate.wait_terms}
                         scheduled={!!draft.scheduledAt}
                       />

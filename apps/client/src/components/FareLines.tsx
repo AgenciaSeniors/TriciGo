@@ -16,7 +16,7 @@ interface FareLinesProps {
   always?: boolean;
   /** Where the discount comes from, named while booking: the code or the partner place. */
   discountFrom?: string | null;
-  /** A discount is being checked again, and is not taken off meanwhile: its line stays, without an amount. */
+  /** The discount is being checked again, so `fare` has none: its line stays, without an amount. */
   checkingDiscount?: boolean;
   /** What waiting would cost, before booking. */
   waitTerms?: FareWaitTerms;
@@ -44,9 +44,8 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
       : t('fare_detail.wait_rule', { free: waitTerms.free_minutes, rate, max: waitTerms.max_minutes }));
     if (scheduled) wait.push(t('fare_detail.wait_scheduled'));
   }
-  const checking = checkingDiscount && !fare.lines.some((line) => line.key === 'discount');
   const isShare = (line: FareLine) => line.key === 'share';
-  const parts: FareLine[] = checking
+  const parts: FareLine[] = checkingDiscount
     ? [...fare.lines.filter((line) => !isShare(line)), { key: 'discount', cup: 0 }, ...fare.lines.filter(isShare)]
     : fare.lines;
   const lines = always || parts.length > 1 ? parts : [];
@@ -55,7 +54,7 @@ export function FareLines({ fare, tricicoin = false, always = false, discountFro
     <View style={{ gap: 6 }}>
       {lines.map((line) => {
         const label = say(fareLinePhrase(line)) + (line.key === 'discount' && discountFrom ? ` (${discountFrom})` : '');
-        const pending = checking && line.key === 'discount';
+        const pending = checkingDiscount && line.key === 'discount';
         const amount = pending ? '…' : fareLineAmount(line, unit);
         return (
           <View

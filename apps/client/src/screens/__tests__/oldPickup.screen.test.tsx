@@ -769,6 +769,30 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await press(getButton('Aplicar'));
     await waitFor(() => getButton(DISCOUNTED));
   }
+  const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  const box = () => byTestId('fare-box');
+  const line = (key: string) => byTestId(`fare-line-${key}`);
+  const lines = () => Array.from(box()!.querySelectorAll('[data-testid^="fare-line-"]')).map((el) => (el as HTMLElement).dataset.testid);
+  const room = () => ['minWidth', 'minHeight'].map((side) => getComputedStyle(box()!)[side as 'minWidth']);
+  /** jsdom has no layout: the box of the price has a size here, and the phone tells it. */
+  async function tellBoxSize() {
+    for (const [side, size] of [['offsetWidth', 328], ['offsetHeight', 143]] as const) {
+      const spy = vi.spyOn(HTMLElement.prototype, side, 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.testid === 'fare-box' ? size : 0; });
+      onTestFinished(() => { spy.mockRestore(); });
+    }
+    await act(async () => { tellSize(box()!); });
+    await sleep(20);
+  }
+  const homeSearch = () => press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+  /** The first ride ends, and the rider is on the home. */
+  async function finishRide() {
+    await act(async () => {
+      const { activeRide, updateRideFromRealtime } = useRideStore.getState();
+      updateRideFromRealtime({ ...activeRide!, status: 'completed', driver_id: '55555555-5555-4555-8555-555555555555', updated_at: new Date(Date.now() + 1000).toISOString() } as never);
+    });
+    await act(async () => { useRideStore.getState().dismissRide(RIDE_ID); });
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  }
 
   // Review of TG-355: the sheet took every new booking for one coming back from the map, and showed a
   // discount that was already spent. The server drops it, and the rider paid more than what they saw.
@@ -786,16 +810,42 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     expect(inserts()[0]!.body).toMatchObject({ promo_code_id: PROMO });
 
     backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'already_used' }));
-    await act(async () => {
-      const { activeRide, updateRideFromRealtime } = useRideStore.getState();
-      updateRideFromRealtime({ ...activeRide!, status: 'completed', driver_id: '55555555-5555-4555-8555-555555555555', updated_at: new Date(Date.now() + 1000).toISOString() } as never);
-    });
-    await act(async () => { useRideStore.getState().dismissRide(RIDE_ID); });
-    await waitFor(() => getByText('¿A dónde vamos hoy?'));
-    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await finishRide();
+    await homeSearch();
     await request();
     await waitFor(() => expect(inserts()).toHaveLength(2));
     expect((inserts()[1]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+  });
+
+  // The rider is at the destination of the ride before: the next one starts without a price, and that kept
+  // the code. The map closing had it checked again, and said "Ya usaste este código" of one nobody typed.
+  it('nor to one that starts too close to have a price, when its destination is moved on the map', async () => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    phone.last = fix(CAPITOLIO);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
+    const checks: unknown[] = [];
+    backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => { checks.push(req.body); return json({ valid: false, error: 'already_used' }); });
+    const there = draft().dropoff!.location;
+    phone.last = fix(there);
+    phone.now = async () => fix(there);
+    await finishRide();
+    await waitFor(() => expect(pickup()?.location).toEqual(there));
+    await homeSearch();
+    await waitFor(() => expect(screenText()).toContain('muy cerca'));
+    expect(useRideStore.getState().promoResult).toBeNull();
+
+    await press(Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Ajustar en el mapa"]')).at(-1)!);
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => getButton(REQUEST));
+    await sleep(50);
+    expect(checks).toEqual([]);
+    expect(screenText()).not.toContain('Ya usaste este código');
   });
 
   // The fare is the same, and that said nothing about the code: it is checked each time the map closes.
@@ -824,22 +874,12 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     ['still good', { valid: true, promotion_id: PROMO, code: 'AMIGO10', type: 'percentage', discount_amount: 125 }],
     ['expired', { valid: false, error: 'expired' }],
   ])('back from the map, its discount is not taken off until the answer comes: %s', async (_how, answer) => {
-    const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    const line = (key: string) => byTestId(`fare-line-${key}`);
-    const lines = () => Array.from(byTestId('fare-box')!.querySelectorAll('[data-testid^="fare-line-"]')).map((el) => (el as HTMLElement).dataset.testid);
-    const keeps = () => ['minWidth', 'minHeight'].map((side) => getComputedStyle(byTestId('fare-box')!)[side as 'minWidth']);
-    /** jsdom has no layout: the box has a size here, and the phone tells it. */
-    for (const [side, size] of [['offsetWidth', 328], ['offsetHeight', 143]] as const) {
-      const spy = vi.spyOn(HTMLElement.prototype, side, 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.testid === 'fare-box' ? size : 0; });
-      onTestFinished(() => { spy.mockRestore(); });
-    }
     phone.last = fix(CAPITOLIO, HOUR);
     await book();
     await applyCode();
     expect(line('discount')!.textContent).toBe('Descuento (AMIGO10)-125 CUP');
     const before = lines();
-    await act(async () => { tellSize(byTestId('fare-box')!); });
-    await sleep(20);
+    await tellBoxSize();
     await request(DISCOUNTED);
     await expectQuestion();
     let say: (() => void) | undefined;
@@ -853,7 +893,7 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     const button = getButton(REQUEST);
     expect(isDisabled(button)).toBe(true);
     expect(lines()).toEqual(before);
-    expect(keeps()).toEqual(['328px', '143px']);
+    expect(room()).toEqual(['328px', '143px']);
 
     await act(async () => { say!(); });
     if (answer.valid) {
@@ -865,6 +905,68 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
       expect(line('discount')).toBeNull();
       expect(isDisabled(getButton(REQUEST))).toBe(false);
     }
+  });
+
+  // A partner place at the destination takes 100 CUP and the code 125: the larger counts. While the code was
+  // asked about, the place took its line, and its longer name made the box taller for a moment.
+  it('with a partner place worth less, its line does not become the one of the place meanwhile', async () => {
+    backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () =>
+      json({ found: true, place_id: 'x', place_name: 'Restaurante La Bodeguita del Medio', discount_cup: 100, discount_pct: 8 }));
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book({ price: 'Solicitar viaje Triciclo · 1,150 CUP' });
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    let say: ((answer: object) => void) | undefined;
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => new Promise<Response>((resolve) => { say = (answer) => resolve(json(answer)); }));
+    await closeMap();
+    await waitFor(() => expect(say).toBeTypeOf('function'));
+    await sleep(50);
+    expect(line('discount')!.textContent).toBe('Descuento (AMIGO10)…');
+    expect(isDisabled(getButton(REQUEST))).toBe(true);
+
+    await act(async () => { say!({ valid: false, error: 'expired' }); });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,150 CUP'));
+    expect(line('discount')!.textContent).toBe('Descuento (Restaurante La Bodeguita del Medio)-100 CUP');
+  });
+
+  it('another pickup from the map: the box of the price stays as it was while the new one comes', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await tellBoxSize();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    let price!: () => void;
+    const priced = new Promise<void>((resolve) => { price = resolve; });
+    backend.onPath('/rest/v1/service_type_configs', async (req) => {
+      await priced;
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1250, max_passengers: 4 }] : []);
+    });
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => getButton('Calculando...'));
+    expect(box()!.textContent).toBe('Tarifa estimadaCalculando...');
+    expect(room()).toEqual(['328px', '143px']);
+    await act(async () => { price(); });
+    await waitFor(() => getButton(DISCOUNTED));
+
+    // The next booking does not keep the room of this one.
+    const { dropoff } = draft();
+    await act(async () => { useRideStore.getState().resetDraft(); useRideStore.getState().setFlowStep('idle'); });
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    let hold!: () => void;
+    const held = new Promise<void>((resolve) => { hold = resolve; });
+    backend.onPath('/rest/v1/service_type_configs', async (req) => { await held; return emptyRestResponse(req); });
+    await act(async () => {
+      const { draft: fresh } = useRideStore.getState();
+      useRideStore.setState({ flowStep: 'selecting', draft: { ...fresh, pickup: { address: 'Prado', location: CAPITOLIO }, dropoff } });
+    });
+    await waitFor(() => getButton('Calculando...'));
+    expect(box()).toBeNull();
+    await act(async () => { hold(); });
   });
 
   it('checked twice, the last question is the one that counts, whichever answer comes first', async () => {

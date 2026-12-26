@@ -20,6 +20,7 @@ vi.mock('expo-location', () => ({
 const store = vi.hoisted(() => ({ latestPosition: null as null | { askedAt: number }, noteLatestPosition: vi.fn(), forgetLatestPosition: vi.fn() }));
 vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => store } }));
 
+import { Accuracy } from 'expo-location';
 import { POSITION_RECENT_MS } from '../positionReading';
 import { askNow, lastKnownFix, newFix, noteNewFix, recentPosition, refreshLatestPosition } from '../latestPosition';
 
@@ -100,7 +101,7 @@ it('the position the phone had stored is never noted', async () => {
   await refreshLatestPosition();
   expect(noted()).toEqual([]);
   phone.current.mockResolvedValue(fix());
-  await newFix({});
+  await newFix({ accuracy: Accuracy.Balanced });
   expect(noted()).toHaveLength(1);
 });
 
@@ -135,6 +136,22 @@ describe('a position measured before the question', () => {
     expect(last + before).toBeLessThanOrEqual(POSITION_RECENT_MS);
   });
 
+  // The hour had gone back one before the question, with a position of 20 minutes ago stored: it is dated
+  // 40 minutes ahead. Then it is put right while the phone answers, and that date is in the past again.
+  it('on iOS, the hour moved while it answers: a date after the question by more than the wait is not new', () => {
+    phone.os = 'ios';
+    const question = askNow();
+    const waited = vi.spyOn(performance, 'now').mockReturnValue(question.askedAt + 4_000);
+    const hour = vi.spyOn(Date, 'now').mockReturnValue(question.date + HOUR + 4_000);
+    const dated = (after: number) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp: question.date + after }) as never;
+    noteNewFix(dated(40 * 60_000), question);
+    expect(noted()).toEqual([]);
+    noteNewFix(dated(4_000), question);
+    expect(noted()).toHaveLength(1);
+    waited.mockRestore();
+    hour.mockRestore();
+  });
+
   it('on iOS, without a date nobody knows how old it is', () => {
     phone.os = 'ios';
     noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 } } as never, askNow());
@@ -142,23 +159,13 @@ describe('a position measured before the question', () => {
     expect(noted()).toEqual([]);
   });
 
-  // What Android accepts goes with the accuracy that is asked for. If expo-location changes it, or the
-  // app asks in another way, the five seconds may not be enough.
-  it('on Android, five seconds cover every way the app asks', () => {
-    const root = join(__dirname, '../../..');
-    const expoLocation = dirname(createRequire(join(root, 'package.json')).resolve('expo-location/package.json'));
+  // What Android accepts goes with the accuracy that is asked for: these two are the only ones newFix
+  // takes. A watch has no maximum of its own, and Google's is then its interval.
+  it('on Android, five seconds cover the ways the app asks', () => {
+    const expoLocation = dirname(createRequire(__filename).resolve('expo-location/package.json'));
     const kotlin = readFileSync(join(expoLocation, 'android/src/main/java/expo/modules/location/LocationHelpers.kt'), 'utf8');
     expect(kotlin).toContain('setMaxUpdateAgeMillis(locationParams.interval)');
     const olderBy = (accuracy: string) => Number(new RegExp(`ACCURACY_${accuracy} -> LocationParams\\(.*interval = (\\d+)\\)`).exec(kotlin)?.[1]);
     expect([olderBy('BALANCED'), olderBy('HIGH')]).toEqual([3_000, 2_000]);
-
-    const askers = ['app/(tabs)/index.tsx', 'src/components/AddressSearchInput.tsx', 'src/hooks/usePickupFromGps.ts', 'src/lib/latestPosition.ts', 'src/lib/userLocation.ts'];
-    for (const file of askers) {
-      const code = readFileSync(join(root, file), 'utf8');
-      const asked = [...code.matchAll(/Accuracy\.([A-Z]\w+)/g)].map(([, accuracy]) => accuracy);
-      expect(asked.length, file).toBeGreaterThan(0);
-      expect(asked.filter((accuracy) => accuracy !== 'Balanced' && accuracy !== 'High'), file).toEqual([]);
-      expect(code, file).not.toMatch(/\btimeInterval\b/);
-    }
   });
 });

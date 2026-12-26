@@ -32,8 +32,9 @@ state: the tap either requests the ride or opens the map, and ends there.
 4. **Confirming** writes a pickup chosen by the rider and goes back to the booking. The fare is asked
    again, and the rider taps "Solicitar" again. **Closing** changes nothing: the next tap asks again.
 5. **Whoever has not moved is not asked.** `useLatestPosition` asks the phone when the screen gets
-   the focus, when the app comes back to the front, and every 45 s while a booking is open. It never
-   asks for the permission.
+   the focus, when the app comes back to the front, when a booking opens and every 45 s while it is
+   open. It never asks for the permission. A rider who taps before the phone answers the question of the
+   booking is asked, if the home had been open for more than two minutes.
 
 The mark is a yes or no and not a time: every position the app asks for is also noted in
 `latestPosition`, which keeps the moment of the question.
@@ -47,13 +48,13 @@ also run an hour ahead of the GPS, whose time a fix can carry.
 - **The age is counted from 5 s before the question** (`MEASURED_BEFORE_MS`), with `performance.now()`,
   the uptime of the phone. Both phones can answer with a position measured before they were asked, and
   this is the most that either gives: so an answer counts for 115 s after the question. Android makes sure
-  by its own uptime that it is at most 3 s, with the accuracies the app asks for; `latestPosition.test.ts`
-  reads the installed expo-location and fails if that changes. iOS can answer with one it had stored, and
+  by its own uptime that it is at most 3 s, with the two accuracies that `newFix` takes;
+  `latestPosition.test.ts` reads the installed expo-location and fails if that changes. iOS can answer with one it had stored, and
   only its date tells: one dated more than 5 s before the question, or without a date, is not noted, and
   "Centrar en mi ubicación" does not take the pin to it. To look at on an iPhone: a rider who does not
   move should not be asked.
 - Not covered: an iPhone whose hour went back, before the question, by the very age of the position it had
-  stored, to within 5 s. Nothing in the answer tells it apart.
+  stored, give or take 5 s and what it took to answer. Nothing in the answer tells it apart.
 - **The position the phone had stored never answers the question.** It brings only a date. It still
   writes the first pickup, which is asked about unless a new position says the rider is there.
 - **What was known or asked before the app left the front, or while it was away, is forgotten.** The
@@ -131,6 +132,17 @@ Codex blocked `d7f369089` with one, and left a reservation. Each one has a test 
    closes, before the sheet is drawn again. Meanwhile the line of the discount stays, with "…" for an
    amount, and the box of the price keeps the height it had before the map (`KeptRoom`, whose sizes now
    live as long as the booking), so the sheet does not jump when the discount goes or comes back.
+
+The two reviewers of the repository read these fixes and found no P0 to P2. Of what they did find, closed
+here, each with its test:
+
+- On an iPhone, the hour moved while the phone answers could make a stored position pass for new. The wait
+  is counted by the uptime.
+- With several rides on, a booking that starts too close to have a price kept the code of the ride before.
+  The sheet forgets it when it opens, unless it comes back from the map.
+- A partner place worth less than the code took the line of the discount while the code was checked. The
+  whole price is shown until the answer, with the line of the code.
+- With another pickup from the map, the box of the price was gone until the new price came. It stays.
 
 ## What it covers
 
