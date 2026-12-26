@@ -35,7 +35,8 @@ import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
-  formatCUP,
+  driverRideAmount,
+  driverRideUnit,
   formatTRC,
   formatDistance,
   triggerHaptic,
@@ -1465,7 +1466,7 @@ export function DriverTripView() {
                   waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} paymentMethod={activeTrip.payment_method} />
                 </View>
               ) : null}
             </>
@@ -1733,7 +1734,7 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatCUP(keepsCup)}`}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, keepsCup)}`}
         >
           <Text
             variant="bodySmall"
@@ -1746,9 +1747,10 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(keepsCup)}
+              {driverRideAmount(activeTrip, keepsCup)}
             </Text>
-            {activeTrip.estimated_fare_trc != null && (
+            {/* The same number again on a ride that is already in TriciCoin. */}
+            {activeTrip.estimated_fare_trc != null && driverRideUnit(activeTrip) === 'CUP' && (
               <Text
                 variant="caption"
                 style={{ color: midnightEmber.map.text.secondary }}
@@ -1868,6 +1870,7 @@ export function DriverTripView() {
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
         fareCup={expected.fareCup}
+        paymentMethod={activeTrip.payment_method}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

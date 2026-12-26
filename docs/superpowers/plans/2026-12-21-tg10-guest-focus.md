@@ -34,7 +34,7 @@ y=732–784 to y=556–608. The request bar starts at y=725.
 
 | Before | After |
 | --- | --- |
-| ![Focus behind the request action](./tg10-focus-before.png) | ![Focus visible above the action](./tg10-focus-after.png) |
+| ![Focus behind the request action](../../qa/tg10-web-booking/tg10-focus-before.png) | ![Focus visible above the action](../../qa/tg10-web-booking/tg10-focus-after.png) |
 
 Use a local fixture with guest rides enabled, an estimated cash fare,
 a stubbed map, a synthetic passenger and intercepted navigation and requests.

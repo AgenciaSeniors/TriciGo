@@ -337,7 +337,6 @@ it('keeps the trips after a failed append, and retries that same page', async ()
   expect(getButton(/Origen 1\b/)).toBeTruthy();
   expect(getButton(/Origen 20\b/)).toBeTruthy();
   expect(getButton(label('export_csv'))).toBeTruthy();
-  expect(screenText()).not.toContain(label('error_title'));
   expect(screenText()).toContain(tr('ui.error_state.description'));
   expect(screenText()).not.toContain('schema cache');
   // One button for the next page, not two.
@@ -351,6 +350,21 @@ it('keeps the trips after a failed append, and retries that same page', async ()
   expect(getButton(/Origen 21\b/)).toBeTruthy();
   expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
   expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('draws the same notice for the first page and for the next one', async () => {
+  const notice = () => getByText(label('error_title')).parentElement!.outerHTML;
+  backend.onPath(path, schemaCache);
+  await renderScreen(TripsScreen);
+  await waitFor(() => getByText(label('error_title')));
+  const first = notice();
+  backend.onPath(path, () => json(page()));
+  await press(getButton(tr('common.retry', { ns: 'driver' })));
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, schemaCache);
+  await press(getButton(label('load_more')));
+  await waitFor(() => getByText(label('error_title')));
+  expect(notice()).toBe(first);
 });
 
 // Seen on the emulator: the notice is taller than the button it replaces, and the tab bar covered "Reintentar".

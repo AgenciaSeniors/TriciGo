@@ -8,7 +8,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
-import { useAndroidKeyboardInset } from './KeyboardAwareView';
+import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
@@ -17,12 +17,6 @@ import { useRevealFocusedField } from './useRevealFocusedField';
  * covers the home indicator (TG-99).
  */
 export const SCREEN_EDGES_NO_BOTTOM: ReadonlyArray<Edge> = ['top', 'left', 'right'];
-
-/**
- * Android says how tall the keyboard is when it opens, not when it changes: going from a
- * field of numbers to one of letters, Gboard grows about this much (dp).
- */
-const TALLER_KEYBOARD = 44;
 
 export interface ScreenProps extends ViewProps {
   /**
@@ -80,7 +74,8 @@ export function Screen({
 }: ScreenProps & { className?: string }) {
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
-  const keyboard = useAndroidKeyboardInset(contentRef, scroll);
+  useRevealFocusedField(scrollRef, contentRef);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
   const content = (
     <View
@@ -106,12 +101,6 @@ export function Screen({
   // above the home indicator. Given `edges`, the screen's content owns the bottom.
   const scrollOwnsBottom = scroll && edges === undefined;
   const safeEdges = scrollOwnsBottom ? SCREEN_EDGES_NO_BOTTOM : edges;
-
-  // Android makes no room for the keyboard, and with edge to edge the window does not get
-  // shorter: the end of a form stayed under it (TG-479). Its number leaves out the navigation
-  // bar, which the keyboard covers too.
-  const keyboardRoom = keyboard > 0 ? keyboard + TALLER_KEYBOARD : 0;
-  const revealField = useRevealFocusedField(scrollRef, contentRef, keyboard > 0 ? keyboardRoom + insets.bottom : 0);
 
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;

@@ -529,6 +529,19 @@ describe('assisting a ride', () => {
     await waitFor(() => expect(screenText()).not.toContain('1 viaje esperando conductor'), 3000);
   });
 
+  it('assigning a ride whose company stopped paying it says why (TG-492)', async () => {
+    serve([candidate('d-1', 'Con Señal')]);
+    // A trigger of the database refuses it, not the function: it comes as an error.
+    backend.onPath('/rest/v1/rpc/admin_assign_ride_to_driver', () => json(
+      { code: 'P0001', message: 'La empresa ya no paga este viaje.', details: 'corporate_no_longer_pays', hint: null }, { status: 400 }));
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(screenText()).toContain('Con Señal'));
+    await press(inRow('Con Señal', 'Asignar directo'));
+    await typeInto(getField('Motivo (obligatorio)'), 'Lo hablé por teléfono');
+    await press(getButton('Asignar'));
+    await waitFor(() => expect(screenText()).toContain('La empresa ya no paga este viaje, así que no se le puede dar a otro conductor.'));
+  });
+
   it('a finished ride says so, in Spanish', async () => {
     status = 'completed';
     serve([]);
