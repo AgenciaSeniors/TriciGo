@@ -3,6 +3,9 @@ export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
+export { serverRefused } from './serverVerdict';
+export { checkTip, giveTip, type TipKeeper, type TipMark, type TipOutcome, type TipTurn } from './tip/giveTip';
+export { browserTipKeeper } from './tip/browserTipKeeper';
 export type { SupabaseClient } from './client';
 export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
@@ -197,6 +200,8 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  cubaMonthNow,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,

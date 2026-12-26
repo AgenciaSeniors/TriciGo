@@ -11,13 +11,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-typecheck-test:
-    name: Lint, Type Check & Test
+  # The required check of master is the last job, "Lint, Type Check & Test". It passes only when
+  # the other two do, so renaming or adding a part never needs a change in the branch protection.
+  checks:
+    name: Lint and type check
     runs-on: ubuntu-latest
-    # A green run takes about 12 minutes (median of 32 on 2026-12-20, max 14.8).
-    # At 15 the job was cut on 9 of 41 runs that day with no failing test, only
-    # because the runners were busy; 25 leaves room and still stops a real hang.
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -113,11 +112,6 @@ jobs:
       - name: Type check
         run: pnpm check-types
 
-      - name: Run tests
-        run: pnpm test
-        env:
-          CI: true
-
       # ─────────────────────────────────────────────────────────────────────
       # DO NOT ADD A `supabase db push` STEP HERE. It would destroy production.
       #
@@ -153,3 +147,63 @@ jobs:
       # never applied (see CLAUDE.md "MCP migration guard"); blanket-marking
       # them applied would skip them forever.
       # ─────────────────────────────────────────────────────────────────────
+
+  # `pnpm test` ran the seven test suites at once in one runner: 21 minutes on 2026-12-25, and runs
+  # cut at 25 with no failing test, or with a 1 second test over its 30 second limit. Each big
+  # suite has its own runner now.
+  tests:
+    name: Tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: client
+            filter: --filter=@tricigo/client
+          - part: driver
+            filter: --filter=@tricigo/driver
+          - part: web
+            filter: --filter=@tricigo/web
+          # Everything that is not above, so the tests of a new package run without a change here.
+          - part: admin and packages
+            filter: --filter=!@tricigo/client --filter=!@tricigo/driver --filter=!@tricigo/web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run tests
+        run: pnpm turbo run test $FILTER
+        env:
+          CI: true
+          FILTER: ${{ matrix.filter }}
+
+  lint-typecheck-test:
+    name: Lint, Type Check & Test
+    needs: [checks, tests]
+    # Always: without it a failed part leaves this job skipped, and GitHub counts a skipped
+    # required check as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: |
+          echo "lint and type check: $CHECKS, tests: $TESTS"
+          [ "$CHECKS" = success ] && [ "$TESTS" = success ]
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}

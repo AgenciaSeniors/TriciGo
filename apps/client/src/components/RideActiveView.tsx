@@ -10,7 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -20,7 +20,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
+import { incidentService, isRideRefusedByCompany, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
 import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -553,6 +553,10 @@ export function RideActiveView() {
         // too long. The stop stays here: Cancelar goes back to the search for a closer one.
         Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
         refetchStops();
+      } else if (isRideRefusedByCompany(err)) {
+        // 00834: the company does not pay the ride with this stop, which was not saved. A closer one
+        // may fit: the stop stays here, and Cancelar goes back to the search.
+        Alert.alert(t('ride.stop_company_refused_title'), getErrorMessage(err, t));
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable
@@ -1139,7 +1143,7 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          fareCup={riderExpectedFareCup(activeRide)}
+          amount={formatRideAmount(activeRide, riderExpectedFareCup(activeRide))}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.
@@ -1583,19 +1587,14 @@ export function RideActiveView() {
           saw "1,440 TRC" on a ride they paid 1,440 CUP for. Replicates the
           pattern already in RideCompleteView (lines ~209-212). */}
       {(() => {
-        const showTrc = activeRide.payment_method === 'tricicoin';
         // What the rider will pay: the discount (promo, apology coupon,
         // shared ride) taken off, as the booking screen showed it, with the
         // pre-discount fare struck through next to it.
-        const fareTrc = riderExpectedFareTrc(activeRide);
-        const fareDisplay =
-          showTrc && fareTrc != null
-            ? formatTRC(fareTrc)
-            : formatCUP(riderExpectedFareCup(activeRide));
+        // TG-102 R1-02: in the ride's unit, from the CUP fields (the *_trc ones
+        // hold USD cents on rides from before 00379).
+        const fareDisplay = formatRideAmount(activeRide, riderExpectedFareCup(activeRide));
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
-          ? (showTrc && activeRide.estimated_fare_trc != null
-              ? formatTRC(activeRide.estimated_fare_trc)
-              : formatCUP(activeRide.estimated_fare_cup ?? 0))
+          ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
         return (
           <View
@@ -1626,7 +1625,7 @@ export function RideActiveView() {
       {(() => {
         const canInvite = canInviteToSplit(activeRide);
         if (!canInvite && splits.length === 0) return null;
-        const fareTrc = riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide);
+        const fareTrc = riderExpectedFareCup(activeRide);
         const hasSplits = splits.length > 0;
         const headerLabel = hasSplits
           ? t('ride.split_with_count', {
@@ -1799,9 +1798,7 @@ export function RideActiveView() {
                   {/* The surcharge is in CUP; a ride paid with TriciCoin shows it
                       in TRC like the fare line above (1 TRC = 1 CUP), so the two
                       add up on screen (QA R8-09). */}
-                  +{activeRide?.payment_method === 'tricicoin'
-                    ? formatTRC(pendingStop.extraFareCup)
-                    : formatCUP(pendingStop.extraFareCup)}
+                  +{activeRide ? formatRideAmount(activeRide, pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup)}
                 </Text>
               </View>
             </View>
@@ -1869,7 +1866,7 @@ export function RideActiveView() {
         visible={splitSheetVisible && canInviteToSplit(activeRide)}
         onClose={() => setSplitSheetVisible(false)}
         rideId={activeRide.id}
-        estimatedFareTrc={riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide)}
+        estimatedFareTrc={riderExpectedFareCup(activeRide)}
       />
 
       {/* Cancel ride bottom sheet */}

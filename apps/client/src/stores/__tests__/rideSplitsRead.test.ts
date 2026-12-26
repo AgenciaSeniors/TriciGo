@@ -203,8 +203,9 @@ describe('confirmed tip', () => {
     expect(ride.tip_amount).toBe(0);
   });
 
-  it('adds to an existing tip and treats null as zero', () => {
-    expect(withConfirmedTip({ id: 'r1', tip_amount: 100 }, 'r1', 300)?.tip_amount).toBe(400);
+  // 00818: a ride has one tip, so a read of the ride that already brought it is not added to.
+  it('counts once when the ride already has it, and treats null as zero', () => {
+    expect(withConfirmedTip({ id: 'r1', tip_amount: 300 }, 'r1', 300)?.tip_amount).toBe(300);
     expect(withConfirmedTip({ id: 'r1', tip_amount: null }, 'r1', 300)?.tip_amount).toBe(300);
   });
 

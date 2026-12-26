@@ -10,6 +10,13 @@ import { useAssistantEntry } from '@/hooks/useAssistant';
 export default function OnboardingLayout() {
   const { t } = useTranslation('driver');
   const assistant = useAssistantEntry();
+  const language = <LanguageSwitcher variant="compact" />;
+  const right = assistant ? (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <AssistantHeaderButton character={assistant.character} />
+      {language}
+    </View>
+  ) : language;
 
   return (
     <Stack
@@ -19,12 +26,9 @@ export default function OnboardingLayout() {
         headerTintColor: midnightEmber.map.text.primary,
         headerTitleStyle: { fontWeight: 'bold' },
         animation: 'slide_from_right',
-        headerRight: () => (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {assistant ? <AssistantHeaderButton character={assistant.character} /> : null}
-            <LanguageSwitcher variant="compact" />
-          </View>
-        ),
+        headerRight: () => right,
+        // iOS 26 puts what goes in the header inside a glass capsule of its own, around ours. Only iOS reads this.
+        unstable_headerRightItems: () => [{ type: 'custom', element: right, hidesSharedBackground: true }],
       }}
     >
       <Stack.Screen name="personal-info" options={{ title: t('onboarding.step_personal') }} />

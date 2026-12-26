@@ -61,6 +61,16 @@
     "wait_rule_open": "Espera: {{free}} min grátis; depois, {{rate}} por minuto",
     "wait_scheduled": "Em uma viagem agendada, a espera conta a partir da hora combinada"
   },
+  "company_rides": {
+    "canceled_one": "Tem {{count}} viagem sem motorista: ela é cancelada, e avisamos que pode pedi-la por conta própria.",
+    "canceled_many": "Tem {{count}} viagens sem motorista: elas são canceladas, e avisamos que pode pedi-las por conta própria.",
+    "canceled_other": "Tem {{count}} viagens sem motorista: elas são canceladas, e avisamos que pode pedi-las por conta própria.",
+    "paid_one": "Tem {{count}} viagem com motorista: ela continua, e a empresa paga.",
+    "paid_many": "Tem {{count}} viagens com motorista: elas continuam, e a empresa paga.",
+    "paid_other": "Tem {{count}} viagens com motorista: elas continuam, e a empresa paga.",
+    "none": "Não tem viagens em andamento nem agendadas com a empresa.",
+    "changed": "As viagens mudaram enquanto você decidia. Agora está assim:"
+  },
   "cancel_reason": {
     "changed_plans": "Mudança de planos",
     "driver_delay": "O motorista estava demorando",
@@ -86,6 +96,7 @@
     "search_timeout": "Nenhum motorista aceitou a viagem",
     "auto_canceled_no_drivers_after_5min": "Nenhum motorista aceitou a viagem",
     "admin_cancel": "Cancelada pela equipe da TriciGo",
+    "company_no_longer_pays": "A empresa deixou de pagar a viagem",
     "rider_canceled": "Cancelada pelo passageiro",
     "moto_deportiva_fallback": "Trocada por Moto",
     "delivery_details_failed": "Não foi possível salvar os dados da entrega",
@@ -797,6 +808,7 @@
   "errors": {
     "ride_too_far": "A viagem tem mais de {{km}} km, o máximo que fazemos. Mude o embarque ou o destino.",
     "ride_too_far_stops": "Com as paradas, a viagem tem mais de {{km}} km, o máximo que fazemos. Remova uma parada ou escolha outra mais próxima.",
+    "service_type_inactive": "Este serviço não está disponível no momento. Escolha outro.",
     "upload_failed": "Não conseguimos enviar o arquivo. Verifique sua conexão e tente de novo.",
     "upload_too_large": "O arquivo tem mais de {{mb}} MB. Escolha um menor ou tire uma foto nova.",
     "upload_unsupported_type": "Não conseguimos enviar esse tipo de arquivo. Escolha uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.",
@@ -1418,7 +1430,7 @@
     "wallet_migration_banner": {
       "notice_usd": "Seu saldo agora mantém o valor em dólares: você o vê em USD e, abaixo, quanto é em CUP (1 TriciCoin = 1 CUP).",
       "notice_tricicoin": "Seu saldo agora mantém o valor em dólares: você o vê em TriciCoin (1 TriciCoin = 1 CUP).",
-      "bonus_gift": "Presenteamos você com ~${{usd}} ({{pct}}%) como boas-vindas ao novo modelo.",
+      "bonus_gift": "Presenteamos você com um bônus de {{pct}}% como boas-vindas ao novo modelo.",
       "a11y_bonus": "TriciCoin atualizado. Presenteamos você com um bônus de boas-vindas de {{pct}} por cento.",
       "a11y": "TriciCoin atualizado. Seu saldo agora mantém o valor em dólares.",
       "title_bonus": "🎁 Novo TriciCoin com bônus!",

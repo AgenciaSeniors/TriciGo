@@ -7,12 +7,13 @@
 // TG-91: a chat message sent without internet stays queued with a clock and
 // "En cola", not the tick of a sent message.
 // ============================================================
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
-import { setOnlineStatus } from '@tricigo/api';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useChatStore } from '@/stores/chat.store';
@@ -72,15 +73,45 @@ describe('TG-81: one name for the currency on the rider screens', () => {
         migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
       }]),
     );
+    // TG-102: the dollars under the balance are at today's rate; here it is 500 too.
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
     expect(screenText()).toContain(
-      'Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP). Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
+      'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP). Te regalamos un bono del 5% como bienvenida al nuevo modelo.',
     );
-    // What the notice describes is what the card shows: dollars on top, CUP under it.
-    expect(screenText()).toContain('$83.00');
-    expect(screenText()).toMatch(/≈ 41[.,]?500 CUP/);
+    // What the notice describes is what the card shows. TG-102 R1-01: a migrated wallet's card
+    // shows the CUP balance in TriciCoin, with its dollars at today's rate under it.
+    expect(screenText()).toContain('41,500 TriciCoin');
+    expect(screenText()).toContain('≈ $83.00');
+    expect(screenText()).not.toMatch(/≈ 41[.,]?500 CUP/);
     expect(screenText()).not.toMatch(/TriciCoin\s*[≡=]\s*1?\s*(?:USD|\$)|1\s*USD\s*[≡=]\s*1?\s*TriciCoin/);
+  }, 30000);
+
+  // TG-102 R1-04 (pre-existing): the notice rebuilt the gift from the current dollar balance, which
+  // the 00285 trigger recomputes on every movement: "~$3.95" became "~$1.98" after a debit. The data
+  // keeps only the percentage granted (migration_bonus_pct), so the notice names that, and nothing
+  // the balance moves.
+  it('the gift the notice names does not move with the balance', async () => {
+    const wallet = (balance: number, usdCents: number) => [{
+      balance, held_balance: 0, balance_usd_cents: usdCents, held_balance_usd_cents: 0,
+      migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: usdCents,
+    }];
+    let rows = wallet(41500, 8300);
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, rows));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('41,500 TriciCoin'));
+    const notice = () => screenText().match(/Te regalamos .*? como bienvenida al nuevo modelo\./)?.[0];
+    expect(notice()).toBe('Te regalamos un bono del 5% como bienvenida al nuevo modelo.');
+
+    for (const [balance, usdCents] of [[20750, 4150], [62250, 12450]] as const) {
+      rows = wallet(balance, usdCents);
+      await act(async () => refocusScreens());
+      await waitFor(() => expect(screenText()).toContain(`${balance.toLocaleString('en-US')} TriciCoin`));
+      expect(notice()).toBe('Te regalamos un bono del 5% como bienvenida al nuevo modelo.');
+    }
+    expect(screenText()).not.toMatch(/Te regalamos ~\$/);
   }, 30000);
 
   // Cross-review R3 (tg91-tg80-rider-offline-v2): the notice said "lo ves en USD y, debajo, cuánto es en CUP" over a card
@@ -101,7 +132,7 @@ describe('TG-81: one name for the currency on the rider screens', () => {
       await renderScreen(WalletScreen);
       await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
       await waitFor(() => expect(screenText()).toMatch(/41[.,]?500 TriciCoin/));
-      expect(screenText()).toContain(`${TRICICOIN_NOTICE} Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.`);
+      expect(screenText()).toContain(`${TRICICOIN_NOTICE} Te regalamos un bono del 5% como bienvenida al nuevo modelo.`);
       expect(screenText()).not.toContain('lo ves en USD');
     }, 30000);
 
