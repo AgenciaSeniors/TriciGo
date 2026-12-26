@@ -34,7 +34,8 @@ BEGIN
       RAISE EXCEPTION '00833: check_driver_eligibility is still called by %', v_callers;
     END IF;
     IF to_regclass('cron.job') IS NOT NULL THEN
-      EXECUTE $q$SELECT string_agg(jobname, ', ') FROM cron.job WHERE command ILIKE '%check_driver_eligibility%'$q$
+      -- A job can have no name, and string_agg leaves out a NULL.
+      EXECUTE $q$SELECT string_agg(coalesce(jobname, 'number ' || jobid), ', ') FROM cron.job WHERE command ILIKE '%check_driver_eligibility%'$q$
         INTO v_callers;
       IF v_callers IS NOT NULL THEN
         RAISE EXCEPTION '00833: check_driver_eligibility is still run by the cron %', v_callers;

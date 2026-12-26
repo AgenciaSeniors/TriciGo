@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rehearsal of 00833 (TG-482): the suspension for a negative balance in the old wallet is retired.
 # After tests.sql, on a second database, what has to stop the migration:
-#   N1 a body of the rule nobody reviewed; N2 a function that still calls it; N3 a cron that still runs it.
+#   N1 a body of the rule nobody reviewed; N2 a function that still calls it; N3 a cron that still runs it,
+#   and N5 one without a name.
 #   N4: a copy with Windows line ends applies too.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/<number>/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
@@ -65,6 +66,8 @@ if [ "$MIG" != none ]; then
     "is still called by"
   refuses "N3 a cron that runs it" "INSERT INTO cron.job (jobname, command) VALUES ('check-eligibility', 'SELECT public.check_driver_eligibility(id) FROM public.driver_profiles')" \
     "is still run by the cron"
+  refuses "N5 a cron without a name that runs it" "INSERT INTO cron.job (jobname, command) VALUES (NULL, 'SELECT public.check_driver_eligibility(id) FROM public.driver_profiles')" \
+    "is still run by the cron number"
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
   neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || ko "N4 the CRLF copy does not apply"
   [ "$(there)" = 0 ] || ko "N4 the CRLF copy leaves the rule"
