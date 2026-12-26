@@ -639,6 +639,43 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     },
   );
 
+  // The balance shows no dollars, and something else in the page does (review of #2159, B2).
+  const serveNoBalance = (held: number, rows: object[], source = 'eltoque_api') => {
+    serve(source, 0);
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [
+      { ...ACCOUNT, balance: 0, held_balance: held, balance_usd_cents: 0, held_balance_usd_cents: 0 },
+    ]));
+    backend.onPath(MOVEMENTS, () => json(rows));
+  };
+  const row = (id: string, net: number, kind = 'gift') => ({ ...gift(id, 'Para Ana', net), kind });
+
+  it('under the held balance, when only that one shows dollars', async () => {
+    serveNoBalance(700, [row('m1', 970)]);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('700 TriciCoin ≈ $0.71'));
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(screenText().slice(0, screenText().indexOf(SOURCE))).toMatch(/≈ \$0\.71$/);
+  });
+
+  it('over the movements, when only they show dollars', async () => {
+    serveNoBalance(0, [row('m1', 980)]);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ +$1.00'));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    expect(screenText().indexOf(SOURCE)).toBeLessThan(screenText().indexOf('≈ +$1.00'));
+  });
+
+  it.each([['of a revaluation', [row('m1', 970, 'fx')]], ['worth less than a cent', [row('m1', 4)]]])(
+    'not over movements %s: they say no dollars', async (_what, rows) => {
+      serveNoBalance(0, rows);
+      await renderScreen(WalletScreen);
+      await waitFor(() => expect(screenText()).toContain(rows[0]!.kind === 'fx' ? '970 TriciCoin' : '+4 TriciCoin'));
+      await settle();
+      expect(screenText()).not.toContain(SOURCE);
+    },
+  );
+
   it('in the recharge sheet, under what the amount gives', async () => {
     serve('eltoque_api', 0);
     await renderScreen(WalletScreen);

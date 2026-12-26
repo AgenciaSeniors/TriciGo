@@ -954,6 +954,22 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     expect(text.slice(text.indexOf(before), text.indexOf(SOURCE))).not.toContain('≈ +$1.00');
   });
 
+  // An FX row says that its dollars did not change, and one worth less than half a cent says none.
+  it.each([
+    ['only a revaluation', [movement('fx', { kind: 'fx', txn_type: 'fx_revaluation', net_amount: 970, leg_amounts: [970] })], false],
+    ['only one worth less than a cent', [gift('small', 'Para Ana', 4)], false],
+    ['one with dollars among them', [movement('fx', { kind: 'fx', txn_type: 'fx_revaluation', net_amount: 3, leg_amounts: [3] }), gift('in', 'Para Ana', 970)], true],
+  ])('over the movements only if one says its dollars: %s', async (_what, rows, named) => {
+    serveRate('eltoque_api');
+    wallet.balance = 0;
+    wallet.rows = rows;
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(named ? '≈ +$1.00' : 'TriciCoin'));
+    await waitFor(() => expect(screenText()).not.toContain('Sin transacciones'));
+    await flush();
+    expect(queryAllByText(SOURCE)).toHaveLength(named ? 1 : 0);
+  });
+
   it('not over movements that take the rate of the day the wallet moved to dollars', async () => {
     serveRate('eltoque_api');
     wallet.balance = 0;

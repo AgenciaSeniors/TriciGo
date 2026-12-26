@@ -85,22 +85,23 @@ describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
     [undefined, false],
   ])('a rate whose source is %s: %s', async (source, expected) => {
     await read(970, source);
-    expect(exchangeRateService.isRateFromElToque()).toBe(expected);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(expected);
   });
 
   it('is false before any read, after a rate typed by an admin, and for the fallback setting', async () => {
-    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(null)).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(1234)).toBe(false);
 
     await read(970, 'eltoque_api');
     await exchangeRateService.setManualRate(900);
-    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
 
     exchangeRateService.invalidateCache();
     configRate = 650;
     const reading = exchangeRateService.getConfirmedUsdCupRate();
     fail(pending.length - 1);
     await expect(reading).resolves.toBe(650);
-    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(650)).toBe(false);
   });
 
   it('the last rate read keeps its source while nothing newer can be read', async () => {
@@ -109,7 +110,29 @@ describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
     const reading = exchangeRateService.getConfirmedUsdCupRate();
     fail(pending.length - 1);
     await expect(reading).resolves.toBe(970);
-    expect(exchangeRateService.isRateFromElToque()).toBe(true);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(true);
+  });
+
+  // Two screens read at once: the wallet keeps its answer, and the cache the one of the other.
+  it('each rate keeps its own source when two reads cross', async () => {
+    const wallet = exchangeRateService.getConfirmedUsdCupRate();
+    const trips = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 970, 'eltoque_api');
+    await trips;
+    answer(0, 900, 'manual');
+    await expect(wallet).resolves.toBe(900);
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(true);
+  });
+
+  it('the same number takes the source of its newest read, whichever answers last', async () => {
+    const older = exchangeRateService.getConfirmedUsdCupRate();
+    const newer = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 970, 'manual');
+    await newer;
+    answer(0, 970, 'eltoque_api');
+    await older;
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(false);
   });
 
   it('an older read that answers last does not change whose rate it is', async () => {
@@ -119,7 +142,7 @@ describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
     await newer;
     answer(0, 970, 'eltoque_api');
     await older;
-    expect(exchangeRateService.isRateFromElToque()).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
   });
 });
 

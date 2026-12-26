@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -129,6 +129,26 @@ const NO_BALANCE = {
   anchorUsdCents: null,
   unbackedCup: null,
 };
+
+/**
+ * The dollars said of a movement at today's rate, or 0 when its row says none: an FX row keeps its
+ * value, "≈ $0.00" says nothing, and before Wallet v2 no row had them.
+ */
+function movementUsd(movement: WalletMovement, availableUsdCents: number | null, rate: number | null): number {
+  if (availableUsdCents == null || movement.kind === 'fx' || !isUsableUsdCupRate(rate)) return 0;
+  const usd = trcToUsd(Math.abs(movement.net_amount), rate);
+  return usd >= 0.005 ? usd : 0;
+}
+
+/** Where the rate comes from: elTOQUE's terms ask to be named (TG-489). */
+function RateSource({ color, style }: { color: string; style?: TextStyle }) {
+  const { t } = useTranslation('common');
+  return (
+    <Text style={{ fontSize: 12, color, ...style }}>
+      {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+    </Text>
+  );
+}
 
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
   const lastPress = useRef(0);
@@ -533,13 +553,17 @@ function WebWalletScreen() {
             )
           ) : (
             <View className="mb-6">
+              {exchangeRateService.isRateFromElToque(exchangeRate)
+                && movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) && (
+                <RateSource color={colors.neutral[500]} style={{ marginBottom: 4 }} />
+              )}
               {movements.map((movement) => {
                 // The net of the transaction on this wallet, never 0 (00778).
                 const amount = movement.net_amount;
                 const isCredit = amount > 0;
                 // TG-102: one rate per screen. The stamped migration rate priced the rows at
                 // one rate while the balance used today's: every figure uses today's read.
-                const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
+                const usdEq = movementUsd(movement, balance.availableUsdCents, exchangeRate);
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = movement.payment_intent_id ? receiptByPiId.get(movement.payment_intent_id) : null;
                 const canDownload = !!receipt?.pdf_storage_path;
@@ -589,7 +613,7 @@ function WebWalletScreen() {
                             <Text variant="caption" color="tertiary">
                               {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                             </Text>
-                          ) : usdEq >= 0.005 && (
+                          ) : usdEq > 0 && (
                             <Text variant="caption" color="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
                               ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                             </Text>
@@ -1311,7 +1335,7 @@ function NativeWalletScreen() {
     const amount = item.net_amount;
     const isCredit = amount > 0;
     // TG-102: today's rate, the same read as the balance (one rate per screen).
-    const usdEq = isUsableUsdCupRate(exchangeRate) ? trcToUsd(Math.abs(amount), exchangeRate) : 0;
+    const usdEq = movementUsd(item, balance.availableUsdCents, exchangeRate);
     // Wallet v2 PR 4: only a recharge by card has a receipt.
     const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
@@ -1379,7 +1403,7 @@ function NativeWalletScreen() {
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2 }}>
                       {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                     </Text>
-                  ) : usdEq >= 0.005 && (
+                  ) : usdEq > 0 && (
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2, ...TABULAR }}>
                       ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                     </Text>
@@ -1488,6 +1512,13 @@ function NativeWalletScreen() {
   }`;
   const heroHasHeld = balance.held > 0;
   const heldUsd = isUsableUsdCupRate(exchangeRate) ? trcToUsd(balance.held, exchangeRate) : 0;
+  // elTOQUE's terms ask to be named: once in the page, under the first dollars it prices (TG-489).
+  // With no balance those are the held ones, or the ones of the movements.
+  const rateSourceAt = !exchangeRateService.isRateFromElToque(exchangeRate) ? null
+    : balanceKind !== 'unknown' && heroSubtitle ? 'balance'
+    : heldUsd >= 0.005 ? 'held'
+    : movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) ? 'movements'
+    : null;
   const heroHeldText = heldUsd >= 0.005
     ? `${formatTriciCoin(balance.held)} ≈ ${formatUSD(heldUsd)}`
     : formatTriciCoin(balance.held);
@@ -1632,12 +1663,7 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
-                      {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
-                      {balanceKind !== 'unknown' && heroSubtitle && exchangeRateService.isRateFromElToque() && (
-                        <Text style={{ fontSize: 12, color: tokens.ink.secondary, marginTop: 4, marginLeft: 14 }}>
-                          {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
-                        </Text>
-                      )}
+                      {rateSourceAt === 'balance' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 14 }} />}
                       {heroNotice && (
                         <Text
                           accessibilityLiveRegion="polite"
@@ -1665,6 +1691,7 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {rateSourceAt === 'held' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 12 }} />}
                     </View>
                   </View>
                 </View>
@@ -1815,6 +1842,7 @@ function NativeWalletScreen() {
                   </View>
                 </ScrollView>
               </View>}
+              {rateSourceAt === 'movements' && <RateSource color={tokens.ink.secondary} style={{ marginBottom: 8 }} />}
             </View>
           }
           style={{ flex: 1 }}
@@ -1961,7 +1989,7 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>}
-                {cupCredited !== null && exchangeRateService.isRateFromElToque() && (
+                {cupCredited !== null && exchangeRateService.isRateFromElToque(exchangeRate) && (
                   <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
                     {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
                   </Text>
