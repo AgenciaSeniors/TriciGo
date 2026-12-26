@@ -102,12 +102,13 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
         ) : null}
         <View
           className={`flex-row items-center border rounded-lg px-3 py-3 ${bgColor} ${borderColor}`}
-          style={phonePrefix ? { alignItems: 'baseline' } : undefined}
+          style={phonePrefix && !oneLineOnIOS ? { alignItems: 'baseline' } : undefined}
         >
           {leftIcon && <View className="mr-2">{leftIcon}</View>}
           {phonePrefix ? (
             <Text
-              className={`text-base ${textColor} mr-2`}
+              className={`${oneLineOnIOS ? '' : 'text-base '}${textColor} mr-2`}
+              style={oneLineOnIOS && { fontSize: IOS_ONE_LINE.fontSize }}
               onPress={onPhoneCountryPress}
               accessibilityRole={onPhoneCountryPress ? 'button' : undefined}
             >
@@ -147,7 +148,8 @@ Input.displayName = 'Input';
 /**
  * `text-base` without its line height, and as tall as it: 14 and 21 points, because a rem is 14 in the
  * two apps. An iPhone puts a line taller than the font at the bottom of a field of one line, and cut
- * the letters while the person wrote.
+ * the letters while the person wrote. The «+53» beside the number loses its line height too: the two
+ * are then centred on the same line.
  */
 const IOS_ONE_LINE = { fontSize: 14, minHeight: 21 };
 

@@ -67,6 +67,10 @@ describe('the text of a field', () => {
   it('has no line height of its own in one line on an iPhone, with the same size and height', async () => {
     const free = [false, '14px', '21px'];
     expect(await draw('ios')).toEqual([free, free, [true, '', '']]);
+    // «+53» has the size of the number and no line height either: it sat 1.7 points higher.
+    const prefix = getByText('+53');
+    expect([classesOf(prefix).includes('text-base'), prefix.style.fontSize]).toEqual([false, '14px']);
+    expect((prefix.parentElement as HTMLElement).style.alignItems).not.toBe('baseline');
   });
 
   it('is `text-base` on Android', async () => {
