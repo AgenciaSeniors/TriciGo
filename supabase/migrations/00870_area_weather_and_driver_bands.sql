@@ -199,7 +199,7 @@ SELECT pg_temp.area_patch('public.issue_business_quote(uuid,uuid,text,double pre
  $old$public._business_quote_fare(p_service_type, p_distance_m, p_duration_s)$old$,
  $new$public._business_quote_fare(p_service_type, p_distance_m, p_duration_s, p_pickup_lat, p_pickup_lng)$new$);
 
-SELECT pg_temp.area_patch('public._reprice_scheduled_ride(uuid)','15e95833819299d0e416a40e510cea99','d37eb08360941dc871f010dc2095d36e',
+SELECT pg_temp.area_patch('public._reprice_scheduled_ride(uuid)','53628532728415ce7a134b70678a1d1d','62c8db060f9135ccfd5678c009cd2030',
  $old$public.get_weather_surge()$old$,
  $new$public.get_weather_surge_at(ST_Y(r.pickup_location::geometry),ST_X(r.pickup_location::geometry))$new$);
 

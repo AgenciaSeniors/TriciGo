@@ -1,10 +1,10 @@
--- Real shared / partner / promotion recomputation, including the 00631 clamp.
+-- Live promotion validator after 00674 and the exact 00861 seat-cap patch.
 CREATE OR REPLACE FUNCTION public.tg_rides_validate_promo_discount()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_promo RECORD;
   v_type TEXT;
@@ -55,7 +55,8 @@ BEGIN
   );
 
   IF COALESCE(NEW.shared_ride, false) AND NEW.service_type = 'triciclo_basico' THEN
-    v_cap := COALESCE((SELECT max_passengers FROM service_type_configs WHERE slug = NEW.service_type), 4);
+    -- 00861: the seats the discount counts are not the people a triciclo carries.
+    v_cap := LEAST(GREATEST(ROUND(get_platform_config_numeric('shared_ride_seats', 4)), 2), 8)::integer;
     v_occ := LEAST(GREATEST(COALESCE(NEW.shared_ride_seats_occupied, 1), 1), v_cap - 1);
     v_free := GREATEST(v_cap - v_occ, 0);
     v_pct := get_platform_config_numeric('shared_ride_discount_per_seat_pct', 7);
@@ -249,4 +250,4 @@ BEGIN
   );
   RETURN NEW;
 END;
-$function$;
+$fn$;

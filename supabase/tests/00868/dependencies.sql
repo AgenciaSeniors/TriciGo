@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION public.get_weather_surge()
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_enabled TEXT;
   v_mult NUMERIC;
@@ -29,14 +29,14 @@ BEGIN
   END IF;
   RETURN LEAST(GREATEST(COALESCE(v_mult, 1.0), 1.0), 3.0);
 END;
-$function$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION public._vehicle_trip_duration_s(p_distance_m double precision, p_service_type text)
 RETURNS integer
 LANGUAGE plpgsql
 IMMUTABLE
 SET search_path TO 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_urban     double precision;
   v_suburban  double precision;
@@ -88,7 +88,7 @@ BEGIN
 
   RETURN floor(v_seconds * 1.10::double precision + 0.5)::integer;
 END;
-$function$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION public._haversine_m(p_lat1 double precision, p_lng1 double precision,
                                                p_lat2 double precision, p_lng2 double precision)
@@ -96,7 +96,7 @@ RETURNS double precision
 LANGUAGE plpgsql
 IMMUTABLE
 SET search_path TO 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_dlat double precision;
   v_dlng double precision;
@@ -114,14 +114,14 @@ BEGIN
   v_a := sin(v_dlat / 2) * sin(v_dlat / 2) + cos(v_lat1) * cos(v_lat2) * (sin(v_dlng / 2) * sin(v_dlng / 2));
   RETURN 6371000 * (2 * atan2(sqrt(v_a), sqrt(1 - v_a)));
 END;
-$function$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION public.recalc_ride_estimate_with_waypoints(p_ride_id uuid)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions', 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_ride                 rides%ROWTYPE;
   v_snap                 ride_pricing_snapshots%ROWTYPE;
@@ -290,14 +290,14 @@ BEGIN
     WHERE id = p_ride_id;
   END IF;
 END;
-$function$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION public.notify_driver_new_offer()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
-AS $function$
+AS $fn$
 DECLARE
   v_driver_user_id UUID;
   v_ride           rides%ROWTYPE;
@@ -378,5 +378,182 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING '[notify_driver_new_offer] exception for offer %: % %', NEW.id, SQLSTATE, SQLERRM;
   RETURN NEW;
 END;
-$function$;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public._vehicle_bay_detour_km(
+  p_service_type text, p_pickup geography, p_dropoff geography)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  -- Down the channel and the bay to its head, [lng lat]. The same line as BAY_CUT in
+  -- packages/utils/src/vehicleRouteRules.ts: change both.
+  c_cut  constant geometry := ST_GeomFromText(
+    'LINESTRING(-82.357 23.4, -82.357 23.15, -82.352 23.144, -82.346 23.139, -82.343 23.133, -82.342 23.124, -82.3425 23.1185)', 4326);
+  -- The head of the bay: whoever may not use the tunnel passes south of it.
+  c_head constant geography := ST_SetSRID(ST_MakePoint(-82.3425, 23.1185), 4326)::geography;
+BEGIN
+  -- 00813: the shortest way round the bay, in km, for a vehicle that may not use the
+  -- tunnel, in a straight line to the head of the bay and from there. NULL when it does
+  -- not apply: another vehicle, the switch off, or both ends on the same side.
+  IF p_service_type IS NULL OR p_service_type NOT IN (
+       'moto_standard', 'moto_deportiva', 'triciclo_basico', 'triciclo_premium', 'triciclo_cargo', 'bicicleta_envio')
+     OR p_pickup IS NULL OR p_dropoff IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.key = 'vehicle_routes_enabled' AND f.value) THEN
+    RETURN NULL;
+  END IF;
+  -- An odd number of crossings leaves the ends on different sides.
+  IF COALESCE(ST_NumGeometries(ST_Intersection(ST_MakeLine(p_pickup::geometry, p_dropoff::geometry), c_cut)), 0) % 2 = 0 THEN
+    RETURN NULL;
+  END IF;
+  -- At most 12.5 km. Only short trips need it, and between the banks they never reach that;
+  -- the cut runs out to sea, where two points beside it would give 57.
+  RETURN LEAST((ST_Distance(p_pickup, c_head) + ST_Distance(c_head, p_dropoff)) / 1000.0, 12.5)::numeric;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.tg_rides_validate_estimated_fare()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_min integer;
+  v_client boolean := auth.uid() IS NOT NULL AND NOT is_admin();
+  v_base numeric;
+  v_per_km numeric;
+  v_per_min numeric;
+  v_min_fare numeric;
+  v_route_km numeric;
+  v_ceiling numeric;
+  v_zone_min integer;
+  v_zone_mult numeric := 1;
+  v_around_km numeric;
+BEGIN
+  -- 00631: the only surge left is the weather one, which get_weather_surge()
+  -- keeps in [1, 3]. A client may not declare more (the snapshot keeps it and
+  -- the waypoint surcharge multiplies by it).
+  IF v_client THEN
+    NEW.surge_multiplier := LEAST(GREATEST(COALESCE(NEW.surge_multiplier, 1), 1), 3);
+  END IF;
+
+  IF NEW.estimated_fare_cup IS NULL OR NEW.estimated_fare_cup <= 0 THEN
+    -- 00655: without a price there is no floor, no ceiling and no estimate
+    -- snapshot, and complete_ride_and_pay charges the uncapped GPS trail.
+    IF v_client THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'No pudimos calcular el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.',
+        DETAIL = 'fare_required';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- 00725: the zone minimum (the airport): a passenger ride that enters or
+  -- leaves an active zone with a minimum for its service. The ceiling always
+  -- counts it; the floor only with zone_fare_floor_enforced on, because the
+  -- installed apps that predate the zone quote less. A failed lookup never
+  -- blocks a ride.
+  BEGIN
+    SELECT zm.min_fare_cup INTO v_zone_min
+    FROM public._zone_fare_minimum(NEW.service_type, NEW.ride_mode,
+                                   NEW.pickup_location, NEW.dropoff_location) zm;
+  EXCEPTION WHEN OTHERS THEN
+    v_zone_min := NULL;
+    RAISE WARNING 'tg_rides_validate_estimated_fare: zone lookup failed: % %', SQLSTATE, SQLERRM;
+  END;
+
+  SELECT min_fare_cup INTO v_min
+  FROM service_type_configs
+  WHERE slug = NEW.service_type AND is_active = true
+  LIMIT 1;
+
+  IF v_min IS NULL THEN
+    SELECT MIN(min_fare_cup) INTO v_min
+    FROM pricing_rules
+    WHERE service_type = NEW.service_type AND is_active = true;
+  END IF;
+
+  IF v_min IS NOT NULL AND v_min > 0 AND NEW.estimated_fare_cup < v_min THEN
+    RAISE EXCEPTION 'estimated_fare_cup % is below the minimum fare % for service % (server-side fare floor / tamper guard)',
+      NEW.estimated_fare_cup, v_min, NEW.service_type;
+  END IF;
+
+  IF v_client AND v_zone_min IS NOT NULL AND NEW.estimated_fare_cup < v_zone_min
+     AND public._zone_fare_floor_enforced() THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'El precio de este viaje cambió. Vuelve a calcularlo; si sigue igual, actualiza la app.',
+      DETAIL = 'zone_fare_minimum',
+      HINT = format('estimated_fare_cup %s is below the zone minimum %s for %s',
+                    NEW.estimated_fare_cup, v_zone_min, NEW.service_type);
+  END IF;
+
+  -- 00631: the ceiling. The snapshot taken after this insert is what
+  -- complete_ride_and_pay charges, and a promo above the commission pays the
+  -- driver a share of it, so the fare a client declares must be one the
+  -- tariff could produce: the most expensive band of the service, a route of
+  -- 4 x the straight distance + 5 km driven at 10 km/h (6 min per km), the
+  -- surge, and 50 % on top. 00725: and the zone minimum, below.
+  IF v_client THEN
+    SELECT max(t.base_fare_cup), max(t.per_km_rate_cup), max(t.per_minute_rate_cup), max(t.min_fare_cup)
+      INTO v_base, v_per_km, v_per_min, v_min_fare
+    FROM (
+      SELECT s.base_fare_cup, s.per_km_rate_cup, s.per_minute_rate_cup, s.min_fare_cup
+      FROM service_type_configs s WHERE s.slug = NEW.service_type
+      UNION ALL
+      SELECT p.base_fare_cup, p.per_km_rate_cup, p.per_minute_rate_cup, p.min_fare_cup
+      FROM pricing_rules p WHERE p.service_type = NEW.service_type AND p.is_active
+    ) t;
+
+    v_route_km := ST_Distance(NEW.pickup_location, NEW.dropoff_location) / 1000.0 * 4 + 5;
+    -- 00813: from La Punta to El Morro there are 600 m in a straight line and 20 km
+    -- for a vehicle that may not use the bay tunnel. For it, the route counts as at
+    -- least twice the shortest way round. A failed lookup leaves the ceiling as it was.
+    BEGIN
+      v_around_km := public._vehicle_bay_detour_km(NEW.service_type, NEW.pickup_location, NEW.dropoff_location);
+    EXCEPTION WHEN OTHERS THEN
+      v_around_km := NULL;
+      RAISE WARNING 'tg_rides_validate_estimated_fare: bay lookup failed: % %', SQLSTATE, SQLERRM;
+    END;
+    v_route_km := GREATEST(v_route_km, 2 * v_around_km);
+    v_ceiling := ceil(
+      GREATEST(COALESCE(v_min_fare, 0),
+               COALESCE(v_base, 0) + COALESCE(v_per_km, 0) * v_route_km
+                 + COALESCE(v_per_min, 0) * v_route_km * 6)
+      * NEW.surge_multiplier * 1.5);
+
+    -- 00725: the zone minimum times the surge and the highest active pricing
+    -- experiment of the service. No 50 % on top: that margin is for the route,
+    -- and the minimum does not depend on it (a promo above the commission pays
+    -- the driver a share of whatever fits under the ceiling).
+    IF v_zone_min IS NOT NULL THEN
+      BEGIN
+        SELECT GREATEST(1, COALESCE(max(GREATEST(e.variant_a_multiplier, e.variant_b_multiplier)), 1))
+          INTO v_zone_mult
+        FROM public.pricing_experiments e
+        WHERE e.status = 'active' AND e.service_type = NEW.service_type;
+      EXCEPTION WHEN OTHERS THEN
+        v_zone_mult := 1.5;
+      END;
+      v_ceiling := GREATEST(v_ceiling, ceil(v_zone_min * NEW.surge_multiplier * v_zone_mult));
+    END IF;
+
+    IF v_ceiling > 0 AND NEW.estimated_fare_cup > v_ceiling THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'No pudimos confirmar el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.',
+        DETAIL = 'fare_above_ceiling',
+        HINT = format('estimated_fare_cup %s is above the ceiling %s for %s', NEW.estimated_fare_cup, v_ceiling, NEW.service_type);
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$fn$;
 SET check_function_bodies=on;
