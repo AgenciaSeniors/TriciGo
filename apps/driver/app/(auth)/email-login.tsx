@@ -75,6 +75,7 @@ export default function EmailLoginScreen() {
             <Button
               title={t('back')}
               variant="ghost"
+              forceDark
               onPress={() => router.back()}
               accessibilityLabel={t('back')}
             />

@@ -25,6 +25,7 @@ import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
+import { oneLineText } from '@tricigo/ui/oneLineText';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
 
@@ -1104,6 +1105,9 @@ function AddressSearchInputInner({
 
   const rowKeys = searchRowKeys(mergedResults);
 
+  // `py-1` is 7 points.
+  const field = oneLineText(7);
+
   // If address is selected and not searching, show compact view
   if (selectedAddress && !isExpanded) {
     return (
@@ -1128,7 +1132,8 @@ function AddressSearchInputInner({
         <Ionicons name="search-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
         <TextInput
           ref={inputRef}
-          className="flex-1 text-base text-neutral-900 dark:text-neutral-100 ml-2 py-1"
+          className={`flex-1 ${field.className} text-neutral-900 dark:text-neutral-100 ml-2 py-1`}
+          style={field.style}
           placeholder={placeholder ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
           placeholderTextColor={isDark ? darkColors.text.tertiary : colors.neutral[400]}
           value={query}

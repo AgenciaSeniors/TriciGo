@@ -10,6 +10,7 @@ import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { hasOwnCountryCode } from '@tricigo/utils';
 import { useOpeningCovers } from './motion/openingCover';
+import { oneLineText } from './oneLineText';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -81,7 +82,10 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
       if (!TextInput.State.currentlyFocusedInput?.()) inputRef.current?.focus();
     }, [openingCovers]);
 
+    // On an iPhone a field of one line has no line height. The «+53» beside the number loses it too:
+    // the two are then centred on the same line.
     const oneLineOnIOS = Platform.OS === 'ios' && !props.multiline;
+    const oneLine = oneLineText();
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>
@@ -108,7 +112,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
           {phonePrefix ? (
             <Text
               className={`${oneLineOnIOS ? '' : 'text-base '}${textColor} mr-2`}
-              style={oneLineOnIOS && { fontSize: IOS_ONE_LINE.fontSize }}
+              style={oneLineOnIOS && { fontSize: oneLine.style?.fontSize }}
               onPress={onPhoneCountryPress}
               accessibilityRole={onPhoneCountryPress ? 'button' : undefined}
             >
@@ -128,7 +132,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             accessibilityState={error ? { disabled: false } : undefined}
             accessibilityHint={error || hint || undefined}
             {...props}
-            style={[oneLineOnIOS && IOS_ONE_LINE, !!phonePrefix && { paddingVertical: 0 }, props.style]}
+            style={[oneLineOnIOS && oneLine.style, !!phonePrefix && { paddingVertical: 0 }, props.style]}
           />
           {rightIcon && <View className="ml-2">{rightIcon}</View>}
         </View>
@@ -144,14 +148,6 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
 );
 
 Input.displayName = 'Input';
-
-/**
- * `text-base` without its line height, and as tall as it: 14 and 21 points, because a rem is 14 in the
- * two apps. An iPhone puts a line taller than the font at the bottom of a field of one line, and cut
- * the letters while the person wrote. The «+53» beside the number loses its line height too: the two
- * are then centred on the same line.
- */
-const IOS_ONE_LINE = { fontSize: 14, minHeight: 21 };
 
 const HIDDEN_NAME_STYLE = {
   position: 'absolute' as const,
