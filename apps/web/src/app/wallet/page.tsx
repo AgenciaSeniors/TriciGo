@@ -3,9 +3,10 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { walletService, exchangeRateService, paymentService, isCardRegionRefusal } from '@tricigo/api';
+import { walletService, exchangeRateService, paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api';
 import {
   formatTriciCoin,
+  formatTriciCoinNumber,
   formatCUP,
   formatUSD,
   walletUsdBreakdown,
@@ -18,6 +19,7 @@ import {
   checkRechargeAmount,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  splitRechargeCup,
   RECHARGE_FEE_MIN_USD,
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
@@ -29,6 +31,8 @@ import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { RechargePending } from '@/components/RechargePending';
+import { CardCountrySelect, useAccountCardCountry } from '@/components/CardCountrySelect';
+import { FormField } from '@/components/FormField';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -50,6 +54,7 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
   const isCredit = movement.net_amount > 0;
   switch (movement.kind) {
     case 'recharge': return t('wallet.tx_recharge', { defaultValue: 'Recarga' });
+    case 'recharge_recovery': return t('common:wallet.txn_recharge_recovery', { defaultValue: 'Descuento por una recarga devuelta' });
     case 'ride': return isCredit
       ? t('wallet.tx_ride_in', { defaultValue: 'Ingreso por viaje' })
       : t('wallet.tx_ride_out', { defaultValue: 'Pago de viaje' });
@@ -189,7 +194,23 @@ function WalletView({ userId }: { userId: string }) {
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [rechargeStep, setRechargeStep] = useState<'amount' | 'redirecting' | 'success' | 'failed'>('amount');
   const [rechargeError, setRechargeError] = useState<string | null>(null);
+  const card = useAccountCardCountry(userId);
+  const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeLoading, setRechargeLoading] = useState(false);
+  // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
+  // Read each time the form shows: a recharge may just have covered them.
+  const [shortfall, setShortfall] = useState(0);
+  const [shortfallAsked, setShortfallAsked] = useState(false);
+  // The rate of the last answer of the server, if the one read here was another or could not be read.
+  const [quotedRate, setQuotedRate] = useState<number | null>(null);
+  useEffect(() => {
+    if (!userId || rechargeStep !== 'amount') return;
+    let cancelled = false;
+    setShortfallAsked(false);
+    setQuotedRate(null);
+    void paymentService.getRechargeShortfall().then((cup) => { if (!cancelled && cup !== null) setShortfall(cup); });
+    return () => { cancelled = true; };
+  }, [userId, rechargeStep]);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
   // EF runs async after the webhook so the file may not be ready the
@@ -317,6 +338,12 @@ function WalletView({ userId }: { userId: string }) {
       showAmountProblem();
       return;
     }
+    // TG-491: NETOPIA is told the country of the card, and nobody makes it up.
+    if (!card.country) {
+      setCountryMissing(true);
+      document.getElementById('wallet-card-country')?.focus();
+      return;
+    }
 
     setRechargeLoading(true);
     setRechargeError(null);
@@ -326,7 +353,9 @@ function WalletView({ userId }: { userId: string }) {
         provider: providerConfig.provider,
         userId,
         amountUsd,
+        billingCountry: card.country,
         deviceFingerprint,
+        shortfall: split ? { owedCup: shortfall, coversCup: split.covers, arrivesCup: split.arrives } : undefined,
       });
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_error_no_url', { defaultValue: 'El procesador no devolvió una URL de pago' }));
@@ -337,6 +366,14 @@ function WalletView({ userId }: { userId: string }) {
       // /wallet?intent=<id> and the useEffect above takes over.
       window.location.href = result.redirectUrl;
     } catch (err) {
+      // Something is owed that this page had not said (TG-493): now it does, and the person decides.
+      if (isRechargeShortfallNotShown(err)) {
+        setShortfall(err.owedCup);
+        setQuotedRate(err.exchangeRate);
+        setShortfallAsked(true);
+        setRechargeLoading(false);
+        return;
+      }
       // A card paid from Cuba: the function's own text is English.
       setRechargeError(isCardRegionRefusal(err)
         ? t('wallet.recharge_error_region')
@@ -363,6 +400,10 @@ function WalletView({ userId }: { userId: string }) {
   // the server (create-netopia-payment-intent) charges.
   // Only an amount that can be paid gets a preview.
   const { amountUsd, problem: amountProblem } = checkRechargeAmount(rechargeAmount);
+  // Null while something is owed and the amount or the exchange rate is not known: then the server does not open the payment.
+  const rechargeRate = quotedRate ?? exchangeRate;
+  const split = shortfall > 0 && amountUsd !== null && isUsableUsdCupRate(rechargeRate)
+    ? splitRechargeCup(Math.round(amountUsd * rechargeRate), shortfall) : null;
 
   // "Este mes": every completed ride of the month, cash included, with its value
   // (00778). It is not what the person spent: a shared or company ride counts whole.
@@ -563,6 +604,24 @@ function WalletView({ userId }: { userId: string }) {
                 </p>
               </div>
 
+              <FormField
+                id="wallet-card-country"
+                label={t('common:wallet.card_country')}
+                hint={t('common:wallet.card_country_hint')}
+                error={countryMissing ? t('common:wallet.card_country_required') : null}
+                style={{ margin: '0.75rem 0' }}
+              >
+                {(control) => (
+                  <CardCountrySelect
+                    {...control}
+                    value={card.country}
+                    onChange={(code) => { card.choose(code); setCountryMissing(false); }}
+                    className="input-base"
+                    style={{ width: '100%', minHeight: 48, paddingInline: 'min(1rem, 5vw)' }}
+                  />
+                )}
+              </FormField>
+
               {/* Charge breakdown (additive fee). The translated string carries
                   the <strong> markup around the total; content is fully
                   app-controlled (formatted numbers only), so rendering it via
@@ -572,6 +631,20 @@ function WalletView({ userId }: { userId: string }) {
                   style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '0 0 0.5rem' }}
                   dangerouslySetInnerHTML={{ __html: t('wallet.recharge_breakdown', { charge: computeRechargeChargeUsd(amountUsd).toFixed(2), fee: computeRechargeFeeUsd(amountUsd).toFixed(2), defaultValue: 'Pagarás <strong>${{charge}} USD</strong> (incluye ${{fee}} de comisión de servicio)' }) }}
                 />
+              )}
+
+              {shortfall > 0 && (
+                <p
+                  role={shortfallAsked ? 'alert' : undefined}
+                  style={{ fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-primary)', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.6rem 0.75rem', margin: '0 0 0.5rem' }}
+                >
+                  {split
+                    ? t('common:wallet.recharge_shortfall_owed', { covers: formatTriciCoinNumber(split.covers) })
+                    : t('common:wallet.recharge_shortfall_unknown', { owed: formatTriciCoinNumber(shortfall) })}
+                  {split && <> <strong>{t('common:wallet.recharge_shortfall_arrives', { arrives: formatTriciCoinNumber(split.arrives) })}</strong></>}
+                  {split && split.stillOwed > 0 && <> {t('common:wallet.recharge_shortfall_rest', { rest: formatTriciCoinNumber(split.stillOwed) })}</>}
+                  {shortfallAsked && split && <> {t('common:wallet.recharge_shortfall_again')}</>}
+                </p>
               )}
 
               {rechargeError && (

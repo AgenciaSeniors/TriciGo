@@ -153,6 +153,15 @@ describe('process-stripe-webhook handler', () => {
     expect(fake.verify).toHaveBeenCalledWith('{"signed":"raw body"}', signature ?? '', 'whsec_TEST_ONLY');
     expect(fake.writes).toEqual([]); expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
   });
+  it.each([
+    [undefined, 'Te recargaron 10,000 TriciCoin en tu billetera.'],
+    [3000, 'Te recargaron 10,000 TriciCoin en tu billetera. Se descontaron 3,000 TriciCoin de una recarga anterior que se devolvió.'],
+  ])('says in the notice what covered an earlier recharge: %s (TG-493)', async (recovers_cup, text) => {
+    Object.assign(fake.intent!, { recovers_cup });
+    expect((await call()).status).toBe(200);
+    const push = fake.net.mock.calls.find(([url]) => String(url).endsWith('/send-push')) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(push[1].body)).body).toBe(text);
+  });
   it('ignores other event types even with a paid session', async () => {
     fake.event.type = 'checkout.session.expired';
     await ackWithoutCredit(); expect(fake.writes).toEqual([]); expect(fake.reads).toEqual([]);

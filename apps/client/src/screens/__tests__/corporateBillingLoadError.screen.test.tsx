@@ -82,7 +82,8 @@ beforeEach(async () => {
     (req.path.includes('created_at=gte.') ? month : recent)[idOf(req)]!(req));
   backend.onPath('/rest/v1/rpc/get_corporate_balance', (req) =>
     balance[(req.body as { p_account_id: string }).p_account_id]!(req));
-  useAuthStore.setState({ user: { id: USER } as never });
+  // With a phone: the country of the card starts with its country, and without one the payment is not opened (TG-491).
+  useAuthStore.setState({ user: { id: USER, phone: '+34600000001' } as never });
 });
 
 async function openBilling(index = 0) {
@@ -282,7 +283,7 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
   });
 
   it('after a credited payment, a balance that cannot be read says so and does not keep the old one', async () => {
-    vi.spyOn(paymentService, 'createRechargeIntent').mockResolvedValue({ intentId: 'intent-1', redirectUrl: 'https://pay.test/1' } as never);
+    const pay = vi.spyOn(paymentService, 'createRechargeIntent').mockResolvedValue({ intentId: 'intent-1', redirectUrl: 'https://pay.test/1' } as never);
     vi.spyOn(paymentService, 'pollIntentStatus').mockResolvedValue({ status: 'completed', corporate_account_id: A.id } as never);
     await renderScreen(CorporateProfileScreen);
     await openBilling();
@@ -292,6 +293,7 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     await typeInto(getField(r('recharge_amount_usd')), '150');
     await press(getButton(r('recharge_btn')));
     await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()), 5_000);
+    expect(pay).toHaveBeenLastCalledWith(expect.objectContaining({ billingCountry: 'ES' }));
     expect(screenText()).not.toMatch(amount('12[.,]?345'));
     // The month did not change with the payment: what was read stays.
     expect(screenText()).toMatch(amount('8[.,]?500'));

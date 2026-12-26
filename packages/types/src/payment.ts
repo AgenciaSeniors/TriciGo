@@ -55,6 +55,8 @@ export interface PaymentIntent {
   exchange_rate: number | null;
   /** Fee charged in USD (e.g., $2 fixed) */
   fee_usd: number | null;
+  /** TriciCoin of this recharge that covered an earlier one that was returned (00860, TG-493). */
+  recovers_cup?: number | null;
 
   status: PaymentIntentStatus;
 
@@ -98,6 +100,13 @@ export interface RechargeIntentRequest {
    */
   amountUsd: number;
   /**
+   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU"), as the form shows it
+   * to the person who pays: the one they chose, or the one of their phone it starts
+   * with. NETOPIA is told it as the billing country. The server refuses a
+   * code that is not in packages/utils/src/billingCountry.ts.
+   */
+  billingCountry: string;
+  /**
    * 'customer' credits the rider wallet (customer_cash).
    * 'tricicoin' credits the driver single-wallet (post-00300).
    * 'driver_quota' is a legacy alias preserved for back-compat with apps
@@ -106,6 +115,13 @@ export interface RechargeIntentRequest {
    */
   rechargeType?: 'customer' | 'driver_quota' | 'tricicoin';
   corporateAccountId?: string;
+  /**
+   * TG-493: what the screen says of a recharge that was returned after its balance was spent
+   * (paymentService.getRechargeShortfall): all that is left to cover, what comes out of this recharge and what
+   * reaches the wallet, in TriciCoin. The server opens the payment only when they are the numbers of that
+   * moment: nobody pays without having read them. Left out while the screen cannot tell them.
+   */
+  shortfall?: { owedCup: number; coversCup: number; arrivesCup: number };
   /** Phase B6: basic device fingerprint of the payer's browser, for fraud analysis. */
   deviceFingerprint?: string;
   /**
@@ -145,6 +161,8 @@ export interface RechargeIntentResult {
   chargeUsd: number;
   /** TC credited to the wallet (= amountUsdRequested × exchangeRate, in CUP). */
   amountCupCredited: number;
+  /** Of those, the TC that cover an earlier recharge that was returned (TG-493). */
+  recoversCup?: number;
   exchangeRate: number;
   /** Redirect-based providers (NETOPIA, EuPlatesc): URL to send the payer to. */
   redirectUrl?: string;

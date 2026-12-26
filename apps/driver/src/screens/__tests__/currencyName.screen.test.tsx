@@ -88,7 +88,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   await backend.signIn({ id: DRIVER_USER });
-  useAuthStore.setState({ user: { id: DRIVER_USER } as never, isAuthenticated: true });
+  useAuthStore.setState({ user: { id: DRIVER_USER, phone: '+5350000002' } as never, isAuthenticated: true });
   useDriverStore.setState({ profile: { id: DRIVER_PROFILE, user_id: DRIVER_USER } as never });
   useDriverRideStore.setState({ activeTrip: null });
 });
