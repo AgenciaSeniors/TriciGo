@@ -108,6 +108,7 @@
     "greeting_evening": "Buenas noches",
     "yesterday_recap": "Ayer ganaste {{amount}} · {{trips}} viajes",
     "earnings_today_label": "HOY",
+    "balance_last_known": "Último saldo TriciCoin",
     "compare_yesterday": "vs ayer",
     "trips_count_one": "{{count}} viaje",
     "trips_count_many": "{{count}} viajes",
@@ -155,6 +156,7 @@
     "from_wallet": "Del saldo TriciCoin del pasajero",
     "payment_corporate": "Corporativo",
     "today": "Hoy",
+    "last_ride_earning": "+{{amount}} en tu último viaje",
     "trips_label": "Viajes",
     "per_hour_label": "Por hora",
     "high_demand": "Alta demanda",
@@ -184,6 +186,7 @@
     "shared_ride_chip_other": "Comparte · {{count}} asientos",
     "reject_hint": "Rechaza este viaje y espera el siguiente",
     "reconnecting": "Sin conexión · reintentando",
+    "reconnecting_short": "Sin conexión",
     "accept_unconfirmed": "No pudimos confirmar que aceptaste esta oferta.",
     "offer_renewed": "Recibiste otra oferta para el mismo viaje."
   },
