@@ -7,8 +7,9 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
+import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, mapboxOrnaments, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
 import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
@@ -30,6 +31,8 @@ ensureMapboxToken();
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
+/** «Confirmar» with its words on one line. */
+const CONFIRM_BUTTON_HEIGHT = 56;
 
 interface ConfirmLocationScreenProps {
   mode: 'pickup' | 'dropoff';
@@ -174,6 +177,8 @@ export function ConfirmLocationScreen({
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
+  // As tall as it really is: a long label, or large letters, take two lines, and the logo goes above.
+  const [confirmBarHeight, setConfirmBarHeight] = useState(CONFIRM_BUTTON_HEIGHT);
   const confirmingRef = useRef(false);
   // Same gate as RideMapView: a layer mounted before the style is loaded loses its paint.
   const map = useMapStyle();
@@ -242,7 +247,7 @@ export function ConfirmLocationScreen({
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.4, 1],
+    outputRange: [SKELETON_OPACITY.max, SKELETON_OPACITY.min],
   });
 
   // Pin "lift": rises while the map moves under it and drops when it settles,
@@ -641,8 +646,8 @@ export function ConfirmLocationScreen({
             /* a missed tap is just a missed tap */
           }
         }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // TG-8: the Mapbox logo and attribution, right above «Confirmar».
+        {...mapboxOrnaments(buttonBottom + Math.max(CONFIRM_BUTTON_HEIGHT, confirmBarHeight))}
         // Natural map orientation in the pin picker: let the user rotate AND
         // tilt the map with two fingers (was hard-disabled). The address is
         // derived from getCenter() (the screen-center pixel), which is
@@ -793,7 +798,7 @@ export function ConfirmLocationScreen({
             <Animated.View
               style={{
                 height: 14,
-                backgroundColor: isDark ? colors.skeleton.dark : colors.neutral[200],
+                backgroundColor: isDark ? colors.skeleton.dark : colors.skeleton.light,
                 borderRadius: 4,
                 width: '80%',
                 opacity: shimmerOpacity,
@@ -850,7 +855,7 @@ export function ConfirmLocationScreen({
           style={{
             position: 'absolute',
             right: 16,
-            bottom: buttonBottom + 56 + 16,
+            bottom: buttonBottom + CONFIRM_BUTTON_HEIGHT + 16,
             width: 44,
             height: 44,
             borderRadius: 22,
@@ -874,6 +879,8 @@ export function ConfirmLocationScreen({
 
       {/* Bottom confirm button */}
       <View
+        testID="confirm-bar"
+        onLayout={(e) => setConfirmBarHeight(e.nativeEvent.layout.height)}
         style={{
           position: 'absolute',
           bottom: buttonBottom,
@@ -901,7 +908,7 @@ export function ConfirmLocationScreen({
             paddingVertical: 16,
             alignItems: 'center',
             justifyContent: 'center',
-            minHeight: 56,
+            minHeight: CONFIRM_BUTTON_HEIGHT,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 2 },
             shadowOpacity: 0.15,
