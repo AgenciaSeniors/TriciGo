@@ -222,11 +222,12 @@ export default function RechargePage() {
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
       const body: EfErrorBody | null = efErr ? await efErrorBody(efErr) : (data as EfErrorBody);
       if (efErr || !body?.ok || !body.redirectUrl) {
-        // region_unsupported is the one detail the EFs return in English, and this
-        // page is Spanish-first for the diaspora — translate that one, pass the
-        // rest through (they are already user-facing Spanish).
+        // What this page can say in the language of who pays. The rest of the details
+        // go through as they come: they are user-facing Spanish.
         const msg = body?.error === 'region_unsupported'
           ? t('recharge.error_region')
+          : body?.error === 'recipient_unavailable'
+          ? t('recharge.error_recipient_unavailable')
           : body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
             ? t(`recharge.error_${body.error}`, { ...LIMITS })
             : (body?.detail ?? t('recharge.error'));

@@ -27,7 +27,7 @@ const wallet = (user: string, balance: number) => ({
   balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null,
 });
 const signIn = (id: string) => useAuthStore.getState().setUser({ id, phone: '+5350000001', full_name: 'Ana', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never);
-const pages = () => [...document.querySelectorAll('[data-page]')].map((page) => page.getAttribute('data-page'));
+const pages = () => Array.from(document.querySelectorAll('[data-page]')).map((page) => page.getAttribute('data-page'));
 
 let backend: FakeSupabase;
 let shown: ReturnType<typeof wallet>;
@@ -35,7 +35,7 @@ let config: { key: string; value: unknown }[];
 
 const change = async () => {
   shown = wallet(OTHER, 734);
-  await act(async () => signIn(OTHER));
+  await act(async () => { await backend.signIn({ id: OTHER, phone: '+5350000001' }); signIn(OTHER); });
 };
 /** What the new account sees: its balance, no payment, and not a word about it. */
 const theirs = async () => {
@@ -110,13 +110,13 @@ describe('another account signs in with a payment open', { timeout: 30_000 }, ()
 
   it('and the browser is closed, when it was there', async () => {
     config = [{ key: 'netopia_proxy_enabled', value: 'false' }];
-    let close!: (result: { type: 'cancel' }) => void;
-    vi.mocked(WebBrowser.openAuthSessionAsync).mockImplementationOnce(() => new Promise((resolve) => { close = resolve; }));
+    let close!: () => void;
+    vi.mocked(WebBrowser.openAuthSessionAsync).mockImplementationOnce(() => new Promise((resolve) => { close = () => resolve({ type: WebBrowser.WebBrowserResultType.CANCEL }); }));
     await pays();
     await waitFor(() => expect(close).toBeTypeOf('function'));
     await change();
     expect(WebBrowser.dismissAuthSession).toHaveBeenCalledTimes(1);
-    await act(async () => close({ type: 'cancel' }));
+    await act(async () => close());
     await theirs();
   });
 

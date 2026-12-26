@@ -93,6 +93,7 @@
     "name_placeholder": "Nombre y apellido",
     "error_amount_empty": "Escribe el monto a recargar.",
     "error_amount_invalid": "Escribe un monto válido, por ejemplo 50 o 25.50.",
+    "error_recipient_unavailable": "No pudimos comprobar la billetera de esa persona, así que no se cobró nada. Vuelve a intentarlo en unos minutos.",
     "error_amount_too_low": "El monto mínimo es {{min}} USD.",
     "error_amount_too_high": "El monto máximo es {{max}} USD por recarga.",
     "error_phone": "Escribe los 8 dígitos del número en Cuba.",

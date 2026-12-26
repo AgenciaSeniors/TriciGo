@@ -305,15 +305,15 @@ SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['G6','G7','G6 friend','G7
 SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G6','G7','G8','G9']) w;
 SELECT stub.rate(1010); SELECT stub.recharge(w, w || ' r2', 50) FROM unnest(ARRAY['G7','G8']) w; SELECT stub.returned(w || ' r2') FROM unnest(ARRAY['G7','G8']) w;
 SELECT stub.night(); SELECT stub.rate(1000);
-SELECT pg_temp.is(w || ' a gift of all that the balance shows, after the dollar fell', pg_temp.tries(w, w || ' friend', stub.balance(w)), 'Insufficient balance. Available: 50000, Required: 50500') FROM unnest(ARRAY['G6','G7','G8']) w;
+SELECT pg_temp.is(w || ' a gift of all that the balance shows, after the dollar fell', pg_temp.tries(w, w || ' friend', stub.balance(w)), 'Tu saldo vale hoy 50,000 TriciCoin. Escribe un monto menor.') FROM unnest(ARRAY['G6','G7','G8']) w;
 SELECT pg_temp.is(w || ' and of all that it is worth', pg_temp.tries(w, w || ' friend', 50000), 'sent') FROM unnest(ARRAY['G6','G7','G8']) w; SELECT stub.gift('G9', 'G9 friend', 30000);
-SELECT pg_temp.is(w || ' what the balance still shows is not worth anything', pg_temp.tries(w, w || ' friend', stub.balance(w)), 'Insufficient balance. Available: 0, Required: 500') FROM unnest(ARRAY['G6','G7','G8']) w;
+SELECT pg_temp.is(w || ' what the balance still shows is not worth anything', pg_temp.tries(w, w || ' friend', stub.balance(w)), 'Tu saldo vale hoy 0 TriciCoin. Escribe un monto menor.') FROM unnest(ARRAY['G6','G7','G8']) w;
 SELECT stub.night();
 SELECT pg_temp.is(w || ' a gift after the dollar fell makes no money', stub.balance(w) || ' ' || stub.balance(w || ' friend'), '0 50000') FROM unnest(ARRAY['G6','G7','G8']) w;
 SELECT pg_temp.is('G9 nor one of a part', stub.balance('G9') || ' ' || stub.balance('G9 friend'), '20000 30000');
 -- With an old rate, the one that every movement uses. The night left it one peso above: that one is not refused.
 SELECT stub.open('G10', 'customer_cash'), stub.open('G10 friend'), stub.recharge('G10', 'G10 r', 50); SELECT stub.rate(900, 48);
-SELECT pg_temp.is('G10 with an old rate', pg_temp.tries('G10', 'G10 friend', 50000), 'Insufficient balance. Available: 45000, Required: 50000');
+SELECT pg_temp.is('G10 with an old rate', pg_temp.tries('G10', 'G10 friend', 50000), 'Tu saldo vale hoy 45,000 TriciCoin. Escribe un monto menor.');
 SELECT stub.rate(1000); SELECT stub.open('G19', 'customer_cash'), stub.open('G19 friend'), stub.recharge('G19', 'G19 r', 33); SELECT stub.move('G19 friend', -33000); SELECT stub.rate(999.97);
 SELECT pg_temp.is('G19 a peso of rounding', pg_temp.tries('G19', 'G19 friend', 33000) || ' ' || pg_temp.shows('G19 friend') || ' ' || pg_temp.behind('G19 friend'), 'sent 0 0 0.000000 0 0');
 
@@ -321,7 +321,7 @@ SELECT pg_temp.is('G19 a peso of rounding', pg_temp.tries('G19', 'G19 friend', 3
 SELECT stub.rate(1000); SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G11','G12','G17']) w; SELECT stub.open('G13', 'customer_cash'), stub.open('G13 friend'), stub.recharge('G13 friend', 'G13 r', 50);
 SELECT stub.move('G11 friend', -50500); SELECT stub.move('G12 friend', -20000); SELECT stub.move('G17 friend', -50000);
 SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
-SELECT pg_temp.is(w || ' not what it is not worth', pg_temp.tries(w, w || ' friend', 50500), 'Insufficient balance. Available: 50000, Required: 50500') FROM unnest(ARRAY['G11','G12','G17']) w;
+SELECT pg_temp.is(w || ' not what it is not worth', pg_temp.tries(w, w || ' friend', 50500), 'Tu saldo vale hoy 50,000 TriciCoin. Escribe un monto menor.') FROM unnest(ARRAY['G11','G12','G17']) w;
 SELECT pg_temp.tries(w, w || ' friend', 50000) FROM unnest(ARRAY['G11','G12','G17']) w;
 SELECT pg_temp.is('G11 a gift that pays a part of a debt', pg_temp.shows('G11 friend'), '-500 500');
 SELECT pg_temp.is('G12 one that pays all of it', pg_temp.shows('G12 friend') || ' ' || pg_temp.behind('G12 friend'), '30000 0 3000.000000 0 0');

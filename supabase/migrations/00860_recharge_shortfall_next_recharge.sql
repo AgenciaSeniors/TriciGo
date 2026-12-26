@@ -546,7 +546,7 @@ $function$;
 -- one: when the dollar fell since then, it says more than what is behind it, and a gift of all of it gave away something that
 -- nobody had. So a gift stops at what the wallet is worth now, and what arrives is always worth what it says. One peso
 -- more is allowed: the night leaves that rounding in the balance.
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'afa7e5c17dde125e49d01e260b0d7f42', ARRAY[
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'ff36c70e2c4ab4e4e17452e480fea872', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
@@ -563,7 +563,8 @@ $p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from
   v_rate := public.get_current_exchange_rate();
   SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate)::int + v_from_unbacked INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
   IF p_amount > v_worth + 1 THEN
-    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_worth, p_amount;
+    RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'Insufficient balance',
+      MESSAGE = format('Tu saldo vale hoy %s TriciCoin. Escribe un monto menor.', to_char(v_worth, 'FM999,999,990'));
   END IF;
 $p$,
 $p$  v_rate := public.get_current_exchange_rate();

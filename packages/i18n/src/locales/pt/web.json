@@ -93,6 +93,7 @@
     "name_placeholder": "Nome e sobrenome",
     "error_amount_empty": "Digite o valor a recarregar.",
     "error_amount_invalid": "Digite um valor válido, por exemplo 50 ou 25.50.",
+    "error_recipient_unavailable": "Não conseguimos verificar a carteira dessa pessoa, então nada foi cobrado. Tente de novo em alguns minutos.",
     "error_amount_too_low": "O valor mínimo é {{min}} USD.",
     "error_amount_too_high": "O valor máximo é {{max}} USD por recarga.",
     "error_phone": "Digite os 8 dígitos do número em Cuba.",
