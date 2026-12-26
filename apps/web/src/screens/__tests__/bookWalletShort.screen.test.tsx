@@ -80,7 +80,7 @@ beforeEach(async () => {
     restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [TRICICLO_CONFIG] : []),
   );
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'tricicoin');
 });
 
@@ -91,9 +91,8 @@ describe('web /book with TriciCoin (TG-81)', () => {
     await renderScreen(BookPage);
     await waitFor(() => expect(screenText()).toContain(NOTICE), 15000);
 
-    // Once by the request button and once in the bar fixed at the bottom on a
-    // phone (jsdom does not apply the CSS that hides that bar on a desktop).
-    expect(queryAllButtons('Recargar')).toHaveLength(2);
+    // By the request button, once: the page has a single request bar for every width.
+    expect(queryAllButtons('Recargar')).toHaveLength(1);
     await press(queryAllButtons('Recargar')[0]!);
     expect(navigation.router.push).toHaveBeenCalledWith('/wallet');
 

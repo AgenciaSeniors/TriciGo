@@ -5,18 +5,19 @@ import Toast from 'react-native-toast-message';
 import { Button, Text } from '@tricigo/ui';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
-import { formatCUP, logger } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
 
 interface RideFinishConfirmCardProps {
   rideId: string;
   driverName: string;
-  fareCup: number;
+  /** What is charged with a yes, in the ride's unit (formatRideAmount). */
+  amount: string;
   isDark: boolean;
   onAnswered: () => void;
 }
 
-export function RideFinishConfirmCard({ rideId, driverName, fareCup, isDark, onAnswered }: RideFinishConfirmCardProps) {
+export function RideFinishConfirmCard({ rideId, driverName, amount, isDark, onAnswered }: RideFinishConfirmCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const submitting = useRef(false);
@@ -77,7 +78,7 @@ export function RideFinishConfirmCard({ rideId, driverName, fareCup, isDark, onA
         {t('ride.finish_body', {
           defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
           driverName,
-          amount: formatCUP(fareCup),
+          amount,
         })}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

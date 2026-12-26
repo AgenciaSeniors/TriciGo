@@ -3,7 +3,7 @@ import { Image, Pressable, ScrollView, useWindowDimensions, View, type ImageSour
 import { Text } from '../Text';
 import { SkyFade } from './CharacterStage';
 import { ON_ORANGE, ORANGE } from './colors';
-import { useReduceMotion } from './useReduceMotion';
+import { useMotionLevel } from '../motion/motionStore';
 
 /** The picture is taller than its window: what shows is the street, not the sky. */
 const ZOOM = 1.38;
@@ -36,13 +36,13 @@ export function CharacterPicker<Id extends string>({ characters, street, selecte
   children: React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
-  const still = useReduceMotion();
+  const still = useMotionLevel() === 'basic';
   const scroll = useRef<ScrollView>(null);
   const long = height * ZOOM * street.ratio;
   const chosen = characters.find((character) => character.id === selected)!;
   const center = Math.min(Math.max((chosen.spot[0] + chosen.spot[1] / 2) * long - width / 2, 0), Math.max(long - width, 0));
   useEffect(() => {
-    scroll.current?.scrollTo?.({ x: center, animated: still === false });
+    scroll.current?.scrollTo?.({ x: center, animated: !still });
   }, [center, still]);
 
   return (

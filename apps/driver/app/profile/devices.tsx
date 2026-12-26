@@ -344,7 +344,8 @@ export default function DriverDevicesScreen() {
                     )}
                     <Text
                       variant="body"
-                      style={{ color: midnightEmber.state.danger, marginLeft: 8, fontWeight: '600' }}
+                      color="error"
+                      style={{ marginLeft: 8, fontWeight: '600' }}
                     >
                       {t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
                     </Text>

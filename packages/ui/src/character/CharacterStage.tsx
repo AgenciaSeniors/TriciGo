@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../Text';
 import { VOICE_TICK_MS, type Mouth } from './mouth';
-import { useReduceMotion } from './useReduceMotion';
+import { useMotionLevel } from '../motion/motionStore';
 
 /** Left, top, width and height of a patch, as fractions of the body picture. */
 type Box = readonly [number, number, number, number];
@@ -108,7 +108,8 @@ function Arrival({ look, width, height, onArrived }: { look: CharacterFilm; widt
 
 /**
  * The character in their city. All the poses stay mounted: a picture that is decoded when it is
- * needed leaves a hole for an instant. With "reduce motion" nothing moves; the pose still changes.
+ * needed leaves a hole for an instant. On a phone that keeps still (`basic`: it asks for less
+ * movement, or it is a weak one) nothing moves; the pose still changes.
  */
 export function CharacterStage({ look, mode, height, label, voice, colors, hidden = false, onArrived }: {
   look: CharacterFilm;
@@ -124,14 +125,13 @@ export function CharacterStage({ look, mode, height, label, voice, colors, hidde
   onArrived?: () => void;
 }) {
   const width = Math.min(useWindowDimensions().width, MAX_WIDTH);
-  const still = useReduceMotion();
+  const still = useMotionLevel() === 'basic';
   const [onTop, setOnTop] = useState(true);
   useFocusEffect(useCallback(() => {
     setOnTop(true);
     return () => setOnTop(false);
   }, []));
-  // Nobody is drawn until the phone says whether it wants movement: whoever arrives was not there.
-  const arriving = mode === 'arrive' && still !== true;
+  const arriving = mode === 'arrive' && !still;
   // On a short phone they stand a little higher, or the words would cover the mouth that says them.
   const lift = Math.min(Math.max((MOUTH_END * width) / 360 - (height - WORDS_ROOM), 0), 16);
   const pose = mode === 'think' || mode === 'serious' ? mode : mode === 'glad' || mode === 'arrive' ? 'glad' : 'talk';
@@ -146,14 +146,14 @@ export function CharacterStage({ look, mode, height, label, voice, colors, hidde
     <View testID="assistant-stage" style={[styles.stage, { height }]} accessible accessibilityRole="image" accessibilityLabel={label}>
       <Image source={look.pictures.city} fadeDuration={0} resizeMode="cover" style={[StyleSheet.absoluteFill, styles.fill]} />
       <View style={{ width, height }}>
-        {arriving ? (still === null ? null : (
+        {arriving ? (
           <Arrival look={look} width={width} height={height} onArrived={onArrived} />
-        )) : (
+        ) : (
           <View testID={`assistant-pose-${pose}`} style={{ position: 'absolute', left: 0, right: 0, top: (look.up * width) / 360 - lift, aspectRatio: BODY_RATIO }}>
             {(['talk', 'think', 'glad', 'serious'] as const).map((name) => (
               <Image key={name} source={look.pictures[name]} fadeDuration={0} style={[StyleSheet.absoluteFill, styles.fill, { opacity: name === pose ? 1 : 0 }]} />
             ))}
-            {pose === 'talk' && still === false ? <Face look={look} talking={mode === 'talk'} sound={voice?.mouth} seen={onTop && !hidden} /> : null}
+            {pose === 'talk' && !still ? <Face look={look} talking={mode === 'talk'} sound={voice?.mouth} seen={onTop && !hidden} /> : null}
           </View>
         )}
       </View>

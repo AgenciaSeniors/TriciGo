@@ -9,8 +9,9 @@
 //   2. EF manda email custom (template `email_verification`) con el link
 //      https://tricigo.com/auth/email-confirmed?token=<t>.
 //   3. La página canjea el token en la EF confirm-email, que estampa
-//      public.users.email_verified_at — el gate de send-login-email-link y
-//      request-password-reset.
+//      public.users.email_verified_at: con eso el correo cuenta como probado
+//      (mailable_user_emails, 00635), la regla de send-login-email-link y de los
+//      correos a la cuenta.
 //
 // REDISEÑO 2026-08-17 (auditoría del PR #960). La versión anterior mandaba un
 // MAGIC LINK de GoTrue como "link de verificación": un link que MINTEA SESIÓN.
@@ -88,7 +89,7 @@ Deno.serve(async (req) => {
     if (!rlIp.allowed) return rateLimitResponse(rlIp.retryAfterMs, corsHeaders);
 
     const { email: rawEmail } = (await req.json()) as { email: string };
-    // Minúsculas SIEMPRE al guardar: send-login-email-link busca en minúsculas,
+    // Minúsculas SIEMPRE al guardar: el enlace de acceso compara en minúsculas,
     // y un correo guardado como "Damian@Gmail.com" no matchearía nunca (el
     // conductor no recibiría el enlace, en silencio).
     const email = (rawEmail ?? '').trim().toLowerCase();
@@ -96,7 +97,8 @@ Deno.serve(async (req) => {
     // accounts, and verify-otp finds an account by that address. Letting a
     // user set phone_<n>@tricigo.app for a number with no account yet would
     // send that number's first OTP login into the user's account.
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || isReservedLoginEmail(email)) {
+    // Un * no: PostgREST lo lee como comodín en el ilike de abajo y no se puede escapar.
+    if (!email || !/^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email) || isReservedLoginEmail(email)) {
       return new Response(JSON.stringify({ error: 'invalid_email' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -107,7 +109,7 @@ Deno.serve(async (req) => {
     // Check if email is already taken por otro user (ilike: filas legacy con
     // mayúsculas también cuentan como tomadas)
     const { data: existing } = await supaAdmin
-      .from('users').select('id').ilike('email', email.replace(/[%_]/g, '\\$&')).maybeSingle();
+      .from('users').select('id').ilike('email', email.replace(/[\\%_]/g, '\\$&')).maybeSingle();
     if (existing && existing.id !== user.id) {
       return new Response(JSON.stringify({ error: 'email_already_taken' }), {
         status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },

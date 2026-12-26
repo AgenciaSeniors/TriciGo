@@ -156,6 +156,8 @@ export interface Ride {
   // Promo
   promo_code_id: string | null;
   discount_amount_cup: number;
+  /** The part of the discount that comes from a partner place (00559). TriciGo pays it to the driver, like a promo code's. */
+  partner_discount_cup?: number;
 
   // Compartir viaje (shared ride) — 00347
   shared_ride?: boolean;

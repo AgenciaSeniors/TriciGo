@@ -17,6 +17,7 @@ import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
+import { completedRideBody } from '@/utils/completedRideBody';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { walletNotificationRoute } from '@/utils/walletPush';
@@ -87,13 +88,13 @@ export default function NotificationsScreen() {
     if (reset) setLoadError(false);
     try {
       await askAfterReads(() => {
-        // The server leaves what is read out of «No leídas»: the page starts after the ones still in it.
-        const shown = useNotificationStore.getState().notifications;
-        const offset = filter === 'unread' ? shown.filter((n) => !n.read).length : shown.length;
+        // The next page starts after the last notice on screen: a count skipped or repeated some when
+        // others arrived, or were read, between two pages, and a whole page of new ones hid the old ones.
+        const last = useNotificationStore.getState().notifications.at(-1);
         return notificationService.getInboxNotifications(userId, {
           unreadOnly: filter === 'unread',
           limit: 20,
-          offset: reset ? 0 : offset,
+          before: reset ? undefined : last,
         });
       }, isCurrent, (data) => {
         setLoadError(false);
@@ -272,13 +273,16 @@ export default function NotificationsScreen() {
   // date separators ship, wire them through a SectionList instead.
 
   const renderItem = ({ item }: { item: AppNotification }) => {
+    // TG-102: the amount of a completed ride comes from the row's data (TriciCoin or CUP), shared
+    // by the visible text and the accessible label.
+    const body = completedRideBody(item.type, item.body, item.data);
     return (
       <Pressable
         onPress={() => handleTap(item)}
         className={`flex-row py-3 border-b border-neutral-100 dark:border-neutral-800 ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
         style={{ paddingHorizontal: GUTTER }}
         accessibilityRole="button"
-        accessibilityLabel={`${item.title}: ${item.body}`}
+        accessibilityLabel={`${item.title}: ${body}`}
         // The orange dot, for whoever does not see it. Empty and not undefined: without the
         // text, Android keeps saying «No leída» on a row that was read.
         aria-valuetext={item.read ? '' : t('notifications.unread_one')}
@@ -296,7 +300,7 @@ export default function NotificationsScreen() {
             {item.title}
           </Text>
           <Text variant="caption" color="secondary" numberOfLines={2}>
-            {item.body}
+            {body}
           </Text>
         </View>
         <View className="items-end">

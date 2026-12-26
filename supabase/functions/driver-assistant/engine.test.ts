@@ -140,6 +140,11 @@ describe('what a driver reads is ours, whatever the model writes', () => {
   it('a person is offered once', async () => {
     expect((await run([answer({ frases: ['reclamo', 'equipo'] })])).result.answer!.text).toBe(phrase('reclamo'));
   });
+  it('"what is it about?" goes only on its own, and who is only understood is asked what happened', async () => {
+    expect((await run([answer({ frases: ['elige', 'comision.1'] })])).result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    expect((await run([answer({ frases: ['elige'] })])).result.answer!.text).toBe(phrase('elige'));
+    expect((await run([answer({ frases: ['entiendo'] })])).result.answer!.text).toBe(`${OPENINGS.entiendo!.pancho.es} ${phrase('explica')}`);
+  });
   it('is not light about a rejection, and does not talk about a button or about data that are not there', async () => {
     const { result } = await run([{ toolCalls: [call('mi_aprobacion')] }, answer({ frases: ['animo', 'C1', 'boton'] })], rejected);
     expect(result.answer!.text).toBe('Tu solicitud fue rechazada: puedes corregirla y volver a subir los documentos.');
@@ -513,6 +518,20 @@ describe('a model that does not choose', () => {
     expect(await asked('I want to report a problem with my last trip')).toEqual({ type: 'incident', rideId: 'r1' });
     expect(await asked('¿Cuál fue mi último viaje?')).toBeNull();
   });
+  it('a trip is not reported when the answer is about something else', async () => {
+    const trips = { mis_viajes_y_ofertas: { online: true, blockers: [], requestsLast24h: 9, rides: [{ id: 'r1', status: 'completed', at: '2026-12-01T18:40:00Z' }, { id: 'r2', status: 'canceled', at: '2026-11-30T18:40:00Z' }] } };
+    const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!;
+    // "Nothing in your account stops you from getting offers": the last trip has nothing to do with it.
+    const offers = await asked('Quiero reportar que llevo dos días conectado y no me llega ninguna oferta', { frases: ['C1'] });
+    expect(offers).toMatchObject({ text: expect.stringContaining('Nada de tu cuenta te impide'), action: null });
+    expect(offers.facts.map((fact) => fact.id)).not.toContain('V1');
+    // Somebody reported them: they do not want to report anybody.
+    for (const question of ['Un pasajero me reportó, ¿eso me quita viajes?', 'un pasajero me reporto y no se por que']) expect((await asked(question, { frases: ['C2'] })).action).toBeNull();
+    // The one of the answer, which is not always the last.
+    for (const chosen of [{ datos: ['v2'] }, { viaje: 'V2' }]) {
+      expect((await asked('Quiero reportar un problema del viaje que se canceló', { frases: ['C1'], ...chosen })).action).toEqual({ type: 'incident', rideId: 'r2' });
+    }
+  });
   it('says once that it does not know', async () => {
     expect((await run([answer({ frases: ['no_se', 'otro_tema'] })])).result.answer!.text).toBe(phrase('otro_tema'));
   });
@@ -520,6 +539,20 @@ describe('a model that does not choose', () => {
     const { result } = await run([answer({ frases: ['recarga_falta'] })], {}, { question: 'Mi recarga no aparece.' });
     expect(result.answer).toMatchObject({ text: phrase('recarga_falta'), action: { type: 'ticket' } });
     for (const locale of LOCALES) expect(phrase('recarga_falta', locale)).toBe(RIDER_PHRASES.recarga_falta!.text[locale]);
+  });
+  it.each(LOCALES)('nor how to pay, whatever says it: "top up" and "do not pay again" are true one by one, and not together (%s)', async (locale) => {
+    const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
+    const faqs = [{ topic: 'topup', question: '¿Cómo recargo?', answer: 'Abre TriciCoin y toca Recargar. Un familiar puede recargarte. Si ves el cargo y no el saldo, abre un ticket en Ayuda.' }];
+    const said = async (frases: string[]) => (await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases, accion: 'recargar' })], wallet, { locale, faqs, question: 'Pagué una recarga ayer y no aparece' })).result.answer!;
+    const short = (await said(['C1'])).text;
+    // C2 is "Topping up solves it": it stays for who has not paid.
+    expect((await said(['C1', 'C2'])).text).toMatch(/recargando\.$|^.*Topping up solves it\.$|Uma recarga resolve\.$/);
+    for (const frases of [['C1', 'C2', 'recarga_falta'], ['C1', 'recarga_falta', 'topup.1', 'topup.2'], ['recarga_falta', 'C2', 'C1']]) {
+      const { text, action } = await said(frases);
+      expect(text.split(phrase('recarga_falta', locale)).map((part) => part.trim()).filter(Boolean)).toEqual([short]);
+      expect(action).toEqual({ type: 'ticket' });
+    }
+    expect((await said(['recarga_falta', 'topup.3'])).text).toBe(`${phrase('recarga_falta', locale)} Si ves el cargo y no el saldo, abre un ticket en Ayuda.`);
   });
   it('named a reading among the sentences: it is asking for it', async () => {
     const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
@@ -532,6 +565,27 @@ describe('a model that does not choose', () => {
     // Already read, or with a sentence that answers: nothing more is read.
     expect((await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['mi_saldo'] }), answer({ frases: ['C1'] })], wallet)).readAccount).toHaveBeenCalledTimes(1);
     expect((await run([answer({ frases: ['comision.1', 'mi_saldo'] })], wallet)).readAccount).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['an opening', { frases: ['entiendo', 'mi_aprobacion'] }], ['a hello', { frases: ['hola', 'mi_aprobacion'] }], ['a screen', { frases: ['mi_aprobacion'], accion: 'documentos' }],
+    ['"I do not know"', { frases: ['no_se', 'mi_aprobacion'] }], ['a person', { frases: ['entiendo', 'equipo', 'mi_aprobacion'], accion: 'ticket' }],
+    ['"tell me more"', { frases: ['mi_aprobacion', 'explica'] }], ['the button', { frases: ['boton', 'mi_aprobacion'], accion: 'documentos' }],
+  ])('also next to %s, which would be all that the driver reads', async (_name, first) => {
+    const rejected = { mi_aprobacion: { status: 'rejected', reason: 'La selfie está oscura', rejected: {} } };
+    const { result, readAccount } = await run([answer(first), answer({ frases: ['C1'] })], rejected, { question: '¿Por qué me rechazaron la selfie?' });
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, usedTools: ['mi_aprobacion'], answer: { text: expect.stringContaining('Tu solicitud fue rechazada') } });
+    expect(result.answer!.facts.map((fact) => fact.value)).toContain('La selfie está oscura');
+  });
+  it('an id that does not exist next to an opening is corrected: what it wanted to say is missing', async () => {
+    for (const opening of ['entiendo', 'lamento', 'hola', 'gracias']) {
+      const { result, requests } = await run([answer({ frases: [opening, 'C9'] }), answer({ frases: ['comision.1'] })]);
+      expect(requests[1].messages.at(-1)!.content).toContain('No elegiste ninguna frase que exista');
+      expect(result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    }
+    // If it insists, what is left of it is better than nothing.
+    const insists = answer({ frases: ['entiendo', 'C9'] });
+    expect((await run([insists, insists])).result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: `${OPENINGS.entiendo!.pancho.es} ${phrase('explica')}` } });
   });
   it('does not send back what the model wrote next to a call: some versions of their server refuse both together', async () => {
     const { requests } = await run([{ content: 'Voy a mirar tu saldo.', toolCalls: [call('mi_saldo')] }, { content: 'Aquí lo tienes.', toolCalls: [call('responder', { frases: ['no_existe'] })] }, answer()], { mi_saldo: null });
@@ -606,6 +660,10 @@ describe('the mood is decided by the facts', () => {
     // Nor are they asked what they see on the screen.
     const { result: asked } = await run([answer({ frases: ['a_salvo', 'explica', 'elige', 'solo_tu_cuenta'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
     expect(asked.answer!.text).toBe(safety);
+    // Nor how a charge is claimed, unless it is about money too.
+    const claim = async (question: string) => (await run([answer({ frases: ['a_salvo', 'reclamo'] })], {}, { question })).result.answer!.text;
+    expect(await claim('Dos hombres no me dejan salir de aquí')).toBe(safety);
+    expect(await claim('Dos hombres no me dejan salir de aquí si no les doy el dinero')).toBe(`${safety} ${phrase('reclamo')}`);
     // The app knows by this id when to show the button that dials 106.
     expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });

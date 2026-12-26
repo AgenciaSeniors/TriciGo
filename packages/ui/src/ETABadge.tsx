@@ -3,6 +3,7 @@ import { View, Animated, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { Text } from './Text';
+import { Motion, useMotionLevel } from './motion';
 
 export interface ETABadgeProps {
   /** ETA label text (e.g. "Llega en ~5 min") */
@@ -20,6 +21,12 @@ export interface ETABadgeProps {
   className?: string;
 }
 
+/**
+ * Another animation, not `setValue(1)`: the phone says a moment later where the one that was cut had
+ * got to, and React Native writes it over what was set meanwhile. The badge stayed dim.
+ */
+const goBack = (value: Animated.Value) => { Motion.timing(value, { toValue: 1, duration: 120, useNativeDriver: true }).start(); };
+
 export function ETABadge({
   label,
   isCalculating = false,
@@ -34,17 +41,18 @@ export function ETABadge({
   // A gentle opacity pulse on the badge says "we're still working on it"
   // without shouting. Same clarity gain as the skeleton loaders elsewhere.
   const calcOpacity = useRef(new Animated.Value(1)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    if (urgent) {
-      const animation = Animated.loop(
+    if (urgent && !still) {
+      const animation = Motion.loop(
         Animated.sequence([
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1.05,
             duration: 800,
             useNativeDriver: true,
           }),
-          Animated.timing(pulseAnim, {
+          Motion.timing(pulseAnim, {
             toValue: 1,
             duration: 800,
             useNativeDriver: true,
@@ -54,24 +62,24 @@ export function ETABadge({
       animation.start();
       return () => animation.stop();
     } else {
-      pulseAnim.setValue(1);
+      goBack(pulseAnim);
     }
-  }, [urgent, pulseAnim]);
+  }, [urgent, still, pulseAnim]);
 
   useEffect(() => {
-    if (isCalculating) {
-      const anim = Animated.loop(
+    if (isCalculating && !still) {
+      const anim = Motion.loop(
         Animated.sequence([
-          Animated.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
-          Animated.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 0.55, duration: 700, useNativeDriver: true }),
+          Motion.timing(calcOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
         ]),
       );
       anim.start();
       return () => anim.stop();
     } else {
-      calcOpacity.setValue(1);
+      goBack(calcOpacity);
     }
-  }, [isCalculating, calcOpacity]);
+  }, [isCalculating, still, calcOpacity]);
 
   // `'auto'` follows the OS theme so a badge dropped on a dark-mode
   // surface (e.g. RideActiveView's status panel) never lands as a
@@ -96,8 +104,10 @@ export function ETABadge({
       accessibilityRole="timer"
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
-      style={{ transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
-      className={`flex-row items-center rounded-full px-4 py-2.5 ${bgClass} ${className ?? ''}`}
+      // With letters at 200 % the label is wider than the phone: it goes on to a second line
+      // instead of losing both ends (TG-8). The corners are a pill's on one line.
+      style={{ maxWidth: '100%', transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
+      className={`flex-row items-center rounded-3xl px-4 py-2.5 ${bgClass} ${className ?? ''}`}
     >
       <Ionicons
         name={isCalculating ? 'hourglass-outline' : 'time-outline'}
@@ -108,6 +118,7 @@ export function ETABadge({
         variant="body"
         color={textColorProp}
         className="ml-2 font-semibold"
+        style={{ flexShrink: 1 }}
       >
         {label}
       </Text>

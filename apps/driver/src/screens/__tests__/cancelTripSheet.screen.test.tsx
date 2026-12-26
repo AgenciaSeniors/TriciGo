@@ -459,6 +459,36 @@ describe('keyboard', () => {
     vi.restoreAllMocks();
   });
 
+  // Off, it was dark text at half opacity: 2:1 on the sheet. The opacity is not in the color, so it is looked at too.
+  it('its buttons are read when they are off, and while the cancellation is sent', async () => {
+    const luminance = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+      .map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const SHEET = 'rgb(24, 32, 58)';
+    const contrast = (button: HTMLElement) => {
+      const box = getComputedStyle(button);
+      expect(['', '1']).toContain(box.opacity);
+      const ground = luminance(/^(?:|transparent|rgba\(0, 0, 0, 0\))$/.test(box.backgroundColor) ? SHEET : box.backgroundColor);
+      const text = luminance(getComputedStyle(button.querySelector('[dir="auto"]')!).color);
+      return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
+    };
+    await open('other');
+    const off = getButton(tr('trip.cancel_submit', D));
+    expect(isDisabled(off)).toBe(true);
+    expect(contrast(off)).toBeGreaterThanOrEqual(4.5);
+
+    onConfirm.mockImplementationOnce(() => new Promise(() => {}));
+    await typeInto(getField(tr('trip.cancel_note_label', D)), 'Se rompió la cadena');
+    await waitFor(() => expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false));
+    const danger = getComputedStyle(getButton(tr('trip.cancel_submit', D))).backgroundColor;
+    await press(getButton(tr('trip.cancel_submit', D)));
+    const sending = getButton(tr('trip.cancel_sending', D));
+    // Nothing is missing while it is sent: it keeps its color.
+    expect(getComputedStyle(sending).backgroundColor).toBe(danger);
+    expect(contrast(sending)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(getButton(tr('trip.cancel_other_reason', D)))).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('is dark in the light theme too, as the trip under it', async () => {
     await open('other');
     const panel = getField(tr('trip.cancel_note_label', D)).closest<HTMLElement>('[data-testid="bottom-sheet-panel"]')!;

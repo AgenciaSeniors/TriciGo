@@ -44,6 +44,9 @@ export function formatNumber(value: number): string {
   return `${value < 0 ? '−' : ''}${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${decimals ? `.${decimals}` : ''}`;
 }
 export const triciCoin = (value: number): string => `${formatNumber(value)} TriciCoin`;
+/** The fare in the currency the app says it in: driverRideUnit (TG-102), which Deno cannot import. A test compares them. */
+const rideFare = (fare: number, payment: unknown): string =>
+  payment === 'tricicoin' || payment === 'corporate' ? triciCoin(fare) : `${formatNumber(fare)} CUP`;
 
 const LANGUAGE: Record<Locale, string> = { es: 'es', en: 'en-US', pt: 'pt-BR' };
 export function when(value: unknown, locale: Locale): string | null {
@@ -359,7 +362,7 @@ function trips(data: Data, locale: Locale, approved: boolean): Reading {
     const date = when(ride.at, locale) ?? '';
     out.add(id, text(`Viaje · ${date}`, `Trip · ${date}`, `Viagem · ${date}`), [
       by ? `${status[locale]} ${by[locale]}` : status[locale],
-      fare !== null && `${formatNumber(fare)} CUP`,
+      fare !== null && rideFare(fare, ride.payment),
       commission !== null && { es: `comisión ${triciCoin(commission)}`, en: `commission ${triciCoin(commission)}`, pt: `comissão ${triciCoin(commission)}` }[locale],
     ].filter(Boolean).join(' · '));
   });

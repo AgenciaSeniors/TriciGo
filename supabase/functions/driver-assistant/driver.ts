@@ -7,8 +7,8 @@ import { OPENINGS, PHRASES } from './phrases.ts';
 import { systemPrompt, TOOLS } from './prompt.ts';
 import { ACCOUNT_TOOLS } from './types.ts';
 
-/** They want to tell the team about something that happened. */
-const REPORTS = /\b(?:reportar|reporto|report|relatar|denunciar|quejarme)\b/;
+/** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
+const REPORTS = /\b(?:reportar|report|relatar|denunciar|quejarme)\b/;
 
 export const DRIVER: Pack = {
   openings: OPENINGS,
@@ -19,11 +19,12 @@ export const DRIVER: Pack = {
   tools: TOOLS,
   prompt: systemPrompt,
   read: readAccount,
-  action({ accion, viaje }, readings, approved, questions) {
+  action({ accion, viaje }, readings, approved, questions, about) {
     const last = (questions.at(-1) ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-    // With their trips read, and no other button: the one to report it is what they asked for.
-    const reports = accion === 'ninguna' && REPORTS.test(last) && readings.get('mis_viajes_y_ofertas')?.rides?.V1;
-    switch (reports ? 'problema_viaje' : accion) {
+    // They want to report the trip that the answer is about, and the model forgot the button.
+    const reported = accion === 'ninguna' && REPORTS.test(last) ? about : undefined;
+    const letter = reported ?? (typeof viaje === 'string' && viaje.trim() ? viaje.trim().toUpperCase() : 'V1');
+    switch (reported ? 'problema_viaje' : accion) {
       case 'recargar': return approved ? { type: 'navigate', screen: 'recharge' } : null;
       case 'documentos': return { type: 'navigate', screen: 'documents' };
       case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };
@@ -32,8 +33,7 @@ export const DRIVER: Pack = {
       // Only what the server says can be requested, read in this turn.
       case 'revision': return readings.get('mi_aprobacion')?.canRequestReview ? { type: 'review' } : null;
       case 'problema_viaje': {
-        const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
-        const rideId = rides[typeof viaje === 'string' && viaje.trim() ? viaje.trim().toUpperCase() : 'V1'];
+        const rideId = readings.get('mis_viajes_y_ofertas')?.rides[letter];
         return rideId ? { type: 'incident', rideId } : { type: 'ticket' };
       }
       default: return null;

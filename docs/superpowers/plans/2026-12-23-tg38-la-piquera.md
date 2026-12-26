@@ -24,10 +24,11 @@ evaluation tools (#1825, #1968). Those four branches land with this one.
 
 Anthropic, Google, Mistral, DeepSeek, Moonshot, Z.ai and OVHcloud do not serve people in Cuba
 under their own terms. Scaleway (Paris) hosts open weight models, keeps no prompts, trains on
-nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account
-belongs to the Romanian company. (Until 2026-12-25 the switch waited for their written confirmation;
-Eduardo decided that day not to ask for it.) The code does not depend on the provider: `provider.ts` holds an allowlist of base
-URL, models and prices, and the model is one row of `platform_config`.
+nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account is
+in Eduardo's name. On 2026-12-24 he decided not to ask them about drivers in Cuba, and takes that
+risk; the first plan was the Romanian company and a written confirmation. The code does not depend on
+the provider: `provider.ts` holds an allowlist of base URL, models and prices, and the model is one
+row of `platform_config`.
 
 ## Scope
 
@@ -89,7 +90,7 @@ get to it through functions.
 | Function | Returns |
 | --- | --- |
 | `get_my_assistant(p_with_facts)` | whether it is available and the messages left today; with `true`, also the first name, the facts for the greeting and the open conversation |
-| `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection or suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
+| `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection (`get_my_driver_rejection_reason()`, 00822) or of a suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
 | `assistant_my_balance()` | balance, commission rate, the smallest commission of a trip for their vehicle, last 10 movements |
 | `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests that the dispatch would match with them in 24 hours, last 5 trips and offers, what stops the offers now (`blockers`), what gets in the way (`warnings`) and what they chose not to get (`limits`) |
 | `assistant_my_reputation()` | rating and number of reviews, acceptance, cancellations that count, active pause |
@@ -239,10 +240,14 @@ Only the function sees its key. `check_assistant_provider()` asks it every ten m
 switch is on or in test, whether a question would be answered: the key works and the model is in the
 provider's list, which is free. `get_my_assistant()` says `provider` until it answers yes, and also
 half an hour after the last yes. A question that the provider refuses (401, 402, 403 or 423) closes every
-door at once, as `refused`. The list of models also answers for an account that cannot ask anything (423
-without a card), so from there the check asks for one word until one comes (an empty answer is not one). Each refusal has a
-number (`refusals`), and a check that began before the last one writes nothing. A no is an HTTP 503, so
-`check_cron_http_failures` tells the team.
+door at once, as `refused`. Each refusal has a number (`refusals`), and a check that began before the last
+one writes nothing. A no is an HTTP 503, so `check_cron_http_failures` tells the team.
+
+The list is not enough to open the doors, because it also answers for an account that cannot ask anything:
+the first try with a real key (2026-12-24) read it, and every question was a 423, `model_locked`, because
+the account had no card. So while the doors are closed, the first time too, the check also asks the model
+for one word, paid from the cap (`assistant_reserve`), and they open when one comes (an empty answer is
+not one).
 
 What will say the same to everybody (switched off, no money left, a provider that does not answer) is
 the status `off`, and the app closes the assistant without taking away what is being read. An answer after
@@ -276,13 +281,15 @@ model.
   used (closed, one tap to read it). "It didn't help" changes the card for a ticket, unless the driver
   already sent something to the team. A card that is left while it is being sent tells how it ended in a
   notice, and the same words within ten minutes are one ticket: the server knows it (`send_assistant_ticket`).
+  Without a connection a ticket waits on the phone and goes later, once (`sendCardTicketOrQueue`, TG-334).
 - Entry points, only when the assistant is available and never during a trip: Help, home (a button
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
   the 708 approved: they are the ones who need to know what is missing.
-- `onboarding/pending` reads the reason of a rejection with `assistant_my_approval()`. It read
-  `admin_actions`, which a driver cannot read, so the reason never showed.
-- Pictures: WebP with transparency, one set per character, in the bundle.
+- `onboarding/pending` and the assistant give the same reason of a rejection: both read
+  `get_my_driver_rejection_reason()` (00822).
+- Pictures: WebP with transparency, one set per character, in the bundle. The characters move with
+  the level of the phone (`useMotionLevel`): on a `basic` one only the pose changes.
 
 ## 5. Panel
 
@@ -337,13 +344,13 @@ checked against production. `fareFaq.test.ts` ties the two.
 - `scripts/qa/driver-assistant-run.mjs` runs the 90 cases through the same engine and fills the
   worksheet that master already scores. In this branch it runs only against the fake provider.
 - The 90 conversations of `docs/qa/driver-assistant.md` are run once there is a key and
-  permission to spend. No model is called in this branch.
+  permission to spend. No model is called in this branch (see "What the real model showed").
 
 ## 8. Order to release
 
 1. 00800 and 00801 (each with Eduardo's approval). 2. Merge: panel and web. 3. Deploy
-`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Key loaded by
-Eduardo as a secret, `test` mode, evaluation. 7. `on`.
+`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Card in the account
+of Scaleway, evaluation, key loaded by Eduardo as a secret, `test` mode. 7. `on`.
 
 To go back: `driver_assistant_mode = off` turns it off at once; a question is withdrawn from the
 panel.
@@ -360,7 +367,7 @@ panel.
 | It costs too much | 20 a day, month cap with one admission for everybody, prices in code |
 | A turn dies halfway | lease of 60 seconds, closed by the next question, reservation kept |
 | It does not know too often | the panel lists those questions: each one is a published question that is missing |
-| The provider closes the door | switch, no screen offers it while the key does not work, change of provider in one file |
+| The provider closes the door | switch, no screen offers it while the provider does not answer, change of provider in one file |
 | It sounds serious things as jokes | neutral tone rule, mood by code, evaluation of the 10 serious cases |
 
 ## Verification commands for the reviewer
@@ -550,7 +557,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   - The names of the movements, those of the history of the wallet: "Regalo revertido", "Propina recibida", "Propina
     enviada", "Transferencia recibida", "Transferencia enviada", "Penalización por cancelación", "Pago de viaje".
 
-- `phrases.ts`, of the second pass (approved by Eduardo on 2026-12-25):
+- `phrases.ts`, of the second pass (approved by Eduardo on 2026-12-25, with the two of "What the real model showed"):
   - "Esa parte de la app se abre cuando tu cuenta esté aprobada."
   - "Las ofertas llegan solo mientras estás en línea."
   - "Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda,
@@ -584,7 +591,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   que explica también le sirve."
 
 - `phrases.ts`, of the first pass: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
-  corresponde una devolución." · for who is not approved, "Si hay peligro, llama a la policía al 106."
+  corresponde una devolución." (approved on 2026-12-25) · for who is not approved, "Si hay peligro, llama a la policía al 106."
 - `facts.ts`: "Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una
   empresa." (without the second half for who is not approved) · "La app no manda señal desde hace unos
   minutos: las ofertas pueden no llegarte." · "Tienes activado «Solo mensajería»: te llegan envíos y no
@@ -596,6 +603,59 @@ lost, and the branch was joined with master (`1776e0ec6`):
   billetera, y solo una persona del equipo puede revisarlo." · "Las notificaciones están apagadas en tu
   teléfono: puede llegar una oferta sin que te enteres."
 - Danger, in the app: "Lo primero es que te pongas a salvo. Si hay peligro, llama a la policía al 106."
+- The privacy text, three things that it did not name (`docs/privacy/driver-assistant.md`, added on 2026-12-26).
+
+### Two computers, one branch (2026-12-26)
+
+What this review changed was in a branch of the reviewers' computer, and the pull request had moved on
+without it: `master` had brought the queue of the phones (TG-334), the movement level (TG-457) and the reason
+of a rejection (00822), and two findings of a review of the pull request had been fixed on their own (a
+confirmed card was replaced by another; the questions of Help stayed in the language they were opened in).
+Both are in one branch now. Where they did the same thing in two ways:
+
+| What | How it is |
+| --- | --- |
+| A ticket of a card | it goes through the queue of the phone, and the queue calls `send_assistant_ticket`: without a connection it waits, and the same words from another card are still one |
+| A card that the driver confirmed | it stays until the server refuses it or the driver leaves it aside. What they had written stays too when an open card gives way to a ticket |
+| The provider | `refused`, its number and the word paid from the cap; and that word is asked for whenever the doors are closed, not only after a refusal |
+| The reason of a rejection | `get_my_driver_rejection_reason()`; 00801 refuses to be applied before 00822 too |
+| The amounts of a trip | neither knew the rule that `master` brought the day before (TG-102): they are in the currency of that trip. The greeting said that a trip paid in cash left TriciCoin |
+| The button on the home | the home of `master` measures its sheet since TG-110: the button is placed with the others of the map (`homeAssistantBottom`), and is not drawn where it would touch the header or the banner of the zones with demand |
+
+### What the real model showed (2026-12-25)
+
+On the reviewers' computer, Mistral Small 3.2 was asked 100 questions of drivers, first free to write and then with a
+function always required. The runbook has the figures. What code could fix is in this branch too, without the
+passenger assistant it was written next to:
+
+- A call that brings sentences is the answer, also with its name empty or wrong. A name that Scaleway would refuse
+  never goes back to it, and neither do words and calls in the same message.
+- It always has to call a function (`tool_choice: required`), and says in a few words what is asked before it chooses
+  (`pide`, which nobody reads). A reading named among the sentences is a request for it. When it writes its own words
+  it is asked the same again: told that they are not used, it gave up.
+- The screen that was asked for opens although it chose no sentence, and "I want to report a problem of my last trip"
+  brings its button.
+- "I don't know" and the offer of a person are said once. A hello does not open an answer. Who only got "I understand"
+  is asked what happened.
+- In danger, both sentences go first also when it is the model who sees it, and nothing about claims, screens or what
+  the assistant does not do.
+- The guide about the assistant itself is only for who asks about it: it was the answer to a promotion and to the next
+  province.
+- After a 429 it waits two seconds before asking again, and a turn goes on when the driver leaves: one that is not
+  closed keeps the money that was reserved for it.
+- Two sentences: "Si acabas de pagar una recarga, espera unos minutos y mira los movimientos. Si ya pasó más tiempo,
+  no vuelvas a pagar: una persona del equipo la busca." and "El saldo TriciCoin sirve para pagar la comisión de tus
+  viajes, también de los que cobras en efectivo."
+
+An independent read of the joined code, on 2026-12-26, found what those rules had left open:
+
+- A reading named next to an opening, to "I don't know" or to a screen was not made, and that was all that the driver
+  read. It is made first, unless one of the sentences already answers.
+- An opening next to an id that does not exist was taken as an answer. It gets the correction, like any other id.
+- The button to report brought the last trip, whatever the answer was about ("two days online and no offers"). It comes
+  only when the answer is about a trip, with that one, and not to who was reported ("un pasajero me reportó").
+- "Se resuelve recargando" could go next to "no vuelvas a pagar". Who has already paid is not told how to pay, by any
+  sentence.
 
 **Not fixed, because they need a phone:** whether the keyboard of an iPhone covers the field of a card,
 whether TalkBack reads an answer twice, and the title at 360 px. In the panel, a link of the menu still

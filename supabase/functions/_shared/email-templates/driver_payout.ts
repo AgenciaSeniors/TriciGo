@@ -74,7 +74,7 @@ export function driverPayoutHtml(data: DriverPayoutData): string {
 // ── Helpers (local so the template stays self-contained) ─────────
 
 function fmtTrc(n: number): string {
-  return `${Math.round(n).toLocaleString('es')} TriciCoin`;
+  return `${Math.round(n).toLocaleString('es-CU')} TriciCoin`;
 }
 
 function formatPayoutDate(iso: string): string {

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Rehearsal of migration 00834 (the weather of a scheduled ride), on the template's contract.
-# scaffold.sql holds what the function leans on; tests.sql checks which weather each hour pays, who can
-# touch the table and the job. In GREEN mode it also runs negative proofs of the migration's own
-# assertions and applies a CRLF copy.
+# Rehearsal of 00834 (a stop the company cannot pay is refused), from _template: scaffold.sql
+# (live-bodies.sql has production's functions), tests.sql and negatives.sh (what the migration must
+# refuse, and a CRLF copy). A check that does not hold is a row of rehearsal._t_fail.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/<number>/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
@@ -42,51 +41,7 @@ if [ "$MIG" != none ]; then
 fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
-
-# Negative proofs (GREEN only): each sabotage of the scaffold must make the migration abort with
-# its own message, so its assertions are known to bite. Plus a CRLF copy that must apply cleanly.
-if [ "$MIG" != none ]; then
-  NDB="${DB}_neg"
-  ndb() { "$BIN/psql" "${CONN[@]}" -d "$NDB" -qAt -v ON_ERROR_STOP=1 "$@"; }
-  fresh() {
-    "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
-      -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" -c "CREATE DATABASE \"$NDB\"" >/dev/null \
-      && ndb -f "$DIR/scaffold.sql" >/dev/null
-  }
-  neg() { # name, sabotage SQL, expected error fragment
-    if ! fresh; then echo "could not build $NDB"; exit 2; fi
-    ndb -c "$2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }
-    local out
-    if out=$(ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" 2>&1); then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null
-    elif ! grep -q -- "$3" <<< "$out"; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null
-      echo "$out" | grep -m1 ERROR
-    fi
-  }
-  neg "N1 without get_weather_surge it is not applied" \
-    "DROP FUNCTION public.get_weather_surge()" \
-    "00834 needs get_weather_surge"
-  neg "N2 a price that anon cannot ask aborts" \
-    "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon; CREATE FUNCTION public.no_anon() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN EXECUTE ''REVOKE EXECUTE ON FUNCTION public.get_weather_surge_at(timestamptz) FROM anon''; END'; CREATE EVENT TRIGGER no_anon ON ddl_command_end WHEN TAG IN ('COMMENT') EXECUTE FUNCTION public.no_anon()" \
-    "permission denied for function get_weather_surge_at"
-  neg "N3 a table left open to clients aborts" \
-    "CREATE FUNCTION public.reopen() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN EXECUTE ''GRANT SELECT ON public.weather_forecast TO anon''; END'; CREATE EVENT TRIGGER reopen ON ddl_command_end WHEN TAG IN ('COMMENT') EXECUTE FUNCTION public.reopen()" \
-    "has to be closed to clients"
-  # CRLF copy (a migration pasted from Windows): it must apply and answer the same.
-  if fresh; then
-    crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
-    if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 a CRLF copy applies', NULL)" >/dev/null
-    elif [ "$(ndb -c "SELECT public.get_weather_surge_at(now() + interval '6 days') ->> 'source'" | tr -d '\r')" != "none" ]; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 a CRLF copy answers the same', NULL)" >/dev/null
-    fi
-    rm -f "$crlf"
-  else
-    echo "could not build $NDB"; exit 2
-  fi
-  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" >/dev/null 2>&1
-fi
+if [ "$MIG" != none ]; then . "$DIR/negatives.sh"; fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}

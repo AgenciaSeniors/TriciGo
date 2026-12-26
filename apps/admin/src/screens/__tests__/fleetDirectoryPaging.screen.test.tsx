@@ -36,6 +36,6 @@ it.each([1, 19, 20, 21, 39, 40, 41])('stops at the last visible company of %i', 
     expect.soft(query.get('offset')).toBe(String(offset));
     expect.soft(query.get('limit')).toBe('21');
     expect.soft(query.get('order')).toBe('created_at.desc.nullslast,id.asc');
-    expect.soft(query.get('select')).toBe('id,name,is_fleet_owner,contact_phone,status,current_month_spent,monthly_budget_trc,created_at');
+    expect.soft(query.get('select')).toBe('id,name,is_fleet_owner,contact_phone,contact_email,status,current_month_spent,monthly_budget_trc,created_at');
   }
 });

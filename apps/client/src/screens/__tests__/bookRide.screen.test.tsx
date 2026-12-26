@@ -16,10 +16,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { AppState, findNodeHandle, UIManager } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, findNodeHandle, UIManager } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
-import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, holdAndRelease, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -30,6 +30,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import * as Location from 'expo-location';
 import { tr } from '@tricigo/screen-test/i18n';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -148,6 +149,24 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     });
     expect(screenText()).not.toContain('CUP por km');
     expect(screenText()).not.toContain('Se aplicó la tarifa mínima');
+  });
+
+  it('a vehicle row sinks under the finger and is still chosen (TG-457)', async () => {
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    try {
+      await reviewTripToHotelNacional();
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[role="button"]')).filter((el) => el.textContent?.startsWith('Auto'))[0]!;
+      const timing = vi.spyOn(Animated, 'timing');
+      await holdAndRelease(row);
+      const scales = timing.mock.calls.map(([, config]) => (config as { toValue: number }).toValue);
+      expect(scales).toEqual(expect.arrayContaining([0.97, 1]));
+      expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
+      timing.mockRestore();
+    } finally {
+      resetMotionForTests();
+    }
   });
 
   // The other tests leave the search before the first retry (600 ms) unless the

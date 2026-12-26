@@ -7,14 +7,15 @@
 // admin announcements. Cosmetic mobile-home chrome (weather, online-driver
 // count, inline blog) is intentionally deferred.
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { rideService, announcementService, promotionService, partnerPlaceService, type ActivePromotion } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, PartnerPlace } from '@tricigo/types';
-import { announcementCtaWebHref, cubaTimeZone, usableStoredAddress } from '@tricigo/utils';
+import { announcementCtaWebHref, cubaTimeZone, formatCUP, usableStoredAddress } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { useShownAddress } from '@/lib/useShownAddress';
+import './home-dash.css';
 
 /** getRideHistoryFiltered returns the raw rides row: the geography columns
  *  (dropoff_location) arrive as opaque WKB hex STRINGS, not {lat,lng} —
@@ -24,26 +25,18 @@ type RawHistoryRide = Ride & { dropoff_lat?: number | null; dropoff_lng?: number
 
 type Announcement = Awaited<ReturnType<typeof announcementService.getActive>>[number];
 
-const sectionLabel: React.CSSProperties = {
-  fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)',
-  textTransform: 'uppercase', letterSpacing: '0.03em', margin: '0 0 0.6rem',
-};
-
-/** HH:MM in Havana time, or '' when the timestamp is missing or unparseable —
- *  Intl throws RangeError on an Invalid Date, and an uncaught throw in render
- *  would take down the whole dashboard, not just the one coupon card. */
-function havanaHhmm(iso?: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('es', {
-    hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(d),
-  }).format(d);
+/** The last day of a promotion on Cuba's calendar, or null when the date cannot be read (Intl throws on one). */
+function lastDay(iso: string | null | undefined, language: string): string | null {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', timeZone: cubaTimeZone(d) }).format(d);
 }
 
 /**
  * Where an announcement leads from /book, the page this renders on: a service
  * to select in the form, another page, or nowhere (a plain "/book" is here).
+ * cta_url stores MOBILE Expo Router paths ('/(tabs)'-style): pushed raw they
+ * 404 on Next, so announcementCtaWebHref turns them into web routes, or null.
  */
 function announcementTarget(url: string | null): { service: string } | { href: string } | null {
   const href = announcementCtaWebHref(url);
@@ -52,6 +45,18 @@ function announcementTarget(url: string | null): { service: string } | { href: s
   if (path !== '/book') return { href };
   const service = new URLSearchParams(query ?? '').get('service');
   return service ? { service } : null;
+}
+
+/** An announcement as what it is: a link, a button that picks a service, or a card with nothing to open. */
+function AnnouncementCard({ url, onSelectService, children }: { url: string | null; onSelectService: (service: string) => void; children: ReactNode }) {
+  const target = announcementTarget(url);
+  if (!target) return <div className="home-card">{children}</div>;
+  if ('service' in target) {
+    return <button type="button" className="home-card" onClick={() => onSelectService(target.service)}>{children}</button>;
+  }
+  return target.href.startsWith('/')
+    ? <Link className="home-card" href={target.href}>{children}</Link>
+    : <a className="home-card" href={target.href} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
 export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo }: {
@@ -65,8 +70,7 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
   /** Prefill the booking promo-code field with the tapped promo. */
   onApplyPromo: (code: string) => void;
 }) {
-  const router = useRouter();
-  const { t } = useTranslation('web');
+  const { t, i18n } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const [lastRide, setLastRide] = useState<RawHistoryRide | null>(null);
   const [promos, setPromos] = useState<ActivePromotion[]>([]);
@@ -126,58 +130,41 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
     return () => { cancelled = true; };
   }, [userId]);
 
-  // cta_url stores MOBILE Expo Router paths (every live campaign in prod uses
-  // '/(tabs)'-style values) — pushing them raw 404'd on Next (PASS2 P1).
-  // announcementCtaWebHref translates them to real web routes, or null when
-  // there's nothing safe to open (the card then renders untappable).
-  const openCta = (url: string | null) => {
-    const target = announcementTarget(url);
-    if (!target) return;
-    if ('service' in target) onSelectService(target.service);
-    else if (target.href.startsWith('/')) router.push(target.href);
-    else window.open(target.href, '_blank', 'noopener,noreferrer');
-  };
-
   // Nothing to show → render nothing (no empty chrome).
   if (!lastRide && promos.length === 0 && announcements.length === 0
       && places.length === 0) return null;
   const lastDropoff = shownAddress(lastRide?.dropoff_address);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginTop: '1.75rem' }}>
+    <div className="home-dash">
       {/* ── Re-book last ride ── */}
       {lastRide && (
         <section>
-          <p style={sectionLabel}>{t('home.dashboard_last_ride', { defaultValue: 'Tu último viaje' })}</p>
+          <h2>{t('home.dashboard_last_ride', { defaultValue: 'Tu último viaje' })}</h2>
           <button
             type="button"
+            className="home-card home-again"
             onClick={() => onRebook({
               // TG-126 review round 1: the text of a past ride is its address, not
               // a name; the shown fallback ("Punto en el mapa") is never sent.
               label: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
               // TG-105: a ride of before may carry a Plus code; send what the server resolves.
               address: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
-              // dropoff_location on the raw history row is a WKB hex string —
+              // dropoff_location on the raw history row is a WKB hex string:
               // the numeric trigger-synced columns are the real coords.
               latitude: lastRide.dropoff_lat as number,
               longitude: lastRide.dropoff_lng as number,
             })}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '0.75rem', width: '100%',
-              padding: '0.9rem 1rem', borderRadius: '0.85rem', textAlign: 'left',
-              background: 'var(--bg-card)', border: '1px solid var(--border-light)', cursor: 'pointer',
-            }}
           >
-            <span style={{ fontSize: '1.2rem' }}>🔁</span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {lastDropoff}
+            <span className="home-card-body">
+              <span>
+                <span className="home-card-title" style={{ display: 'block' }}>{lastDropoff}</span>
+                <span className="home-card-action" style={{ display: 'block' }}>{t('home.dashboard_rebook', { defaultValue: 'Pedir de nuevo' })}</span>
               </span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                {t('home.dashboard_rebook', { defaultValue: 'Pedir de nuevo' })}
-              </span>
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
             </span>
-            <span style={{ color: 'var(--primary-text)', fontWeight: 700 }}>→</span>
           </button>
         </section>
       )}
@@ -187,58 +174,38 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
           above Promos "where the deal is worth something". */}
       {places.length > 0 && (
         <section>
-          <p style={sectionLabel}>{t('home.dashboard_partner_places', { defaultValue: 'Lugares con descuento' })}</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <h2>{t('home.dashboard_partner_places', { defaultValue: 'Lugares con descuento' })}</h2>
+          <div className="home-list">
             {places.map((p) => (
               <button
                 key={p.id}
                 type="button"
+                className="home-card"
                 // NOT a link to /book?lat=…&lng=…: that page reads no query
-                // params at all (verified — no useSearchParams anywhere under
-                // app/book), so those would be silently dropped and the card
-                // would do nothing. onRebook is the real prefill API this
-                // component already receives, and it scrolls back to the form.
+                // params at all, so the card would do nothing. onRebook is the
+                // real prefill API, and it scrolls back to the form.
                 onClick={() => onRebook({
                   label: p.name,
                   address: p.address ?? p.name,
                   latitude: p.latitude,
                   longitude: p.longitude,
                 })}
-                style={{
-                  border: '1px solid var(--border-light)', borderRadius: '0.85rem', overflow: 'hidden',
-                  background: 'var(--bg-card)', color: 'inherit', display: 'block',
-                  textAlign: 'left', width: '100%', padding: 0, cursor: 'pointer',
-                }}
               >
-                {p.photo_url && (
-                  <img src={p.photo_url} alt="" style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }} />
-                )}
-                <div style={{ padding: '0.75rem 0.9rem' }}>
-                  <span style={{
-                    display: 'inline-block', background: 'var(--primary)', color: 'var(--on-primary)',
-                    borderRadius: 999, padding: '3px 9px', fontSize: '0.62rem', fontWeight: 700,
-                    letterSpacing: '0.06em', textTransform: 'uppercase',
-                  }}>
-                    {t('home.partner_discount_badge', {
-                      pct: Math.round(p.discount_percent),
-                    })}
-                  </span>
-                  <strong style={{ display: 'block', fontSize: '0.95rem', marginTop: '0.45rem', color: 'var(--text-primary)' }}>
-                    {p.name}
-                  </strong>
-                  {p.tagline && (
-                    <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 3, lineHeight: 1.4 }}>
-                      {p.tagline}
-                    </span>
-                  )}
-                  <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '0.35rem' }}>
+                {p.photo_url && <img src={p.photo_url} alt="" />}
+                <span className="home-card-body">
+                  <span className="home-card-title">{p.name}</span>
+                  {p.tagline && <span className="home-card-text">{p.tagline}</span>}
+                  <span className="home-card-text">
                     {/* Havana is walkable: "0.0 km" for a shop 80 m away reads
                         as broken, so sub-kilometre distances stay in metres. */}
                     {p.distance_m < 1000
                       ? `${Math.round(p.distance_m)} m`
                       : `${(p.distance_m / 1000).toFixed(1)} km`}
                   </span>
-                </div>
+                  <span className="home-card-action">
+                    {t('home.partner_discount_badge', { pct: Math.round(p.discount_percent) })}
+                  </span>
+                </span>
               </button>
             ))}
           </div>
@@ -248,48 +215,34 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
       {/* ── Active promos ── */}
       {promos.length > 0 && (
         <section>
-          <p style={sectionLabel}>{t('home.dashboard_promos', { defaultValue: 'Promociones' })}</p>
-          <div style={{ display: 'flex', gap: '0.6rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
+          <h2>{t('home.dashboard_promos', { defaultValue: 'Promociones' })}</h2>
+          <div className="home-promos">
             {promos.map((p) => {
               // Marketing copy (title_es) wins when the admin filled it.
               // discount_fixed_cup is WHOLE CUP (validate_promo_code applies it
-              // raw against CUP fares) — dividing by 100 showed "10 CUP" for the
-              // live $1000 promo. Mirror of the PASS#3 mobile fix.
+              // raw against CUP fares): dividing by 100 showed "10 CUP" for the
+              // live 1000 CUP promo.
               const headline = p.title_es
                 || (p.discount_percent
-                  ? `${p.discount_percent}% OFF`
+                  ? t('home.dashboard_promo_off', { amount: `${p.discount_percent}%` })
                   : p.discount_fixed_cup
-                    ? `${p.discount_fixed_cup} CUP`
-                    : '🎁');
-              const expiry = p.valid_until
-                ? new Date(p.valid_until).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: cubaTimeZone(p.valid_until) })
-                : null;
+                    ? t('home.dashboard_promo_off', { amount: formatCUP(p.discount_fixed_cup) })
+                    : p.code);
+              const until = lastDay(p.valid_until, i18n.language);
               return (
                 <button
                   key={p.id}
                   type="button"
-                  // Prefill the booking promo field (this dashboard renders on
-                  // /book, right below the form). Was wrongly routing to
-                  // /profile/referral — same class of bug the mobile home fixed.
+                  className="home-card"
+                  // Prefill the booking promo field: this dashboard renders on
+                  // /book, right below the form.
                   onClick={() => onApplyPromo(p.code)}
-                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline })}
-                  style={{
-                    flex: '0 0 auto', width: 200, textAlign: 'left', cursor: 'pointer',
-                    padding: '0.85rem', borderRadius: '0.85rem',
-                    background: 'var(--bg-card)', border: '1px solid var(--primary)',
-                  }}
                 >
-                  <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-tertiary)', letterSpacing: '0.04em', marginBottom: 4 }}>
-                    🏷️ {p.code}
+                  <span className="home-card-body">
+                    <span className="home-card-title">{headline}</span>
+                    {until && <span className="home-card-text">{t('home.dashboard_promo_until', { expiry: until })}</span>}
+                    <span className="home-card-action">{t('home.dashboard_promo_use', { code: p.code })}</span>
                   </span>
-                  <span style={{ display: 'block', fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary-text)' }}>
-                    {headline}
-                  </span>
-                  {expiry && (
-                    <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      {t('home.dashboard_promo_until', { expiry })}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -300,38 +253,18 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
       {/* ── Announcements / campañas ── */}
       {announcements.length > 0 && (
         <section>
-          <p style={sectionLabel}>{t('home.dashboard_news', { defaultValue: 'Novedades' })}</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {announcements.map((a) => {
-              const tappable = !!announcementTarget(a.cta_url);
-              return (
-                <div
-                  key={a.id}
-                  onClick={tappable ? () => openCta(a.cta_url) : undefined}
-                  role={tappable ? 'button' : undefined}
-                  style={{
-                    borderRadius: '0.85rem', overflow: 'hidden',
-                    background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-                    cursor: tappable ? 'pointer' : 'default',
-                  }}
-                >
-                  {a.image_url && (
-                    <img src={a.image_url} alt="" style={{ width: '100%', height: 120, objectFit: 'cover', display: 'block' }} />
-                  )}
-                  <div style={{ padding: '0.85rem 1rem' }}>
-                    <p style={{ margin: 0, fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>{a.title_es}</p>
-                    {a.body_es && (
-                      <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{a.body_es}</p>
-                    )}
-                    {a.cta_label_es && tappable && (
-                      <span style={{ display: 'inline-block', marginTop: '0.6rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--primary-text)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                        {a.cta_label_es} →
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+          <h2>{t('home.dashboard_news', { defaultValue: 'Novedades' })}</h2>
+          <div className="home-list">
+            {announcements.map((a) => (
+              <AnnouncementCard key={a.id} url={a.cta_url} onSelectService={onSelectService}>
+                {a.image_url && <img src={a.image_url} alt="" />}
+                <span className="home-card-body">
+                  <span className="home-card-title">{a.title_es}</span>
+                  {a.body_es && <span className="home-card-text">{a.body_es}</span>}
+                  {a.cta_label_es && announcementTarget(a.cta_url) && <span className="home-card-action">{a.cta_label_es}</span>}
+                </span>
+              </AnnouncementCard>
+            ))}
           </div>
         </section>
       )}

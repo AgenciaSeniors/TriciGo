@@ -100,9 +100,13 @@ SELECT public.check_assistant_provider();
 SELECT rehearsal.fail('P5 switched off, nothing is asked', count(*) = 0) FROM net.sent;
 SELECT rehearsal.mode('"on"');
 SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P6 on, the function looks at its key, and is told what was wrong: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
-    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "problem": "bad_key", "refusals": 0}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
+SELECT rehearsal.fail('P6 on and closed, the function looks at its key and asks for one word: no question, no cost here', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
+    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "ask": true, "refusals": 0}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P6 and a bad answer reaches the team', count(*) = 1) FROM public.cron_http_calls WHERE jobname = 'assistant-provider';
+DELETE FROM net.sent;
+SELECT public.assistant_set_provider(NULL, 1000);
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('P6 with the doors open it asks nothing: it costs nothing', count(*) = 1 AND bool_and(body = '{"model": "mistral-small-3.2-24b-instruct-2506", "ask": false, "refusals": 0}'), max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P7 every ten minutes', count(*) = 1 AND bool_and(schedule = '4-59/10 * * * *' AND command LIKE '%check_assistant_provider()%')) FROM cron.job WHERE jobname = 'check-assistant-provider';
 DO $t$
 BEGIN
@@ -139,7 +143,7 @@ INSERT INTO rehearsal.w SELECT 8, public.assistant_set_provider(NULL, 1000, 1, t
 SELECT rehearsal.door('P13 and the answer of the other one is old', (SELECT wrote FROM rehearsal.w WHERE n = 8), false, 'provider');
 DELETE FROM net.sent;
 SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P14 the check is told which refusal it looks at', bool_and(body @> '{"problem": "refused", "refusals": 2}'), max(body::text)) FROM net.sent;
+SELECT rehearsal.fail('P14 the check asks, and is told which refusal it looks at', bool_and(body @> '{"ask": true, "refusals": 2}'), max(body::text)) FROM net.sent;
 INSERT INTO rehearsal.w SELECT 6, public.assistant_set_provider(NULL, 1000, 2, true);
 SELECT rehearsal.door('P15 an answer opens it', (SELECT wrote FROM rehearsal.w WHERE n = 6), true, 'open');
 SELECT rehearsal.clean();
@@ -425,11 +429,12 @@ INSERT INTO public.driver_documents (driver_id, document_type, uploaded_at, is_v
 SELECT rehearsal.fail('P2 the newest file counts, and another vehicle''s does not', a -> 'missing' = '["vehicle_registration"]' AND a -> 'inReview' = '["drivers_license", "selfie"]'
     AND a -> 'rejected' = '{"vehicle_photo": "Foto borrosa"}' AND a ->> 'canRequestReview' = 'false', a::text) FROM rehearsal.approval(103) a;
 INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, reason, created_at) VALUES
-  (rehearsal.id(1), 'reject_driver', 'driver', rehearsal.id(204)::text, 'Antigua', now() - interval '1 day'), (rehearsal.id(1), 'reject_driver', 'driver', rehearsal.id(204)::text, 'Falta la licencia', now()),
-  (rehearsal.id(1), 'suspend_driver', 'driver', rehearsal.id(204)::text, 'Otra cosa', now());
+  (rehearsal.id(1), 'reject_driver', 'driver_profile', rehearsal.id(204)::text, 'Antigua', now() - interval '1 day'), (rehearsal.id(1), 'reject_driver', 'driver_profile', rehearsal.id(204)::text, 'Falta la licencia', now()),
+  (rehearsal.id(1), 'suspend_driver', 'driver_profile', rehearsal.id(204)::text, 'Otra cosa', now());
 BEGIN;
 SELECT rehearsal.act('authenticated', rehearsal.id(104));
-SELECT rehearsal.fail('P3 a rejected driver reads why', a @> '{"status": "rejected", "reason": "Falta la licencia"}', a::text) FROM public.assistant_my_approval() a;
+SELECT rehearsal.fail('P3 a rejected driver reads why, in the words of the waiting screen', a @> '{"status": "rejected", "reason": "Falta la licencia"}'
+    AND a ->> 'reason' = public.get_my_driver_rejection_reason(), a::text) FROM public.assistant_my_approval() a;
 SELECT rehearsal.act('authenticated', rehearsal.id(105));
 SELECT rehearsal.fail('P4 a suspended one too', a @> '{"status": "suspended", "reason": "Quejas repetidas"}', a::text) FROM public.assistant_my_approval() a;
 SELECT rehearsal.act('authenticated', rehearsal.id(108));

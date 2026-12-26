@@ -144,6 +144,7 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
       const toolCalls: ToolCall[] = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
         .filter((call: { function?: { name?: unknown } }) => typeof call?.function?.name === 'string')
         .map((call: { id?: unknown; function: { name: string; arguments?: unknown } }, index: number) => ({
+          // Nine letters and digits: Mistral refuses any other id that comes back.
           id: typeof call.id === 'string' && call.id ? call.id : `call${String(index).padStart(5, '0')}`,
           name: call.function.name,
           arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments ?? {}),
@@ -190,8 +191,9 @@ const oneWordBody = (modelId: string): string => JSON.stringify({
 /** What asking for it could cost at most, with any of the models. It is set aside before it is asked. */
 export const ONE_WORD_MICRO_USD = Math.max(...Object.entries(MODELS).map(([id, model]) => costMicroUsd(model, weight(oneWordBody(id)), ONE_WORD_TOKENS)));
 /**
- * The list also answers for an account that cannot ask anything. After a question was `refused`, only an
- * answer says that it works again: one word. null when their server did not say, or answered with nothing.
+ * The list also answers for an account that cannot ask anything (2026-12-24: without a card, 423 to every
+ * question). Only an answer opens the doors: one word. null when their server did not say, or answered with
+ * nothing.
  */
 export async function oneWord(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'refused' | null> {
   try {

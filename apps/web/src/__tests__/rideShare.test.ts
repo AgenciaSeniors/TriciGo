@@ -53,6 +53,37 @@ describe('shareOrCopy', () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it('copies only the requested link when checking share support throws', async () => {
+    const share = vi.fn(async () => {});
+    const writeText = vi.fn(async () => {});
+    const copyText = 'https://tricigo.com/track/share/example';
+    const nav = {
+      share,
+      canShare() { throw named('SecurityError'); },
+      clipboard: { writeText },
+    };
+    await expect(shareOrCopy({ ...data, copyText }, nav)).resolves.toBe('copied');
+    expect(share).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(copyText);
+  });
+
+  it('returns a failure when clipboard access itself is denied', async () => {
+    const nav = {
+      get clipboard(): never { throw named('SecurityError'); },
+    };
+    await expect(shareOrCopy(data, nav)).resolves.toBe('failed');
+  });
+
+  it('does not access the clipboard for an AbortError outside the local Error chain', async () => {
+    const readClipboard = vi.fn();
+    const nav = {
+      share: async () => { throw { name: 'AbortError' }; },
+      get clipboard() { return readClipboard(); },
+    };
+    await expect(shareOrCopy(data, nav)).resolves.toBe('canceled');
+    expect(readClipboard).not.toHaveBeenCalled();
+  });
+
   it('fails when it can neither share nor copy', async () => {
     await expect(shareOrCopy(data, {})).resolves.toBe('failed');
     await expect(shareOrCopy(data, { clipboard: { writeText: () => Promise.reject(new Error('denied')) } })).resolves.toBe('failed');

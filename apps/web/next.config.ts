@@ -8,7 +8,9 @@ import { transporteRedirects } from './src/lib/transporteRedirects';
 //     web workers loaded from blob: URLs.
 //   - Supabase: REST + Storage (https) and Realtime (wss).
 //   - Sentry: browser error ingest (*.sentry.io).
-//   - Nominatim: address fallback fetched directly in AddressAutocomplete.
+//   - Nominatim: address fallback fetched directly in AddressAutocomplete,
+//     and by the address of a point when Mapbox does not answer. A service
+//     that lookup asks has to be named here (addressLookupCsp.test.ts).
 //   - Stripe: libs are still bundled, so its script/frame/connect origins
 //     are allowed defensively.
 //   - PostHog: analytics events, only after the visitor accepts them in the
@@ -143,7 +145,7 @@ const nextConfig: NextConfig = {
       },
       {
         source:
-          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|login|complete-profile|verify-phone)/:path*',
+          '/(account|app|auth|chat|ride|track|driver-profile|gift|refer|promo|resumen-diario|correos|login|complete-profile|verify-phone)/:path*',
         headers: [
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],

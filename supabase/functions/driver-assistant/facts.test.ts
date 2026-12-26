@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { driverRideAmount } from '../../../packages/utils/src/farePresentation';
 import { duration, formatNumber, readAccount } from './facts.ts';
 import { LOCALES, type AccountTool, type Locale } from './types.ts';
 
@@ -165,6 +166,13 @@ describe('trips and offers', () => {
     expect(facts.hoy_en_linea).toBe('Hoy, en línea: 1 h 35 min');
     expect(facts.ultimo_pedido).toBe('El último pedido: A unos 6 km de donde estás ahora');
   });
+  it.each([['cash', '3,000 CUP'], ['mixed', '3,000 CUP'], ['tropipay', '3,000 CUP'], [undefined, '3,000 CUP'], ['tricicoin', '3,000 TriciCoin'], ['corporate', '3,000 TriciCoin']])(
+    'a trip paid with %s says its fare in the currency of the rest of the app (TG-102): %s', (payment, fare) => {
+      expect(driverRideAmount({ payment_method: payment }, 3000)).toBe(fare);
+      const facts = values('mis_viajes_y_ofertas', { ...TRIPS, rides: [{ ...TRIPS.rides[0], payment }] });
+      // The commission comes out of the balance, however the trip was paid.
+      expect(facts.V1).toMatch(new RegExp(`: Terminado · ${fare} · comisión 450 TriciCoin$`));
+    });
   it('turns what stops the offers into one sentence', () => {
     const blocked = (blockers: string[], locale: Locale = 'es') => says('mis_viajes_y_ofertas', { ...TRIPS, blockers }, locale)[0];
     expect(blocked(['offline', 'team', 'unknown_one'])).toBe('Ahora mismo no recibes ofertas porque estás fuera de línea y tu cuenta la tiene que revisar el equipo.');

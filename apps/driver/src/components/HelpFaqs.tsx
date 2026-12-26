@@ -18,7 +18,8 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 export function HelpFaqs() {
   const { i18n } = useTranslation('driver');
   const locale: AssistantLocale = i18n.language.startsWith('en') ? 'en' : i18n.language.startsWith('pt') ? 'pt' : 'es';
-  // Another language is another list: nothing of the previous one stays, nor an answer still on its way.
+  // Another language is another list, and starts from nothing: neither the questions of the one
+  // before nor an answer of theirs that arrives late can end up under it.
   return <Questions key={locale} locale={locale} />;
 }
 

@@ -13,10 +13,12 @@ vi.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: (...a: unknown[]) => requestForegroundPermissionsAsync(...(a as [])),
 }));
 
+import { openingEnds, openingStarts, resetOpeningCoverForTests } from '@tricigo/ui/motion/openingCover';
 import { ensureForegroundLocationPermission } from '../locationPermission';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetOpeningCoverForTests();
 });
 
 describe('ensureForegroundLocationPermission', () => {
@@ -45,6 +47,27 @@ describe('ensureForegroundLocationPermission', () => {
   it('still asks when reading the current state fails', async () => {
     getForegroundPermissionsAsync.mockRejectedValue(new Error('boom'));
     requestForegroundPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true });
+
+    await expect(ensureForegroundLocationPermission()).resolves.toBe('granted');
+  });
+
+  // TG-457: the question is a window of the system, drawn over the opening.
+  it('the question waits for the opening of the app to leave', async () => {
+    openingStarts();
+    getForegroundPermissionsAsync.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+    requestForegroundPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true });
+
+    const answer = ensureForegroundLocationPermission();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+
+    openingEnds();
+    await expect(answer).resolves.toBe('granted');
+  });
+
+  it('a permission already granted does not wait for the opening', async () => {
+    openingStarts();
+    getForegroundPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true });
 
     await expect(ensureForegroundLocationPermission()).resolves.toBe('granted');
   });

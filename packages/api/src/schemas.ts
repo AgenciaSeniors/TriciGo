@@ -161,11 +161,14 @@ export const rechargeSchema = z.object({
   amount: z.number().positive().min(100).max(50000), // CUP limits
 });
 
+/** The largest gift, in TriciCoin. */
+export const GIFT_MAX_TRC = 100_000;
+
 // Gift ("Regalo") — closed-loop user-to-user transfer (00343).
 export const sendGiftSchema = z.object({
   fromUserId: uuidSchema,
   toUserId: uuidSchema,
-  amount: z.number().int().positive().min(1).max(100000),
+  amount: z.number().int().positive().min(1).max(GIFT_MAX_TRC),
   note: z.string().max(500).optional(),
   // Source wallet the gift is debited from, by app context: the driver app
   // sends 'tricicoin', the client/web apps send 'customer_cash'. Optional —
@@ -272,6 +275,7 @@ type _TicketCategoryParity = AssertNever<
 >;
 
 export const createTicketSchema = z.object({
+  id: uuidSchema.optional(),
   user_id: uuidSchema,
   ride_id: uuidSchema.optional(),
   category: z.enum(TICKET_CATEGORIES),

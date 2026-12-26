@@ -52,6 +52,8 @@ const CODES = new Set([
 ]);
 
 export function assistErrorKey(err: unknown): string {
+  // Raised by a trigger, not by the function: whoever assigns a driver meets it (00855).
+  if ((err as { details?: unknown } | null)?.details === 'corporate_no_longer_pays') return 'ride_assist.error_company_stopped_paying';
   const raw = (err as { code?: unknown } | null)?.code;
   // 40P01: a deadlock with the driver's app writing at the same moment aborted the action.
   // Support reads it like ride_changed: the page reloads and they try again.

@@ -145,5 +145,5 @@ function formatDeliveryDate(iso: string): string {
 }
 
 function fmtCup(n: number): string {
-  return `${Math.round(n).toLocaleString('es')} CUP`;
+  return `${Math.round(n).toLocaleString('es-CU')} CUP`;
 }

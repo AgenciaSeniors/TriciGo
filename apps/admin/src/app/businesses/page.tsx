@@ -9,6 +9,7 @@ import type { CorporateAccountStatus } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
+import { contactWasErased } from './contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
@@ -100,7 +101,10 @@ export default function BusinessesPage() {
     {
       id: 'contact_phone',
       header: t('businesses.col_contact', { defaultValue: 'Contacto' }),
-      cell: (a) => a.contact_phone ?? <span className="text-ink-subtle">—</span>,
+      cell: (a) => a.contact_phone || a.contact_email
+        || (contactWasErased(a, a.is_fleet_owner || fleetAccountIds.has(a.id))
+          ? <span className="font-sans text-ink-muted">{t('businesses.contact_erased_short')}</span>
+          : <span className="text-ink-subtle">—</span>),
       mono: true,
       hideBelow: 'md',
       width: '170px',

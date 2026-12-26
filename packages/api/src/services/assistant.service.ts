@@ -5,7 +5,6 @@
 // ============================================================
 
 import type {
-  AssistantApproval,
   AssistantAudience,
   AssistantCharacter,
   AssistantConversationFilter,
@@ -22,8 +21,9 @@ import type {
   TicketCategory,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { AppError, isPostgrestTransportError, NetworkError } from '../errors';
+import { AppError, NetworkError } from '../errors';
 import { callOpsRpc, isMissingRpc } from './_ops-rpc';
+import { classified } from './support.service';
 
 /** The database does not have the assistant yet (00801). */
 export const ASSISTANT_UNAVAILABLE = 'ASSISTANT_UNAVAILABLE';
@@ -34,11 +34,11 @@ const REPLIES = ['ok', 'busy', 'daily_limit', 'off', 'unavailable'];
 export type ReviewRequestRefusal = 'not_driver' | 'not_under_review' | 'documents_pending' | 'too_soon';
 
 async function read<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getSupabaseClient().rpc(name, args);
+  const { data, error, status } = await getSupabaseClient().rpc(name, args);
   if (error) {
     if (isMissingRpc(error)) throw new AppError(`${name} is not deployed yet`, ASSISTANT_UNAVAILABLE, 503);
-    if (isPostgrestTransportError(error)) throw new NetworkError();
-    throw error;
+    // A card can wait on the phone (TG-334): there, only an answer about the card itself is a no.
+    throw classified(error, status);
   }
   return data as T;
 }
@@ -113,7 +113,8 @@ export const assistantService = {
 
   /**
    * What the driver confirmed in a card. The server writes it once: sent again with the same id, or with the
-   * same words within ten minutes, it gives the id of the one that is already there.
+   * same words within ten minutes, it gives the id of the one that is already there. The app sends a ticket
+   * with sendCardTicketOrQueue, which keeps it on the phone when there is no connection.
    */
   async sendTicket(ticket: { id: string; category: TicketCategory; subject: string; text: string }): Promise<string> {
     return sent(await read<string | null>('send_assistant_ticket', { p_id: ticket.id, p_category: ticket.category, p_subject: ticket.subject, p_text: ticket.text }));
@@ -127,11 +128,6 @@ export const assistantService = {
   async requestReview(): Promise<{ ticketId: string } | { refused: ReviewRequestRefusal }> {
     const result = await read<{ ticketId?: string; error?: ReviewRequestRefusal }>('request_driver_review');
     return result.ticketId ? { ticketId: result.ticketId } : { refused: result.error ?? 'not_driver' };
-  },
-
-  /** The state of the caller's application, with the reason of a rejection. null: it cannot be read. */
-  async getMyApproval(): Promise<AssistantApproval | null> {
-    return read<AssistantApproval | null>('assistant_my_approval');
   },
 
   // The panel -----------------------------------------------------------------------------------

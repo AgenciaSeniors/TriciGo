@@ -8,9 +8,10 @@
  * Reference: docs/DESIGN_CLIENT_HOME.md §4
  */
 import React from 'react';
-import { View, Text as RNText, Image, StyleSheet, Pressable, Platform } from 'react-native';
+import { View, Text as RNText, Image, StyleSheet, Platform } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
+import { PressSink } from './motion';
 
 export interface ServiceIconButtonProps {
   icon: ImageSourcePropType;
@@ -34,19 +35,18 @@ export function ServiceIconButton({
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
 
   return (
-    <Pressable
+    <PressSink
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={name}
       accessibilityState={{ selected: active }}
-      style={({ pressed }) => [
+      style={[
         styles.card,
         dense && styles.cardDense,
         {
           backgroundColor: tokens.bg.elev1,
           borderColor: active ? tokens.accent.orange : tokens.line,
           borderWidth: active ? 2 : 1,
-          transform: [{ scale: pressed ? 0.96 : 1 }],
         },
       ]}
     >
@@ -63,7 +63,7 @@ export function ServiceIconButton({
       >
         {name}
       </RNText>
-    </Pressable>
+    </PressSink>
   );
 }
 

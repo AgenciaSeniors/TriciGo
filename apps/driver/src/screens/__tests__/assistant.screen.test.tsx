@@ -6,18 +6,20 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Linking } from 'react-native';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
+import { getPendingCount, initOfflineQueue, setOfflineQueueAccount, setOnlineStatus } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
-import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
@@ -88,7 +90,6 @@ async function ask(text: string) {
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   AccessibilityInfo.announceForAccessibility = vi.fn();
   vi.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
   useAssistantStore.setState({ userId: null, character: undefined, open: false });
@@ -99,7 +100,12 @@ beforeEach(async () => {
   team();
   backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ success: true, ticketId: 'k-2' }));
   backend.onFunction('driver-assistant', () => reply());
+  await backend.signIn({ id: USER });
   useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
+  // As the app starts: the queue that a ticket goes through (TG-334), with the connection of the phone.
+  await initOfflineQueue(AsyncStorage);
+  setOfflineQueueAccount(USER);
+  setOnlineStatus(true);
 });
 
 describe('the street', () => {
@@ -134,6 +140,16 @@ describe('the greeting', () => {
     expect(questions()).toEqual([]);
     expect(rpc('get_my_assistant')).toEqual([{ p_with_facts: true }]);
   });
+  it.each([['cash', '2,550 CUP'], ['mixed', '2,550 CUP'], ['tricicoin', '2,550 TriciCoin'], ['corporate', '2,550 TriciCoin']])(
+    'what a trip paid with %s left is in the currency of that trip (TG-102): %s', async (payment, amount) => {
+      const at = new Date(Date.now() - 3_600_000).toISOString();
+      facts = mine({
+        balance: { balanceTriciCoin: 5000, commissionPercent: 15, commissionTriciCoin: 117, sufficient: true, frozen: false },
+        trips: { online: true, requestsLast24h: 3, blockers: [], warnings: [], rides: [{ id: RIDE, status: 'completed', at, payment, fareTriciCoin: 3000, commissionTriciCoin: 450, netTriciCoin: 2550 }] },
+      });
+      await open();
+      expect(byId('assistant-greeting')!.textContent).toContain(`En tu último viaje te quedaron ${amount}. ¡Buen trabajo!`);
+    });
   it('names the document and the reason that the team wrote, and goes to where it is fixed', async () => {
     facts = mine({ approval: { ...APPROVED, status: 'under_review', rejected: { national_id: 'La foto salió borrosa' } } });
     await open({ registering: true });
@@ -603,54 +619,74 @@ describe('the cards', () => {
     }
     expect(written()).toHaveLength(2);
   });
+  const pickProblem = async (key = 'assistant.problem_payment') => press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr(key))!);
+  const cards = () => document.querySelectorAll('[data-testid="assistant-card"]');
+  /** What the driver fills in before Confirm. */
+  const fill = async (action: AssistantAction, words?: string) => {
+    if (action.type === 'incident') await pickProblem();
+    if (words && action.type !== 'review') await typeInto(getField(tr('assistant.card_message')), words);
+  };
   describe('an answer that did not help, with a card the driver had already confirmed', () => {
-    /** The answer to the first one waits, or is lost on the way back. */
-    const slowTickets = () => {
-      let arrive!: () => void;
-      const { rows } = team((_row, nth) => (nth === 1 ? new Promise<void>((resolve) => { arrive = resolve; }) : undefined));
-      return { stored: rows, arrive: () => act(async () => { arrive(); }) };
-    };
-    const lostTickets = () => team((_row, nth) => { if (nth === 1) throw new TypeError('Network request failed'); }).rows;
+    const REVIEW = '/rest/v1/rpc/request_driver_review';
+    const THREE = [
+      ['a ticket', { type: 'ticket' }, CARDS.ticket], ['a report', { type: 'incident', rideId: RIDE }, CARDS.report], ['a request for a review', { type: 'review' }, REVIEW],
+    ] as const;
+    const accepted = (request: FakeRequest) => json(request.path === REVIEW ? { success: true, ticketId: 'k-2' } : (request.body as Sent).p_id);
 
-    it('one that is on its way is not offered again', async () => {
-      const { stored, arrive } = slowTickets();
-      await answered({ type: 'ticket' });
-      await press(byId('assistant-card-confirm')!);
-      await waitFor(() => expect(stored.length).toBe(1));
-      await press(byId('assistant-not-helped')!);
+    it.each(THREE)('%s on its way stays, and no other is offered', async (_name, action, path) => {
+      let arrive!: () => void;
+      backend.onPath(path, (request) => new Promise<Response>((resolve) => { arrive = () => resolve(accepted(request)); }));
+      await answered(action);
+      await fill(action);
+      await act(async () => { byId('assistant-card-confirm')!.click(); });
+      await waitFor(() => expect(written()).toHaveLength(1));
+      await act(async () => { byId('assistant-not-helped')!.click(); });
+      expect(cards()).toHaveLength(1);
       expect(isDisabled(byId('assistant-card-confirm')!)).toBe(true);
       expect(screenText()).not.toContain(tr('assistant.not_helped_person'));
-      await arrive();
+      expect(screenText()).toContain(tr('assistant.helped_thanks'));
+      await act(async () => { arrive(); });
       await see('assistant-card-sent');
-      expect(byId('assistant-card')).toBeNull();
-      expect(stored.length).toBe(1);
+      expect(cards()).toHaveLength(0);
+      expect(written()).toHaveLength(1);
     });
-    it('one that failed stays there, and trying again does not open another', async () => {
-      const stored = lostTickets();
-      await answered({ type: 'ticket' });
+    it.each(THREE)('%s that did not go stays too, as the driver left it, and goes again as the same one', async (_name, action, path) => {
+      let fail = true;
+      backend.onPath(path, (request) => {
+        if (!fail) return accepted(request);
+        // A ticket that only lost the connection waits on the phone (below): this one the server refused.
+        if (action.type === 'ticket') return json({ code: '42501', message: 'permission denied' }, { status: 403 });
+        throw new TypeError('Network request failed');
+      });
+      await answered(action);
+      await fill(action, 'Fueron 450 el martes');
       await press(byId('assistant-card-confirm')!);
       await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
       await press(byId('assistant-not-helped')!);
-      expect(screenText()).toContain(tr('assistant.card_failed'));
+      expect(cards()).toHaveLength(1);
+      fail = false;
       await press(byId('assistant-card-confirm')!);
       await see('assistant-card-sent');
-      expect(stored.length).toBe(1);
+      const [first, again, ...others] = written().map((request) => request.body);
+      expect(others).toEqual([]);
+      expect(again).toEqual(first);
+      if (action.type !== 'review') expect(first).toMatchObject({ p_id: expect.any(String), p_text: 'Fueron 450 el martes' });
     });
-    it('after cancelling one that failed a person is offered, and the same words are not a second ticket', async () => {
-      const stored = lostTickets();
-      await answered({ type: 'ticket' });
+    it('one that did not go and is left aside gives way to a person, once', async () => {
+      backend.onPath(CARDS.report, () => { throw new TypeError('Network request failed'); });
+      await answered({ type: 'incident', rideId: RIDE });
+      await fill({ type: 'incident', rideId: RIDE });
       await press(byId('assistant-card-confirm')!);
       await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+      await press(byId('assistant-not-helped')!);
       await press(byId('assistant-card-cancel')!);
-      await press(byId('assistant-not-helped')!);
-      expect(screenText()).toContain(tr('assistant.not_helped_person'));
-      await press(byId('assistant-card-confirm')!);
-      await see('assistant-card-sent');
-      expect(stored.length).toBe(1);
+      expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
+      await press(byId('assistant-card-cancel')!);
+      expect(cards()).toHaveLength(0);
     });
     it('a review that was on its way and is refused says why, and then offers a person', async () => {
       let refuse!: (response: Response) => void;
-      backend.onPath('/rest/v1/rpc/request_driver_review', () => new Promise<Response>((resolve) => { refuse = resolve; }));
+      backend.onPath(REVIEW, () => new Promise<Response>((resolve) => { refuse = resolve; }));
       await answered({ type: 'review' });
       await press(byId('assistant-card-confirm')!);
       await press(byId('assistant-not-helped')!);
@@ -661,11 +697,56 @@ describe('the cards', () => {
       expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
     });
   });
+  it('a ticket that was open goes down with what the driver had already written', async () => {
+    await answered({ type: 'ticket' });
+    await fill({ type: 'ticket' }, 'Fueron 450 el martes');
+    await press(byId('assistant-not-helped')!);
+    expect(cards()).toHaveLength(1);
+    expect(getField(tr('assistant.card_message')).value).toBe('Fueron 450 el martes');
+  });
+  describe('a ticket without a connection', () => {
+    const LOST = () => { throw new TypeError('Network request failed'); };
+    const confirm = async () => {
+      const screen = await answered({ type: 'ticket' });
+      await press(byId('assistant-card-confirm')!);
+      return { screen, said: (await see('assistant-card-sent')).textContent };
+    };
+    const back = () => act(async () => { setOnlineStatus(false); setOnlineStatus(true); });
+
+    it('waits on the phone, and the team has it once', async () => {
+      let up = false;
+      // It arrived; what got lost is the answer.
+      const { rows } = team(() => (up ? undefined : LOST()));
+      expect((await confirm()).said).toBe(`${text('offline_banner.ticket_queued')}${text('offline_banner.queued_note')}`);
+      // There is nothing to open on the server yet, as far as the phone knows.
+      expect(byId('assistant-see-ticket')).toBeNull();
+      await press(byId('assistant-not-helped')!);
+      expect(cards()).toHaveLength(0);
+      expect(getPendingCount()).toBe(1);
+      up = true;
+      await back();
+      await waitFor(() => expect(getPendingCount()).toBe(0));
+      expect(rows.map((row) => row.p_text)).toEqual(['Me quitaron 450 y no sé por qué']);
+    });
+    it('with the same words from another card is the same one, and that is the one that opens', async () => {
+      const { rows } = team((_row, nth) => { if (nth === 1) LOST(); });
+      const { screen } = await confirm();
+      await screen.unmount();
+      await back();
+      await waitFor(() => expect(getPendingCount()).toBe(0));
+      expect((await confirm()).said).toContain(tr('assistant.sent_ticket'));
+      await press(byId('assistant-see-ticket')!);
+      expect(rows).toHaveLength(1);
+      expect((written().at(-1)!.body as Sent).p_id).not.toBe(rows[0]!.p_id);
+      expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${rows[0]!.p_id}`);
+    });
+  });
   describe('one that was confirmed and is still on its way when the driver goes somewhere else', () => {
-    const leaving = async () => {
+    const leaving = async (action: AssistantAction = { type: 'ticket' }) => {
       let settle!: { arrive: () => void; lose: () => void };
       const { rows } = team((_row, nth) => (nth === 1 ? new Promise<void>((resolve, reject) => { settle = { arrive: resolve, lose: () => reject(new TypeError('Network request failed')) }; }) : undefined));
-      const screen = await answered({ type: 'ticket' });
+      const screen = await answered(action);
+      await fill(action);
       await press(byId('assistant-card-confirm')!);
       await waitFor(() => expect(rows).toHaveLength(1));
       return { screen, stored: rows, arrive: () => act(async () => { settle.arrive(); }), lose: () => act(async () => { settle.lose(); }) };
@@ -678,11 +759,14 @@ describe('the cards', () => {
       await arrive();
       await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', text1: tr('assistant.sent_ticket'), text2: tr('assistant.sent_ticket_body') })));
     });
-    it('or that it did not', async () => {
-      const { lose, screen } = await leaving();
+    it.each([
+      ['that it waits for a connection', { type: 'ticket' }, 'info', 'common:offline_banner.ticket_queued'],
+      ['that it did not arrive', { type: 'incident', rideId: RIDE }, 'error', 'assistant.card_failed'],
+    ] as Array<[string, AssistantAction, string, string]>)('or %s', async (_what, action, type, key) => {
+      const { lose, screen } = await leaving(action);
       await screen.unmount();
       await lose();
-      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: tr('assistant.card_failed') })));
+      await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type, text1: tr(key) })));
     });
     it('but not another driver who uses the phone after them', async () => {
       const { arrive, screen } = await leaving();
@@ -710,21 +794,19 @@ describe('the cards', () => {
       expect(Toast.show).not.toHaveBeenCalled();
     });
   });
-  const pickProblem = async (key = 'assistant.problem_payment') => press([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) => el.textContent === tr(key))!);
-  describe.each([
-    ['ticket', { type: 'ticket' } as AssistantAction], ['report', { type: 'incident', rideId: RIDE } as AssistantAction],
-  ] as const)('a %s that nobody knows whether it arrived', (_name, action) => {
+  // A ticket waits in the queue of the phone. A report does not, and the server is the one that knows.
+  describe('a report that nobody knows whether it arrived', () => {
     const ids = () => written().map((request) => (request.body as Sent).p_id);
+    const card = async () => {
+      const screen = await answered({ type: 'incident', rideId: RIDE });
+      await pickProblem();
+      await press(byId('assistant-card-confirm')!);
+      return screen;
+    };
     const lose = async (lost: number) => {
       const server = team((_row, nth) => { if (nth <= lost) throw new TypeError('Network request failed'); });
       await card();
       return server;
-    };
-    const card = async () => {
-      const screen = await answered(action);
-      if (action.type === 'incident') await pickProblem();
-      await press(byId('assistant-card-confirm')!);
-      return screen;
     };
     const failed = () => waitFor(() => { expect(screenText()).toContain(tr('assistant.card_failed')); expect(isDisabled(byId('assistant-card-confirm')!)).toBe(false); });
 
@@ -781,19 +863,6 @@ describe('the cards', () => {
       expect(ids()).toEqual([expect.any(String), ids()[1], ids()[1]]);
     });
   });
-  it('the ticket that opens is the one that the server has, not the one of this card', async () => {
-    const { rows } = team((_row, nth) => { if (nth === 1) throw new TypeError('Network request failed'); });
-    const screen = await answered({ type: 'ticket' });
-    await press(byId('assistant-card-confirm')!);
-    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-    await screen.unmount();
-    await answered({ type: 'ticket' });
-    await press(byId('assistant-card-confirm')!);
-    await see('assistant-card-sent');
-    await press(byId('assistant-see-ticket')!);
-    expect(rows).toHaveLength(1);
-    expect(router.push).toHaveBeenCalledWith(`/profile/ticket-detail?ticketId=${rows[0]!.p_id}`);
-  });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
     expect(written()).toEqual([]);
@@ -819,16 +888,6 @@ describe('the cards', () => {
     expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)');
     expect(router.push).not.toHaveBeenCalled();
   });
-  it('one that did not go stays there to try again', async () => {
-    let fail = true;
-    backend.onPath(CARDS.ticket, () => { if (fail) throw new TypeError('Network request failed'); return json('k-1'); });
-    await answered({ type: 'ticket' });
-    await press(byId('assistant-card-confirm')!);
-    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-    fail = false;
-    await press(byId('assistant-card-confirm')!);
-    await see('assistant-card-sent');
-  });
   it('a report names the trip and needs to know what happened', async () => {
     await answered({ type: 'incident', rideId: RIDE }, { facts: [{ id: 'V1', label: 'Viaje · 22 dic, 16:10', value: 'Terminado · 3,000 CUP' }] });
     expect(byId('assistant-facts')).toBeNull();
@@ -844,6 +903,10 @@ describe('the cards', () => {
     await answered({ type: 'review' });
     await press(byId('assistant-card-confirm')!);
     expect((await see('assistant-card-refused')).textContent).toBe(tr('assistant.review_too_soon'));
+    // Nothing of the driver's is on its way: a person is offered, and why it was refused stays.
+    await press(byId('assistant-not-helped')!);
+    expect(byId('assistant-card-refused')).not.toBeNull();
+    expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
   });
   it('inside the registration a person is on WhatsApp, with the question written', async () => {
     await answered({ type: 'ticket' }, {}, true);
@@ -886,13 +949,23 @@ describe('the cards', () => {
 });
 
 describe('the picture', () => {
+  // As the app starts. Until it knows the phone, nothing moves: that is how every test above runs.
+  const phone = async ({ gb = 6, reduceMotion = false } = {}) => {
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduceMotion);
+    configureMotion({ device: { os: 'android', totalMemory: gb * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
+  };
+  afterEach(resetMotionForTests);
   it('moves only for who wants movement; the arrival ends in the greeting', async () => {
-    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    await phone();
     await open();
     await waitFor(() => { if (byId('assistant-pose-glad') || byId('assistant-pose-serious') || byId('assistant-pose-talk')) throw new Error('already there'); }, 1000);
     await waitFor(() => { if (!byId('assistant-pose-serious')) throw new Error('not yet'); }, 6000);
   });
-  it('who asked the phone for less movement finds the character already there', async () => {
+  it.each([
+    ['who asked the phone for less movement', { reduceMotion: true }], ['who has a phone with little memory', { gb: 1 }],
+  ])('%s finds the character already there', async (_who, theirs) => {
+    await phone(theirs);
     await renderScreen(() => <CharacterStage character="yani" mode="arrive" height={300} label="Yani" />);
     expect(byId('assistant-pose-glad')).not.toBeNull();
   });

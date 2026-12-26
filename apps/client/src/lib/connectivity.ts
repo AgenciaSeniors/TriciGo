@@ -4,16 +4,17 @@
  * `isConnected` only says there is a network. In Cuba the common case is a
  * Wi-Fi or data network without internet, and the app kept saying nothing
  * while every request failed (QA R2-08). `isInternetReachable` answers the
- * real question; `null` (the first check still running) counts as online so
- * the banner does not flash at startup.
+ * real question; `null` (a check still running) says nothing new, so what was
+ * known stays (`last`). At startup that is online: the banner does not flash.
+ * While offline, NetInfo passes by `null` each time it checks again; read as
+ * online, it sent the queued work again every 5 seconds (TG-334).
  */
 export function isOnlineFromNetInfo(state: {
   isConnected: boolean | null;
   isInternetReachable?: boolean | null;
-}): boolean {
+}, last = true): boolean {
   if (state.isConnected === false) return false;
-  if (state.isInternetReachable === false) return false;
-  return true;
+  return state.isInternetReachable ?? last;
 }
 
 /**

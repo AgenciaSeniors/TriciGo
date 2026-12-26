@@ -30,6 +30,6 @@ Em **Meus Relatórios de Segurança**, mais abaixo na mesma tela, você vê até
 ## No site
 
 1. Entre em **Perfil** e abra **Central de segurança**. Os três telefones vêm primeiro, em **Emergências**.
-2. Para um assunto sem urgência, escolha **Relatar um problema**. Se você tem uma viagem em andamento, ela é anexada sozinha e aparece **Este ticket inclui a sua viagem.** A resposta chega em **Perfil** → **Suporte**.
+2. Para um assunto sem urgência, escolha **Relatar um problema**. Se você tem uma viagem em andamento, ela é anexada sozinha e aparece **Este ticket inclui a viagem.** A resposta chega em **Perfil** → **Suporte**.
 
 Em **Minhas denúncias**, mais abaixo na mesma página, você vê seus incidentes. Primeiro aparecem os cinco mais recentes.

@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from '@tricigo/i18n';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 const LANGUAGES = [
   { code: 'es', label: 'ES' },
@@ -21,6 +22,8 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
   const { i18n, t } = useTranslation('driver');
   const [showPicker, setShowPicker] = useState(false);
   const currentLang = i18n.language || 'es';
+  // Over the home it hides "Quedarme aquí": the auto-navigation does not count under it (TG-110).
+  useCoverHome('language', showPicker);
 
   const handleChange = useCallback(
     (code: string) => {

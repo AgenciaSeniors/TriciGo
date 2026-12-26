@@ -11,9 +11,11 @@
 // of both themes is in the list too: a card can sit there.
 // ============================================================
 
-import { Animated } from 'react-native';
-import { describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { AccessibilityInfo } from 'react-native';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { configureMotion, Motion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { Skeleton, SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { contrast, over, parseColour } from './colour';
@@ -39,6 +41,8 @@ const SURFACES = {
 const SEEN = 1.35;
 
 describe('Skeleton placeholders', () => {
+  afterEach(() => { resetMotionForTests(); });
+
   it('pulse no lower than SKELETON_OPACITY.min and start opaque', async () => {
     expect(SKELETON_OPACITY.min).toBeGreaterThan(0);
     expect(SKELETON_OPACITY.max).toBe(1);
@@ -50,7 +54,11 @@ describe('Skeleton placeholders', () => {
   // The contrast below is measured at SKELETON_OPACITY.min, so the animation must not go under it.
   // The test kit does not run loops: this reads the opacities the pulse is given.
   it('animate between those two opacities, never lower', async () => {
-    const timing = vi.spyOn(Animated, 'timing');
+    // Until the phone answers about "reduce motion" nothing pulses (TG-457).
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
+    const timing = vi.spyOn(Motion, 'timing');
     await renderScreen(Skeleton, { testID: 'bar' });
     const targets = timing.mock.calls.map(([, config]) => config.toValue);
     timing.mockRestore();

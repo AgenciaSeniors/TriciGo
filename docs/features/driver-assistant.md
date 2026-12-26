@@ -10,7 +10,8 @@ They differ in how they speak and look, not in what they know. The design and it
 Only when `get_my_assistant` answers `available`: `platform_config.driver_assistant_mode` is `on`, or
 `test` and the account is a test account; the caller is a driver (or registering as one) and is not
 blocked; the month's spending cap is not reached; and the function said in the last half hour that its
-provider would answer (it is asked every ten minutes). Otherwise no screen offers it.
+provider would answer (it is asked every ten minutes, and to open it has to answer one small question).
+Otherwise no screen offers it.
 
 It is offered in Help, on the home screen while there is no trip or offer, in the wallet, in Documents
 when one was rejected, and in the registration. Never during a trip. Inside the registration tickets
@@ -28,6 +29,16 @@ danger always starts with what to do and with a button that dials 106.
 Opening a screen needs no confirmation. A ticket, a review request (once every 24 hours,
 `request_driver_review`) and a trip report wait for the driver's tap on Confirm, and the app writes them
 with the driver's session. Nothing moves money or changes an approval.
+
+An answer that did not help offers a ticket, unless the driver confirmed the card of that answer: that one
+stays, also when it could not be sent, and goes again as the same one. A ticket goes through the queue of
+the app (`sendCardTicketOrQueue`), so without a connection it waits on the phone and is sent later, once.
+The server knows the words of a card (`send_assistant_ticket`, `send_assistant_report`): the same ones from
+another card within ten minutes are the ticket or the report that is already there. A driver who leaves
+before the answer gets a notice that says how it ended.
+
+Whoever says that they are in danger has the button that dials 106 at once, before the answer and without a
+network (`soundsLikeDanger`), and the number is always on the screen.
 
 ## Limits and data
 

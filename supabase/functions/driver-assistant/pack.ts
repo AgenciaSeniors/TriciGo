@@ -25,8 +25,9 @@ export interface Pack {
   tools: readonly object[];
   prompt: (input: PromptInput) => string;
   read: (tool: AccountTool, data: unknown, locale: Locale, approved: boolean) => Reading | null;
-  /** What goes under the answer. Only what the readings of this turn allow, and what the person `said` in this conversation. */
-  action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean, said: readonly string[]) => Action | null;
+  /** What goes under the answer. Only what the readings of this turn allow, and what the person `said` in this
+   *  conversation. `about`: the letter of the trip that the answer is about, if it is about one that was read. */
+  action: (args: Record<string, unknown>, readings: ReadonlyMap<AccountTool, Reading | null>, approved: boolean, said: readonly string[], about?: string) => Action | null;
   /** The screen that a sentence, or a published question, sends to: its button is there although the model forgets it. */
   goes?: Readonly<Record<string, Action>>;
   /** From the data and not from the model: nobody jokes about a suspension. */

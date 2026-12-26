@@ -3,8 +3,8 @@
 // (TG-96 points 18 and 19).
 //
 // 18. The sheet opens at 45 % and the notices were above "Conectarme": with
-//     three of them the button was out of sight. The button now comes first,
-//     however many notices there are.
+//     three of them the button was out of sight. Since TG-110 the button is
+//     pinned to the bottom of the sheet and only one notice shows.
 // 19. "Te desconectamos a las…" lasts 3 hours, but nothing looked at the clock
 //     again: it stayed until something else made the screen render.
 // ============================================================
@@ -15,6 +15,7 @@ import { Animated, AppState } from 'react-native';
 import { advance, renderScreen, screenText, waitFor, isDisabled, press } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import * as Notifications from 'expo-notifications';
 import NetInfo from '@react-native-community/netinfo';
 import { colors, cubanLight } from '@tricigo/theme';
 
@@ -59,7 +60,6 @@ function goOnline(): HTMLElement {
 }
 /** Every notice on screen, in order. */
 const notices = () => [...document.querySelectorAll('[role="alert"]')];
-const comesBefore = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('home off shift: "Conectarme" is where the sheet opens', () => {
   const noop = vi.fn();
@@ -129,12 +129,12 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   });
 
-  it('every notice at once comes after the button', async () => {
+  it('the button is pinned to the bottom of the sheet, whatever the notice (TG-110)', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
-    expect(notices()).toHaveLength(8);
-    for (const notice of notices()) {
-      expect(comesBefore(goOnline(), notice), notice.textContent ?? '').toBe(true);
-    }
+    expect(notices()).toHaveLength(1);
+    const footer = document.querySelector('[data-testid="sheet-footer"]')!;
+    expect(footer.contains(goOnline())).toBe(true);
+    expect(footer.contains(notices()[0]!)).toBe(false);
   });
 
   it('when the button is off for lack of balance, the reason is the first notice', async () => {
@@ -152,6 +152,10 @@ describe('home off shift: "Te desconectamos a las…" leaves when its time is up
 
   beforeEach(async () => {
     vi.useFakeTimers({ now: NOW });
+    // Notifications allowed: "No vas a recibir avisos de viaje" would be the one notice shown.
+    vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue(
+      { status: 'granted', granted: true, canAskAgain: true } as never,
+    );
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
     backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -257,5 +261,25 @@ describe('the real Home uses reachability without changing the shift', () => {
     await press(goOnline());
     expect(useDriverStore.getState().isOnline).toBe(false);
     await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+  });
+
+  // m3 R2: off shift, the line under "Conectarme" is the one connection notice on the whole home.
+  it('m3 R2: off shift without a connection, the full home says it once, and Connect stays off until it returns', async () => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    await backend.signIn(user);
+    useAuthStore.setState({ user: user as never, isInitialized: true });
+    useDriverStore.setState({ profile: { id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: false } as never,
+      isOnline: false, isProfileLoaded: true });
+    await renderScreen(HomeScreen);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    const alerts = () => notices().map((n) => n.textContent).filter((text) => text === tr('common.connection_required', D));
+    expect(alerts()).toHaveLength(1);
+    expect(isDisabled(goOnline())).toBe(true);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(alerts()).toHaveLength(0);
+    expect(isDisabled(goOnline())).toBe(false);
   });
 });

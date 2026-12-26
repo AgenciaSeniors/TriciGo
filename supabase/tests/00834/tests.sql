@@ -1,132 +1,188 @@
--- Checks of the rehearsal of migration 00834. A check that does not hold inserts a row into
--- rehearsal._t_fail. Without the migration all of them fail.
+-- Checks of the rehearsal of 00834. Each one that does not hold is a row of rehearsal._t_fail.
+-- Without the migration A1 to A6 and B1 to B3 fail: the stop is saved and the fare stays. The
+-- others hold with and without it: they are what must not change.
+-- The clients act as themselves (role authenticated, RLS on). The ride goes from El Capitolio to the
+-- Hotel Nacional for 2000 CUP; the stop at Cojímar adds more than 4000, the one at Parque Central
+-- less than 500.
+SET client_min_messages = error;
 
--- What the function answers for a ride in p_in, as p_role, with this configuration and these steps
--- [{in, fetched, multiplier, condition}]. It leaves nothing behind.
-CREATE FUNCTION rehearsal.surge(p_in interval, p_steps jsonb DEFAULT '[]', p_config jsonb DEFAULT '{}', p_role text DEFAULT 'authenticated')
-RETURNS text LANGUAGE plpgsql AS $f$
-DECLARE
-  v_out text;
+CREATE FUNCTION rehearsal.chk(p_name text, p_got anyelement, p_want anyelement) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO rehearsal._t_fail SELECT p_name, format('got %s, want %s', p_got, p_want) WHERE p_got IS DISTINCT FROM p_want;
+$$;
+
+-- A company that pays anything, its wallet with 100000 and the rider as its employee; then a ride
+-- under way. The test narrows the company afterwards.
+CREATE FUNCTION rehearsal.ride(p_payment text DEFAULT 'corporate') RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_id uuid;
 BEGIN
-  BEGIN
-    INSERT INTO public.platform_config (key, value) SELECT key, value FROM jsonb_each(p_config)
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
-    EXECUTE $i$INSERT INTO public.weather_forecast (slot_at, multiplier, condition, rain_chance_pct, temp_c, points_ok, fetched_at)
-      SELECT now() + (s ->> 'in')::interval, (s ->> 'multiplier')::numeric, COALESCE(s ->> 'condition', 'rain'), 80, 26, 5,
-             now() - COALESCE((s ->> 'fetched')::interval, '10 minutes') FROM jsonb_array_elements($1) s$i$ USING p_steps;
-    EXECUTE format('SET LOCAL ROLE %I', p_role);
-    EXECUTE 'SELECT public.get_weather_surge_at($1)' INTO v_out USING now() + p_in;
-    RAISE EXCEPTION USING ERRCODE = 'P0098', MESSAGE = 'undo';
-  EXCEPTION
-    WHEN SQLSTATE 'P0098' THEN NULL;
-    WHEN OTHERS THEN v_out := 'ERR ' || SQLSTATE || ' ' || SQLERRM;
-  END;
-  RETURN v_out;
-END
-$f$;
-CREATE FUNCTION rehearsal.same(p_name text, p_got text, p_multiplier numeric, p_source text, p_condition text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
-DECLARE
-  v_got jsonb;
+  DELETE FROM public.delivery_details; DELETE FROM public.rides; DELETE FROM public.corporate_rides;
+  DELETE FROM public.corporate_accounts; DELETE FROM public.corporate_employees; DELETE FROM public.wallet_accounts;
+  DELETE FROM public.driver_profiles;
+  INSERT INTO public.driver_profiles VALUES ('d1000000-0000-4000-8000-0000000000d4', 'd0000000-0000-4000-8000-0000000000d4');
+  INSERT INTO public.corporate_accounts (id, status, created_by) VALUES
+    ('c0000000-0000-4000-8000-0000000000c0', 'approved', 'b0000000-0000-4000-8000-0000000000b2');
+  INSERT INTO public.corporate_employees VALUES ('c0000000-0000-4000-8000-0000000000c0', 'a0000000-0000-4000-8000-0000000000a1');
+  INSERT INTO public.wallet_accounts (user_id, account_type, balance) VALUES ('b0000000-0000-4000-8000-0000000000b2', 'corporate_cash', 100000);
+  INSERT INTO public.rides (customer_id, driver_id, status, service_type, payment_method, corporate_account_id,
+                            pickup_location, dropoff_location, estimated_distance_m, estimated_duration_s, estimated_fare_cup, estimated_fare_trc)
+  VALUES ('a0000000-0000-4000-8000-0000000000a1', 'd1000000-0000-4000-8000-0000000000d4', 'in_progress', 'auto_standard', p_payment,
+          CASE WHEN p_payment = 'corporate' THEN 'c0000000-0000-4000-8000-0000000000c0'::uuid END,
+          'POINT(-82.3599 23.1352)', 'POINT(-82.3964 23.1375)', 5000, 900, 2000, 2000)
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
+
+-- Runs a statement as a client; 'saved', or the code, DETAIL and MESSAGE it was refused with.
+CREATE FUNCTION rehearsal.as_client(p_user text, p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_detail text; v_out text := 'saved'; v_rows int;
 BEGIN
+  PERFORM set_config('request.jwt.claim.sub', p_user, true), set_config('role', 'authenticated', true);
   BEGIN
-    v_got := p_got::jsonb;
+    EXECUTE p_sql;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows = 0 THEN v_out := 'no rows'; END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO rehearsal._t_fail VALUES (p_name, COALESCE(p_got, 'NULL'));
-    RETURN;
+    GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+    v_out := SQLSTATE || '|' || v_detail || '|' || SQLERRM;
   END;
-  IF ((v_got ->> 'multiplier')::numeric = p_multiplier AND v_got ->> 'source' = p_source AND v_got ->> 'condition' IS NOT DISTINCT FROM p_condition) IS NOT TRUE THEN
-    INSERT INTO rehearsal._t_fail VALUES (p_name, COALESCE(p_got, 'NULL'));
-  END IF;
-END
-$f$;
+  PERFORM set_config('role', 'none', true), set_config('request.jwt.claim.sub', '', true);
+  RETURN v_out;
+END $$;
+CREATE FUNCTION rehearsal.add_stop(p_ride uuid, p_point text DEFAULT 'POINT(-82.296 23.1597)') RETURNS text LANGUAGE sql AS $$
+  SELECT rehearsal.as_client('a0000000-0000-4000-8000-0000000000a1', format(
+    'INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address)
+     SELECT %L, count(*) + 1, %L, ''Parada'' FROM public.ride_waypoints WHERE ride_id = %1$L', p_ride, p_point));
+$$;
+-- 'stops|fare|fare_trc|contract'
+CREATE FUNCTION rehearsal.state(p_ride uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT (SELECT count(*) FROM public.ride_waypoints w WHERE w.ride_id = r.id) || '|' || r.estimated_fare_cup || '|' || r.estimated_fare_trc
+         || '|' || (SELECT s.total FROM public.ride_pricing_snapshots s WHERE s.ride_id = r.id)
+    FROM public.rides r WHERE r.id = p_ride;
+$$;
+-- What the rider is shown before confirming (estimate_waypoint_surcharge_preview, 00387).
+CREATE FUNCTION rehearsal.total_with(p_ride uuid, p_lat float8 DEFAULT 23.1597, p_lng float8 DEFAULT -82.296) RETURNS int LANGUAGE sql AS $$
+  SELECT 2000 + surcharge_cup FROM public._waypoint_pricing(p_ride, p_lat, p_lng);
+$$;
 
--- It rains now (1.7 in the scaffold). The step that ends in 72 hours says storm.
-SELECT rehearsal.same('T01 a ride without an hour pays the weather of now', rehearsal.surge(NULL), 1.7, 'now');
-SELECT rehearsal.same('T02 so does one in half an hour, whatever the forecast says',
-  rehearsal.surge('30 minutes', '[{"in": "1 hour", "multiplier": 1, "condition": "clear"}]'), 1.7, 'now');
-SELECT rehearsal.same('T03 and one an instant before the two hours',
-  rehearsal.surge('119 minutes 59 seconds', '[{"in": "3 hours", "multiplier": 1, "condition": "clear"}]'), 1.7, 'now');
-SELECT rehearsal.same('T04 from the two hours on, the forecast: the rain of now does not reach a dry hour',
-  rehearsal.surge('2 hours', '[{"in": "3 hours", "multiplier": 1, "condition": "clear"}]'), 1, 'forecast', 'clear');
-SELECT rehearsal.same('T05 a storm in three days raises, on a dry day too',
-  rehearsal.surge('70 hours', '[{"in": "69 hours", "multiplier": 1, "condition": "clear"}, {"in": "72 hours", "multiplier": 2.2, "condition": "storm"}, {"in": "75 hours", "multiplier": 1.3, "condition": "drizzle"}]',
-                  '{"weather_surge_multiplier": "1.0"}'), 2.2, 'forecast', 'storm');
-SELECT rehearsal.same('T06 a ride on the edge is in the three hours that begin then: not in the storm that has just ended',
-  rehearsal.surge('72 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}, {"in": "75 hours", "multiplier": 1, "condition": "clear"}]'), 1, 'forecast', 'clear');
-SELECT rehearsal.same('T06 and in the one that begins, that it is',
-  rehearsal.surge('72 hours', '[{"in": "72 hours", "multiplier": 1, "condition": "clear"}, {"in": "75 hours", "multiplier": 2.2, "condition": "storm"}]'), 2.2, 'forecast', 'storm');
-SELECT rehearsal.same('T07 a step of another moment is not used', rehearsal.surge('72 hours', '[{"in": "75 hours 1 second", "multiplier": 2.2}, {"in": "71 hours", "multiplier": 2}]'), 1, 'none');
-SELECT rehearsal.same('T08 beyond the forecast there is no surcharge, although it rains now', rehearsal.surge('6 days', '[{"in": "72 hours", "multiplier": 2.2}]'), 1, 'none');
-SELECT rehearsal.same('T09 a forecast of more than six hours ago is not one', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "fetched": "6 hours 1 minute"}]'), 1, 'none');
-SELECT rehearsal.same('T10 one of almost six hours ago is', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm", "fetched": "5 hours 59 minutes"}]'), 2.2, 'forecast', 'storm');
-SELECT rehearsal.same('T11 switched off, no ride pays for the weather (text, as the panel saves it)',
-  rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]', '{"weather_surge_enabled": "false"}'), 1, 'off');
-SELECT rehearsal.same('T12 nor with a JSON false', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]', '{"weather_surge_enabled": false}'), 1, 'off');
-SELECT rehearsal.same('T13 nor for now', rehearsal.surge('10 minutes', '[]', '{"weather_surge_enabled": "false"}'), 1, 'now');
-SELECT rehearsal.same('T14 rain declared by hand counts for a ride of now',
-  rehearsal.surge('1 hour', '[]', jsonb_build_object('weather_surge_multiplier', '1.0', 'weather_manual_surge_multiplier', 2, 'weather_manual_surge_until', now() + interval '2 hours')), 2, 'now');
-SELECT rehearsal.same('T15 and not for one of the day after tomorrow',
-  rehearsal.surge('48 hours', '[{"in": "49 hours", "multiplier": 1, "condition": "clear"}]', jsonb_build_object('weather_manual_surge_until', now() + interval '6 hours')), 1, 'forecast', 'clear');
-SELECT rehearsal.same('T16 who has not signed in sees the same price', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2, "condition": "storm"}]', '{}', 'anon'), 2.2, 'forecast', 'storm');
-
--- Will the price of that ride follow the forecast? (00835 brings the switch.)
-CREATE FUNCTION rehearsal.moves(p_name text, p_got text, p_want boolean) RETURNS void LANGUAGE sql AS $f$
-  INSERT INTO rehearsal._t_fail SELECT p_name, COALESCE(p_got, 'NULL') WHERE (p_got::jsonb ->> 'may_change')::boolean IS DISTINCT FROM p_want $f$;
-CREATE FUNCTION rehearsal.at_hour(p_hour integer) RETURNS void LANGUAGE plpgsql AS $f$
-DECLARE
-  -- POSIX: '<X>+5' is five hours behind UTC.
-  v_behind integer := (extract(hour FROM now() AT TIME ZONE 'UTC')::integer - p_hour + 36) % 24 - 12;
-BEGIN
-  PERFORM set_config('test.zone', '<X>' || CASE WHEN v_behind < 0 THEN '-' ELSE '+' END || abs(v_behind), false);
-END
-$f$;
-SELECT rehearsal.at_hour(12);
-SELECT rehearsal.moves('T20 without the switch no price moves', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]'), false);
-SELECT rehearsal.moves('T21 with it, the one of a ride with a forecast', rehearsal.surge('70 hours', '[{"in": "72 hours", "multiplier": 2.2}]', '{"scheduled_weather_reprice_enabled": "true"}'), true);
-SELECT rehearsal.moves('T22 and of one without a forecast yet', rehearsal.surge('6 days', '[]', '{"scheduled_weather_reprice_enabled": true}'), true);
-SELECT rehearsal.moves('T23 not of one in little more than three hours', rehearsal.surge('3 hours 10 minutes', '[{"in": "5 hours", "multiplier": 2.2}]', '{"scheduled_weather_reprice_enabled": true}'), false);
-SELECT rehearsal.moves('T24 nor of one for now', rehearsal.surge(NULL, '[]', '{"scheduled_weather_reprice_enabled": true}'), false);
-SELECT rehearsal.moves('T25 nor with the weather surcharge off', rehearsal.surge('70 hours', '[]', '{"scheduled_weather_reprice_enabled": true, "weather_surge_enabled": false}'), false);
-SELECT rehearsal.moves('T26 one of this afternoon, booked at noon', rehearsal.surge('5 hours', '[]', '{"scheduled_weather_reprice_enabled": true}'), true);
-SELECT rehearsal.at_hour(22);
-SELECT rehearsal.moves('T27 one of tomorrow at eight, booked at ten at night: nobody will look at it again', rehearsal.surge('10 hours', '[]', '{"scheduled_weather_reprice_enabled": true}'), false);
-SELECT rehearsal.moves('T28 one of tomorrow at two in the afternoon', rehearsal.surge('16 hours', '[]', '{"scheduled_weather_reprice_enabled": true}'), true);
-SELECT set_config('test.zone', '', false);
-
--- Who touches the table.
+-- ── A. A stop added during the ride that the company does not pay ──
 DO $t$
-DECLARE
-  r text;
+DECLARE v_ride uuid; v_total int; v_got text;
 BEGIN
-  FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-    BEGIN
-      EXECUTE format('SET LOCAL ROLE %I', r);
-      EXECUTE 'INSERT INTO public.weather_forecast VALUES (now(), 1, ''clear'', 0, 20, 5, now())';
-      RESET ROLE;
-      INSERT INTO rehearsal._t_fail VALUES ('T17 ' || r || ' cannot write a forecast', NULL);
-    EXCEPTION
-      WHEN insufficient_privilege THEN RESET ROLE;
-      WHEN OTHERS THEN RESET ROLE; INSERT INTO rehearsal._t_fail VALUES ('T17 ' || r || ' cannot write a forecast', SQLERRM);
-    END;
-  END LOOP;
-  BEGIN
-    SET LOCAL ROLE service_role;
-    EXECUTE $i$INSERT INTO public.weather_forecast VALUES ('2030-01-01', 1.7, 'rain', 80, 26, 5, now())
-      ON CONFLICT (slot_at) DO UPDATE SET multiplier = EXCLUDED.multiplier$i$;
-    RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN RESET ROLE; INSERT INTO rehearsal._t_fail VALUES ('T18 the function saves its rows', SQLERRM);
-  END;
-  BEGIN
-    EXECUTE $i$INSERT INTO public.weather_forecast VALUES ('2030-01-02', 5, 'rain', 80, 26, 5, now())$i$;
-    INSERT INTO rehearsal._t_fail VALUES ('T19 a multiplier of 5 is refused', NULL);
-  EXCEPTION WHEN check_violation THEN NULL;
-    WHEN OTHERS THEN INSERT INTO rehearsal._t_fail VALUES ('T19 a multiplier of 5 is refused', SQLERRM);
-  END;
+  v_ride := rehearsal.ride(); v_total := rehearsal.total_with(v_ride);
+  PERFORM rehearsal.chk('A0 the stop of these checks costs more than 4000 CUP', v_total > 6000, true);
+  UPDATE public.corporate_accounts SET per_ride_cap_trc = 3000;
+  PERFORM rehearsal.chk('A1 over the cap per ride: refused, with the total and the cap', rehearsal.add_stop(v_ride), format(
+    'P0001|corporate_over_ride_cap|No se puede agregar la parada. Con ella, el viaje cuesta %s CUP y la empresa paga hasta 3000 CUP por viaje.', v_total));
+  PERFORM rehearsal.chk('A1 nothing changes', rehearsal.state(v_ride), '0|2000|2000|2000');
+
+  v_ride := rehearsal.ride();
+  UPDATE public.corporate_accounts SET monthly_budget_trc = 5000;
+  INSERT INTO public.corporate_rides (corporate_account_id, fare_trc) VALUES ('c0000000-0000-4000-8000-0000000000c0', 1000);
+  PERFORM rehearsal.chk('A2 over the monthly budget: refused, with what is left', rehearsal.add_stop(v_ride), format(
+    'P0001|corporate_over_monthly_budget|No se puede agregar la parada. Con ella, el viaje cuesta %s CUP y al presupuesto mensual de la empresa le quedan 4000 CUP.', v_total));
+  PERFORM rehearsal.chk('A2 nothing changes', rehearsal.state(v_ride), '0|2000|2000|2000');
+
+  v_ride := rehearsal.ride();
+  UPDATE public.wallet_accounts SET balance = v_total - 1;
+  PERFORM rehearsal.chk('A3 1 CUP short of balance: refused', rehearsal.add_stop(v_ride),
+    'P0001|corporate_insufficient_balance|No se puede agregar la parada. La empresa no tiene saldo suficiente para este viaje. Pídele a un administrador de la empresa que la recargue.');
+  PERFORM rehearsal.chk('A3 nothing changes', rehearsal.state(v_ride), '0|2000|2000|2000');
+
+  v_ride := rehearsal.ride();
+  UPDATE public.corporate_employees SET is_active = false;
+  PERFORM rehearsal.chk('A4 the rider was removed from the company: refused', rehearsal.add_stop(v_ride),
+    'P0001|corporate_not_employee|No se puede agregar la parada. No eres empleado activo de esta empresa.');
+  PERFORM rehearsal.chk('A4 nothing changes', rehearsal.state(v_ride), '0|2000|2000|2000');
+
+  v_ride := rehearsal.ride();
+  UPDATE public.corporate_accounts SET status = 'suspended';
+  v_got := rehearsal.add_stop(v_ride);
+  PERFORM rehearsal.chk('A5 the company was suspended: refused', v_got,
+    'P0001|corporate_not_approved|No se puede agregar la parada. La cuenta de la empresa no está habilitada para pagar viajes.');
+
+  -- The first stop fits, the second one does not: the first stays, with its surcharge.
+  v_ride := rehearsal.ride();
+  UPDATE public.corporate_accounts SET per_ride_cap_trc = 3000;
+  PERFORM rehearsal.add_stop(v_ride, 'POINT(-82.3577 23.1397)');
+  v_got := rehearsal.state(v_ride);
+  PERFORM rehearsal.chk('A6 the second stop is refused', split_part(rehearsal.add_stop(v_ride), '|', 2), 'corporate_over_ride_cap');
+  PERFORM rehearsal.chk('A6 the first one stays as it was', rehearsal.state(v_ride), v_got);
 END
 $t$;
 
-INSERT INTO rehearsal._t_fail SELECT 'T20 one hourly job that leaves a trace', NULL
- WHERE (SELECT count(*) FROM cron.job WHERE jobname = 'sync-weather-forecast' AND schedule = '11 * * * *'
-         AND command LIKE '%public.cron_http_post(%' AND command LIKE '%/functions/v1/sync-weather-forecast%' AND command NOT LIKE '%eyJ%') <> 1;
-INSERT INTO rehearsal._t_fail SELECT 'T21 the chance of rain is there to edit', NULL
- WHERE (SELECT value #>> '{}' FROM public.platform_config WHERE key = 'weather_forecast_min_rain_chance_pct') IS DISTINCT FROM '60';
+-- ── B. A booking whose stop the company does not pay: nothing is created ──
+DO $t$
+DECLARE
+  c_row constant jsonb := '{"customer_id":"a0000000-0000-4000-8000-0000000000a1","service_type":"auto_standard","payment_method":"corporate",
+    "corporate_account_id":"c0000000-0000-4000-8000-0000000000c0","pickup_location":"POINT(-82.3599 23.1352)","dropoff_location":"POINT(-82.3964 23.1375)",
+    "estimated_distance_m":5000,"estimated_duration_s":900,"estimated_fare_cup":2000,"estimated_fare_trc":2000}';
+  c_stops constant text := '[{"sort_order":0,"location":"POINT(-82.3577 23.1397)","address":"Parque Central"},{"sort_order":1,"location":"POINT(-82.296 23.1597)","address":"Cojímar"}]';
+  c_rider constant text := 'a0000000-0000-4000-8000-0000000000a1';
+BEGIN
+  PERFORM rehearsal.ride(); DELETE FROM public.rides;
+  UPDATE public.wallet_accounts SET balance = 3000;  -- the ride and its first stop, not the second
+  PERFORM rehearsal.chk('B1 create_ride_with_stops: refused', split_part(rehearsal.as_client(c_rider,
+    format('SELECT public.create_ride_with_stops(%L, %L)', c_row, c_stops)), '|', 2), 'corporate_insufficient_balance');
+  PERFORM rehearsal.chk('B2 and no ride is left', (SELECT count(*)::int FROM public.rides), 0);
+  DELETE FROM public.rides;
+  PERFORM rehearsal.chk('B3 create_ride_with_delivery: refused by the company, not by the package', split_part(rehearsal.as_client(c_rider,
+    format('SELECT public.create_ride_with_delivery(%L, %L, %L)', c_row || '{"ride_mode":"cargo"}', '{"package_description":"Caja"}', c_stops)), '|', 2),
+    'corporate_insufficient_balance');
+
+  DELETE FROM public.delivery_details; DELETE FROM public.rides;
+  UPDATE public.wallet_accounts SET balance = 100000;
+  PERFORM rehearsal.chk('B4 with balance, the booking goes in', rehearsal.as_client(c_rider,
+    format('SELECT public.create_ride_with_stops(%L, %L)', c_row, c_stops)), 'saved');
+  PERFORM rehearsal.chk('B4 with its two stops charged', (SELECT rehearsal.state(id) FROM public.rides), (SELECT
+    format('2|%s|%1$s|%1$s', 2000 + p.surcharge_cup) FROM public.rides r, public._waypoint_pricing(r.id) p));
+END
+$t$;
+
+-- ── C. What does not change ──
+DO $t$
+DECLARE v_ride uuid; v_total int; v_got text; v_stop uuid; v_err text;
+BEGIN
+  v_ride := rehearsal.ride(); v_total := rehearsal.total_with(v_ride);
+  UPDATE public.corporate_accounts SET per_ride_cap_trc = v_total, monthly_budget_trc = v_total;
+  UPDATE public.wallet_accounts SET balance = v_total;
+  PERFORM rehearsal.chk('C1 a stop the company can just pay is saved', rehearsal.add_stop(v_ride), 'saved');
+  PERFORM rehearsal.chk('C1 at the total the rider was shown', rehearsal.state(v_ride), format('1|%s|%1$s|%1$s', v_total));
+
+  v_ride := rehearsal.ride('cash');
+  PERFORM rehearsal.chk('C2 a ride the company does not pay takes the stop', rehearsal.add_stop(v_ride), 'saved');
+  PERFORM rehearsal.chk('C2 charged', rehearsal.state(v_ride), format('1|%s|%1$s|%1$s', v_total));
+
+  -- Any other error of the recalc: the stop is saved and the ride goes on, as before.
+  FOREACH v_err IN ARRAY ARRAY['P0001|', 'P0001|fare_above_ceiling', '23514|', '55P03|corporate_like', '40P01|'] LOOP
+    v_ride := rehearsal.ride();
+    PERFORM set_config('rehearsal.error', v_err, true);
+    PERFORM rehearsal.chk('C3 another error does not stop the ride: ' || v_err, rehearsal.add_stop(v_ride), 'saved');
+    PERFORM set_config('rehearsal.error', '', true);
+    PERFORM rehearsal.chk('C3 the stop is there, the fare as it was: ' || v_err, rehearsal.state(v_ride), '1|2000|2000|2000');
+  END LOOP;
+
+  -- The driver marks a stop as reached and left when the company no longer pays the ride.
+  v_ride := rehearsal.ride();
+  PERFORM rehearsal.add_stop(v_ride);
+  v_got := rehearsal.state(v_ride);
+  SELECT id INTO v_stop FROM public.ride_waypoints WHERE ride_id = v_ride;
+  UPDATE public.corporate_employees SET is_active = false;
+  UPDATE public.corporate_accounts SET per_ride_cap_trc = 100, status = 'suspended';
+  UPDATE public.wallet_accounts SET balance = 0;
+  PERFORM rehearsal.chk('C4 the driver marks the arrival', rehearsal.as_client('d0000000-0000-4000-8000-0000000000d4',
+    format('UPDATE public.ride_waypoints SET arrived_at = now() WHERE id = %L', v_stop)), 'saved');
+  PERFORM rehearsal.chk('C4 and the departure', rehearsal.as_client('d0000000-0000-4000-8000-0000000000d4',
+    format('UPDATE public.ride_waypoints SET departed_at = now() WHERE id = %L', v_stop)), 'saved');
+  PERFORM rehearsal.chk('C4 both are saved', (SELECT arrived_at IS NOT NULL AND departed_at IS NOT NULL FROM public.ride_waypoints WHERE id = v_stop), true);
+  PERFORM rehearsal.chk('C4 the fare does not move', rehearsal.state(v_ride), v_got);
+
+  -- The rider takes a stop out before the pickup, also when the company no longer pays.
+  v_ride := rehearsal.ride();
+  UPDATE public.rides SET status = 'accepted' WHERE id = v_ride;
+  PERFORM rehearsal.add_stop(v_ride);
+  UPDATE public.corporate_employees SET is_active = false;
+  PERFORM rehearsal.chk('C5 the rider takes a stop out', rehearsal.as_client('a0000000-0000-4000-8000-0000000000a1',
+    format('DELETE FROM public.ride_waypoints WHERE ride_id = %L', v_ride)), 'saved');
+  PERFORM rehearsal.chk('C5 it is gone', split_part(rehearsal.state(v_ride), '|', 1), '0');
+END
+$t$;

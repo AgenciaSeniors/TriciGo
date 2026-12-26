@@ -9,7 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { useSupportPhones } from '@tricigo/api';
-import { formatCUP, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { driverRideAmount, formatCUP, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { FinishRidePhase } from '@/hooks/finishRidePhase';
@@ -24,6 +24,8 @@ interface FinishRideSheetProps {
   pickupAddress: string;
   dropoffAddress: string;
   fareCup: number;
+  /** How the passenger pays: the agreed price is said in that currency. Cash is always CUP. */
+  paymentMethod: string | null;
   rideShortCode: string;
   onConfirm: () => void;
   onCollectCash: () => void;
@@ -82,7 +84,7 @@ export function FinishRideSheet(p: FinishRideSheetProps) {
                 <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_amount', { defaultValue: 'Precio acordado' })}
                 </Text>
-                <Text variant="h3" style={{ color: midnightEmber.accent[500] }}>{formatCUP(p.fareCup)}</Text>
+                <Text variant="h3" style={{ color: midnightEmber.accent[500] }}>{driverRideAmount({ payment_method: p.paymentMethod }, p.fareCup)}</Text>
                 <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
                   {t('trip.finish_confirm_note', { defaultValue: 'Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.' })}
                 </Text>

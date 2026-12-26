@@ -312,7 +312,7 @@ describe('a driver who tries', () => {
 });
 
 describe('whether a question would be answered', () => {
-  const check = (asked: unknown = { model: MODEL, problem: null, refusals: 3 }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
+  const check = (asked: unknown = { model: MODEL, ask: false, refusals: 3 }) => ask(asked, { headers: { Authorization: `Bearer ${SECRET}` } });
   const listed = (reply: () => Response) => model.mockReset().mockImplementation(async () => reply());
   const report = () => db.calls.map((call) => [call.as, call.name, call.args.p_problem]);
 
@@ -334,15 +334,16 @@ describe('whether a question would be answered', () => {
     expect(report().map((call) => call[2])).toEqual(['bad_key', 'no_model', 'no_model', 'no_model', 'no_model', 'no_key']);
     expect(model).toHaveBeenCalledTimes(1);
   });
-  it('after a question was refused, only a question that is answered opens the doors again', async () => {
+  // The first time too: on 2026-12-24 an account without a card read the list, and every question was a 423.
+  it('with the doors closed, only a question that is answered opens them', async () => {
     const list = () => new Response(JSON.stringify({ data: [{ id: MODEL }] }));
-    const refused = { model: MODEL, problem: 'refused', refusals: 4 };
+    const closed = { model: MODEL, ask: true, refusals: 4 };
     model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response('{}', { status: 423 })));
     db.replies.assistant_reserve = { data: true };
-    expect(await check(refused)).toMatchObject({ status: 503, body: { provider: 'refused' } });
+    expect(await check(closed)).toMatchObject({ status: 503, body: { provider: 'refused' } });
     model.mockReset().mockImplementation(async (url) => (url.endsWith('/models') ? list() : new Response(JSON.stringify({ choices: [{ message: { content: 'O' } }] }))));
     db.calls = [];
-    expect(await check(refused)).toMatchObject({ status: 200, body: { provider: 'ready' } });
+    expect(await check(closed)).toMatchObject({ status: 200, body: { provider: 'ready' } });
     // It is paid like any other question, before it is asked.
     expect(db.calls.map((call) => [call.name, call.args])).toEqual([
       ['assistant_reserve', { p_micro_usd: ONE_WORD_MICRO_USD }], ['assistant_set_provider', { p_problem: null, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: 4, p_answered: true }],
@@ -353,7 +354,7 @@ describe('whether a question would be answered', () => {
       model.mockReset().mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: MODEL }] })));
       db.calls = [];
       db.replies.assistant_reserve = reply;
-      expect((await check({ model: MODEL, problem: 'refused', refusals: 4 })).status).toBe(503);
+      expect((await check({ model: MODEL, ask: true, refusals: 4 })).status).toBe(503);
       expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
       expect(names()).toEqual(['assistant_reserve']);
     }

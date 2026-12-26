@@ -14,10 +14,45 @@ is separate from reading a balance or a receipt.
   `get_my_wallet_transactions` (00729). Rider category tabs filter the loaded
   transactions. A ride link depends on a matching ride. The passenger's share
   can differ from the fare, and a cash ride can still debit driver commission.
+- A gift opened from its notice (`/wallet?gift=<transfer id>`) is read on its
+  own (`OpenedGift.tsx`), above the history of the rider app and of its web
+  version. When it cannot be read the tab says so and offers a retry, and
+  asks again on return and when the connection comes back. A link whose id is not
+  a uuid asks for nothing, and another account that signs in opened no gift.
+  `/wallet` of tricigo.com does not say when it could not read it.
 - The driver app calls `getSummary` for the driver account. The list and the
   CSV read the net movement per account (`driverMovements.ts`, TG-122). The
   CSV has up to 1,000 of the latest movements.
   The export is a snapshot. The system share sheet determines save options.
+
+## The text of a movement
+
+Under its title, a movement shows the text stored with it (00820): the
+reference of a ride, the note the team wrote in an adjustment or the code of a
+bonus. A gift shows the note of who sent it, also when it was the team. The
+person reads a note of the team exactly as it was written, so it must not have
+anything internal: the panel says so next to the field.
+
+The server decides which texts are shown, by where the movement comes from: the
+first part of its idempotency key (`admin_adjust:…`), which each function that
+moves money sets with its own name. `_wallet_movement_text` (00820) has
+the list. The technical ones (the cargo bonus, a recharge, what a migration
+moved) and any origin that is not in the list keep their title and their amount
+and show no text. A new function that writes for the person must add its origin
+to that list in its own migration, starting from the body that is running;
+without it, its text never shows. A gift between two people never shows it: its
+note is `gift_note`.
+
+Among the notes of the team, in an adjustment or in a gift from the panel, it
+hides the ones that start with «Reset bono» or «Refund ride», and the ones with
+a name of the code (`driver_cash`, `admin_adjust:…`) or a whole id inside: the
+team wrote them for itself. The person reads every other note, also of an
+adjustment made by SQL with `admin_adjust_wallet`, where no panel warns: write
+the reason for the person.
+
+The apps, the web and the exported file only format what arrives, with
+`movementNote` (`packages/utils/src/ledger.ts`): plain text, and nothing when it
+only repeats the title.
 
 ## Receipts
 

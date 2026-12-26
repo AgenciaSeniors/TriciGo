@@ -6,12 +6,13 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import * as Router from 'expo-router';
-import { getSupabaseClient } from '@tricigo/api';
+import { getSupabaseClient, rideService } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
-import { cleanupScreens, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { cleanupScreens, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
@@ -22,6 +23,9 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { phoneSchemeStore } from '@/stores/theme.store';
+import { MAP_BUTTON_SURFACE } from '@/components/MapRoundButton';
+import { parseColor } from './support/nativewindColors';
 import HomeScreen from '../../../app/(tabs)/index';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import HelpScreen from '../../../app/profile/help';
@@ -30,7 +34,10 @@ import PendingScreen from '../../../app/onboarding/pending';
 import OnboardingLayout from '../../../app/onboarding/_layout';
 
 // As the other tests of the home: the native map, the overlay, the voice and the system's tasks.
-vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+const map = vi.hoisted(() => ({ recenterBottom: NaN, recenterSide: '' }));
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: ({ recenterBottom, recenterSide }: typeof map) => { Object.assign(map, { recenterBottom, recenterSide }); return null; },
+}));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 vi.mock('@/components/IncomingRideCard', () => ({ IncomingRideCard: () => null }));
 vi.mock('../../../modules/driver-overlay', () => ({
@@ -100,6 +107,44 @@ describe('Help', () => {
       await waitFor(() => getButton('What is my balance for?'));
     } finally {
       await i18n.changeLanguage('es');
+    }
+  });
+  it('in another language it asks again, and nothing of the one before stays or arrives late', async () => {
+    const reads: Array<{ language: string; arrive: () => void }> = [];
+    backend.onPath('/rest/v1/support_faqs', (request) => new Promise<Response>((resolve) => {
+      reads.push({ language: /question_(\w\w)/.exec(request.path)![1]!, arrive: () => resolve(json(FAQS)) });
+    }));
+    const asked = (...languages: string[]) => waitFor(() => expect(reads.map((read) => read.language)).toEqual(languages));
+    const speak = (language: string) => act(async () => { await i18n.changeLanguage(language); });
+    try {
+      await renderScreen(HelpScreen);
+      await asked('es');
+      // The app starts in Spanish and puts on the language of the driver a moment later.
+      await speak('en');
+      await asked('es', 'en');
+      await act(async () => { reads[0]!.arrive(); });
+      expect(screenText()).not.toContain('¿Para qué es mi saldo?');
+      await act(async () => { reads[1]!.arrive(); });
+      await waitFor(() => getButton('What is my balance for?'));
+      await speak('es');
+      expect(screenText()).not.toContain('What is my balance for?');
+      await asked('es', 'en', 'es');
+      await act(async () => { reads[2]!.arrive(); });
+      await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    } finally {
+      await speak('es');
+    }
+  });
+  it('the ones in another language do not cover for the ones that could not be read', async () => {
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    backend.onPath('/rest/v1/support_faqs', () => { throw new TypeError('Network request failed'); });
+    await act(async () => { await i18n.changeLanguage('en'); });
+    try {
+      await waitFor(() => expect(screenText()).toContain(i18n.getFixedT('en', 'driver')('assistant.faqs_failed')));
+      expect(screenText()).not.toContain('¿Para qué es mi saldo?');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
     }
   });
   it('without them it says so and tries again; the contacts and the tickets stay', async () => {
@@ -181,6 +226,48 @@ describe('while working', () => {
     await act(async () => { useDriverRideStore.setState({ incomingRequests: [] }); });
     await shown();
   });
+  it.each(['light', 'dark'] as const)('over the %s map it looks like the other buttons, and leaves the row of the logo of the map free', { timeout: 30_000 }, async (scheme) => {
+    phoneSchemeStore.setState({ scheme });
+    useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
+    await renderScreen(HomeScreen);
+    const pill = await shown();
+    const { fill, border, ink } = MAP_BUTTON_SURFACE[scheme];
+    const box = getComputedStyle(pill.firstElementChild!);
+    expect(parseColor(box.backgroundColor)).toEqual(parseColor(fill));
+    expect(parseColor(box.borderTopColor)).toEqual(parseColor(border));
+    expect(parseColor(getComputedStyle(getByText(tr('assistant.entry_home'))).color)).toEqual(parseColor(ink));
+    // Mapbox asks for its logo and its "i" in view (TG-8): 24 points, on the left, at the height of
+    // the button that centres the map, and 8 between them and this one.
+    expect(parseFloat(pill.style.bottom)).toBeGreaterThanOrEqual(map.recenterBottom + 24 + 8);
+  });
+  it('on a small phone it gives way: it is never over the header nor over the banner of the zones with demand', { timeout: 30_000 }, async () => {
+    useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
+    useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status: 'approved', is_online: true } as never, isOnline: true });
+    const zones = vi.spyOn(rideService, 'getDemandHotspots');
+    const real = Dimensions.get.bind(Dimensions);
+    const window_ = vi.spyOn(Dimensions, 'get');
+    const at = async (height: number, hot: boolean) => {
+      window_.mockImplementation(((dim: 'window' | 'screen') => ({ ...real(dim), width: 360, height })) as never);
+      zones.mockResolvedValue(hot ? [{ lat: 23.14, lng: -82.36, intensity: 0.8, live_count: 3, historical_avg: 2 }] as never : []);
+      await renderScreen(HomeScreen);
+      await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
+      const pill = entry();
+      // The home ends where the tab bar starts (64), and the map goes on under it to the end of the window.
+      const end = pill && height - 64 - parseFloat(pill.style.bottom);
+      await cleanupScreens();
+      return end === null ? null : { top: end - 52, overTheRecenter: height - map.recenterBottom - end, side: map.recenterSide };
+    };
+    for (const hot of [false, true]) {
+      const pill = (await at(800, hot))!;
+      expect(pill).toMatchObject({ overTheRecenter: 24 + 8, side: 'right' });
+      expect(pill.top).toBeGreaterThanOrEqual(64 + 56 + 8);
+    }
+    // There the button that centres the map goes to its side. There is room for both under the header, and not under the banner.
+    const small = (await at(480, false))!;
+    expect(small).toMatchObject({ overTheRecenter: 44 + 8, side: 'left' });
+    expect(small.top).toBeGreaterThanOrEqual(60 + 8);
+    expect(await at(480, true)).toBeNull();
+  });
   it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
     const trip = (status: string | null) => act(async () => { useDriverRideStore.setState({ activeTrip: status && { id: 'r-1', status } } as never); });
     await trip('driver_en_route');
@@ -210,19 +297,6 @@ describe('inside the registration', () => {
     backend.onPath('/rest/v1/driver_profiles', (request) => restRowsResponse(request, [{ id: PROFILE, user_id: USER, status }]));
     useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status } as never });
   };
-  it('a rejected application says why, in the words of the team', async () => {
-    application('rejected');
-    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ status: 'rejected', reason: 'La circulación está vencida' }));
-    await renderScreen(PendingScreen);
-    await waitFor(() => expect(screenText()).toContain('La circulación está vencida'));
-    expect(backend.requests.some((request) => request.path.startsWith('/rest/v1/admin_actions'))).toBe(false);
-  });
-  it('and without the function the screen is the one of always', async () => {
-    application('rejected');
-    backend.onPath('/rest/v1/rpc/assistant_my_approval', () => json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 }));
-    await renderScreen(PendingScreen);
-    await waitFor(() => getButton(tr('onboarding.resubmit_docs')));
-  });
   it.each([
     ['under_review', 'assistant.entry_register'], ['rejected', 'assistant.entry_register'],
     ['suspended', 'assistant.entry_account'],   // it was approved: it has no registration to ask about

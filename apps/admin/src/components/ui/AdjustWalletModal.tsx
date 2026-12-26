@@ -209,7 +209,8 @@ export function AdjustWalletModal({
         />
         <span className="text-xs text-ink-subtle">
           {t('admin_ops.reason_hint', {
-            defaultValue: 'Este mensaje queda en el historial de auditoría y se envía al email business.',
+            // The person reads it in the history of their wallet (00820).
+            defaultValue: 'La persona lee este texto en su historial: no escribas datos de otras personas ni notas internas. También queda en la auditoría y se envía al correo del equipo.',
           })}
         </span>
       </label>

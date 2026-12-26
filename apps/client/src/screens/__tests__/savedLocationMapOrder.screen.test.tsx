@@ -28,6 +28,8 @@ let MapView: typeof import('@/components/SavedLocationsMapWeb').default;
 let restoreMap: () => void;
 beforeAll(async () => {
   Object.assign(Platform, { OS: 'web' });
+  // Without a token there is no map to tap.
+  vi.stubEnv('EXPO_PUBLIC_MAPBOX_TOKEN', 'pk.test');
   // The Expo component uses a web-only CommonJS require.
   const sdk = createRequire(import.meta.url)('mapbox-gl');
   const { Map, Marker, NavigationControl, accessToken } = sdk;
@@ -38,6 +40,7 @@ beforeAll(async () => {
 afterAll(() => {
   Object.assign(Platform, { OS: originalPlatform });
   restoreMap?.();
+  vi.unstubAllEnvs();
 });
 
 // Use separate cells so the reverse lookup cache never answers a later test.

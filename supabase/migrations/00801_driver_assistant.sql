@@ -21,7 +21,7 @@
 -- begin and closes once: answered, failed or abandoned. An abandoned one (the function died) has a
 -- lease of 60 seconds and is closed by the next question; a late finish changes nothing.
 --
--- It reads what 00726, 00745, 00778, 00781 and 00800 left: without one of them it is not applied.
+-- It reads what 00726, 00745, 00778, 00781, 00800 and 00822 left: without one of them it is not applied.
 
 SET LOCAL lock_timeout = '2s';   -- the foreign keys lock users and driver_profiles for an instant
 
@@ -35,7 +35,8 @@ BEGIN
     ('00745', to_regclass('public.vehicle_review_notes') IS NOT NULL),
     ('00778', to_regprocedure('public._wallet_movement_kind(text,text,text)') IS NOT NULL),
     ('00781', EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.ride_offers'::regclass AND a.attname = 'withdrawn_at' AND NOT a.attisdropped)),
-    ('00800', to_regclass('public.support_faqs') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
+    ('00800', to_regclass('public.support_faqs') IS NOT NULL),
+    ('00822', to_regprocedure('public.get_my_driver_rejection_reason()') IS NOT NULL)) AS n(migration, there) WHERE NOT n.there;
   IF v_missing IS NOT NULL THEN
     RAISE EXCEPTION '00801 needs %', v_missing;
   END IF;
@@ -291,8 +292,8 @@ BEGIN
     v_missing := '[]';      -- the team already decided with what there was
   END IF;
   IF v_dp.status = 'rejected' THEN
-    SELECT a.reason INTO v_reason FROM public.admin_actions a
-     WHERE a.target_id = v_dp.id::text AND a.action = 'reject_driver' ORDER BY a.created_at DESC LIMIT 1;
+    -- The one of the waiting screen (00822). It answers for the session, and p_user is always its own.
+    v_reason := public.get_my_driver_rejection_reason();
   ELSIF v_dp.status = 'suspended' THEN
     v_reason := v_dp.suspended_reason;
   END IF;
@@ -904,10 +905,10 @@ BEGIN
 END
 $function$;
 
--- Every ten minutes while it is on. It asks nothing of a model and costs nothing: the function looks at
--- its key and at the provider's list, and answers through assistant_set_provider. Only after a question
--- was refused it asks for one word, because the list can answer when the questions do not (an account
--- without a card), and pays for it like a question (assistant_reserve). A bad answer is an HTTP error, so
+-- Every ten minutes while it is on. The function looks at its key and at the provider's list, which
+-- costs nothing, and answers through assistant_set_provider. The list can answer when the questions do
+-- not (an account without a card), so while the doors are closed, the first time too, it also asks for
+-- one word, and pays for it like a question (assistant_reserve). A bad answer is an HTTP error, so
 -- check_cron_http_failures tells the team. And with no money left for a question the app offers none, so
 -- nobody finds out by asking: the mail about the cap goes from here.
 CREATE OR REPLACE FUNCTION public.check_assistant_provider()
@@ -932,7 +933,7 @@ BEGIN
     url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/driver-assistant',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
     body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model'),
-                                  'problem', v_provider.problem, 'refusals', COALESCE(v_provider.refusals, 0)));
+                                  'ask', NOT public._assistant_provider_ready(), 'refusals', COALESCE(v_provider.refusals, 0)));
 END
 $function$;
 SELECT cron.schedule('check-assistant-provider', '4-59/10 * * * *', 'SELECT public.check_assistant_provider()');

@@ -10,7 +10,7 @@ const APPROVAL: AssistantApproval = {
   rejected: {}, lastRequestHoursAgo: null, canRequestReview: false,
 };
 const BALANCE: AssistantBalance = { balanceTriciCoin: 5000, commissionPercent: 15, commissionTriciCoin: 117, sufficient: true, frozen: false };
-const TRIP = { id: 'r-1', status: 'completed', at: '2026-12-23T10:00:00Z', fareTriciCoin: 3000, commissionTriciCoin: 450, netTriciCoin: 2550 };
+const TRIP = { id: 'r-1', status: 'completed', at: '2026-12-23T10:00:00Z', payment: 'cash', fareTriciCoin: 3000, commissionTriciCoin: 450, netTriciCoin: 2550 };
 const TRIPS: AssistantTrips = { online: true, requestsLast24h: 3, rides: [TRIP], blockers: [], warnings: [] };
 const facts = (changes: { approval?: Partial<AssistantApproval>; balance?: Partial<AssistantBalance>; trips?: Partial<AssistantTrips>; pause?: number } = {}): AssistantFacts => ({
   firstName: 'Eduardo', approval: { ...APPROVAL, ...changes.approval }, balance: { ...BALANCE, ...changes.balance },
@@ -40,7 +40,8 @@ describe('what a character says first', () => {
     ['unknown', { trips: { blockers: ['vehicle'] } }, { mood: 'normal', action: null }],
     ['unknown', { trips: { warnings: ['no_signal', 'alerts'] } }, { mood: 'normal' }],
     ['no_alerts', { trips: { warnings: ['alerts'] } }, { mood: 'normal', action: null }],
-    ['last_trip', {}, { mood: 'glad', amount: 2550 }],
+    ['last_trip', {}, { mood: 'glad', amount: 2550, payment: 'cash' }],
+    ['last_trip', { trips: { rides: [{ ...TRIP, payment: 'tricicoin' }] } }, { amount: 2550, payment: 'tricicoin' }],
     // What Ganancias says it left: with the tip and what TriciGo paid for the discount.
     ['last_trip', { trips: { rides: [{ ...TRIP, netTriciCoin: 2900 }] } }, { amount: 2900 }],
     // Without its commission nobody knows what it left: it is not said.

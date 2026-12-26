@@ -10,15 +10,31 @@ import { AppError } from '../errors';
 
 /**
  * Whether a failed send should be dropped instead of queued for retry: the
- * ride's chat closed, the message is too long, or it did not pass validation.
+ * ride's chat closed, the message is too long, it did not pass validation, or
+ * the database cannot store it (22: an invalid value, 23: a constraint).
  * Retrying gives the same answer, so the offline queues would hold it forever.
  */
 export function isFinalChatSendError(err: unknown): boolean {
   if (err instanceof AppError) {
     return err.code === 'CHAT_CLOSED' || err.code === 'CHAT_MESSAGE_LENGTH' || err.code === 'VALIDATION_ERROR';
   }
-  return err instanceof Error && err.message.startsWith('Validation error');
+  if (err instanceof Error && err.message.startsWith('Validation error')) return true;
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^2[23][0-9A-Z]{3}$/.test(code);
 }
+
+/**
+ * A ride's chat for the signed-in person. `open`: it takes messages. `paused`:
+ * the ride is looking for a driver, so it can open again. `over`: the ride
+ * ended. `not_mine`: they are not the rider or the driver of that ride now.
+ */
+export type ChatState = 'open' | 'paused' | 'over' | 'not_mine';
+
+/** `mine`: it came back. `waiting`: it still can. `taken`: another driver has it. `over`: it ended. */
+export type LeftRideState = 'mine' | 'waiting' | 'taken' | 'over';
+
+const OPEN_CHAT_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
+const ENDED_CHAT_STATUSES = ['completed', 'canceled', 'disputed'];
 
 /** The unique index of 00811: one message per sender and client key. */
 const CLIENT_KEY_INDEX = 'ride_messages_sender_client_key';
@@ -130,13 +146,14 @@ export const chatService = {
       // Nothing was saved, so sending it without the key cannot repeat it.
       ({ data, error } = await insert(row));
     }
+    const readSaved = () => supabase
+      .from('ride_messages')
+      .select('*')
+      .eq('sender_id', valid.senderId)
+      .eq('client_key', valid.clientKey ?? '')
+      .maybeSingle();
     if (error && valid.clientKey && error.code === '23505' && error.message.includes(CLIENT_KEY_INDEX)) {
-      const { data: saved } = await supabase
-        .from('ride_messages')
-        .select('*')
-        .eq('sender_id', valid.senderId)
-        .eq('client_key', valid.clientKey)
-        .maybeSingle();
+      const { data: saved } = await readSaved();
       // It is saved even if it cannot be read back now. The stand-in carries
       // the key, so `addChatMessage` swaps it for the row when that arrives.
       return (saved as ChatMessage | null) ?? {
@@ -151,6 +168,13 @@ export const chatService = {
       // 00653: the chat closes when the ride ends, and a message is at most
       // 1000 characters. The server's message is a sentence for the user.
       if (error.details === 'chat_closed' && error.message) {
+        // The guard answers before the key does, so a message whose answer was lost looks refused
+        // once the ride ended. The rider can still read it. A driver cannot (00295).
+        if (valid.clientKey) {
+          const { data: saved, error: unread } = await readSaved();
+          if (unread) throw unread;
+          if (saved) return saved as ChatMessage;
+        }
         throw new AppError(error.message, 'CHAT_CLOSED', 409);
       }
       if (error.details === 'chat_message_length' && error.message) {
@@ -159,6 +183,43 @@ export const chatService = {
       throw error;
     }
     return data as ChatMessage;
+  },
+
+  /**
+   * What the server knows of a ride's chat, from the function its own guard uses
+   * to refuse a message (00653). Throws when it did not say.
+   */
+  async getChatState(rideId: string): Promise<ChatState> {
+    const { data, error } = await getSupabaseClient().rpc('_ride_context_for_caller', { p_ride_id: rideId });
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Unexpected answer about the ride of a chat');
+    const status = (data[0] as { ride_status?: string } | undefined)?.ride_status;
+    if (!status) return 'not_mine';
+    if (ENDED_CHAT_STATUSES.includes(status)) return 'over';
+    return OPEN_CHAT_STATUSES.includes(status) ? 'open' : 'paused';
+  },
+
+  /**
+   * What became of a ride that is `not_mine` (00858). A driver released by silence can still get
+   * his back, so only `taken` and `over` are final. Null when the server has nothing to tell this
+   * person. Throws when it did not say, also before the migration.
+   */
+  async getLeftRideState(rideId: string): Promise<LeftRideState | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_left_ride_state', { p_ride_id: rideId });
+    if (error) throw error;
+    return (data as LeftRideState | null) ?? null;
+  },
+
+  /** The message saved under a bubble's id, or null. Throws when it could not be read. */
+  async getMessageByKey(senderId: string, clientKey: string): Promise<ChatMessage | null> {
+    const { data, error } = await getSupabaseClient()
+      .from('ride_messages')
+      .select('*')
+      .eq('sender_id', senderId)
+      .eq('client_key', clientKey)
+      .maybeSingle();
+    if (error) throw error;
+    return data as ChatMessage | null;
   },
 
   subscribeToMessages(

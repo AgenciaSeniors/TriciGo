@@ -14,7 +14,8 @@
 //
 // With the service key instead of a session it answers one thing: whether a question would be answered.
 // The database asks it every ten minutes (check_assistant_provider), and no screen offers the assistant
-// until it says yes. A no is a 503, so check_cron_http_failures tells the team.
+// until it says yes: before that yes it also asks the model for one word. A no is a 503, so
+// check_cron_http_failures tells the team.
 //
 // Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, unavailable (it can be
 // tried again) and off: it will say the same to everybody until somebody in the team looks at it, or
@@ -143,12 +144,12 @@ Deno.serve(async (req: Request) => {
     rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem, p_reserve_micro_usd: RESERVE_MICRO_USD, p_refusals: refusals, p_answered: answered });
 
   if (isServiceKeyToken(token)) {
-    const asked: { model?: unknown; problem?: unknown; refusals?: unknown } | null = await req.json().catch(() => null);
+    const asked: { model?: unknown; ask?: unknown; refusals?: unknown } | null = await req.json().catch(() => null);
     const model = typeof asked?.model === 'string' ? asked.model : '';
     let state = await readiness(key, model, DATABASE_MS);
-    const answered = state === 'ready' && asked?.problem === 'refused';
+    const answered = state === 'ready' && asked?.ask === true;
     if (answered) {
-      // This one is paid. Without money for it, it stays refused: no question could be asked either.
+      // This one is paid. Without money for it, it stays closed: no question could be asked either.
       const paid = await rpc<boolean>(service, 'assistant_reserve', { p_micro_usd: ONE_WORD_MICRO_USD });
       state = paid ? await oneWord(key, model, DATABASE_MS) : null;
     }

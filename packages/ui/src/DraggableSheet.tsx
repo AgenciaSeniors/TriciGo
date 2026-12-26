@@ -76,6 +76,13 @@ export interface DraggableSheetProps {
    */
   topInset?: number;
   /**
+   * gorhom's dynamic sizing: on (its default) it adds a snap point of its own from the content's
+   * height and sorts it in with the given ones, so the index onChange reports is not an index of
+   * `snapPoints`. Pass false when the caller reads heights from that index (the driver's home
+   * sheet: camera padding and recenter button, TG-110 B3). Unset keeps gorhom's default.
+   */
+  enableDynamicSizing?: boolean;
+  /**
    * The measured height of the pinned footer, safe area included, each time it
    * changes: for a screen whose lowest snap point has to hold all of it (the
    * driver's trip sheet with the arrival wait above the step action, TG-160).
@@ -297,6 +304,7 @@ export function DraggableSheet({
   bottomSafeArea = false,
   footer,
   topInset = 0,
+  enableDynamicSizing,
   onFooterHeight,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
@@ -474,6 +482,7 @@ export function DraggableSheet({
         onAnimate={onAnimate}
         style={style}
         topInset={topInset}
+        {...(enableDynamicSizing === undefined ? {} : { enableDynamicSizing })}
         animateOnMount
       >
         {scrollable ? (

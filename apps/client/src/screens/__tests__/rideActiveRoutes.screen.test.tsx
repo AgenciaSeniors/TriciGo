@@ -55,10 +55,11 @@ vi.mock('@tricigo/utils', async (original) => {
 });
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { routeCoordinates?: GeoPoint[] | null; waypointStatuses?: string[] }) =>
+  RideMapView: (props: { routeCoordinates?: GeoPoint[] | null; driverToPickupRoute?: GeoPoint[] | null; waypointStatuses?: string[] }) =>
     createElement('div', {
       'data-testid': 'ride-map',
       'data-route': JSON.stringify(props.routeCoordinates ?? null),
+      'data-approach': JSON.stringify(props.driverToPickupRoute ?? null),
       'data-stops': props.waypointStatuses?.join(),
     }),
 }));
@@ -264,6 +265,46 @@ async function openOnDirect(position: GeoPoint) {
   await answer(await take([]), rest(DIRECT, position));
   await expectLeft(polylineLengthM(rest(DIRECT, position)), DIRECT_M);
 }
+
+// TG-8: the driver's position comes once a second, and each one threw away the answer that was on its
+// way. On a network that takes longer than that, the way to the pickup and the live route never showed.
+describe('a routing service slower than the driver', () => {
+  const approach = () =>
+    JSON.parse(document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-approach') ?? 'null') as GeoPoint[] | null;
+
+  it('the way to the pickup is drawn although the driver moved while it was asked', async () => {
+    await open(NORTH, { ...RIDE, status: 'driver_en_route' });
+    const fromDriver = (r: RouteRequest) => at(r.points[0]!, NORTH) && at(r.points[1]!, PICKUP);
+    await waitFor(() => expect(requests.some(fromDriver)).toBe(true), 5000);
+    const asked = requests.splice(requests.findIndex(fromDriver), 1)[0]!;
+    await drive(between(NORTH, PICKUP, 0.02));
+    await drive(between(NORTH, PICKUP, 0.04));
+    await answer(asked, [NORTH, PICKUP]);
+    expect(approach()).toEqual([NORTH, PICKUP]);
+  }, 30_000);
+
+  it('the live route of the trip too', async () => {
+    await open(PICKUP);
+    await answer(await take([]), null);
+    const live = await take([]);
+    await drive(between(PICKUP, NORTH, 0.02));
+    await answer(live, DIRECT);
+    expect(drawn()).toEqual(DIRECT);
+  }, 30_000);
+
+  it('an answer for another part of the ride is dropped', async () => {
+    await open(NORTH, { ...RIDE, status: 'driver_en_route' });
+    const fromDriver = (r: RouteRequest) => at(r.points[0]!, NORTH) && at(r.points[1]!, PICKUP);
+    await waitFor(() => expect(requests.some(fromDriver)).toBe(true), 5000);
+    const asked = requests.splice(requests.findIndex(fromDriver), 1)[0]!;
+    await act(async () => {
+      const store = useRideStore.getState();
+      store.setActiveRide({ ...store.activeRide!, status: 'arrived_at_pickup' });
+    });
+    await answer(asked, [NORTH, PICKUP]);
+    expect(approach()).toBeNull();
+  }, 30_000);
+});
 
 describe('a stop added during the trip', () => {
   it('the planned route through it answers first: the driver at the pickup stays at 0 % (the reviewer\'s case)', async () => {

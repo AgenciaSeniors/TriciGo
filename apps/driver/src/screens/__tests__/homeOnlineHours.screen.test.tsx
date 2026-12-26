@@ -1,5 +1,6 @@
 // TG-12. A driver waiting for offers is online even with zero trips.
 import { act } from 'react';
+import * as Notifications from 'expo-notifications';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { advance, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
@@ -26,6 +27,11 @@ const minute = 60_000;
 
 async function showOnline(minutes: number, language: string) {
   vi.useFakeTimers({ now });
+  // TG-110 shows one notice at a time, and "notifications off" outranks the fatigue reminder:
+  // with notifications on, the reminder is the notice on the sheet.
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue(
+    { status: 'granted', granted: true, canAskAgain: true } as never,
+  );
   await i18n.changeLanguage(language);
   const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
   const profile = {

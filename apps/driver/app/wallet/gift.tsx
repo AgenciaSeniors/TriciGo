@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, ActivityIndicator, Pressable, ScrollView, Share, Platform } from 'react-native';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,8 +11,10 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
@@ -39,6 +41,9 @@ type Recipient = { id: string; full_name: string };
  */
 export default function DriverGiftScreen() {
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = usePageScheme() === 'dark';
@@ -69,6 +74,8 @@ export default function DriverGiftScreen() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The gift went through: the mark shows for a moment and the screen closes (TG-457). */
+  const [sent, setSent] = useState(false);
 
   const applyFound = useCallback((found: Recipient | null) => {
     if (!found) {
@@ -144,8 +151,23 @@ export default function DriverGiftScreen() {
     idempotencyKeyRef.current = null;
   }, [recipient?.id, amount, note]);
 
+  const navigation = useNavigation();
+  const leaveAfterGift = () => {
+    // The person went somewhere else meanwhile (a push opened another screen):
+    // going back now would close that one. The form is left clean instead.
+    if (!navigation.isFocused()) {
+      setSent(false);
+      setAmount('');
+      setNote('');
+      return;
+    }
+    // Opened from a gift QR with the app closed, there is nothing to go back to.
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/wallet');
+  };
+
   const handleSend = async () => {
-    if (!userId || !recipient || !canSend) return;
+    if (!userId || !recipient || !canSend || sent) return;
     if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newGiftIdempotencyKey();
     setSubmitting(true);
     try {
@@ -170,7 +192,7 @@ export default function DriverGiftScreen() {
           name: recipient.full_name,
         }),
       });
-      router.back();
+      setSent(true);
     } catch (err) {
       Toast.show({ type: 'error', text1: getErrorMessage(err) });
     } finally {
@@ -208,6 +230,7 @@ export default function DriverGiftScreen() {
   };
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
@@ -216,8 +239,11 @@ export default function DriverGiftScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ paddingBottom: insets.bottom }}
+          ref={scrollRef}
+          onFocus={revealField}
+          contentContainerStyle={{ paddingBottom: insets.bottom + keyboardRoom }}
         >
+          <View ref={contentRef} collapsable={false}>
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">
@@ -230,6 +256,7 @@ export default function DriverGiftScreen() {
             </View>
             {balanceFailed ? (
               <GiftLoadError
+                ink={colors.error.dark}
                 message={
                   balance === null
                     ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
@@ -385,7 +412,7 @@ export default function DriverGiftScreen() {
               </Pressable>
             ) : codeFailed ? (
               <View className="mb-3">
-                <GiftLoadError message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
+                <GiftLoadError ink={colors.error.dark} message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
               </View>
             ) : (
               <ActivityIndicator color={colors.primary[500]} style={{ marginBottom: 12 }} />
@@ -403,10 +430,13 @@ export default function DriverGiftScreen() {
               disabled={!myCode}
             />
           </Card>
+          </View>
         </ScrollView>
 
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />
       </View>
     </Screen>
+      {sent ? <SuccessOverlay title={t('gift.success_title', { defaultValue: '¡Regalo enviado!' })} onDone={leaveAfterGift} /> : null}
+    </View>
   );
 }

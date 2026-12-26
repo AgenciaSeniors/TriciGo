@@ -5,5 +5,4 @@ export { CharacterPicker, type PickerCharacter } from './CharacterPicker';
 export { MOUTH_FPS, mouthAt, VOICE_TICK_MS, type Mouth, type Recording } from './mouth';
 export { useCharacter } from './useCharacter';
 export { useVoice, type Voice } from './useVoice';
-export { useReduceMotion } from './useReduceMotion';
 export { ON_ORANGE, ORANGE } from './colors';

@@ -30,7 +30,8 @@ vi.mock('@tricigo/api', () => ({
 const triggerHaptic = vi.fn();
 const trackEvent = vi.fn();
 const playSound = vi.fn();
-vi.mock('@tricigo/utils', () => ({
+vi.mock('@tricigo/utils', async (original) => ({
+  ...await original<typeof import('@tricigo/utils')>(),
   triggerHaptic: (...a: unknown[]) => triggerHaptic(...(a as [])),
   trackEvent: (...a: unknown[]) => trackEvent(...(a as [])),
   playSound: (...a: unknown[]) => playSound(...(a as [])),
@@ -164,6 +165,16 @@ describe('fireRideStatusEffects — cancellation wording', () => {
 
     expect(lastToast()?.text2).toBe('rider:ride.canceled_generic_msg');
     expect(lastToast()?.text2).not.toBe('rider:ride.driver_canceled_msg');
+  });
+
+  // TG-492: the person left the company that paid the ride, or it was suspended.
+  // The app may still hold the driver who left the ride before: it was not them either.
+  it.each(['searching', 'accepted'] as const)('says the company stopped paying it, and that they can request it again (from %s)', (prev) => {
+    fireRideStatusEffects(prev, makeRide({ status: 'canceled', cancellation_reason: 'company_no_longer_pays', driver_id: prev === 'accepted' ? 'drv-1' : null }));
+
+    expect(lastToast()?.text1).toBe('rider:ride.driver_canceled_title');
+    expect(lastToast()?.text2).toBe('rider:ride.company_stopped_paying_msg');
+    expect(scheduleLocalNotification).toHaveBeenCalledWith(lastToast()?.text1, lastToast()?.text2);
   });
 
   it('blames the driver only when there actually was one', () => {

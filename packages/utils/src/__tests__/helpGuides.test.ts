@@ -72,6 +72,8 @@ const IN_THE_CODE: Record<string, string> = {
   Buscar: 'apps/web/src/app/blog/page.tsx',
   Anteriores: 'apps/web/src/app/blog/page.tsx',
   'Volver a recibirlo': 'apps/web/src/app/resumen-diario/baja/page.tsx',
+  // The end of the marketing e-mails
+  'Date de baja aquí': 'supabase/functions/_shared/email-templates/_layout.ts',
   // The daily digest, by e-mail
   'Dejar de recibir este resumen': 'supabase/functions/_shared/email-templates/team_daily_digest.ts',
   'Pendiente ahora': 'supabase/functions/_shared/email-templates/team_daily_digest.ts',

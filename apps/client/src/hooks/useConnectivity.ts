@@ -11,7 +11,7 @@ export function useConnectivity() {
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsConnected(isOnlineFromNetInfo(state));
+      setIsConnected((last) => isOnlineFromNetInfo(state, last));
     });
     return () => unsubscribe();
   }, []);

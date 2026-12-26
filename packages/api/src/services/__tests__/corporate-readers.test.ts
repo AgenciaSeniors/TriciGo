@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 //    user) answers 23505 to a former employee too. Only an active admin of the
 //    company updates its rows (00675): RLS turns anyone else's update into no
 //    row, without an error, and a trigger refuses to take the creator out.
+//  - corporate_open_rides / remove_corporate_employee exist since 00855 and
+//    answer to an admin of the company only.
 // Every call resolves { data, error } and nothing throws, as in postgrest-js.
 type Row = Record<string, unknown>;
 type QueryError = { code: string; message: string; details: string | null; hint: string | null };
@@ -39,7 +41,12 @@ const CREATOR_PROTECTED = 'Quien creó la empresa no se puede quitar ni cambiar 
 
 let signedIn: string;
 let applied00624: boolean;
+let applied00855: boolean;
+/** The person's rides now: without a driver, and with one. */
+let openNow: { to_cancel: number; to_pay: number };
 let updateFailure: QueryError | null;
+/** The next read of this table fails. */
+let readFailure: Partial<Record<string, QueryError>>;
 let rpcFailure: Partial<Record<string, QueryError>>;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let reads: Array<{ table: string; filters: Array<[string, unknown]> }>;
@@ -78,6 +85,20 @@ function answerRpc(fn: string, args: Row): Promise<Result> {
         return { ...e, full_name: user?.full_name ?? null, phone: user?.phone ?? null };
       });
     return Promise.resolve({ data: rows, error: null });
+  }
+  if (fn === 'corporate_open_rides' && applied00855) {
+    return Promise.resolve(admins().includes(signedIn) ? { data: { ...openNow }, error: null } : { data: null, error: notCompanyAdmin });
+  }
+  if (fn === 'remove_corporate_employee' && applied00855) {
+    if (!admins().includes(signedIn)) return Promise.resolve({ data: null, error: notCompanyAdmin });
+    if (args.p_user_id === CREATOR) return Promise.resolve({ data: null, error: queryError('P0001', CREATOR_PROTECTED, 'corporate_creator_protected') });
+    const person = db.corporate_employees.find((e) => e.user_id === args.p_user_id && e.is_active);
+    if (!person) return Promise.resolve({ data: { error: 'not_removed' }, error: null });
+    if (args.p_expected_cancel !== openNow.to_cancel || args.p_expected_pay !== openNow.to_pay) {
+      return Promise.resolve({ data: { error: 'rides_changed', ...openNow }, error: null });
+    }
+    person.is_active = false;
+    return Promise.resolve({ data: { removed: true, ...openNow }, error: null });
   }
   return Promise.resolve({ data: null, error: missingFunction(fn, args) });
 }
@@ -142,6 +163,7 @@ function from(table: string) {
     },
     single: () => {
       record();
+      if (readFailure[table]) return Promise.resolve({ data: null, error: readFailure[table] });
       const found = rows();
       if (found.length !== 1) return Promise.resolve({ data: null, error: queryError('PGRST116', 'JSON object requested, multiple (or no) rows returned') });
       return Promise.resolve({ data: found[0], error: null });
@@ -182,6 +204,7 @@ function from(table: string) {
     },
     then: (resolve: (value: Result) => unknown, reject?: (reason: unknown) => unknown) => {
       record();
+      if (readFailure[table]) return Promise.resolve({ data: null, error: readFailure[table] }).then(resolve, reject);
       let found = rows();
       if (range) found = found.slice(range[0], range[1] + 1);
       return Promise.resolve({ data: found, count: found.length, error: null }).then(resolve, reject);
@@ -194,7 +217,7 @@ vi.mock('../../client', () => ({
   getSupabaseClient: () => ({ from, rpc }),
 }));
 
-import { corporateService } from '../corporate.service';
+import { CORPORATE_RIDES_CHANGED, corporateService } from '../corporate.service';
 import { walletService } from '../wallet.service';
 
 // Parameter names of the latest migration that defines `fn` (PostgREST
@@ -218,7 +241,10 @@ function declaredParams(fn: string): string[] {
 beforeEach(() => {
   signedIn = SECOND_ADMIN;
   applied00624 = true;
+  applied00855 = true;
+  openNow = { to_cancel: 0, to_pay: 0 };
   updateFailure = null;
+  readFailure = {};
   rpcFailure = {};
   rpcCalls = [];
   reads = [];
@@ -250,39 +276,69 @@ beforeEach(() => {
 
 describe('the company balance (00624)', () => {
   it('reads the wallet that funds the company, which a second admin cannot read directly', async () => {
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(5000);
     await expect(walletService.getCorporateBalance(COMPANY)).resolves.toEqual({ available: 5000, held: 100 });
-    expect(rpcCalls.map((c) => c.fn)).toEqual(['get_corporate_balance', 'get_corporate_balance']);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['get_corporate_balance']);
   });
 
   it('sends the argument names the migration declares', async () => {
-    await corporateService.getCorporateBalance(COMPANY);
+    await walletService.getCorporateBalance(COMPANY);
     expect(Object.keys(rpcCalls[0]!.args).sort()).toEqual(declaredParams('get_corporate_balance'));
   });
 
   it('shows 0 for a company the server does not know', async () => {
-    await expect(corporateService.getCorporateBalance('unknown')).resolves.toBe(0);
     await expect(walletService.getCorporateBalance('unknown')).resolves.toEqual({ available: 0, held: 0 });
   });
 
   it('before 00624, reads the creator\'s wallet instead of a wallet keyed by the company id', async () => {
     applied00624 = false;
     signedIn = CREATOR;
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(5000);
     await expect(walletService.getCorporateBalance(COMPANY)).resolves.toEqual({ available: 5000, held: 100 });
     const walletReads = reads.filter((r) => r.table === 'wallet_accounts');
     expect(walletReads.length).toBeGreaterThan(0);
     for (const r of walletReads) expect(r.filters).toContainEqual(['user_id', CREATOR]);
   });
 
-  it('gives 0 to an employee who is not an admin, without failing the screen', async () => {
+  it('refuses an employee who is not an admin: an error, not a 0 (TG-459)', async () => {
     signedIn = EMPLOYEE;
-    await expect(corporateService.getCorporateBalance(COMPANY)).resolves.toBe(0);
+    await expect(walletService.getCorporateBalance(COMPANY)).rejects.toMatchObject({ code: '42501' });
   });
 
-  it('the panel reader still surfaces an unexpected failure', async () => {
+  it('surfaces an unexpected failure', async () => {
     rpcFailure.get_corporate_balance = queryError('', 'TypeError: Network request failed');
     await expect(walletService.getCorporateBalance(COMPANY)).rejects.toMatchObject({ message: 'TypeError: Network request failed' });
+  });
+});
+
+describe('the billing of the month (TG-459)', () => {
+  const timeout = () => queryError('57014', 'canceling statement due to statement timeout');
+
+  it('adds up the rides and takes them off the monthly budget', async () => {
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    await expect(corporateService.getBillingSummary(COMPANY)).resolves.toEqual({
+      total_rides: 2, total_spent_trc: 500, budget_remaining_trc: 1500,
+    });
+  });
+
+  it('a month without rides is a real 0, with the whole budget left', async () => {
+    db.corporate_rides = [];
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    await expect(corporateService.getBillingSummary(COMPANY)).resolves.toEqual({
+      total_rides: 0, total_spent_trc: 0, budget_remaining_trc: 2000,
+    });
+  });
+
+  it('rides that cannot be read are an error, not 0 rides and the whole budget', async () => {
+    db.corporate_accounts[0]!.monthly_budget_trc = 2000;
+    readFailure.corporate_rides = timeout();
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('a company that cannot be read is an error, not an unlimited budget', async () => {
+    readFailure.corporate_accounts = timeout();
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toMatchObject({ code: '57014' });
+    readFailure = {};
+    db.corporate_accounts = [];
+    await expect(corporateService.getBillingSummary(COMPANY)).rejects.toThrow();
   });
 });
 
@@ -377,9 +433,64 @@ describe('adding an employee', () => {
   });
 });
 
-describe('removing an employee', () => {
+describe('the open rides of a person who is removed (00855)', () => {
+  const isActive = (user: string) => db.corporate_employees.find((e) => e.user_id === user)!.is_active;
+
+  it('counts the ones that would be canceled and the ones the company still pays', async () => {
+    openNow = { to_cancel: 2, to_pay: 1 };
+    await expect(corporateService.getOpenRides(COMPANY, EMPLOYEE)).resolves.toEqual({ to_cancel: 2, to_pay: 1 });
+    expect(Object.keys(rpcCalls[0]!.args).sort()).toEqual(declaredParams('corporate_open_rides'));
+  });
+
+  it('asks for the whole company without a person, as the panel does before suspending one', async () => {
+    await corporateService.getOpenRides(COMPANY);
+    expect(rpcCalls).toEqual([{ fn: 'corporate_open_rides', args: { p_account_id: COMPANY } }]);
+  });
+
+  it('is null on a server without the rule, and an error is never "no rides"', async () => {
+    applied00855 = false;
+    await expect(corporateService.getOpenRides(COMPANY, EMPLOYEE)).resolves.toBeNull();
+    applied00855 = true;
+    signedIn = EMPLOYEE;
+    await expect(corporateService.getOpenRides(COMPANY, EMPLOYEE)).rejects.toMatchObject({ code: '42501' });
+    signedIn = CREATOR;
+    (openNow as unknown) = { to_cancel: null };
+    await expect(corporateService.getOpenRides(COMPANY, EMPLOYEE)).rejects.toMatchObject({ code: 'CORPORATE_OPEN_RIDES_UNREADABLE' });
+  });
+
+  it('removes with the numbers the question showed, in one call of the server', async () => {
+    openNow = { to_cancel: 1, to_pay: 2 };
+    await corporateService.removeEmployee(COMPANY, EMPLOYEE, { to_cancel: 1, to_pay: 2 });
+    expect(rpcCalls).toEqual([{
+      fn: 'remove_corporate_employee',
+      args: { p_account_id: COMPANY, p_user_id: EMPLOYEE, p_expected_cancel: 1, p_expected_pay: 2 },
+    }]);
+    expect(Object.keys(rpcCalls[0]!.args).sort()).toEqual(declaredParams('remove_corporate_employee'));
+    expect(isActive(EMPLOYEE)).toBe(false);
+  });
+
+  it('removes nobody when a driver took one meanwhile, and gives the numbers of now', async () => {
+    openNow = { to_cancel: 0, to_pay: 2 };
+    await expect(corporateService.removeEmployee(COMPANY, EMPLOYEE, { to_cancel: 1, to_pay: 1 })).rejects.toMatchObject({
+      code: CORPORATE_RIDES_CHANGED,
+      details: { to_cancel: 0, to_pay: 2 },
+    });
+    expect(isActive(EMPLOYEE)).toBe(true);
+  });
+
+  it('gives the reason when nobody was removed', async () => {
+    const seen = { to_cancel: 0, to_pay: 0 };
+    await expect(corporateService.removeEmployee(COMPANY, 'former', seen)).rejects.toMatchObject({ code: 'CORPORATE_EMPLOYEE_NOT_REMOVED', statusCode: 400 });
+    await expect(corporateService.removeEmployee(COMPANY, CREATOR, seen)).rejects.toMatchObject({ code: 'CORPORATE_CREATOR_PROTECTED', message: CREATOR_PROTECTED });
+    signedIn = EMPLOYEE;
+    await expect(corporateService.removeEmployee(COMPANY, SECOND_ADMIN, seen)).rejects.toMatchObject({ code: '42501' });
+    expect([CREATOR, SECOND_ADMIN].map(isActive)).toEqual([true, true]);
+  });
+});
+
+describe('removing an employee before 00855', () => {
   it('takes the person out of the list and keeps their row for the reports', async () => {
-    await corporateService.removeEmployee(COMPANY, EMPLOYEE);
+    await corporateService.removeEmployee(COMPANY, EMPLOYEE, null);
     expect(db.corporate_employees.find((e) => e.user_id === EMPLOYEE)).toMatchObject({ is_active: false });
     const employees = await corporateService.getEmployees(COMPANY);
     expect(employees.map((e) => e.user_id)).not.toContain(EMPLOYEE);
@@ -387,7 +498,7 @@ describe('removing an employee', () => {
 
   it('says so when the caller does not manage the company, which RLS answers with no row', async () => {
     signedIn = EMPLOYEE;
-    await expect(corporateService.removeEmployee(COMPANY, SECOND_ADMIN)).rejects.toMatchObject({
+    await expect(corporateService.removeEmployee(COMPANY, SECOND_ADMIN, null)).rejects.toMatchObject({
       code: 'CORPORATE_EMPLOYEE_NOT_REMOVED',
       statusCode: 400,
     });
@@ -395,13 +506,13 @@ describe('removing an employee', () => {
   });
 
   it('does not blame an admin for a list that went stale', async () => {
-    const error = await corporateService.removeEmployee(COMPANY, 'deleted-their-account').catch((e: unknown) => e);
+    const error = await corporateService.removeEmployee(COMPANY, 'deleted-their-account', null).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: 'CORPORATE_EMPLOYEE_NOT_REMOVED', statusCode: 400 });
     expect((error as Error).message).toContain('ya no está en la empresa');
   });
 
   it('gives the screen the server\'s reason when the person created the company', async () => {
-    await expect(corporateService.removeEmployee(COMPANY, CREATOR)).rejects.toMatchObject({
+    await expect(corporateService.removeEmployee(COMPANY, CREATOR, null)).rejects.toMatchObject({
       code: 'CORPORATE_CREATOR_PROTECTED',
       statusCode: 400,
       message: CREATOR_PROTECTED,
@@ -411,6 +522,6 @@ describe('removing an employee', () => {
 
   it('surfaces any other failure', async () => {
     updateFailure = queryError('42P17', 'infinite recursion detected in policy for relation "corporate_employees"');
-    await expect(corporateService.removeEmployee(COMPANY, EMPLOYEE)).rejects.toMatchObject({ code: '42P17' });
+    await expect(corporateService.removeEmployee(COMPANY, EMPLOYEE, null)).rejects.toMatchObject({ code: '42P17' });
   });
 });

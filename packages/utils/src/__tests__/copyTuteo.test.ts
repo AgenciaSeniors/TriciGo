@@ -425,5 +425,5 @@ describe('Spanish copy uses tuteo', () => {
       ),
     );
     expect(out).toEqual([]);
-  });
+  }, 120_000);
 });

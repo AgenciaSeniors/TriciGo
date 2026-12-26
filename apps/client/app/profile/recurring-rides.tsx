@@ -287,7 +287,7 @@ export default function RecurringRidesScreen() {
                       {/* Bugfix: colors.error is `{ light, DEFAULT, dark }` —
                           Ionicons needs a concrete string, not the object. */}
                       <Ionicons name="trash-outline" size={14} color={colors.error.DEFAULT} />
-                      <Text className="text-xs font-medium text-red-600">{t('recurring.delete')}</Text>
+                      <Text color="error" className="text-xs font-medium">{t('recurring.delete')}</Text>
                     </Pressable>
                   </>
                 )}

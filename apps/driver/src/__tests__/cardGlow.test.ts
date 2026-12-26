@@ -38,7 +38,8 @@ it('the glow of a card is gone before the edges of its square', () => {
   const files = ['driver/app', 'driver/src/components', 'client/app', 'client/src/components'].flatMap((dir) =>
     readdirSync(join(APPS, dir), { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tsx')).map((name) => join(APPS, dir, name)));
   const all = files.flatMap((file) => glows(file).map((glow) => ({ file: file.slice(APPS.length + 1), glow })));
-  expect(all.length).toBeGreaterThanOrEqual(5);
+  // The card of the driver's home has no glow since TG-110.
+  expect(all.length).toBeGreaterThanOrEqual(4);
   // The corners of the left and the bottom edge: the gradient is straight, so what is between them is too.
   const cut = all.filter(({ glow }) => [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }].some((corner) => !(along(glow, corner) >= 0.999)));
   expect(cut).toEqual([]);

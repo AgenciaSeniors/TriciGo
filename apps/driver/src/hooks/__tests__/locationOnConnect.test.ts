@@ -58,6 +58,8 @@ const getCurrentPositionAsync = vi.fn();
 const getLastKnownPositionAsync = vi.fn();
 const watchPositionAsync = vi.fn();
 vi.mock('expo-location', () => ({
+  // Not granted: the hook asks, and what it is told is the answer of the question.
+  getForegroundPermissionsAsync: async () => ({ status: 'undetermined' }),
   requestForegroundPermissionsAsync: () => requestForegroundPermissionsAsync(),
   getBackgroundPermissionsAsync: () => getBackgroundPermissionsAsync(),
   requestBackgroundPermissionsAsync: () => requestBackgroundPermissionsAsync(),

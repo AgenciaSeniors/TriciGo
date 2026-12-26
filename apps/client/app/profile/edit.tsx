@@ -277,7 +277,11 @@ export default function EditProfileScreen() {
               loading={uploadingAvatar}
             />
           </LinearGradient>
-          <Pressable onPress={handleAvatarPress} className="mt-3">
+          <Pressable
+            onPress={handleAvatarPress}
+            accessibilityRole="button"
+            style={{ minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', marginTop: 4 }}
+          >
             <Text variant="bodySmall" style={{ color: tokens === cubanDark ? colors.brand.orange : colors.link.onLight }}>
               {t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
             </Text>
