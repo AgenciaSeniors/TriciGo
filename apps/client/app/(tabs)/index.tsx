@@ -726,7 +726,7 @@ function WebHomeScreen() {
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
         // Brand orange at 16 % over the panel, already mixed: a chosen button inside a chosen card would
         // lay the tint twice, and its orange text fell to 3.7:1 (TG-100).
-        cardSel: '#372023', disabled: '#2A3350',
+        cardSel: '#372023', disabled: '#2A3350', disabledInk: '#fff',
         // Orange as a text (TG-100): 5.4:1 or more on these surfaces. The brand orange stays on borders and icons.
         accentText: colors.primary[400],
       }
@@ -734,7 +734,7 @@ function WebHomeScreen() {
         bg: '#f5f5f5', panel: '#fff', surface: '#f9fafb', surfaceAlt: '#f3f4f6',
         inputBg: '#fff', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
-        cardSel: '#FFF5F0', disabled: '#d1d5db',
+        cardSel: '#FFF5F0', disabled: '#d1d5db', disabledInk: colors.text.secondary,
         // The brand orange is 3.3:1 on white: a small text takes the readable one (5.2:1 or more here).
         accentText: colors.link.onLight,
       };
@@ -790,6 +790,8 @@ function WebHomeScreen() {
 
   const [allEstimates, setAllEstimates] = useState<Record<string, any>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
+  /** Vehicles whose price nobody answered in the last round: the network or the server failed. */
+  const [unreadPrices, setUnreadPrices] = useState<string[]>([]);
   const estimateGeneration = useRef(0);
   // B1 (cross-review of #1578): the quote in flight belongs to one request. A newer request, or a
   // route that changed meanwhile, retires it: its answer is dropped and its `finally` leaves the
@@ -934,6 +936,17 @@ function WebHomeScreen() {
   // B2: the answer brought no price for the chosen service. It stays chosen, says «No disponible» and cannot
   // be requested until the rider picks another (Eduardo, 23/12). The app never picks another price for them.
   const choiceWithoutPrice = hasBothLocations && !estimateLoading && !selectedEstimate;
+  // Unless its price could not be read (offline, an error of the server): that is not «No disponible». It
+  // says so, and it is asked again with «Reintentar» or when the connection comes back.
+  const priceUnread = choiceWithoutPrice && !motoChosenLocked
+    && unreadPrices.includes(serviceType === 'mensajeria' ? deliveryVehicle : serviceType);
+  const anyPriceUnread = hasBothLocations && !estimateLoading && unreadPrices.length > 0;
+  useEffect(() => {
+    if (!anyPriceUnread) return;
+    const retry = () => setAllEstimates({});
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [anyPriceUnread]);
 
   // Another price for any other reason (the route, the delivery vehicle, a new
   // tariff) drops it too. No price while it is asked again is not another price.
@@ -1086,6 +1099,7 @@ function WebHomeScreen() {
         ),
       );
       const estimates: Record<string, any> = {};
+      const unread: string[] = [];
       serviceTypes.forEach((st, i) => {
         // Guard: `results[i]` is typed as possibly undefined under
         // noUncheckedIndexedAccess. Also narrow `r.value` access to the
@@ -1093,13 +1107,17 @@ function WebHomeScreen() {
         const r = results[i];
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
+        if (r.status === 'rejected' && !isServiceNotPricedError(r.reason) && !isRideTooFarError(r.reason)) unread.push(st);
       });
       // Another hour was chosen meanwhile, or another booking took the form: these are
       // the prices of the old one. An empty set asks again (the effect on allEstimates below).
       // A newer request, or another route on screen (cleared, replaced, swapped, picked on the map):
       // these are the prices of a route that is gone (B1).
       if (estimateRequestRef.current !== request || routeKeyRef.current !== routeAtStart) return;
-      if (estimateGeneration.current === generation) setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
+      if (estimateGeneration.current === generation) {
+        setUnreadPrices(unread);
+        setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
+      }
     } catch { /* silent */ } finally {
       if (estimateRequestRef.current === request) {
         estimateInFlightKeyRef.current = null;
@@ -1936,6 +1954,7 @@ function WebHomeScreen() {
                   // button swallows the click of the "Avísame" inside it.
                   const unavailable = motoLocked || !hasBothLocations || (!est && !isLoadingEst);
                   const cannotChoose = unavailable || isLoadingEst;
+                  const unread = !motoLocked && anyPriceUnread && !est && unreadPrices.includes(isMensajeria ? deliveryVehicle : svc.slug);
 
                   // R1: a Moto Deportiva that cannot be asked for is never a choice, so it is a group, not a
                   // button: its «Avísame» is a real button inside it (a button inside a button is invalid HTML).
@@ -1971,7 +1990,9 @@ function WebHomeScreen() {
                             </div>
                             {unavailable && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: c.textMuted, border: `1px solid ${c.border}`, borderRadius: 999, padding: '1px 8px' }}>
-                                {t('home.web_not_available', { defaultValue: 'No disponible' })}
+                                {unread
+                                  ? t('home.web_no_price', { defaultValue: 'Sin precio' })
+                                  : t('home.web_not_available', { defaultValue: 'No disponible' })}
                               </span>
                             )}
                           </div>
@@ -2162,10 +2183,24 @@ function WebHomeScreen() {
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
                   {hasBothLocations && motoChosenLocked
                     ? motoLockedReason
+                    : priceUnread
+                    ? t('home.web_price_unread', { defaultValue: 'No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.' })
                     : choiceWithoutPrice
                     ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
                     : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
+              )}
+              {priceUnread && (
+                <button
+                  type="button"
+                  onClick={() => setAllEstimates({})}
+                  style={{
+                    display: 'block', margin: '4px auto 0', minHeight: 44, padding: '0 20px', borderRadius: 12, cursor: 'pointer',
+                    border: `1px solid ${c.border}`, background: c.surface, color: c.text, fontSize: 14, fontWeight: 600,
+                  }}
+                >
+                  {t('common:retry', { defaultValue: 'Reintentar' })}
+                </button>
               )}
               {selectedEstimate && (
                 <>
@@ -2294,7 +2329,7 @@ function WebHomeScreen() {
                       display: 'inline-flex', alignItems: 'center', gap: 6,
                       cursor: (!promoCode.trim() || !selectedEstimate || promoValidating) ? 'not-allowed' : 'pointer',
                       background: (!promoCode.trim() || !selectedEstimate || promoValidating) ? c.disabled : colors.brand.orange,
-                      color: '#fff',
+                      color: (!promoCode.trim() || !selectedEstimate || promoValidating) ? c.disabledInk : '#fff',
                     }}>
                     {/* UX: text-only 'Validando...' was static; the server call
                          takes 1–3s on Cuba's connection, and a dormant button
@@ -2390,7 +2425,7 @@ function WebHomeScreen() {
               style={{
                 width: '100%', padding: 14, borderRadius: 12, border: 'none',
                 background: (!selectedEstimate || isRequesting) ? c.disabled : colors.brand.orange,
-                color: '#fff', fontSize: 15, fontWeight: 700,
+                color: (!selectedEstimate || isRequesting) ? c.disabledInk : '#fff', fontSize: 15, fontWeight: 700,
                 cursor: (!selectedEstimate || isRequesting) ? 'not-allowed' : 'pointer',
                 transition: 'all 0.15s',
               }}

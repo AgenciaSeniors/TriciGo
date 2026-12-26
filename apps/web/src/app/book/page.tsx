@@ -647,13 +647,6 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const onNotifyMotoDeportiva = async () => {
     try { await setMotoWaitlist(true); } catch { /* best effort */ }
   };
-  // Price it as soon as it becomes requestable while the trip is already set.
-  const prevMotoRequestableRef = useRef(motoCard.requestable);
-  useEffect(() => {
-    if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) void handleEstimateAll();
-    prevMotoRequestableRef.current = motoCard.requestable;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [motoCard.requestable]);
 
   /* ─── Auto-set pickup from user location (like Uber) ─── */
   const autoSetPickupRef = useRef(false);
@@ -1077,18 +1070,19 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
     setError(null);
   }
 
-  // The bicycle became available after the prices were read: read them again.
+  // The bicycle or the Moto Deportiva became available after the prices were asked for, also while they
+  // were on their way: nobody asked for its price, so they are read again once. One asked for and not
+  // given is in the list as null, and does not ask again by itself.
+  const priceNotAsked = Object.keys(allEstimates).length > 0
+    && ((bicycleAvailable && !('bicicleta_envio' in allEstimates)) || (motoCard.requestable && !('moto_deportiva' in allEstimates)));
   useEffect(() => {
-    if (bicycleAvailable && pickup && dropoff && !estimateLoading
-      && Object.keys(allEstimates).length > 0 && !('bicicleta_envio' in allEstimates)) {
-      void handleEstimateAll();
-    }
-  }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
+    if (priceNotAsked && pickup && dropoff && !estimateLoading) void handleEstimateAll();
+  }, [priceNotAsked, pickup, dropoff, estimateLoading, handleEstimateAll]);
 
   // The trip was priced and this vehicle has no price: offline, or an error of the server. Before, the
   // card said "—" and the request button stayed off without a reason or a way to try again. A Moto
   // Deportiva that is busy has its price and says its own reason.
-  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && !motoChosenLocked && Object.keys(allEstimates).length > 0;
+  const faresFailed = !!pickup && !!dropoff && !estimateLoading && !selectedEstimate && !motoChosenLocked && !priceNotAsked && Object.keys(allEstimates).length > 0;
   useEffect(() => {
     if (!faresFailed) return;
     const retry = () => { void handleEstimateAll(); };
@@ -2213,8 +2207,12 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 />
               </div>
 
-              {/* Corporate account selector */}
-              {corporateAccounts.length > 0 && (
+              </>
+              )}
+
+              {/* Corporate account selector. With a company chosen it stays without a price too: it is what
+                  leaves a Moto Deportiva without one, and the only way back to pay it yourself. */}
+              {corporateAccounts.length > 0 && ((selectedEstimate && fare) || selectedCorporateId) && (
                 <div role="group" aria-labelledby="book-company-label" id={selectedCorporateId ? PAYMENT_BLOCK_ID : undefined} tabIndex={-1} style={{ marginTop: '1rem' }}>
                   <span id="book-company-label" className="book-label">
                     {t('book.charge_to', { defaultValue: 'Cobrar a' })}
@@ -2264,6 +2262,8 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                 </div>
               )}
 
+              {selectedEstimate && fare && (
+              <>
               {/* Payment method — hidden when corporate selected */}
               {!selectedCorporateId && (
               <div role="group" aria-labelledby="book-payment-label" id={PAYMENT_BLOCK_ID} tabIndex={-1} style={{ marginTop: '1rem' }}>

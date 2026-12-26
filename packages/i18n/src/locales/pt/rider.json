@@ -242,6 +242,8 @@
     "web_choose_service": "Escolha seu serviço",
     "web_service_unavailable_hint": "Este serviço não está disponível para o trajeto selecionado",
     "web_not_available": "Indisponível",
+    "web_no_price": "Sem preço",
+    "web_price_unread": "Não conseguimos calcular o preço. Verifique sua conexão e tente de novo.",
     "web_estimate_hint": "Escolha a origem e o destino para ver a estimativa",
     "web_surge_badge": "{{multiplier}}x · mau tempo",
     "web_mixed_split": "Pagar {{wallet}}% com saldo, {{cash}}% em dinheiro",

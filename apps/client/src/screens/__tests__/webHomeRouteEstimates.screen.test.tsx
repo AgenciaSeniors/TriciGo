@@ -31,6 +31,7 @@ import * as React from 'react';
 import { press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { contrast, toHex } from '../../__tests__/contrast';
 import { textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
@@ -620,5 +621,66 @@ describe('R3: a Moto Deportiva that becomes available while the prices load', ()
     expect(chosen(card('Moto Deportiva'))).toBe(true);
     expect(requestButton().textContent).toContain('260');
     expect(requestButton().disabled).toBe(false);
+  }, 30000);
+});
+
+// Codex, R1 and R2 of the second review of #1578: offline, the four prices failed and the home said that
+// the service does not cover the route, with no way to ask again.
+describe('the prices could not be read', () => {
+  const unread = () => tr('home.web_price_unread', { ns: 'rider' });
+  const notAvailable = () => tr('home.web_not_available', { ns: 'rider' });
+  const retry = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === tr('retry'));
+  async function rejectAll(reason: (service: string) => unknown) {
+    const batch = pending; pending = [];
+    await React.act(async () => { for (const p of batch) p.reject(reason(p.service)); });
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  async function askForPrices() {
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Auto'), 10000);
+    await pick('pickup', CAPITOLIO);
+    await pick('dropoff', NACIONAL);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+  }
+
+  it.each([
+    ['«Reintentar»', async () => { await press(retry()!); }],
+    ['the connection back', async () => { await React.act(async () => { window.dispatchEvent(new Event('online')); }); }],
+  ])('it says so, and %s brings them without touching the addresses', async (_, again) => {
+    await askForPrices();
+    await rejectAll(() => new TypeError('Failed to fetch'));
+    expect(screenText()).toContain(unread());
+    expect(screenText()).not.toContain(tr('home.web_service_unavailable_hint', { ns: 'rider' }));
+    for (const name of PRICED) {
+      expect(card(name).textContent, name).toContain(tr('home.web_no_price', { ns: 'rider' }));
+      expect(card(name).textContent, name).not.toContain(notAvailable());
+    }
+    expect(requestButton().disabled).toBe(true);
+    expect(pending, 'nothing is asked by itself').toHaveLength(0);
+
+    await again();
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    await answerAll(() => 480);
+    expect(screenText()).not.toContain(unread());
+    expect(retry()).toBeUndefined();
+    expect(requestButton().disabled).toBe(false);
+    expect(requestButton().textContent).toContain('480');
+  }, 30000);
+
+  it('a service without a price in the server is still «No disponible», with nothing to retry', async () => {
+    await askForPrices();
+    await rejectAll(() => new AppError('no', 'SERVICE_NOT_PRICED', 409));
+    expect(screenText()).toContain(tr('home.web_service_unavailable_hint', { ns: 'rider' }));
+    expect(card('Triciclo').textContent).toContain(notAvailable());
+    expect(retry()).toBeUndefined();
+  }, 30000);
+
+  it.each(['light', 'dark'] as const)('%s: the request button can be read while it is off', async (scheme) => {
+    themeStore.setState({ resolvedScheme: scheme } as never);
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Auto'), 10000);
+    const { background, color } = requestButton().style;
+    expect(requestButton().disabled).toBe(true);
+    expect(contrast(toHex(color), toHex(background)), `${color} on ${background}`).toBeGreaterThanOrEqual(4.5);
   }, 30000);
 });

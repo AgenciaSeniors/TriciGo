@@ -242,6 +242,8 @@
     "web_choose_service": "Choose your service",
     "web_service_unavailable_hint": "This service isn't available for the selected route",
     "web_not_available": "Not available",
+    "web_no_price": "No price",
+    "web_price_unread": "We could not calculate the price. Check your connection and try again.",
     "web_estimate_hint": "Choose pickup and destination to see the estimate",
     "web_surge_badge": "{{multiplier}}x · bad weather",
     "web_mixed_split": "Pay {{wallet}}% with balance, {{cash}}% in cash",
