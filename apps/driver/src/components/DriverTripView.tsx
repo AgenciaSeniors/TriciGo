@@ -18,6 +18,7 @@
  *
  * Microcopy unification + redundancy trim land in PR-C.
  */
+import { useCommissionRate } from '@/hooks/useCommissionRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import { TripActionFeedback } from './trip/TripActionFeedback';
@@ -50,7 +51,6 @@ import {
   incidentService,
   deliveryService,
   rideService,
-  walletService,
   trustedContactService,
   getSupabaseClient,
   serverNowMs,
@@ -400,22 +400,8 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
   // TG-160: the wait for the passenger's confirmation, and the audited destination arrival.
   const destinationArrival = useDestinationArrival();
 
-  // Fix 4 (display conductor): commission rate live from platform_config
-  // (mirrors IncomingRideCard BUG-fare-audit B4). The "accepted" fare block
-  // shows NET earnings so it matches the offer card the driver just saw (which
-  // also shows net). Default 0.15 keeps the math identical when the platform
-  // really is at 15%, so no flicker while the fetch is in flight / if it fails.
-  const [commissionRate, setCommissionRate] = useState(0.15);
-  useEffect(() => {
-    walletService.getConfigValue('commission_rate')
-      .then((val) => {
-        if (val) {
-          const parsed = parseFloat(String(val).replace(/"/g, ''));
-          if (!isNaN(parsed) && parsed > 0 && parsed < 1) setCommissionRate(parsed);
-        }
-      })
-      .catch(() => { /* best-effort: queda en 0.15 */ });
-  }, []);
+  // The same rate as the offer the driver just saw, and null until it is read (TG-109).
+  const commissionRate = useCommissionRate();
 
   // ── Subscribe to rider's real-time location during pickup phase ──
   // The hook's internal effect keeps the realtime channel alive while

@@ -92,10 +92,9 @@ describe.each(PAYMENT_CASES.map((c) => [c.name, c] as const))('%s', (_name, c) =
   });
   it('closed', async () => {
     await show(c, { status: 'completed' }, true);
-    if (c.rider.appCard) {
-      await waitFor(() => expect(screenText()).toContain(c.rider.appCard!));
-      await says(null);
-    } else await says(c.rider.closed);
+    // Whoever asked for the ride reads how they paid, also next to the card of a split fare.
+    if (c.rider.appCard) await waitFor(() => expect(screenText()).toContain(c.rider.appCard!));
+    await says(c.rider.closed);
     expect(line()?.textContent ?? '').not.toContain('~');
   });
 });

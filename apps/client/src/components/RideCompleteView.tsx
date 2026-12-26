@@ -780,9 +780,9 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      {/* TG-109: how the requester paid, said once: what the server recorded, not that the cash changed
-          hands. A split with invitees says it in its own card, below. */}
-      {!splitBreakdown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
+      {/* TG-109: how the requester paid: what the server recorded, not that the cash changed hands. On a
+          split ride it is their own part, like on the web; the card below says each person's. */}
+      <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />
       {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
       <View className="w-full mb-4">
         <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={rideAmountsInTriciCoin(activeRide)} />

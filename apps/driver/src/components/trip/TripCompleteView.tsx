@@ -92,6 +92,7 @@ export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, w
   const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
   // Where the money card ends inside the sheet: the summary opens tall enough to show it (TG-109).
   const [moneyBottom, setMoneyBottom] = useState(0);
+  const [bodyTop, setBodyTop] = useState(0);
   // TG8-08: on the web the panel grows with its content up to 85 %; it stops where the logo's
   // strip under the floating header begins, like the home sheet. Its content scrolls.
   // TG8-C3-06/07: the header as measured, and the cap only while the handle and a row fit.
@@ -301,7 +302,7 @@ export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, w
 
   return (
     <DraggableSheet
-      snapPoints={tripSummarySnapPoints({ windowH, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom, moneyBottom })}
+      snapPoints={tripSummarySnapPoints({ windowH, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom, moneyBottom: moneyBottom > 0 ? bodyTop + moneyBottom : 0 })}
       initialIndex={0}
       theme="dark"
       scrollable
@@ -313,7 +314,12 @@ export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, w
     >
       {sheetMeasure?.(sheetTopInset)}
       <TripOffShift />
-      <View style={{ paddingTop: 24, alignItems: 'center' }}>
+      {/* Its own top counts for the sheet's height: «Fuera de línea» goes above it (TG-109). */}
+      <View
+        testID="trip-complete-body"
+        style={{ paddingTop: 24, alignItems: 'center' }}
+        onLayout={({ nativeEvent: { layout } }) => setBodyTop(Math.ceil(layout.y))}
+      >
         {/* Checkmark circle */}
         <View
           style={{

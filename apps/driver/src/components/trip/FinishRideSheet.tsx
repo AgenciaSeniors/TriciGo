@@ -27,7 +27,7 @@ interface FinishRideSheetProps {
   dropoffAddress: string;
   /** TG-109: the ride, for the three money figures (what to collect, the commission, what stays). */
   ride: DriverPaymentInput;
-  commissionRate: number;
+  commissionRate: number | null;
   rideShortCode: string;
   onConfirm: () => void;
   onCollectCash: () => void;

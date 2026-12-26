@@ -21,10 +21,16 @@ vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => 
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { useDriverStore } from '@/stores/driver.store';
 import { SHEET_HANDLE_H } from '@/utils/tripSheet';
 
 const CARD = { top: 193, height: 136 };
+/** «Fuera de línea» with its margin, above the block the card is in. */
+const OFF_SHIFT_H = 38;
 const isCard = (el: Element) => (el as HTMLElement).dataset?.testid === 'trip-complete-money';
+const isBody = (el: Element) => (el as HTMLElement).dataset?.testid === 'trip-complete-body';
+// jsdom has no offsetParent, so every top is from the page and react-native-web takes the parent's off.
+const bodyTop = () => (useDriverStore.getState().isOnline ? 0 : OFF_SHIFT_H);
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 type Report = (entries: { target: Element }[]) => void;
@@ -39,7 +45,7 @@ const saved = (['offsetHeight', 'offsetTop'] as const).map((key) => [key, Object
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return isCard(this) ? CARD.height : 0; } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetTop', { configurable: true, get(this: HTMLElement) { return isCard(this) ? CARD.top : 0; } });
+  Object.defineProperty(HTMLElement.prototype, 'offsetTop', { configurable: true, get(this: HTMLElement) { return isCard(this) ? bodyTop() + CARD.top : isBody(this) ? bodyTop() : 0; } });
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   useDriverRideStore.setState({
@@ -66,7 +72,8 @@ afterEach(() => {
 });
 
 describe('the trip summary opens with the money in view (TG-109)', () => {
-  it.each([[640, 48], [800, 24]])('a 360 x %i phone, %i px below', async (height, bottom) => {
+  it.each([[640, 48, true], [800, 24, true], [640, 48, false], [800, 24, false]])('a 360 x %i phone, %i px below, on shift %s', async (height, bottom, isOnline) => {
+    useDriverStore.setState({ isOnline });
     vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height, scale: 2, fontScale: 1 } as never);
     setSafeAreaInsets({ top: 24, bottom });
     await renderScreen(() => <TripCompleteView />);
@@ -74,7 +81,7 @@ describe('the trip summary opens with the money in view (TG-109)', () => {
     expect(byId('trip-complete-money')!.contains(byId('trip-complete-payment'))).toBe(true);
     await waitFor(() => {
       const [opening] = JSON.parse(byId('bottom-sheet')!.dataset.snapPoints!) as (number | string)[];
-      expect(opening).toBe(SHEET_HANDLE_H + CARD.top + CARD.height + bottom);
+      expect(opening).toBe(SHEET_HANDLE_H + bodyTop() + CARD.top + CARD.height + bottom);
     });
   });
 });

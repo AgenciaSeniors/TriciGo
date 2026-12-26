@@ -34,7 +34,7 @@ export interface PaymentCase {
     way: string | null;
     arrived: string | null;
     closed: string | null;
-    /** The app's close says a split with its own card instead of the line: the rider's part, in CUP. */
+    /** The app's close also has a card with each person's part of a split: the rider's, in CUP. */
     appCard?: string;
   };
   driver: {
@@ -209,6 +209,45 @@ export const PAYMENT_CASES: PaymentCase[] = [
       offer: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
       trip: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
       closed: { cash: '0 CUP', commission: '390 TriciCoin', net: '2,210 TriciCoin' },
+    },
+  },
+  {
+    // The invitee's wallet was empty: their half is cash and the ride ends as mixed (00637). Whoever asked
+    // for it paid their own half from the wallet, and that is what they read.
+    name: 'split, and the invitee had no balance',
+    ride: { payment_method: 'tricicoin', is_split: true },
+    charged: { ...fare(2600), payment_method: 'mixed', wallet_amount_cup: 1300, cash_amount_cup: 1300 },
+    splits: { open: [invitee()], charged: [invitee({ payment_status: 'paid', amount_trc: 0 })] },
+    recorded: { commission: 390, subsidy: 0 },
+    rider: {
+      way: 'Pago con tu saldo: ~1,300 TriciCoin',
+      arrived: 'Se cobra ~1,300 TriciCoin de tu saldo',
+      closed: 'Cobrado de tu saldo: 1,300 TriciCoin',
+      appCard: 'Tu parte1,300 CUP',
+    },
+    driver: {
+      offer: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
+      trip: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
+      closed: { cash: '1,300 CUP', commission: '390 CUP', net: '2,210 CUP' },
+    },
+  },
+  {
+    // The other way round: the invitee paid their half, and whoever asked had 400 for theirs.
+    name: 'split, and whoever asked had less than their half',
+    ride: { payment_method: 'tricicoin', is_split: true },
+    charged: { ...fare(2600), payment_method: 'mixed', wallet_amount_cup: 1700, cash_amount_cup: 900 },
+    splits: { open: [invitee()], charged: [invitee({ payment_status: 'paid', amount_trc: 1300 })] },
+    recorded: { commission: 390, subsidy: 0 },
+    rider: {
+      way: 'Pago con tu saldo: ~1,300 TriciCoin',
+      arrived: 'Se cobra ~1,300 TriciCoin de tu saldo',
+      closed: 'Cobrado de tu saldo: 400 TriciCoin · En efectivo al conductor: 900 CUP',
+      appCard: 'Tu parte1,300 CUP',
+    },
+    driver: {
+      offer: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
+      trip: { cash: '~0 CUP', commission: '~390 TriciCoin', net: '~2,210 TriciCoin' },
+      closed: { cash: '900 CUP', commission: '390 CUP', net: '2,210 CUP' },
     },
   },
   {

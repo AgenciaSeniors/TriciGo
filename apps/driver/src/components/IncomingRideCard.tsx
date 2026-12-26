@@ -45,6 +45,7 @@
  *     `midnightEmber.text.*` styles explícitamente.
  */
 import { offerAttemptKey, useDriverRideStore } from '@/stores/ride.store';
+import { useCommissionRate } from '@/hooks/useCommissionRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { getDriverOnlineStatus } from '@/lib/connectivity';
@@ -54,7 +55,7 @@ import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { driverRideAmount, fetchRoute, haversineDistance, jitterLocation, sayFigure, triggerHaptic, isCargoRide, cubaTimeZone, type MoneyFigure } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
+import { presenceService, serverNowMs, trackValidationEvent } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -148,21 +149,8 @@ function IncomingRideCardInner({
     };
   }, [ride.id, driverLat, driverLng, driverProfile?.id, user?.full_name]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // BUG-fare-audit B4: commission rate live from platform_config in place
-  // of the previous hardcoded 0.85. Default 0.15 keeps the math identical
-  // to the old hardcode when the platform really is at 15%, so no
-  // regression while the fetch is in flight or if it fails silently.
-  const [commissionRate, setCommissionRate] = useState(0.15);
-  useEffect(() => {
-    walletService.getConfigValue('commission_rate')
-      .then((val) => {
-        if (val) {
-          const parsed = parseFloat(String(val).replace(/"/g, ''));
-          if (!isNaN(parsed) && parsed > 0 && parsed < 1) setCommissionRate(parsed);
-        }
-      })
-      .catch(() => { /* best-effort: queda en 0.15 */ });
-  }, []);
+  // Null until platform_config is read: the offer then says only the fare (TG-109).
+  const commissionRate = useCommissionRate();
 
   const straightLinePickupKm = useMemo(() => {
     if (!driverLat || !driverLng || !ride.pickup_location?.latitude || !ride.pickup_location?.longitude) return null;
