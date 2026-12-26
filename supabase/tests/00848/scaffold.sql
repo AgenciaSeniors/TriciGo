@@ -4,8 +4,8 @@
 -- snapshot, one ride at a time) with that migration applied, the price ceiling of 00813, the parcel
 -- triggers of 00505, 00512 and 00717, and the two of live-bodies.sql. The tables carry the columns those
 -- bodies read. Needs PostGIS.
--- Stand-ins: dispatch_ride keeps the branch of 00512 and writes down what it sees; the weather, the zone,
--- the bay and the vehicle picker answer what a row says.
+-- Stand-ins: dispatch_ride keeps the branch of 00512 and writes down what it sees; the weather, the zone
+-- and the bay answer what a row says.
 \ir ../00847/scaffold.sql
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE SCHEMA IF NOT EXISTS extensions;
@@ -125,11 +125,26 @@ DECLARE v_id uuid; BEGIN
 CREATE FUNCTION public._vehicle_types_for_service(p_service_type text) RETURNS public.vehicle_type[] LANGUAGE sql IMMUTABLE AS
 $$ SELECT CASE WHEN p_service_type LIKE 'moto%' THEN ARRAY['moto'] WHEN p_service_type = 'auto_confort' THEN ARRAY['confort']
                WHEN p_service_type LIKE 'auto%' THEN ARRAY['auto', 'confort'] WHEN p_service_type LIKE 'bici%' THEN ARRAY['bicicleta'] ELSE ARRAY['triciclo'] END::public.vehicle_type[] $$;
--- The picker: a moto takes 20 kg and 50 x 40 x 40, no fragile things; nobody with a car declares a weight.
-CREATE TABLE public.cargo_caps (vehicle_type text, max_weight_kg numeric, max_length_cm integer, max_width_cm integer, max_height_cm integer,
-  accepted_categories text[], available_count integer);
-INSERT INTO public.cargo_caps VALUES ('moto', 20, 50, 40, 40, '{documentos,comida,paquete_pequeno}', 3), ('confort', NULL, 90, 90, 90, '{documentos}', 1);
-CREATE FUNCTION public.get_cargo_vehicle_caps() RETURNS SETOF public.cargo_caps LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT * FROM public.cargo_caps $$;
+-- The fleet. A moto takes 20 kg and 50 x 40 x 40, no fragile things. Another takes things of up to a metre, of 1 kg. The confort
+-- declares no weight. And five triciclos that would take anything and get no offer: one out of use, one without shipments, one
+-- of a driver under review, one of a driver who has not opened the app for 31 days, and one of a test account.
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false;
+CREATE TABLE public.vehicles (driver_id uuid NOT NULL REFERENCES public.driver_profiles(id), type public.vehicle_type NOT NULL, is_active boolean NOT NULL DEFAULT true,
+  accepts_cargo boolean DEFAULT false, max_cargo_weight_kg numeric, max_cargo_length_cm integer, max_cargo_width_cm integer, max_cargo_height_cm integer,
+  accepted_cargo_categories text[] DEFAULT '{}');
+INSERT INTO public.users (id, full_name, is_test) SELECT ('f2000000-0000-4000-8000-00000000000' || n)::uuid, 'Chofer ' || n, n = 8 FROM generate_series(1, 8) n;
+INSERT INTO public.driver_profiles (id, user_id, status, last_heartbeat_at)
+SELECT u.id, u.id, CASE right(u.id::text, 1) WHEN '6' THEN 'under_review' ELSE 'approved' END, now() - CASE right(u.id::text, 1) WHEN '7' THEN interval '31 days' ELSE interval '29 days' END
+FROM public.users u WHERE u.id::text LIKE 'f2000000-%';
+INSERT INTO public.vehicles VALUES
+  ('f2000000-0000-4000-8000-000000000001', 'moto', true, true, 20, 50, 40, 40, '{documentos,comida,paquete_pequeno}'),
+  ('f2000000-0000-4000-8000-000000000002', 'moto', true, true, 1, 100, 100, 100, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000003', 'confort', true, true, NULL, 90, 90, 90, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000004', 'triciclo', false, true, 500, 200, 200, 200, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000005', 'triciclo', true, false, 500, 200, 200, 200, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000006', 'triciclo', true, true, 500, 200, 200, 200, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000007', 'triciclo', true, true, 500, 200, 200, 200, '{documentos}'),
+  ('f2000000-0000-4000-8000-000000000008', 'triciclo', true, true, 500, 200, 200, 200, '{documentos}');
 -- The dispatch: 00512's branch, the lock that each offer takes on its driver (00412), and what each round finds.
 CREATE TABLE public.dispatch_log (n bigserial PRIMARY KEY, ride_id uuid, reserved integer, quote_booked boolean, fare integer);
 CREATE FUNCTION public.dispatch_ride(p_ride_id uuid, p_radius_m integer DEFAULT 5000) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS $$

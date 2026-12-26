@@ -16,7 +16,7 @@ CREATE FUNCTION rehearsal.run(p_sql text) RETURNS text LANGUAGE plpgsql AS $$ BE
 GRANT EXECUTE ON FUNCTION rehearsal.hint(text) TO PUBLIC;
 
 -- 1 and 2: Cora, the same trip. 3: Gil for A. 4: Gil for B. 5: Ana, who manages A and may not book. 6: expired.
--- 7: from the store that closed. 8: a triciclo, that nobody drives here. 9: a confort, that declares no weight.
+-- 7: from the store that closed. 8: a triciclo, that nobody who gets offers drives here. 9: a confort, that declares no weight.
 INSERT INTO public.business_quotes (id, corporate_account_id, requested_by, service_type, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng,
   distance_m, duration_s, route_source, surge_multiplier, fare_cup, expires_at)
 SELECT ('66666666-0000-4000-8000-00000000000' || n)::uuid, CASE n WHEN 4 THEN 'bbbbbbbb-0000-4000-8000-00000000000b' ELSE 'aaaaaaaa-0000-4000-8000-00000000000a' END::uuid,
@@ -142,7 +142,10 @@ BEGIN
     PERFORM rehearsal.t('D1 ' || v.field || ' ' || left(v.val, 20), cora, 'authenticated',
       format('SELECT rehearsal.hint(%L)', rehearsal.book(1, 1, jsonb_build_object(v.field, v.val::jsonb))), 'delivery_details_invalid/' || v.want);
   END LOOP;
-  FOR v IN SELECT * FROM (VALUES (1, '{"weight_kg": "21"}', 'P0001:business_parcel_does_not_fit'), (1, '{"length_cm": "51"}', 'P0001:business_parcel_does_not_fit'),
+  FOR v IN SELECT * FROM (VALUES (1, '{"weight_kg": "21"}', 'P0001:business_parcel_does_not_fit'), (1, '{"length_cm": "101"}', 'P0001:business_parcel_does_not_fit'),
+    -- Between the two motos they take it, and neither does (review of #2151).
+    (1, '{"weight_kg": "10", "length_cm": "80"}', 'P0001:business_parcel_does_not_fit'), (1, '{"length_cm": "80", "category": "comida"}', 'P0001:business_parcel_does_not_fit'),
+    (1, '{"weight_kg": "1", "length_cm": "80", "category": "documentos"}', 'booked'),
     (1, '{"category": "fragil"}', 'P0001:business_parcel_does_not_fit'), (1, '{"weight_kg": "20", "length_cm": "50", "width_cm": "40", "height_cm": "40"}', 'booked'),
     (8, '{}', 'P0001:business_parcel_does_not_fit'), (9, '{}', 'booked'), (9, '{"weight_kg": "1"}', 'P0001:business_parcel_does_not_fit')) x(quote, over, want) LOOP
     PERFORM rehearsal.t('D2 quote ' || v.quote || ' ' || v.over, cora, 'authenticated', 'SELECT ''booked'' FROM (' || rehearsal.book(v.quote, 1, v.over::jsonb) || ') y', v.want);

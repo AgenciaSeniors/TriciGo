@@ -174,15 +174,21 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Revisa los datos del paquete y de quien lo recibe.', DETAIL = 'delivery_details_invalid', HINT = v_wrong;
   END IF;
-  -- What the vehicle picker shows: somebody has to be able to take it, or the money would wait for nobody.
+  -- One vehicle has to take all of it, or the money would wait for nobody. The picker (00719, 00781) shows the
+  -- largest of each measure among the same vehicles: it can say yes to a parcel that none of them takes.
   IF NOT EXISTS (
-    SELECT 1 FROM public.get_cargo_vehicle_caps() c
-    WHERE c.vehicle_type = ANY (public._vehicle_types_for_service(v_quote.service_type)::text[])
-      AND (p_weight_kg IS NULL OR c.max_weight_kg >= p_weight_kg)
-      AND (p_length_cm IS NULL OR c.max_length_cm >= p_length_cm)
-      AND (p_width_cm IS NULL OR c.max_width_cm >= p_width_cm)
-      AND (p_height_cm IS NULL OR c.max_height_cm >= p_height_cm)
-      AND (v_category IS NULL OR v_category = ANY (c.accepted_categories))) THEN
+    SELECT 1 FROM public.vehicles v
+    JOIN public.driver_profiles dp ON dp.id = v.driver_id
+    JOIN public.users u ON u.id = dp.user_id
+    WHERE v.type::text = ANY (public._vehicle_types_for_service(v_quote.service_type)::text[])
+      AND v.is_active AND v.accepts_cargo AND dp.status = 'approved'
+      AND dp.last_heartbeat_at > now() - interval '30 days'
+      AND u.is_test = COALESCE((SELECT me.is_test FROM public.users me WHERE me.id = v_uid), false)
+      AND (p_weight_kg IS NULL OR v.max_cargo_weight_kg >= p_weight_kg)
+      AND (p_length_cm IS NULL OR v.max_cargo_length_cm >= p_length_cm)
+      AND (p_width_cm IS NULL OR v.max_cargo_width_cm >= p_width_cm)
+      AND (p_height_cm IS NULL OR v.max_cargo_height_cm >= p_height_cm)
+      AND (v_category IS NULL OR v_category = ANY (v.accepted_cargo_categories::text[]))) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ningún conductor con ese vehículo puede llevar este paquete. Elige otro vehículo.', DETAIL = 'business_parcel_does_not_fit';
   END IF;

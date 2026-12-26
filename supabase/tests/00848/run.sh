@@ -27,6 +27,9 @@ broken "the fixed price"                        "F1" 's/^  IF public._business_r
 broken "the refusal of stops"                   "F3" 's/^  IF public._business_ride\(NEW.ride_id\) THEN/  IF false THEN/'
 broken "the look at the discount"               "F7" 's/ OR v_discount <> 0 THEN/ THEN/'
 broken "the end of the setting"                 "B11" "s/^  PERFORM set_config\('app.business_booking', '', true\);.*$//"
+broken "the driver who left"                    "D2 quote 8" "s/^      AND dp.last_heartbeat_at > now\(\) - interval '30 days'$//"
+broken "the world of the test accounts"         "D2 quote 8" 's/^      AND u.is_test = COALESCE.*$//'
+broken "the one vehicle that takes all of it"   "D2 quote 1" 's/^      AND \(p_length_cm IS NULL OR v.max_cargo_length_cm >= p_length_cm\)$//'
 broken "the REVOKE on the booking"              "only a signed-in person" 's/^REVOKE ALL ON FUNCTION public.book_business_delivery.*$//'
 unknown "public.tg_rides_validate_corporate()" corporate_pilot_only corporate_only_pilot
 [ "$bad" -eq 0 ] && echo PASS
