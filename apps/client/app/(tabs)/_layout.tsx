@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
-import { tabBarHidden } from '@/lib/tabBar';
+import { tabBarHeight, tabBarHidden } from '@/lib/tabBar';
 
 export default function TabLayout() {
   const { t } = useTranslation('rider');
@@ -32,14 +32,18 @@ export default function TabLayout() {
               borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
-              height: 60 + insets.bottom,
+              height: tabBarHeight(flowStep, route.name, insets.bottom),
             },
+        // A name has 72 points in a bar of 360: with large text they read "Mis via…" and "TriciCo…".
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',
           fontSize: 11,
           fontWeight: '600',
         },
-        animation: 'fade',
+        // Not 'fade': two quick taps cut it halfway and left the second tab empty,
+        // with only the background, until the person changed tabs again (TG-13).
+        animation: 'none',
       })}
     >
       <Tabs.Screen

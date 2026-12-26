@@ -8,7 +8,8 @@
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 
 const RIDER_ID = '11111111-1111-4111-8111-111111111111';
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
@@ -41,9 +42,13 @@ function setNavigator(share: ShareFn | undefined, writeText: (text: string) => P
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true, writable: true });
 }
 
+let backend: FakeSupabase;
+let row: Record<string, unknown>;
+
 beforeEach(async () => {
   localStorage.clear();
-  const backend = installFakeSupabase();
+  row = {};
+  backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rides', (req) =>
@@ -57,6 +62,7 @@ beforeEach(async () => {
       dropoff_lat: 23.1437,
       dropoff_lng: -82.3816,
       created_at: '2026-12-08T15:00:00Z',
+      ...row,
     }]),
   );
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
@@ -100,6 +106,39 @@ describe('web Profile → Seguridad, "Compartir ahora"', () => {
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(localStorage.getItem(SHARED_KEY)).toBeNull();
+  });
+});
+
+describe('the browser refuses to share and to copy', () => {
+  it('leaves the link on screen to copy by hand, and counts it as shared', async () => {
+    setNavigator(() => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })), () => Promise.reject(new Error('no')));
+    await renderScreen(SafetyPage);
+    await press(await waitFor(() => getButton('Compartir ahora')));
+    await waitFor(() => expect(screenText()).toContain(tr('track.share_link_manual', { ns: 'web', url: `https://tricigo.com/track/share/${TOKEN}` })));
+  });
+});
+
+// TG-10: it said "Sigue mi viaje" about a ride of someone else.
+describe('what the message says', () => {
+  const url = `https://tricigo.com/track/share/${TOKEN}`;
+  it.each([
+    ['whoever travels', {}, null, () => tr('web.share_trip_message', { url })],
+    ['a ride for someone else', { requester_rides_along: false }, 'Ana P.', () => tr('track.share_message_guest', { ns: 'web', name: 'Ana P.', url })],
+    ['a ride for someone else, without the name yet', { requester_rides_along: false }, null, () => tr('track.share_message_ride', { ns: 'web', url })],
+    ['a package', { ride_mode: 'cargo' }, null, () => tr('track.share_message_delivery', { ns: 'web', url })],
+  ])('%s', async (_who, extra, name, text) => {
+    row = extra;
+    let asked = false;
+    backend.onPath('/rest/v1/rpc/get_ride_guest_details', (req) => { asked = true; return restRowsResponse(req, name ? [{ passenger_display_name: name, requester_phone: null }] : []); });
+    const share = vi.fn<ShareFn>(() => Promise.resolve());
+    setNavigator(share, () => Promise.resolve());
+    await renderScreen(SafetyPage);
+    const button = await waitFor(() => getButton('Compartir ahora'));
+    if ('requester_rides_along' in extra) await waitFor(() => expect(asked).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await press(button);
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(share.mock.calls[0]![0].text).toBe(text());
   });
 });
 

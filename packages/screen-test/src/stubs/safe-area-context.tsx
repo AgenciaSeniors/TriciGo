@@ -75,8 +75,9 @@ export function SafeAreaView({
   );
 }
 
+/** A view, like the native one: what is inside takes its insets from the nearest provider. */
 export function SafeAreaProvider({ children }: { children?: ReactNode }) {
-  return children ?? null;
+  return createElement(View as never, { testID: 'safe-area-provider', style: { flex: 1 } } as never, children);
 }
 
 export const initialWindowMetrics = { insets: NO_INSETS, frame: { x: 0, y: 0, width: 360, height: 800 } };

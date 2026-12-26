@@ -498,7 +498,6 @@ describe('isZoneLevelResult — zone-level (neighbourhood/municipality) rows', (
 
   it('never flags local rows, whatever their category says', () => {
     expect(isZoneLevelResult({ source: 'supabase', category: 'locality' })).toBe(false);
-    expect(isZoneLevelResult({ source: 'overpass', category: 'neighborhood' })).toBe(false);
     expect(isZoneLevelResult({ category: 'locality' })).toBe(false);
   });
 

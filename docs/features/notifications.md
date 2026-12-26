@@ -21,9 +21,11 @@ phone received a push, and marking it read does not change device permissions.
   heavier title and a dot, so color is never the only sign.
 - In the rider app, a list or a count asked for before a notice was marked as
   read is not used when it answers after: it would show that notice unread
-  again. It is asked for again (`askAfterReads`, `lib/notificationReads.ts`). Every
+  again. Neither is a count asked for before a notice arrived. It is asked for again (`askAfterReads`, `lib/notificationReads.ts`). Every
   read of the number on Home goes through `refreshHomeBadge`, in the same file:
   on opening Home, when a notice arrives, and after one or all are marked as read.
+  The next page of the list starts after the last notice on screen (`before`), never
+  after a count: new notices, or ones read meanwhile, would skip or hide others.
 - `markAllAsRead` updates unread rows for the account, including rows outside
   the current page. It neither deletes the records nor changes push settings.
 

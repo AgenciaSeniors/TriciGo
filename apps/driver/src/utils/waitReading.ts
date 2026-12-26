@@ -176,11 +176,16 @@ export interface WaitBoxText {
  * rate (only «se puede cobrar»), no free or charged time without the free minutes. A 0 rate or a
  * 0 cap means the wait is not charged, whatever else is known.
  */
-export function waitBoxText(reading: WaitReading, rules: WaitRules, rate: number | null): WaitBoxText {
+export function waitBoxText(
+  reading: WaitReading,
+  rules: WaitRules,
+  rate: number | null,
+  sayRate: (cup: number) => string = formatCUP,
+): WaitBoxText {
   const max = rules.maxBillableMinutes;
   const capKnown = max !== undefined;
   const notCharged = max === 0 || rate === 0;
-  const rateText = rate === null ? null : formatCUP(rate);
+  const rateText = rate === null ? null : sayRate(rate);
   if (reading.kind === 'pending') {
     return {
       time: '--:--',

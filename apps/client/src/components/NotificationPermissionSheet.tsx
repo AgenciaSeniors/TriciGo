@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
@@ -48,6 +49,8 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // A Modal is its own window: it would come up over the opening of the app.
+  const openingCovers = useOpeningCovers();
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
@@ -162,7 +165,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
     setVisible(false);
   }, [markShown]);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal

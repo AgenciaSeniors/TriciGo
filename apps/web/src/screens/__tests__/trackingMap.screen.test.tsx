@@ -8,7 +8,7 @@
 // answer when the test says so.
 // ============================================================
 
-import { act, useState } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
@@ -33,6 +33,8 @@ vi.mock('@tricigo/utils', async (original) => {
 });
 
 import TrackingMap, { type TrackingMapProps } from '@/app/track/TrackingMap';
+import { SosButton } from '@/app/track/[id]/SosButton';
+import type { RideWithDriver } from '@tricigo/types';
 import { setThemePreference } from '@/lib/webTheme';
 import { finishImages, finishStyle, gl, layoutChanged, lineOn, mapSize, markersOf, onMap, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
 import { finishDownloads, stubVehicleImages } from './support/vehicleImages';
@@ -362,7 +364,7 @@ describe('on a phone, under the header and the sheet', () => {
     });
   });
 
-  function Page() {
+  function Page({ inPanel }: { inPanel?: ReactNode }) {
     return (
       <>
         <header className="header-glass" />
@@ -371,7 +373,7 @@ describe('on a phone, under the header and the sheet', () => {
             <Ride rideStatus="driver_en_route" {...driverAt(WEST)} />
             <div className="track-eta-badge" data-covers-map />
           </div>
-          <div className="track-panel" />
+          <div className="track-panel">{inPanel}</div>
         </div>
       </>
     );
@@ -413,6 +415,30 @@ describe('on a phone, under the header and the sheet', () => {
     await drag(429);
     expect(hero().classList.contains('track-map-hero--covered')).toBe(false);
     expect([WEST, PICKUP].every((p) => shows(p, [69, 377]))).toBe(true);
+  });
+
+  // The SOS comes with the driver, in the corner of the zoom buttons: it was drawn on top of them.
+  it('the buttons of the map and what it shows go under the SOS, from when there is one until it goes', async () => {
+    vi.useFakeTimers();
+    boxes['track-sos'] = [80, 48];
+    let setDriver: (there: boolean) => void;
+    await renderScreen(function WithSos() {
+      const [there, set] = useState(false);
+      setDriver = set;
+      return (
+        <Page inPanel={<SosButton available={there} ride={{ id: 'r1' } as RideWithDriver} userId="u1" driverLocation={null} onOutcome={() => {}} />} />
+      );
+    });
+    await finishStyle();
+    const top = () => document.querySelector<HTMLElement>('.map-frame')!.style.getPropertyValue('--map-covered-top');
+    expect(top()).toBe('69px');
+    await act(async () => setDriver(true));
+    await advance(200);
+    expect(top()).toBe('128px');
+    expect([WEST, PICKUP].every((p) => shows(p, [128, 377]))).toBe(true);
+    await act(async () => setDriver(false));
+    await advance(200);
+    expect(top()).toBe('69px');
   });
 });
 

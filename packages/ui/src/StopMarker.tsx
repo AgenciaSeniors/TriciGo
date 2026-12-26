@@ -5,7 +5,7 @@
  * también en layers map-level si se renderiza en HTML (no en Mapbox).
  *
  * Tres estados visuales:
- *  - pending   : aún no se llegó — fondo orange, número blanco Bricolage bold.
+ *  - pending   : dark Bricolage bold number on brand orange.
  *  - current   : el driver va hacia acá ahora — pulse ring en orangeGlow.
  *  - completed : ya se pasó — fondo dusk, check blanco.
  *
@@ -13,7 +13,8 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Text as RNText, Animated, StyleSheet, Easing } from 'react-native';
-import { cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { Motion, useMotionLevel } from './motion';
 
 export type StopStatus = 'pending' | 'current' | 'completed';
 
@@ -34,22 +35,23 @@ export function StopMarker({
 }: StopMarkerProps) {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  const still = useMotionLevel() === 'basic';
 
   // Pulse ring animation for the current stop (next one coming up).
   useEffect(() => {
-    if (status !== 'current') {
+    if (status !== 'current' || still) {
       pulseAnim.setValue(0);
       return;
     }
-    const loop = Animated.loop(
+    const loop = Motion.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 1,
           duration: 1600,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(pulseAnim, {
+        Motion.timing(pulseAnim, {
           toValue: 0,
           duration: 0,
           useNativeDriver: true,
@@ -58,14 +60,16 @@ export function StopMarker({
     );
     loop.start();
     return () => loop.stop();
-  }, [status, pulseAnim]);
+  }, [status, still, pulseAnim]);
 
   const bgColor =
     status === 'completed' ? tokens.accent.dusk : tokens.accent.orange;
   const numberFontSize = Math.round(size * 0.46);
 
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    // A Mapbox PointAnnotation draws one child. React Native flattens a view that only lays out,
+    // and then the annotation got the number without its disc on Android, and the ring on iOS.
+    <View collapsable={false} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       {status === 'current' && (
         <Animated.View
           pointerEvents="none"
@@ -106,13 +110,13 @@ export function StopMarker({
         }}
       >
         {status === 'completed' ? (
-          <Check color="#FFFFFF" size={Math.round(size * 0.5)} />
+          <Check color={colors.brand.white} size={Math.round(size * 0.5)} />
         ) : (
           <RNText
             style={{
               fontFamily: 'BricolageGrotesque_700Bold',
               fontSize: numberFontSize,
-              color: '#FFFFFF',
+              color: colors.brand.black,
               lineHeight: numberFontSize + 2,
             }}
           >
