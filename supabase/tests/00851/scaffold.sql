@@ -1,6 +1,6 @@
 -- Scaffold of the rehearsal of 00851: a stop taken out of a ride paid by a company, with production's
 -- bodies (live-bodies.sql; the end of this file checks each md5) and the policies of rides and
--- ride_waypoints (00001, 00029, 00171).
+-- ride_waypoints (00001, 00029, 00171). Over them, 00834 (after-00834.sql), which goes before 00851.
 -- Stand-ins: the tables have only the columns those bodies use; cuba_tz() and is_admin() are short
 -- versions; tg_snapshot leaves the estimate a ride is created with; the other triggers of rides are
 -- left out.
@@ -146,5 +146,17 @@ BEGIN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;
     END IF;
   END LOOP;
+END
+$md5$;
+
+SET ROLE postgres;
+\ir after-00834.sql
+RESET ROLE;
+DO $md5$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_recalc_fare_on_waypoint_change()'::regprocedure)
+     IS DISTINCT FROM '261c21e49a3d5ce5928c5fef7d6d22e5' THEN
+    RAISE EXCEPTION 'scaffold: after-00834.sql is not the body of 00834';
+  END IF;
 END
 $md5$;

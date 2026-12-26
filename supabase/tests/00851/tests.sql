@@ -1,6 +1,6 @@
 -- Checks of the rehearsal of 00851. Each one that does not hold is a row of rehearsal._t_fail.
--- Without the migration A1 to A6 fail: the stop is gone and its surcharge stays, and the company
--- refuses a fare that does not go up. B and C hold with and without it: what must not change.
+-- Without the migration A1 to A6 and D1 fail: the stop is gone and its surcharge stays, and the company
+-- refuses a fare that does not go up. B, C and D2 hold with and without it: what must not change.
 -- The rider acts as themselves (role authenticated, RLS on). The ride goes from El Capitolio to the
 -- Hotel Nacional for 2000 CUP; the stop at Cojímar adds more than 4000, the one at Parque Central
 -- less than 500.
@@ -203,5 +203,28 @@ BEGIN
   -- 00840 and 00847 patch this body and stop at any other.
   PERFORM rehearsal.chk('C9 the function keeps the body of production',
     (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_rides_validate_corporate()'::regprocedure), '48e76f032b380bf3fbe8d1814b4adb5c');
+END
+$t$;
+
+-- ── D. The same stop, taken out and added again: refused whole, or saved with its surcharge ──
+-- Never saved with the fare of the ride without it.
+DO $t$
+DECLARE v_ride uuid; v_before text; r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('removes the rider', 'corporate_not_employee'), ('is suspended', 'corporate_not_approved'),
+      ('lowers its cap', 'corporate_over_ride_cap'), ('lowers its budget', 'corporate_over_monthly_budget'),
+      ('runs out of money', 'corporate_insufficient_balance'), ('pays only motos', 'saved'), (NULL, 'saved')) v(change, answer)
+  LOOP
+    v_ride := rehearsal.ride();
+    PERFORM rehearsal.add_stop(v_ride, 'Cojímar', 'POINT(-82.296 23.1597)');
+    v_before := rehearsal.state(v_ride);
+    IF r.change IS NOT NULL THEN PERFORM rehearsal.company(r.change); END IF;
+    PERFORM rehearsal.drop_stop(v_ride, 'Cojímar');
+    PERFORM rehearsal.chk(format('D2 the company %s: the stop again', coalesce(r.change, 'changes nothing')),
+      rehearsal.add_stop(v_ride, 'Cojímar', 'POINT(-82.296 23.1597)'), r.answer);
+    PERFORM rehearsal.chk(format('D1 the company %s: the stops and the fare agree', coalesce(r.change, 'changes nothing')),
+      rehearsal.state(v_ride), CASE r.answer WHEN 'saved' THEN v_before ELSE '0|2000|2000|2000' END);
+  END LOOP;
 END
 $t$;

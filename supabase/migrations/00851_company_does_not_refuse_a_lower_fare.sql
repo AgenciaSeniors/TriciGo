@@ -26,11 +26,13 @@
 --   change of company or of payment method, or about the balance when the fare goes up: the WHEN lets
 --   all of it through. Also in any order with 00829, which does not touch this check.
 --
--- APPLY 00834 FIRST, OR RIGHT AFTER THIS ONE
---   Both orders apply, but until 00834 is there an ADDED stop that the company refuses is saved without
---   its surcharge. A rider the company no longer pays for could then take a stop out (the fare goes
---   down, now) and add it again for free. Before this migration the surcharge stayed after the first
---   step, so only the budget and the balance allowed it. With 00834 the second step is refused.
+-- 00834 GOES FIRST: WITHOUT IT THIS STOPS, WITH NOTHING CHANGED
+--   Until 00834 an ADDED stop that the company refuses is saved without its surcharge. With this
+--   migration alone, a rider the company no longer pays for could take a stop out (the fare goes down,
+--   now) and add the same one again for free. With 00834 that second step is refused. So the first
+--   check asks for the body of 00834 in tg_recalc_fare_on_waypoint_change(), run after every added stop.
+--   A migration that changes that body and is applied before this one adds its md5 here, once it still
+--   refuses that stop.
 --   With both, a stop that adds nothing to the fare is saved: the company is not asked about it.
 --
 -- UNCHANGED
@@ -46,11 +48,25 @@
 -- IDEMPOTENT. LOCKS: SHARE ROW EXCLUSIVE on rides, for an instant; it gives up at 500 ms (55P03): run
 -- it again. ROLLBACK: DROP TRIGGER trg_rides_validate_corporate_change ON public.rides, and
 -- trg_rides_validate_corporate again with BEFORE INSERT OR UPDATE OF corporate_account_id,
--- payment_method, estimated_fare_trc.
+-- payment_method, estimated_fare_trc. 00834 is not rolled back while this one is applied.
 --
 -- Rehearsal: supabase/tests/00851/run.sh
 
 SET lock_timeout = '500ms';
+
+-- An added stop that the company refuses is not saved (00834). Before anything is touched.
+DO $stop$
+BEGIN
+  -- tgtype: 1 row, 2 before, 4 insert, 8 delete, 16 update.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+                  WHERE t.tgrelid = 'public.ride_waypoints'::regclass AND NOT t.tgisinternal
+                    AND p.oid = to_regprocedure('public.tg_recalc_fare_on_waypoint_change()')
+                    AND md5(replace(p.prosrc, chr(13), '')) = '261c21e49a3d5ce5928c5fef7d6d22e5'
+                    AND t.tgtype & 31 = 29 AND t.tgenabled IN ('O', 'A')) THEN
+    RAISE EXCEPTION '00851: apply 00834 first. Without it a stop taken out of a company ride can be added again without its surcharge. Nothing was changed';
+  END IF;
+END
+$stop$;
 
 -- The trigger is production's (read on 2026-12-25), or this one.
 DO $guard$
