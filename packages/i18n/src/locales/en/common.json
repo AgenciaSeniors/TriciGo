@@ -327,6 +327,7 @@
     "recharge_amount_usd": "Amount (USD)",
     "recharge_preview_charge": "You pay ${{charge}} USD (includes a ${{fee}} fee)",
     "recharge_preview_credit": "You get {{cup}} TriciCoin (≈ {{cup}} CUP at today's rate: {{rate}} CUP/USD)",
+    "rate_source": "Informal rate from elTOQUE",
     "recharge_min_warning": "Minimum ${{min}} USD per top-up.",
     "recharge_max_warning": "Maximum ${{max}} USD per top-up.",
     "recharge_inapp_hint": "You pay securely by card without leaving the app.",
@@ -1443,5 +1444,9 @@
       "a11y": "{{temp}} degrees",
       "a11y_city": "{{temp}} degrees, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "We couldn't load your account",
+    "body": "You're still signed in. Check your connection: we keep trying."
   }
 }
