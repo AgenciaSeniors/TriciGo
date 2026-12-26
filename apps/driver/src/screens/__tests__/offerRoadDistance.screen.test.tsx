@@ -165,14 +165,14 @@ describe('the distance to pickup on the offer card', () => {
     expect(mockRoute).toHaveBeenCalledTimes(1);
   });
 
-  // TG-102: the card shows the fare the rider pays, after the discount. The platform pays a promo's
+  // TG-102: the card shows the fare the rider pays, after the discount: the cash to collect (TG-109). The platform pays a promo's
   // discount back to the driver when the trip ends (00481), so what they earn does not change.
   it('a promo lowers the fare on the card, not the earnings it reports', async () => {
     mockRoute.mockResolvedValueOnce(ROUTE);
     await renderScreen(IncomingRideCard, { ...props, ride: offer({ discount_amount_cup: 500, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }) });
 
-    // In cash the fare is what to collect (TG-109).
     expect(document.querySelector('[data-testid="driver-payment-cash"]')?.textContent).toBe('Cobras en efectivo~2,000 CUP');
+    expect(document.querySelector('[data-testid="driver-payment-net"]')?.textContent).toBe('TE QUEDAN~2,125 CUP');
     expect(reportOfferShown).toHaveBeenCalledExactlyOnceWith(RIDE_ID, expect.objectContaining({ net_earnings: 2125 }));
   });
 
