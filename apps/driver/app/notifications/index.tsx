@@ -21,6 +21,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { driverDisputeRoute } from '@tricigo/utils/disputePush';
 import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
@@ -86,6 +87,7 @@ const HEADER_BOX = { paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GU
 const FILTERS = {
   flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, paddingHorizontal: SCREEN_GUTTER,
 } as const;
+// No hitSlop: below the filters it took the taps on their lower edge.
 const MARK_ALL = { minHeight: 44, justifyContent: 'center' } as const;
 
 // Only the latest read of the shared inbox can release its loading indicator.
@@ -255,6 +257,12 @@ export default function NotificationsScreen() {
       router.push(ticketRoute);
       return;
     }
+    // Somebody opened a dispute over the person's ride (00865): open the screen to answer.
+    const disputeRoute = driverDisputeRoute(data);
+    if (disputeRoute) {
+      router.push(disputeRoute);
+      return;
+    }
     // Chat notifications carry ride_id but must open the conversation, not
     // the trip screen (matches the OS push-tap handler).
     if (((notif.type as string) === 'chat' || data?.type === 'chat') && data?.ride_id) {
@@ -421,7 +429,7 @@ export default function NotificationsScreen() {
               </Text>
               {f === 'unread' && unreadCount > 0 && (
                 <View
-                  className="min-w-[18px] h-[18px] rounded-full items-center justify-center px-1"
+                  className="min-w-[18px] min-h-[18px] rounded-full items-center justify-center px-1"
                   style={{ backgroundColor: isActive ? 'rgba(255,255,255,0.25)' : colors.brand.orange }}
                 >
                   <Text variant="badge" style={{ color: '#FFFFFF', fontSize: 10 }}>
@@ -434,7 +442,7 @@ export default function NotificationsScreen() {
         })}
         </View>
         {hasUnread && (
-          <Pressable onPress={handleMarkAllRead} accessibilityRole="button" hitSlop={8} style={MARK_ALL}>
+          <Pressable onPress={handleMarkAllRead} accessibilityRole="button" style={MARK_ALL}>
             <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold text-right">
               {t('notifications.mark_all_read')}
             </Text>

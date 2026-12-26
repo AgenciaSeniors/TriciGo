@@ -7,6 +7,8 @@
 // fixed light, so its title keeps the light ink with the dark theme saved.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -96,6 +98,15 @@ describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)'
     expect(rowsBox, 'the box of the six loading rows').toBeTruthy();
     expect(sideMargin(rowsBox!.firstElementChild!.firstElementChild!)).toBe(SCREEN_GUTTER);
   });
+});
+
+// At 320 dp with large text the action goes below the filters. Android asks the last child first and counts its hitSlop,
+// which the DOM does not draw: with 8 pt of it, a tap on the lower edge of «Todas» marked everything as read.
+it('takes no tap outside the action, which is 44 pt high by itself', () => {
+  const source = readFileSync(join(process.cwd(), 'app/notifications/index.tsx'), 'utf8');
+  const action = source.match(/<Pressable onPress=\{handleMarkAllRead\}[^>]*>/)?.[0];
+  expect(action).toContain('style={MARK_ALL}');
+  expect(action).not.toContain('hitSlop');
 });
 
 it('puts the notice of a refresh that failed on the same gutter (TG-223)', async () => {
