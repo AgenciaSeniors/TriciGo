@@ -19,26 +19,36 @@ export async function rechargeShortfall(supabase: RpcClient, userId: string): Pr
 
 interface RowClient {
   from(table: string): {
-    select(columns: string): { eq(column: string, value: string): { maybeSingle(): PromiseLike<{ data: unknown }> } };
+    select(columns: string): { eq(column: string, value: string): { maybeSingle(): PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }> } };
   };
 }
 
+/** What a recharge covered or left owing; 'unknown' when it could not be read. */
+export type ShortfallLeft = { recovers_cup?: number | null; shortfall_cup?: number | null } | 'unknown';
+
 /**
  * What this recharge covered of an earlier one, or what it left owing if it was returned. Its own read, after
- * the RPC that writes them: before 00860 the columns do not exist, and then there is nothing to say.
+ * the RPC that writes them: before 00860 the columns do not exist (42703), and then there is nothing to say.
  */
-export async function shortfallOf(
-  supabase: unknown,
-  intentId: string,
-): Promise<{ recovers_cup?: number | null; shortfall_cup?: number | null }> {
-  const { data } = await (supabase as RowClient)
+export async function shortfallOf(supabase: unknown, intentId: string): Promise<ShortfallLeft> {
+  const { data, error } = await (supabase as RowClient)
     .from('payment_intents').select('recovers_cup, shortfall_cup').eq('id', intentId).maybeSingle();
-  return data ?? {};
+  if (!error) return data ?? {};
+  if (error.code === '42703') return {};
+  console.error(`[recharge] could not read what is left of an earlier recharge (intent ${intentId}):`, error.message);
+  return 'unknown';
 }
 
 /** The end of the notice of a recharge that covered an earlier one, or nothing. */
-export function recoveredNotice(cup: number | null | undefined, unit: 'CUP' | 'TriciCoin'): string {
-  return cup ? ` Se descontaron ${cup.toLocaleString('es-CU')} ${unit} de una recarga anterior que se devolvió.` : '';
+export function recoveredNotice(left: ShortfallLeft, unit: 'CUP' | 'TriciCoin'): string {
+  if (left === 'unknown') return ' Si se descontó algo por una recarga anterior que se devolvió, lo ves en tu historial.';
+  return left.recovers_cup ? ` Se descontaron ${left.recovers_cup.toLocaleString('es-CU')} ${unit} de una recarga anterior que se devolvió.` : '';
+}
+
+/** What the notice of a returned recharge says of the part that was already spent, or nothing. */
+export function owedNotice(left: ShortfallLeft): string {
+  if (left === 'unknown') return ' Si ya habías usado parte, se descuenta de tu próxima recarga.';
+  return left.shortfall_cup ? ` Ya habías usado ${left.shortfall_cup.toLocaleString('es-CU')} CUP: se descuentan de tu próxima recarga.` : '';
 }
 
 /** What the person reads before paying, in TriciCoin. */

@@ -39,7 +39,7 @@ import { translateNetopiaError } from '../_shared/netopia-errors.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { requeryNetopiaStatus } from '../_shared/netopia-status.ts';
 import { claimFilter, unclaimedReply } from '../_shared/payment-intent-claim.ts';
-import { recoveredNotice, shortfallOf } from '../_shared/recharge-shortfall.ts';
+import { owedNotice, recoveredNotice, shortfallOf } from '../_shared/recharge-shortfall.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -623,8 +623,8 @@ Deno.serve(async (req) => {
       // Ordinary in-app recharges have no payer_name → generic push.
       const intentMeta = (existingIntent.metadata ?? null) as Record<string, unknown> | null;
       const piPayerName = typeof intentMeta?.payer_name === 'string' ? (intentMeta.payer_name as string) : null;
-      const { recovers_cup: recoveredCup } = await shortfallOf(supabase, orderId);
-      await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, true, null, piPayerName, recoveredCup);
+      const covered = recoveredNotice(await shortfallOf(supabase, orderId), 'CUP');
+      await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, true, null, piPayerName, covered);
 
       // Asynchronously trigger the receipt PDF. Mirror of the Stripe webhook
       // flow that was removed during the cutover (PR #137). The receipt EF
@@ -784,8 +784,8 @@ Deno.serve(async (req) => {
         })
         .eq('id', orderId);
 
-      const { shortfall_cup: shortfallCup } = await shortfallOf(supabase, orderId);
-      await sendRefundNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, shortfallCup);
+      const owed = owedNotice(await shortfallOf(supabase, orderId));
+      await sendRefundNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, owed);
 
       console.log(`[netopia] Refund processed for ${orderId}`);
 
@@ -826,7 +826,7 @@ async function sendPaymentNotification(
   success: boolean,
   failReason?: string | null,
   payerName?: string | null,
-  recoveredCup?: number | null,
+  covered = '',
 ): Promise<void> {
   try {
     const formattedAmount = amountCup.toLocaleString('es-CU');
@@ -844,8 +844,7 @@ async function sendPaymentNotification(
       // payerName → the original generic wording.
       body = payerName
         ? `${payerName} te recargó ${formattedAmount} CUP a tu billetera.`
-        : `Tu recarga de ${formattedAmount} CUP ha sido acreditada a tu wallet.`
-          + recoveredNotice(recoveredCup, 'CUP');
+        : `Tu recarga de ${formattedAmount} CUP ha sido acreditada a tu wallet.${covered}`;
     } else if (payerName) {
       // Diaspora failure: the recipient is a third party to the payment. Name who
       // tried, but do NOT surface the payer's card-decline reason (their private
@@ -895,7 +894,7 @@ async function sendRefundNotification(
   _supabase: ReturnType<typeof createClient>,
   userId: string,
   amountCup: number,
-  shortfallCup?: number | null,
+  owed = '',
 ): Promise<void> {
   try {
     const formattedAmount = amountCup.toLocaleString('es-CU');
@@ -914,9 +913,7 @@ async function sendRefundNotification(
       body: JSON.stringify({
         user_id: userId,
         title: 'Recarga reembolsada',
-        body: `Tu recarga de ${formattedAmount} CUP fue reembolsada.`
-          + (shortfallCup ? ` Ya habías usado ${shortfallCup.toLocaleString('es-CU')} CUP: se descuentan de tu próxima recarga.` : '')
-          + ' Si tienes dudas, escríbenos a soporte@tricigo.com.',
+        body: `Tu recarga de ${formattedAmount} CUP fue reembolsada.${owed} Si tienes dudas, escríbenos a soporte@tricigo.com.`,
         category: 'wallet_recharge_refund',
         data: { type: 'wallet_recharge_refund', provider: 'netopia' },
       }),

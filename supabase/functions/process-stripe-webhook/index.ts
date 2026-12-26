@@ -123,14 +123,14 @@ Deno.serve(async (req) => {
   // In-app notification to the recipient (best-effort; never fail the credit).
   try {
     const amount = (existingIntent.amount_cup ?? 0).toLocaleString('es-CU');
-    const { recovers_cup: recoveredCup } = await shortfallOf(supabase, intentId);
+    const covered = recoveredNotice(await shortfallOf(supabase, intentId), 'TriciCoin');
     await fetch(`${supabaseUrl}/functions/v1/send-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': serviceRoleKey, 'Authorization': `Bearer ${serviceRoleKey}` },
       body: JSON.stringify({
         user_id: existingIntent.user_id,
         title: 'Recibiste una recarga',
-        body: `Te recargaron ${amount} TriciCoin en tu billetera.${recoveredNotice(recoveredCup, 'TriciCoin')}`,
+        body: `Te recargaron ${amount} TriciCoin en tu billetera.${covered}`,
         category: 'wallet_recharge',
         data: { type: 'wallet_recharge', success: 'true', provider: 'stripe' },
       }),
