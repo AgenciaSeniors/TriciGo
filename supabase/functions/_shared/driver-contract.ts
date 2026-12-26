@@ -8,7 +8,7 @@
 //   - Romanian: sent to administration only (the operating company
 //     MACH DIGITAL TECH S.R.L. is Romanian). The Anexo A body is the
 //     static translation below (TERMS_RO_BODY), based on the live
-//     body_es as of 2026-05-30.
+//     body_es as of 2026-12-18.
 //
 // The contract body itself (sections I–XVI + declaration + signatures)
 // is the formal "Contrato de Licencia de Uso de Plataforma Digital"
@@ -24,31 +24,31 @@
 // ============================================================
 
 /** ES-version date this Romanian translation was made from. */
-export const TERMS_RO_BASED_ON = '2026-05-30';
+export const TERMS_RO_BASED_ON = '2026-12-18';
 
 export const TERMS_RO_TITLE = 'Termeni și Condiții de Utilizare';
 
 export const TERMS_RO_BODY = `Prin utilizarea TriciGo accepți acești Termeni și Condiții. TriciGo este o platformă operată de MACH DIGITAL TECH S.R.L. care conectează pasageri cu șoferi independenți în Cuba; nu suntem o companie de transport, doar facilităm conexiunea.
 
-Ultima actualizare: 30 mai 2026
+Ultima actualizare: 18 decembrie 2026
 
 1. ACCEPTAREA TERMENILOR
 Prin descărcarea, instalarea sau utilizarea aplicației TriciGo, accepți acești Termeni și Condiții de Utilizare. Dacă nu ești de acord, nu utiliza serviciul. TriciGo își rezervă dreptul de a modifica acești termeni cu notificare prealabilă.
 
 2. DESCRIEREA SERVICIULUI
-TriciGo este o platformă tehnologică ce conectează pasageri cu șoferi independenți de triciclete, motociclete și automobile în Cuba. TriciGo nu este o companie de transport; acționează ca intermediar tehnologic, facilitând conexiunea dintre utilizatori și șoferi.
+TriciGo este o platformă tehnologică ce conectează pasageri cu șoferi independenți de triciclete, motociclete și automobile în Cuba. Locurile în care serviciul este disponibil la un moment dat depind de șoferii activi; aplicația îți indică acest lucru. TriciGo nu este o companie de transport; acționează ca intermediar tehnologic, facilitând conexiunea dintre utilizatori și șoferi.
 
 3. ELIGIBILITATE
-Pentru a folosi TriciGo trebuie să ai cel puțin 18 ani, să deții un număr de telefon mobil valid în Cuba și să furnizezi informații reale la înregistrare. Șoferii trebuie să îndeplinească cerințe suplimentare de documentație și verificare.
+Pentru a folosi TriciGo trebuie să ai cel puțin 18 ani, să ai un număr de telefon mobil pe care primești SMS-uri și să furnizezi informații reale la înregistrare. Dacă ești șofer, trebuie, în plus, să treci de verificarea documentelor tale și a vehiculului tău.
 
 4. CONTURILE UTILIZATORILOR
 Fiecare utilizator trebuie să își creeze un cont cu un număr de telefon valid. Ești responsabil de menținerea securității contului tău și de toate activitățile realizate prin intermediul acestuia. Nu trebuie să împarți contul cu terți. TriciGo poate suspenda sau anula conturile care încalcă acești termeni.
 
 5. CURSE
-La solicitarea unei curse vei primi o estimare a tarifului, care poate varia în funcție de distanța reală, timp și condițiile de cerere (tarif dinamic). Tariful final este cel convenit între pasager și șofer. TriciGo percepe un comision de serviciu pentru fiecare cursă finalizată.
+Înainte de a confirma, vezi prețul cursei. Acesta depinde de distanță, de timpul estimat, de tipul de vehicul și de ora din zi. Pe vreme rea (ploaie puternică, furtună sau frig extrem) se poate aplica un supliment, iar aplicația ți-l arată înainte de a solicita cursa. Unele locuri pot avea un tarif minim; în acest caz, aplicația ți-l arată înainte de a solicita cursa. Prețul pe care îl vezi când soliciți cursa este cel pe care îl plătești: se adaugă doar timpul de așteptare, dacă șoferul așteaptă mai mult decât minutele gratuite, și opririle pe care le adaugi în timpul cursei. TriciGo percepe șoferului un comision pentru fiecare cursă finalizată.
 
 6. PLĂȚI
-Plățile pot fi efectuate în numerar (CUP) sau cu credite de călătorie TriciCoin. Creditele TriciCoin sunt credit de călătorie preplătit, valorificabil exclusiv pentru serviciile de transport TriciGo — vezi secțiunea «Natura creditelor TriciCoin». Tarifele sunt afișate în moneda locală (CUP).
+Plățile pot fi efectuate în numerar (CUP) sau cu credite de călătorie TriciCoin. Creditele TriciCoin sunt credit de călătorie preplătit, valorificabil exclusiv pentru serviciile de transport TriciGo (consultă secțiunea «Natura creditelor TriciCoin»). Tarifele sunt afișate în moneda locală (CUP).
 
 7. NATURA CREDITELOR TRICICOIN
 Creditele TriciCoin reprezintă sold intern preplătit, valorificabil exclusiv pentru servicii de transport în cadrul platformei TriciGo. Nu constituie bani, monedă, monedă electronică (e-money) și nici un instrument de plată; nu sunt convertibile în numerar și nu reprezintă un cont de plăți sau un cont bancar. Pot fi trimise cadou unei alte persoane utilizatoare înregistrate TriciGo prin funcția «Cadou», păstrându-și natura de credit de transport în circuit închis: soldul dăruit poate fi folosit doar pentru plata curselor în cadrul platformei și nu poate fi schimbat în bani. Creditele se achiziționează în avans și se consumă la plata curselor.
@@ -63,7 +63,7 @@ Procesarea plăților cu cardul se realizează printr-un furnizor de plăți cer
 Sumele aferente reîncărcărilor tale vor apărea pe extrasul de cont al cardului cu descrierea "TRICIGO MOBILITY RO".
 
 11. ANULĂRI
-Poți anula o cursă înainte ca șoferul să ajungă la punctul de preluare. Anulările frecvente sau târzii pot duce la restricții temporare ale contului tău. Șoferii pot, de asemenea, anula curse în circumstanțe justificate.
+Poți anula o cursă în orice moment înainte ca aceasta să se încheie, iar anularea nu te costă niciodată bani. Dacă anulezi după primele 2 minute cu un șofer alocat, evaluarea ta poate scădea: prima anulare de acest fel în 24 de ore nu se ia în calcul. Înainte de a confirma, aplicația îți arată cum rămâne evaluarea ta. Dacă ești șofer și anulezi o cursă acceptată fără un motiv justificat, este posibil să nu mai primești oferte de curse pentru o perioadă.
 
 12. CODUL DE CONDUITĂ
 Toți utilizatorii trebuie:
@@ -85,7 +85,7 @@ TriciGo poate suspenda sau înceta accesul tău la serviciu în orice moment dac
 TriciGo poate modifica, suspenda sau întrerupe orice aspect al serviciului în orice moment. Te vom notifica cu privire la schimbările semnificative cu un preaviz rezonabil.
 
 17. LEGEA APLICABILĂ
-Prezenții Termeni și Condiții sunt guvernați și interpretați în conformitate cu dreptul român. Orice litigiu care decurge din utilizarea platformei TriciGo va fi supus instanțelor competente din Brașov, România, fără a aduce atingere dreptului utilizatorului consumator de a se adresa instanțelor de la domiciliul său obișnuit, conform legislației aplicabile privind protecția consumatorului. Acești termeni nu afectează drepturile la care utilizatorul nu poate renunța potrivit legislației din țara sa de reședință. Serviciul de transport este prestat de șoferi independenți și se execută fizic în Cuba, unde este supus reglementărilor de transport și circulație aplicabile în Cuba. Relația contractuală dintre utilizator și MACH DIGITAL TECH S.R.L. — inclusiv platforma, creditele TriciCoin și acești Termeni — este guvernată de dreptul român conform celor de mai sus; legislația cubaneză de transport guvernează prestarea materială a cursei, nu relația contractuală cu platforma.
+Prezenții Termeni și Condiții sunt guvernați și interpretați în conformitate cu dreptul român. Orice litigiu care decurge din utilizarea platformei TriciGo va fi supus instanțelor competente din Brașov, România, fără a aduce atingere dreptului utilizatorului consumator de a se adresa instanțelor de la domiciliul său obișnuit, conform legislației aplicabile privind protecția consumatorului. Acești termeni nu afectează drepturile la care utilizatorul nu poate renunța potrivit legislației din țara sa de reședință. Serviciul de transport este prestat de șoferi independenți și se execută fizic în Cuba, unde este supus reglementărilor de transport și circulație aplicabile în Cuba. Relația contractuală dintre utilizator și MACH DIGITAL TECH S.R.L., inclusiv platforma, creditele TriciCoin și acești Termeni, este guvernată de dreptul român conform celor de mai sus; legislația cubaneză de transport guvernează prestarea materială a cursei, nu relația contractuală cu platforma.
 
 18. CONTACT
 Pentru întrebări despre acești Termeni și Condiții: soporte@tricigo.com.`;
