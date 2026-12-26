@@ -30,10 +30,10 @@ vi.mock('react-native', async (original) => ({
 }));
 
 /** What the geocoder says of the point under the pin: which layer answered decides the note below the address. */
-const geocoder = vi.hoisted(() => ({ string: 'Calle 23 e/ L y M, Vedado' as string | null, source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>) }));
+const geocoder = vi.hoisted(() => ({ string: 'Calle 23 e/ L y M, Vedado' as string | null, source: 'cross_streets' as string | null, answer: null as null | ((lat: number) => Promise<string>), neverAnswers: false }));
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
-  reverseGeocode: async () => geocoder.string,
+  reverseGeocode: async () => geocoder.neverAnswers ? new Promise(() => {}) : geocoder.string,
   reverseGeocodeStructured: async (lat: number) => ({ street: await geocoder.answer?.(lat) ?? 'Calle 23 e/ L y M', municipality: 'Plaza', province: 'La Habana', source: geocoder.source }),
 }));
 
@@ -69,6 +69,7 @@ beforeEach(() => {
   geocoder.string = 'Calle 23 e/ L y M, Vedado';
   geocoder.source = 'cross_streets';
   geocoder.answer = null;
+  geocoder.neverAnswers = false;
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
@@ -201,6 +202,16 @@ describe('the buttons', () => {
     await wait(500);
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('Calle 23 e/ L y M, Vedado', CAPITOLIO);
+  });
+
+  it('keeps its name for a screen reader while it confirms, when only the spinner is seen', async () => {
+    geocoder.neverAnswers = true;
+    await open();
+    await finishStyle();
+    const button = confirmButton();
+    await act(async () => { button.click(); });
+    expect(button.getAttribute('aria-label')).toBe(tr('ride.confirm_location', { ns: 'rider' }));
+    expect(button.textContent).toBe('');
   });
 
   it('and once too when the address is the one that was picked, which has nothing to wait for', async () => {

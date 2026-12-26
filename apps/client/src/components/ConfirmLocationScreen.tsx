@@ -493,6 +493,9 @@ export function ConfirmLocationScreen({
   }
 
   const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
+  const confirmLabel = showConfidence && confidence === 'none'
+    ? t('ride.confirm_anyway', { defaultValue: 'Confirmar de todos modos' })
+    : t('ride.confirm_location');
   // The bar of the phone is over the screen: "Confirmar" goes above it.
   const buttonBottom = Math.max(insets.bottom + 12, 24);
   const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;
@@ -792,6 +795,8 @@ export function ConfirmLocationScreen({
           onPress={handleConfirm}
           disabled={!canConfirm || confirming}
           accessibilityRole="button"
+          // Its own name: while it confirms, the words give way to the spinner.
+          accessibilityLabel={confirmLabel}
           accessibilityState={{ disabled: !canConfirm || confirming, busy: confirming }}
           accessibilityHint={noMap ? confirmNeedsMap : undefined}
           style={{
@@ -821,9 +826,7 @@ export function ConfirmLocationScreen({
                 textAlign: 'center',
               }}
             >
-              {showConfidence && confidence === 'none'
-                ? t('ride.confirm_anyway', { defaultValue: 'Confirmar de todos modos' })
-                : t('ride.confirm_location')}
+              {confirmLabel}
             </Text>
           )}
         </Pressable>
