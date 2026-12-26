@@ -45,10 +45,13 @@ export function RiderInfoCard({
   onCall,
 }: RiderInfoCardProps) {
   const { t } = useTranslation('driver');
+  const openChat = () => router.push(`/chat/${rideId}`);
 
   return (
+    // TG-476: not one piece for a screen reader: VoiceOver never reached the button to call.
     <Pressable
-      onPress={() => router.push(`/chat/${rideId}`)}
+      accessible={false}
+      onPress={openChat}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -60,10 +63,6 @@ export function RiderInfoCard({
         padding: 12,
         marginBottom: 12,
       }}
-      accessibilityRole="button"
-      accessibilityLabel={t('trip.rider_card_a11y', {
-        name: riderName,
-      })}
     >
       <Avatar uri={riderAvatarUrl} size={44} name={riderName} />
 
@@ -76,7 +75,7 @@ export function RiderInfoCard({
           {riderName}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
-          <Ionicons name="star" size={12} color={midnightEmber.accent[500]} />
+          <Ionicons name="star" size={12} color={midnightEmber.accent[500]} accessibilityElementsHidden importantForAccessibility="no" />
           <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
             {formatRating(riderRating, t('rating_new', { ns: 'common', defaultValue: 'Nuevo' }))}
           </Text>
@@ -111,8 +110,9 @@ export function RiderInfoCard({
         ) : null}
 
         {/* Chat affordance — the whole card opens the chat; this keeps the
-            action discoverable. */}
-        <View
+            action discoverable, and it is the button for a screen reader. */}
+        <Pressable
+          onPress={openChat}
           style={{
             alignItems: 'center',
             justifyContent: 'center',
@@ -126,7 +126,7 @@ export function RiderInfoCard({
           accessibilityLabel={t('trip.chat_passenger', { defaultValue: 'Chat con pasajero' })}
         >
           <Ionicons name="chatbubble" size={18} color={midnightEmber.accent[500]} />
-        </View>
+        </Pressable>
       </View>
     </Pressable>
   );
