@@ -13,7 +13,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, rideFareBreakdown, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -28,6 +28,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
+import { useRevealOnOpen } from '@/hooks/useRevealOnOpen';
 import { useRideStops } from '@/hooks/useRideStops';
 import { noteRatingForStoreReview } from '@/lib/storeReview';
 import { DriverCard } from '@tricigo/ui/DriverCard';
@@ -173,6 +174,8 @@ export function RideCompleteView() {
   // Sent, and nobody knows how it ended: it is not offered again (giveTip.ts). `checked`: nor after asking.
   const [tipUnknown, setTipUnknown] = useState<false | 'lost' | 'checked'>(false);
   const [tipNote, setTipNote] = useState<'again' | 'storage' | null>(null);
+  // What came of a tip is said under its button, where "Listo" covers the list: it is brought into view (TG-18).
+  const { sectionRef: tipNoticeRef } = useRevealOnOpen(tipNote ?? tipUnknown, 16, { list: { listRef } });
   // The answer can arrive once the rider rated or left, and then only a toast can say it.
   const tipCardShown = useRef(true);
   useEffect(() => {
@@ -341,7 +344,7 @@ export function RideCompleteView() {
     setTipSent(true);
     if (outcome.amount !== null) addConfirmedTip(rideId, outcome.amount);
     if (!outcome.charged && outcome.amount !== null) {
-      Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(outcome.amount) }) });
+      Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: activeRide ? formatRideAmount(activeRide, outcome.amount) : outcome.amount }) });
       return;
     }
     // The total shows what the ride has on the server: until 00818 another device can tip at the same time.
@@ -419,9 +422,9 @@ export function RideCompleteView() {
   // rider agregó vía add_tip RPC. `final_fare_cup` solo no es source-of-truth
   // porque el RPC no la actualiza al sumar tip (el wallet sí debita
   // final_fare + tip, pero la UI mostraba solo final_fare → discrepancia).
-  const fareTrc = riderChargedTotalTrc(activeRide);
+  // TG-102 R1-02: the number is the CUP field (final_fare_trc holds USD cents on rides completed
+  // before 00379: "475 TriciCoin" for 4,308), in the ride's unit (formatRideAmount).
   const fareCup = riderChargedTotal(activeRide);
-  const showTrc = activeRide.payment_method === 'tricicoin';
   const splitsRead = settledRideId === activeRide.id;
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
   // How the requester paid, for the line under the amount. A split with invitees shows it
@@ -429,7 +432,7 @@ export function RideCompleteView() {
   const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
   const fareDisplay = activeRide.is_split
     ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
-    : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+    : formatRideAmount(activeRide, fareCup);
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
   const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
@@ -813,7 +816,7 @@ export function RideCompleteView() {
       </Text>}
       {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
       <View className="w-full mb-4">
-        <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={showTrc} />
+        <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={rideAmountsInTriciCoin(activeRide)} />
       </View>
 
       {/* Split breakdown */}
@@ -1014,11 +1017,14 @@ export function RideCompleteView() {
           <View className="mb-4" />
 
           {/* Tip section (alongside rating). Percentage chips compute the
-               TRC amount off the fare and a single primary CTA always
+               amount off the fare and a single primary CTA always
                carries the exact amount, so the rider sees what they're
-               about to add before it's charged. */}
+               about to add before it's charged. The amounts are written in
+               the ride's unit (formatRideAmount): TriciCoin on a ride paid in
+               full with TriciCoin, CUP on a mixed, corporate or split one
+               (Eduardo, 23/12). What is charged does not change. */}
           {takesTip && !tipSent && tipUnknown && (
-            <View className="w-full mb-4 items-center">
+            <View ref={tipNoticeRef} collapsable={false} className="w-full mb-4 items-center">
               <Text variant="bodySmall" className="text-center font-semibold">{t('ride.tip_unknown_title')}</Text>
               <Text variant="bodySmall" color="secondary" className="text-center mt-1" accessibilityLiveRegion="polite">
                 {t(tipUnknown === 'checked' ? 'ride.tip_not_yet' : 'ride.tip_unknown')}
@@ -1062,7 +1068,7 @@ export function RideCompleteView() {
                         disabled={sendingTip}
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel }}
-                        accessibilityLabel={`${pct}% · ${formatTRC(amount)}`}
+                        accessibilityLabel={`${pct}% · ${formatRideAmount(activeRide, amount)}`}
                         className={`flex-1 items-center py-3 rounded-2xl border ${isSel ? 'bg-primary-500 border-primary-500' : 'bg-neutral-100 dark:bg-neutral-800 border-transparent'}`}
                       >
                         <Text variant="body" className={`font-bold ${isSel ? 'text-white' : 'text-neutral-900 dark:text-white'}`}>
@@ -1073,7 +1079,7 @@ export function RideCompleteView() {
                           className={isSel ? 'text-white/90' : 'text-neutral-500 dark:text-neutral-400'}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
-                          {formatTRC(amount)}
+                          {formatRideAmount(activeRide, amount)}
                         </Text>
                       </Pressable>
                     );
@@ -1108,7 +1114,9 @@ export function RideCompleteView() {
               {(customTipOpen || !showTipPctChips) && (
                 <View className={showTipPctChips ? 'mt-1' : 'mt-3'}>
                   <Input
-                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
+                    placeholder={rideAmountsInTriciCoin(activeRide)
+                      ? t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })
+                      : t('ride.tip_custom_placeholder_cup', { defaultValue: 'Escribe un monto en CUP' })}
                     value={customTipValue}
                     onChangeText={(v) => setCustomTipValue(v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
@@ -1121,7 +1129,7 @@ export function RideCompleteView() {
                       className="text-center mt-1"
                       style={{ fontVariant: ['tabular-nums'] }}
                     >
-                      {t('ride.tip_preview', { defaultValue: '= {{amount}}', amount: formatTRC(tipCustomAmount) })}
+                      {t('ride.tip_preview', { defaultValue: '= {{amount}}', amount: formatRideAmount(activeRide, tipCustomAmount) })}
                     </Text>
                   )}
                 </View>
@@ -1130,7 +1138,7 @@ export function RideCompleteView() {
               {/* Single primary CTA — always carries the exact amount. */}
               {tipConfirmAmount > 0 && (
                 <Button
-                  title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatTRC(tipConfirmAmount)}`}
+                  title={`${t('ride.tip_confirm', { defaultValue: 'Dar propina' })} · ${formatRideAmount(activeRide, tipConfirmAmount)}`}
                   variant="primary"
                   size="md"
                   fullWidth
@@ -1141,12 +1149,14 @@ export function RideCompleteView() {
                 />
               )}
               {tipNote && (
-                // The inks of an error in Input: the red of `error` is 3.8:1 here.
-                <Text variant="bodySmall" className="text-center mt-2" style={{ color: isDark ? '#FCA5A5' : colors.error.dark }} accessibilityLiveRegion="polite">
-                  {t(tipNote === 'again' ? 'ride.tip_again' : 'ride.tip_no_storage')}
-                </Text>
+                <View ref={tipNoticeRef} collapsable={false}>
+                  {/* The inks of an error in Input: the red of `error` is 3.8:1 here. */}
+                  <Text variant="bodySmall" className="text-center mt-2" style={{ color: isDark ? '#FCA5A5' : colors.error.dark }} accessibilityLiveRegion="polite">
+                    {t(tipNote === 'again' ? 'ride.tip_again' : 'ride.tip_no_storage')}
+                  </Text>
+                  {tipNote === 'again' && seeWallet}
+                </View>
               )}
-              {tipNote === 'again' && seeWallet}
             </View>
           )}
           {/* U3.3: Tip thank-you animated badge */}

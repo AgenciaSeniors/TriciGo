@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { View, FlatList, Alert, Pressable, RefreshControl, Platform, ScrollView } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -12,17 +12,17 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
-import { customerService } from '@tricigo/api';
 import { triggerHaptic, trimNotes, ADDRESS_NOTES_MAX, savedPlaceLabel, heldFixedSlot, kindAfterEdit, readErrorKey } from '@tricigo/utils';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { savedPlaceListOf } from '@/lib/savedPlaceList';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ErrorState } from '@tricigo/ui/ErrorState';
-import type { CustomerProfile, SavedLocation } from '@tricigo/types';
+import type { SavedLocation } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 
@@ -41,20 +41,25 @@ if (Platform.OS === 'web') {
   } catch { /* map not available */ }
 }
 
+const NO_LOCATIONS: SavedLocation[] = [];
+const UNREAD = { places: null, saved: 0 };
+const noPlaces = () => UNREAD;
+const noStore = () => () => {};
+
 export default function SavedLocationsScreen() {
   const { t } = useTranslation('common');
   const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const user = useAuthStore((s) => s.user);
-  const [profile, setProfile] = useState<CustomerProfile | null>(null);
-  const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // The read of the pull whose spinner is turning.
+  // The pull whose spinner is turning.
   const [pulledRead, setPulledRead] = useState<number | null>(null);
+  const pullsRef = useRef(0);
   const [sheetVisible, setSheetVisible] = useState(false);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // The place in the form, by its key in `list`; null for a new one.
+  const [editingKey, setEditingKey] = useState<number | null>(null);
   const [newLabel, setNewLabel] = useState('');
   // 00578: fixed slot + details for the driver, saved with the place.
   const [newKind, setNewKind] = useState<'home' | 'work' | 'other'>('other');
@@ -66,63 +71,66 @@ export default function SavedLocationsScreen() {
   const { kind: kindParam } = useLocalSearchParams<{ kind?: string }>();
   const [selectedAddress, setSelectedAddress] = useState<{ address: string; location: GeoPoint } | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  // Which opening of the form this is: a save that ends late closes only its own.
+  const formRef = useRef(0);
   const [mapSelectMode, setMapSelectMode] = useState(false);
   const [showMapPicker, setShowMapPicker] = useState(false);
   const { recentAddresses } = useRecentAddresses();
 
   const isWeb = Platform.OS === 'web';
 
-  // Only the newest read writes the screen: one that ends later, with places or
-  // with a failure, is from before (TG-390). A pull counts once it answers: when
-  // it fails it says nothing, and a load still pending decides.
-  const startedReads = useRef(0);
-  const latestRead = useRef(0);
-  const loadLocations = useCallback(() => {
-    if (!user) { setLoading(false); return; }
-    const read = ++startedReads.current;
-    latestRead.current = read;
-    setLoading(true);
-    customerService.ensureProfile(user.id).then((cp) => {
-      if (read !== latestRead.current) return;
-      setProfile(cp);
-      setLocations(cp.saved_locations ?? []);
-      setError(null);
-    }).catch((err) => {
-      if (read === latestRead.current) setError(readErrorKey(err, 'rider.saved_locations'));
-    }).finally(() => { if (read === latestRead.current) setLoading(false); });
-  }, [user]);
-
+  // TG-458: the places of this account and the changes to them. The queue outlives this screen, so
+  // a delete still on its way is not undone by one made after coming back.
+  const userId = user?.id;
+  const list = useMemo(() => (userId ? savedPlaceListOf(userId) : null), [userId]);
+  const saved = useSyncExternalStore(list?.subscribe ?? noStore, list?.current ?? noPlaces);
+  const locations = saved.places ?? NO_LOCATIONS;
+  const listRef = useRef(list);
+  listRef.current = list;
+  // Once the screen is gone, its changes finish without a word: another account may be looking.
   useEffect(() => {
-    loadLocations();
-  }, [loadLocations]);
+    listRef.current = list;
+    return () => { listRef.current = null; };
+  }, [list]);
 
-  // A save or a delete just changed the list: a read that started before it holds
-  // the old one, which the next save would write back whole (TG-390).
-  const retireReads = () => {
-    latestRead.current = ++startedReads.current;
+  // A read or a change brought the list: what waited for it, or failed before it, is over.
+  useEffect(() => {
     setLoading(false);
-    setPulledRead(null);
-  };
+    setError(null);
+  }, [saved]);
+  // A change retires every read, also the one of a pull.
+  useEffect(() => { setPulledRead(null); }, [list, saved.saved]);
 
-  const handleRefresh = useCallback(() => {
-    if (!user) return;
-    const read = ++startedReads.current;
-    setPulledRead(read);
-    customerService.ensureProfile(user.id).then((cp) => {
-      if (read < latestRead.current) return;
-      latestRead.current = read;
-      setProfile(cp);
-      setLocations(cp.saved_locations ?? []);
-      setError(null);
-      setLoading(false);
-    }).catch(() => {}).finally(() => setPulledRead((turning) => (turning === read ? null : turning)));
-  }, [user]);
+  const loadLocations = useCallback(async () => {
+    if (!list) { setLoading(false); return; }
+    setLoading(true);
+    const result = await list.read({ first: true });
+    if (!('error' in result) || list !== listRef.current) return;
+    setError(readErrorKey(result.error, 'rider.saved_locations'));
+    setLoading(false);
+  }, [list]);
+
+  // Also when the account's own data changes, as before.
+  useEffect(() => {
+    void loadLocations();
+  }, [loadLocations, user]);
+
+  const handleRefresh = useCallback(async () => {
+    if (!list) return;
+    const pull = ++pullsRef.current;
+    setPulledRead(pull);
+    // A pull that fails says nothing: the places stay, or the load still pending decides.
+    await list.read();
+    setPulledRead((turning) => (turning === pull ? null : turning));
+  }, [list]);
 
   // Linked from the search panel's empty Casa / Trabajo row: open the sheet
   // with the slot already chosen and a default label.
   useEffect(() => {
     if (kindParam !== 'home' && kindParam !== 'work') return;
-    setEditingIndex(null);
+    formRef.current += 1;
+    setEditingKey(null);
     setNewKind(kindParam);
     setKindChosen(true);
     setNewLabel(kindParam === 'home'
@@ -135,51 +143,75 @@ export default function SavedLocationsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kindParam]);
 
+  const closeForm = () => {
+    setSheetVisible(false);
+    setNewLabel('');
+    setNewKind('other');
+    setNewDetails('');
+    setSelectedAddress(null);
+    setEditingKey(null);
+    setMapSelectMode(false);
+  };
+
+  // The form belongs to the account that opened it: with another one it closes, empty.
+  const formAccount = useRef(userId);
+  useEffect(() => {
+    const before = formAccount.current;
+    formAccount.current = userId;
+    if (!before || before === userId) return;
+    formRef.current += 1;
+    closeForm();
+    setShowMapPicker(false);
+    savingRef.current = false;
+    setSaving(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- closeForm only sets state
+  }, [userId]);
+
   const handleSave = async () => {
-    if (!profile || !newLabel.trim() || !selectedAddress) return;
+    if (!list || !newLabel.trim() || !selectedAddress || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
+    const form = formRef.current;
+    const label = newLabel.trim();
+    const point = {
+      label,
+      address: selectedAddress.address,
+      latitude: selectedAddress.location.latitude,
+      longitude: selectedAddress.location.longitude,
+    };
+    const details = trimNotes(newDetails);
+    const entry = (kind: SavedLocation['kind'] | null): SavedLocation => ({ ...point, ...(kind ? { kind } : {}), details });
     try {
       // TG-175: a place saved before `kind` existed holds Casa / Trabajo by
       // its label; an edit that leaves the chips alone keeps that slot.
-      const kind = editingIndex !== null && locations[editingIndex]
-        ? kindAfterEdit(locations[editingIndex]!, heldFixedSlot(locations, editingIndex), kindChosen ? newKind : null, newLabel.trim())
-        : newKind;
-      const entry: SavedLocation = {
-        label: newLabel.trim(),
-        address: selectedAddress.address,
-        latitude: selectedAddress.location.latitude,
-        longitude: selectedAddress.location.longitude,
-        ...(kind ? { kind } : {}),
-        details: trimNotes(newDetails),
-      };
-
-      let updated: SavedLocation[];
-      if (editingIndex !== null) {
-        updated = locations.map((loc, i) => (i === editingIndex ? entry : loc));
-      } else {
-        updated = [...locations, entry];
+      const kept = await list.write(editingKey !== null
+        ? list.replacing(editingKey, (current, index) => entry(
+          kindAfterEdit(current[index]!, heldFixedSlot(current, index), kindChosen ? newKind : null, label),
+        ))
+        : list.adding(entry(newKind)));
+      // Another account signed in meanwhile: nothing here is about it.
+      if (list !== listRef.current) return;
+      if (form === formRef.current) closeForm();
+      if (!kept) {
+        // Deleted while its form was open: it does not come back.
+        Toast.show({ type: 'error', text1: t('web.location_edit_gone', { defaultValue: 'Este lugar ya se eliminó. No se guardaron los cambios.' }) });
+        return;
       }
-
-      await customerService.updateProfile(profile.id, { saved_locations: updated });
-      retireReads();
-      setLocations(updated);
-      setSheetVisible(false);
-      setNewLabel('');
-      setNewKind('other');
-      setNewDetails('');
-      setSelectedAddress(null);
-      setEditingIndex(null);
-      setMapSelectMode(false);
       Toast.show({ type: 'success', text1: t('profile.location_saved', { defaultValue: 'Ubicación guardada' }) });
       triggerHaptic('success');
     } catch {
-      Toast.show({ type: 'error', text1: t('errors.saved_locations_failed') });
+      if (list === listRef.current) Toast.show({ type: 'error', text1: t('errors.saved_locations_failed') });
     } finally {
-      setSaving(false);
+      if (list === listRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
 
-  const handleDelete = (index: number) => {
+  const handleDelete = (place: SavedLocation) => {
+    if (!list) return;
+    const key = list.keyOf(place);
     triggerHaptic('warning');
     Alert.alert('', t('profile.delete_location_confirm'), [
       { text: t('cancel'), style: 'cancel' },
@@ -187,12 +219,10 @@ export default function SavedLocationsScreen() {
         text: t('delete'),
         style: 'destructive',
         onPress: async () => {
-          if (!profile) return;
-          const updated = locations.filter((_, i) => i !== index);
+          if (list !== listRef.current) return;
           try {
-            await customerService.updateProfile(profile.id, { saved_locations: updated });
-            retireReads();
-            setLocations(updated);
+            // Gone already, or changed on another device: the list shows what there is.
+            if (!await list.write(list.without(key)) || list !== listRef.current) return;
             // UX: silent delete success left the user wondering if the
             // row vanished because of a network error — add a confirm
             // toast + light haptic so the action feels complete.
@@ -203,7 +233,7 @@ export default function SavedLocationsScreen() {
               visibilityTime: 1800,
             });
           } catch {
-            Toast.show({ type: 'error', text1: t('errors.saved_locations_failed') });
+            if (list === listRef.current) Toast.show({ type: 'error', text1: t('errors.saved_locations_failed') });
           }
         },
       },
@@ -211,9 +241,10 @@ export default function SavedLocationsScreen() {
   };
 
   const handleOpenSheet = (index?: number) => {
+    formRef.current += 1;
     if (index !== undefined && locations[index]) {
       const loc = locations[index]!;
-      setEditingIndex(index);
+      setEditingKey(list?.keyOf(loc) ?? null);
       setNewLabel(loc.label);
       // The chip shows the slot the place holds today, legacy rows included.
       setNewKind(loc.kind ?? heldFixedSlot(locations, index) ?? 'other');
@@ -224,7 +255,7 @@ export default function SavedLocationsScreen() {
         location: { latitude: loc.latitude, longitude: loc.longitude },
       });
     } else {
-      setEditingIndex(null);
+      setEditingKey(null);
       setNewKind('other');
       setKindChosen(true);
       setNewDetails('');
@@ -249,13 +280,15 @@ export default function SavedLocationsScreen() {
     setSheetVisible(true);
   }, []);
 
+  const editingIndex = editingKey === null ? -1 : locations.findIndex((loc) => list?.keyOf(loc) === editingKey);
+
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4 flex-1">
           <ScreenHeader title={t('profile.saved_locations_title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadLocations(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); void loadLocations(); }} />
         </View>
       </Screen>
     );
@@ -277,7 +310,7 @@ export default function SavedLocationsScreen() {
             }))}
             selectMode={mapSelectMode}
             onMapClick={handleMapClick}
-            selectedIndex={editingIndex}
+            selectedIndex={editingIndex < 0 ? null : editingIndex}
           />
         )}
 
@@ -313,7 +346,7 @@ export default function SavedLocationsScreen() {
                     <Ionicons name="pencil-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[500]} />
                   </Pressable>
                   <Pressable
-                    onPress={() => handleDelete(index)}
+                    onPress={() => handleDelete(item)}
                     hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel={t('delete')}
@@ -352,7 +385,7 @@ export default function SavedLocationsScreen() {
         />
       </View>
 
-      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => { setSheetVisible(false); setEditingIndex(null); setMapSelectMode(false); }}>
+      <BottomSheet avoidKeyboard visible={sheetVisible} onClose={() => { setSheetVisible(false); setEditingKey(null); setMapSelectMode(false); }}>
         {/* TG-327: the whole form scrolls inside the sheet's height cap, so the
             note and Save stay reachable with the keyboard open on a short screen.
             "handled" lets the first tap on a suggestion or Save reach it. */}
@@ -364,7 +397,7 @@ export default function SavedLocationsScreen() {
           showsVerticalScrollIndicator={false}
         >
         <Text className="text-lg font-bold mb-4">
-          {editingIndex !== null
+          {editingKey !== null
             ? t('profile.edit_location', { defaultValue: 'Editar ubicación' })
             : t('profile.add_location')}
         </Text>
@@ -474,7 +507,7 @@ export default function SavedLocationsScreen() {
               variant="outline"
               size="lg"
               fullWidth
-              onPress={() => { setSheetVisible(false); setEditingIndex(null); setMapSelectMode(false); }}
+              onPress={() => { setSheetVisible(false); setEditingKey(null); setMapSelectMode(false); }}
             />
           </View>
           <View className="flex-1">
