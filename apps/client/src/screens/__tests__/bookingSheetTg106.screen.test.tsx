@@ -478,6 +478,19 @@ describe('how many people travel (TG-478)', () => {
     // 3 free seats: 21 %, 262 CUP.
     await waitFor(() => getButton('Solicitar viaje Triciclo · 988 CUP'));
   }, 30000);
+
+  // The team can set 8 (review of #2136): the discount counts them, and still nobody asks for a seventh seat.
+  it('with more seats in the setting than a Triciclo has, sharing still stops at 6 people', async () => {
+    shareSeats = 8;
+    await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+    await chooseHotelNacional();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo/));
+    await press(shareSwitch());
+    const more = () => Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]')).filter((el) => el.textContent === '+').at(-1)!;
+    for (let i = 0; i < 7; i++) await press(more());
+    expect(useRideStore.getState().draft).toMatchObject({ passengerCount: 6, shareRide: true });
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje Triciclo/))).toBe(false));
+  }, 30000);
 });
 
 describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () => {

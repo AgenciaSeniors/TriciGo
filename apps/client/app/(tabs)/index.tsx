@@ -4142,7 +4142,8 @@ function SelectingView({ openPicker, homePromoCode }: {
   const shareDiscountCup = shareOn && sharePreview ? sharePreview.discount : 0;
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
-  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
+  // The discount can count more seats than a triciclo has (shared_ride_seats, in the panel): nobody asks for those.
+  const shareMaxOccupied = shareTerms ? Math.min(maxSharedOccupied(shareTerms), MAX_SEATS) : 3;
   const homeCodeInField = useRideStore((s) => s.promoEntry.origin === 'home');
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
