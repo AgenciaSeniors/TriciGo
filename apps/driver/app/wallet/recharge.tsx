@@ -9,7 +9,8 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
-import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { KeyboardAwareView, useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { onKeyboardShown, revealFocusedField, scrollToView } from '@tricigo/ui/useRevealFocusedField';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
@@ -75,11 +76,12 @@ export default function RechargeScreen() {
   const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, user?.phone);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
-  // iOS: the amount being typed in, above the keyboard and the button on it. Android does it by itself
-  // when the list gets shorter.
+  // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the
+  // list shorter, so it ends over the keyboard and nothing of it is covered (the 0 below).
   const listRef = useRef<ScrollView>(null);
   const formRef = useRef<View>(null);
   const cardCountryRef = useRef<View>(null);
+  const revealField = useAndroidFieldReveal(listRef, formRef, useAndroidKeyboardInset(formRef) > 0 ? 0 : null);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     return onKeyboardShown((keyboard) => revealFocusedField(keyboard, listRef.current, formRef.current, undefined, 0));
@@ -500,6 +502,7 @@ export default function RechargeScreen() {
         testID="recharge-form"
         contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 16, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
+        onFocus={revealField}
       >
         <View ref={formRef} collapsable={false}>
         {/* Header */}

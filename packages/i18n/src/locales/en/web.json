@@ -1541,6 +1541,13 @@
     "receipt_title": "Receipt"
   },
   "chat": {
+    "not_sent": "Not sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message was not sent",
+    "not_sent_count_many": "{{count}} messages were not sent",
+    "not_sent_count_other": "{{count}} messages were not sent",
+    "not_sent_closed": "The chat is closed.",
+    "not_sent_open": "Open the chat",
+    "not_sent_dismiss": "Close",
     "quick_five_more_min": "5 more minutes",
     "quick_on_my_way": "I'm on my way",
     "quick_wait_please": "Please wait for me",

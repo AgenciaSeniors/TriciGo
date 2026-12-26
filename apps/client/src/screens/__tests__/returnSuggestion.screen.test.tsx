@@ -122,6 +122,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rides', (req) => (isLastRideQuery(req) ? restRowsResponse(req, [LAST_RIDE]) : emptyRestResponse(req)));
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // Seen before: the first time, the hint about moving a pin is in the place of the distance (TG-8).
+  await AsyncStorage.setItem('@tricigo/drag_hint_seen', '1');
   // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
   await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();

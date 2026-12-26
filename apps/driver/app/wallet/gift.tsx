@@ -14,6 +14,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
@@ -40,6 +41,9 @@ type Recipient = { id: string; full_name: string };
  */
 export default function DriverGiftScreen() {
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = usePageScheme() === 'dark';
@@ -235,8 +239,11 @@ export default function DriverGiftScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ paddingBottom: insets.bottom }}
+          ref={scrollRef}
+          onFocus={revealField}
+          contentContainerStyle={{ paddingBottom: insets.bottom + keyboardRoom }}
         >
+          <View ref={contentRef} collapsable={false}>
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">
@@ -422,6 +429,7 @@ export default function DriverGiftScreen() {
               disabled={!myCode}
             />
           </Card>
+          </View>
         </ScrollView>
 
         <GiftQrScanner visible={scannerOpen} onClose={() => setScannerOpen(false)} onScanned={handleScanned} />

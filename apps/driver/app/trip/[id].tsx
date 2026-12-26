@@ -7,8 +7,8 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
-import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
@@ -119,7 +119,8 @@ function TripDetail() {
         }
       } catch (err) {
         console.error('Error loading trip detail:', err);
-        if (!cancelled) setLoadFailed(true);
+        // 22P02: the id of a broken link is not a uuid. Asking again gives the same answer.
+        if (!cancelled) setLoadFailed((err as { code?: unknown } | null)?.code !== '22P02');
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -193,11 +194,9 @@ function TripDetail() {
   // While it is asked for again, until everything is read, as the first time.
   if (!ride || retrying) {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
-          </Pressable>
+      <Screen bg="cuban" padded>
+        <View className="flex-1 pt-4">
+          <ScreenHeader title={t('trip.trip_detail')} onBack={() => router.back()} />
           {loadFailed || retrying ? (
             <ErrorState
               icon="cloud-offline-outline"
@@ -207,7 +206,7 @@ function TripDetail() {
               retrying={retrying}
             />
           ) : (
-            <EmptyState icon="search-outline" title={t('trip.not_found')} />
+            <ErrorState icon="search-outline" title={t('trip.not_found')} description={t('trip.not_found_body')} />
           )}
         </View>
       </Screen>

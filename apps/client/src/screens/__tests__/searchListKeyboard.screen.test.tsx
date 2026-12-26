@@ -12,6 +12,7 @@
 
 import { act, createElement, forwardRef, type ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Keyboard, TextInput } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { clearPoiCaches } from '@tricigo/utils';
@@ -98,6 +99,44 @@ describe('the address search with the keyboard open', { timeout: 30_000 }, () =>
     await slideWithTheKeyboardOpen(field, list!);
     expect(document.activeElement).not.toBe(field);
     getByText('Patio Colonial');
+  });
+
+  // Seen on Android with five results: the list ended behind the keyboard, but it was shorter than
+  // the screen, so it did not slide and the keyboard stayed.
+  it('on Android the list gets the height of the keyboard at its end, only while it is open', async () => {
+    const heard = new Map<string, Set<(event: unknown) => void>>();
+    const listen = vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
+      const all = heard.get(name) ?? new Set();
+      heard.set(name, all.add(listener));
+      return { remove: () => all.delete(listener) };
+    }) as never);
+    // What React Native has and react-native-web does not.
+    const input = TextInput as unknown as { State: unknown };
+    const state = input.State;
+    input.State = { currentlyFocusedInput: () => (document.activeElement instanceof HTMLInputElement ? document.activeElement : null) };
+    const keyboard = (name: string) => act(async () => {
+      heard.get(name)?.forEach((tell) => tell({ endCoordinates: { screenX: 0, screenY: 501, width: 360, height: 275 } }));
+    });
+    try {
+      await renderScreen(HomeScreen);
+      await waitFor(() => getByText('¿A dónde vamos hoy?'));
+      await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+      await waitFor(() => getByText('Buscar cerca'));
+      await act(async () => getField('¿A dónde vas?').focus());
+      const room = () => {
+        const content = listsAround(getByText('Buscar cerca'))[0]!.firstElementChild as HTMLElement;
+        return parseFloat(getComputedStyle(content).paddingBottom) || 0;
+      };
+
+      expect(room()).toBe(0);
+      await keyboard('keyboardDidShow');
+      expect(room()).toBeGreaterThanOrEqual(275);
+      await keyboard('keyboardDidHide');
+      expect(room()).toBe(0);
+    } finally {
+      listen.mockRestore();
+      input.State = state;
+    }
   });
 
   it('the first tap reaches a result, a popular place and a place with a discount', async () => {
