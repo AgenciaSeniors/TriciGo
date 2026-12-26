@@ -48,7 +48,7 @@ function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
 
 /**
  * A quoted value that is data and not a text: a comparison, a type, `currency: 'TRC'`, `<Row currency="TRC" />`,
- * the key of an object. A longer text in one of those fields ("Saldo 500 TRC") is a text.
+ * the key of an object, written in any way. A longer text in one of those fields ("Saldo 500 TRC") is a text.
  */
 function isData(literal: ts.StringLiteralLike): boolean {
   let node: ts.Node = literal;
@@ -59,6 +59,8 @@ function isData(literal: ts.StringLiteralLike): boolean {
   const isDataName = (name: ts.PropertyName | ts.JsxAttributeName) => DATA_CODES[nameOf(name)] === literal.text;
   // <Row currency={'TRC'} />
   if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) return isDataName(parent.parent.name);
+  // labels['TRC'], { ['TRC']: … }: the name of a field.
+  if (ts.isComputedPropertyName(parent) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === node)) return true;
   if (ts.isLiteralTypeNode(parent) || ts.isCaseClause(parent) || ts.isImportDeclaration(parent)) return true;
   if (ts.isBinaryExpression(parent)) {
     return [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
@@ -208,7 +210,7 @@ describe('TG-81: one name for the currency', () => {
       "const x = { currency: 'Saldo 500 TRC' };", '<Row currency="500 TRC" />', "const x = { abbr: '500 TC' };", "const x = { currency: ('Saldo TC' as string) };",
     ]) expect(breaks(code), code).toBe(true);
     for (const code of [
-      "const x = { 'currency': 'TRC' };", "const x = { currency: 'TRC' as const };", "const x = { ['currency']: 'TRC' };", "const x = { currency: ('TRC') };", "const x = { currency: 'TRC' satisfies Unit };", "const x = { currency: isUsd ? 'USD' : 'TRC' };",
+      "const x = { 'currency': 'TRC' };", "const x = { currency: 'TRC' as const };", "const x = { ['currency']: 'TRC' };", "const labels = { ['TRC']: 'TriciCoin' };", "const name = labels['TRC'];", "const x = { currency: ('TRC') };", "const x = { currency: 'TRC' satisfies Unit };", "const x = { currency: isUsd ? 'USD' : 'TRC' };",
       "if (accountType === 'tricicoin') go();", 'const x = r.fare_trc;', "t('receipts.col_tc')", "const x = { abbr: 'TCX' };",
       '<p>{amount} TriciCoin</p>', '<p>{row.fare_trc} {row.tricicoins}</p>', "t('x.y', { tc: n })", 'const tricicoins = 3;',
       "const payload = { currency: 'TRC' };", "<Row currency={'TRC'} />", "const NAMES = { 'TRC': 'TriciCoin', 'CUP': 'Pesos' };", "const x = { slug: 'triciclo_basico', abbr: 'TC' };", "if (row.currency === 'TRC') go();", "type Unit = 'TRC' | 'CUP';", "// 100 TRC\nconst x = 'CUP';",

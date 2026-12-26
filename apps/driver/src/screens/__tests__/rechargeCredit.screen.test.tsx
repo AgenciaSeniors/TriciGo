@@ -280,15 +280,9 @@ describe('driver recharge: no CUP without a usable rate', () => {
 // TG-120 (cross-review R1-01): the payment functions refuse a card paid from Cuba, with a detail in
 // English, and a toast shows one line. The rider's top-up already warned before paying (TG-102).
 describe('driver recharge: from Cuba', () => {
-  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.';
   const SUPPORT = 'Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.';
-  /** The switch of tricigo.com/recargar, as the server answers it. */
-  const relativesPage = (answer: (req: FakeRequest) => ReturnType<typeof json> | Promise<ReturnType<typeof json>>) =>
-    backend.onPath('/rest/v1/feature_flags', (req) => (req.path.includes('diaspora_recharge_enabled') ? answer(req) : emptyRestResponse(req)));
-  const reads = () => backend.requests.filter((r) => r.path.includes('diaspora_recharge_enabled')).length;
-
   beforeEach(() => {
-    relativesPage((req) => restRowsResponse(req, [{ value: true }]));
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     // create-netopia-payment-intent for a card paid from Cuba, as it answers.
     backend.onFunction('create-netopia-payment-intent', () => json({
@@ -298,7 +292,10 @@ describe('driver recharge: from Cuba', () => {
     }, { status: 451 }));
   });
 
-  /** Support is the way out, in the notice, in its link and in the dialog of the refusal. */
+  const links = () => Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).map((el) => el.textContent);
+  const link = (text: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === text)!;
+
+  /** Support is the only way out, in the notice, in its link and in the dialog of the refusal. */
   async function sendsToSupport() {
     vi.mocked(Alert.alert).mockClear();
     const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
@@ -307,8 +304,8 @@ describe('driver recharge: from Cuba', () => {
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
     expect(screenText()).toContain(SUPPORT);
     expect(screenText()).not.toContain('tricigo.com/recargar');
-    const support = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === 'Escribir a soporte');
-    await press(support!);
+    expect(links()).toEqual(['Escribir a soporte']);
+    await press(link('Escribir a soporte'));
     expect(push).toHaveBeenCalledWith('/profile/help');
     expect(openURL).not.toHaveBeenCalled();
     await typeInto(getField(AMOUNT_FIELD), '20');
@@ -326,16 +323,20 @@ describe('driver recharge: from Cuba', () => {
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
     await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
     expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
-    const relatives = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]'))
-      .find((el) => el.textContent === 'Abrir la página para familiares');
-    await press(relatives!);
+    // Whether that page takes the payment is for the server to say: it can be off, its card provider can be
+    // off, or this wallet frozen (cross-review c8). So nothing here says it will, and support is always there.
+    expect(links()).toEqual(['Abrir la página para familiares', 'Escribir a soporte']);
+    await press(link('Abrir la página para familiares'));
     expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
+    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
+    await press(link('Escribir a soporte'));
+    expect(push).toHaveBeenCalledWith('/profile/help');
 
     await typeInto(getField(AMOUNT_FIELD), '20');
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
       'El pago no se completó',
-      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.',
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.',
     ), WAIT);
     expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
     expect(toast).not.toHaveBeenCalled();
@@ -346,7 +347,6 @@ describe('driver recharge: from Cuba', () => {
   it.each(['admin', 'super_admin', undefined] as const)('an account with the role %s is sent to support, before and after the refusal', async (role) => {
     useAuthStore.getState().setUser({ ...DRIVER, role } as never);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(reads()).toBe(1), WAIT);
     await sendsToSupport();
   });
 
@@ -355,58 +355,12 @@ describe('driver recharge: from Cuba', () => {
   it.each(['+12025550123', '+34600000000', '', null, undefined] as const)('with the number %s, which that page cannot find, support', async (phone) => {
     useAuthStore.getState().setUser({ ...DRIVER, phone } as never);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(reads()).toBe(1), WAIT);
     await sendsToSupport();
   });
 
-  it('a mobile of the new prefixes (+536) can be paid by a relative', async () => {
+  it('a mobile of the new prefixes (+536) can be tried by a relative', async () => {
     useAuthStore.getState().setUser({ ...DRIVER, phone: '+5363000002' } as never);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
-  });
-
-  // Cross-review c7, R1-02: the page can be switched off, and then it shows no form.
-  it.each([
-    ['is off', (req: FakeRequest) => restRowsResponse(req, [{ value: false }])],
-    ['cannot be read', () => json({ message: 'timeout' }, { status: 500 })],
-    ['has no row', (req: FakeRequest) => emptyRestResponse(req)],
-    ['is still being read', () => new Promise<ReturnType<typeof json>>(() => {})],
-  ] as const)('support when the switch of that page %s', async (_name, answer) => {
-    relativesPage(answer);
-    await renderScreen(RechargeScreen);
-    await waitFor(() => expect(reads()).toBe(1), WAIT);
-    await sendsToSupport();
-  });
-
-  // Cross-review c7, round 2: the screen stays open while the app is in the background.
-  it.each([
-    ['is off by then', (req: FakeRequest) => restRowsResponse(req, [{ value: false }])],
-    ['cannot be read again', () => json({ message: 'timeout' }, { status: 500 })],
-    ['is still being read again', () => new Promise<ReturnType<typeof json>>(() => {})],
-  ] as const)('back from the background, support when the switch %s', async (_name, answer) => {
-    const back: ((state: string) => void)[] = [];
-    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, fn: (state: string) => void) => {
-      back.push(fn);
-      return { remove: () => {} };
-    }) as never);
-    await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
-    relativesPage(answer);
-    await act(async () => { back.forEach((fn) => fn('active')); });
-    await waitFor(() => expect(reads()).toBe(2), WAIT);
-    await sendsToSupport();
-  });
-
-  it('back from the background with the page still on, a relative can pay', async () => {
-    const back: ((state: string) => void)[] = [];
-    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, fn: (state: string) => void) => {
-      back.push(fn);
-      return { remove: () => {} };
-    }) as never);
-    await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
-    await act(async () => { back.forEach((fn) => fn('active')); });
-    await waitFor(() => expect(reads()).toBe(2), WAIT);
     await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
   });
 

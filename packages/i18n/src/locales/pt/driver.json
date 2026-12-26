@@ -66,7 +66,7 @@
     "incoming_rides": "Solicitações disponíveis",
     "no_rides_available": "Não há solicitações no momento",
     "accept_failed": "Outro motorista aceitou esta viagem",
-    "ineligible_banner": "Sua conta está suspensa por saldo negativo e você não pode aceitar viagens. Escreva para o suporte para que a revisem.",
+    "ineligible_banner": "Sua conta está suspensa e você não pode aceitar viagens. Escreva para o suporte para que a revisem.",
     "notifications_blocked_title": "Você não vai receber avisos de viagem",
     "notifications_blocked_subtitle": "As notificações do TriciGo estão desativadas no seu telefone.",
     "notifications_blocked_action": "Abrir Ajustes",
