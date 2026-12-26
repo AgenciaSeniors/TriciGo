@@ -217,7 +217,13 @@ function ContactList({ userId }: { userId?: string }) {
                       </View>
                     </View>
 
-                    <Pressable className="ml-2 p-2" onPress={() => handleDelete(contact)} hitSlop={8}>
+                    <Pressable
+                      className="ml-2 p-2"
+                      onPress={() => handleDelete(contact)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('delete')}, ${contact.name}`}
+                    >
                       <Ionicons name="trash-outline" size={18} color={midnightEmber.screen.text.tertiary} />
                     </Pressable>
                   </View>

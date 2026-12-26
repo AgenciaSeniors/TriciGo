@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
@@ -92,6 +92,32 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/client/wallet';
 /** Recharge chips, in USD. */
 const RECHARGE_PRESETS_USD = [20, 50, 100, 200] as const;
 
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 92;
+const QUICK_ACTION_STYLE = {
+  flexGrow: 1,
+  flexShrink: 1,
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderRadius: 20,
+  overflow: 'hidden',
+  minHeight: 96,
+  paddingVertical: 18,
+  paddingHorizontal: 12,
+} as const;
+
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/**
+ * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
+ * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ * It scales the content, from the Pressable's children function: the button's box stays in a
+ * plain style object, because on iPhone a style function lost the size, border and fill of
+ * other buttons (TG-150; pressableShape.test.ts).
+ */
+const QUICK_ACTION_PRESSED_SCALE = 0.96;
+
 /**
  * The chips of the history, in screen order. The server filters (00778), so a chip shows every
  * movement of its kind and not only the ones already loaded (TG-122).
@@ -118,15 +144,9 @@ const SHEET_LIST = { flexGrow: 0, flexShrink: 1 } as const;
 /** The margin of `Screen padded` (px-4) on a phone, where NativeWind counts 14 points to the rem. */
 const GUTTER = 14;
 
-// "Recargar" and "Regalar", half the bar each. A plain object: in the function form of a Pressable's
-// style this layout can be dropped, and the halves shrink to their words.
-const QUICK_ACTION_HALF = { flex: 1 } as const;
-const QUICK_ACTION = {
-  width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 18, paddingHorizontal: 12, minHeight: 96,
-} as const;
 /** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
-const ON_ORANGE = colors.neutral[950];
-const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 } as const;
+const ON_ORANGE = colors.brand.black;
+const QUICK_ACTION_LABEL = { fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3, textAlign: 'center' } as const;
 
 /** A wallet nothing is known about yet. */
 const NO_BALANCE = {
@@ -712,7 +732,11 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const giftLabelColor = isDark ? darkColors.text.tertiary : tokens.ink.subtle;
   const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
   const words = rowWords(fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
@@ -721,8 +745,7 @@ function NativeWalletScreen() {
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
     useNetopiaCheckout();
 
-  // Cuban Modern premium shadows (mirror driver wallet). Orange-tinted on the
-  // hero + CTA to reinforce brand; neutral on transaction cards.
+  // Orange-tinted balance card shadow and neutral transaction card shadows.
   const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
   const HERO_SHADOW = {
     shadowColor: '#FF4D00',
@@ -730,16 +753,6 @@ function NativeWalletScreen() {
     shadowOpacity: isDark ? 0.28 : 0.16,
     shadowRadius: 24,
     elevation: 12,
-  };
-  // Unified neutral shadow for the Recargar+Regalar segmented bar. NOT orange:
-  // the bar is half warm (orange) + half cool (dusk), so a neutral elevation
-  // reads cleaner than a colored halo.
-  const QUICK_ACTIONS_SHADOW = {
-    shadowColor: '#1A1414',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: isDark ? 0.4 : 0.16,
-    shadowRadius: 14,
-    elevation: 6,
   };
   const CARD_SHADOW = {
     shadowColor: '#000',
@@ -1731,35 +1744,31 @@ function NativeWalletScreen() {
                 </View>
               </AnimatedCard>
 
-              {/* Quick actions — Recargar + Regalar as ONE continuous 50/50 segmented
-                  bar (warm orange half + cool dusk half meeting flush, no gap), inset
-                  like the balance card. Two-View technique (mirrors the hero card):
-                  outer View carries the shadow (no overflow); inner View clips the two
-                  gradients into one rounded bar (overflow:'hidden'). RN can't have both
-                  overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
-                  TriciCoin can be sent to another active TriciGo user but stays
-                  spend-only (rides), never cashed out. */}
-              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: noGiftBalance ? 8 : 24, ...QUICK_ACTIONS_SHADOW }}>
-                <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
+              <View style={{ alignSelf: 'stretch', marginBottom: noGiftBalance ? 8 : 24 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
                   <Pressable
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={QUICK_ACTION_HALF}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{
+                      ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
+                      backgroundColor: colors.brand.orange,
+                    }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     {({ pressed }) => (
-                      <LinearGradient
-                        colors={[colors.brand.orange, tokens.accent.warm]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                        }}
                       >
                         <Ionicons name="add-circle" size={28} color={ON_ORANGE} />
                         <Text style={{ ...QUICK_ACTION_LABEL, color: ON_ORANGE }}>
                           {t('wallet.recharge')}
                         </Text>
-                      </LinearGradient>
+                      </View>
                     )}
                   </Pressable>
 
@@ -1769,29 +1778,29 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={QUICK_ACTION_HALF}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{
+                      ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
+                      // Switched off it has its own flat colour, as every disabled button: at 45 % its name did not read.
+                      backgroundColor: noGiftBalance ? disabledColors.fill : tokens.bg.elev2,
+                    }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    {({ pressed }) => noGiftBalance ? (
-                      // Its own flat colour: see-through, the bar's shadow was a grey box over it.
-                      <View style={{ ...QUICK_ACTION, backgroundColor: disabledColors.fill }}>
-                        <Ionicons name="gift" size={28} color={disabledColors.label} />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: disabledColors.label }}>
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </View>
-                    ) : (
-                      <LinearGradient
-                        colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ ...QUICK_ACTION, opacity: pressed ? 0.9 : 1 }}
-                      >
-                        <Ionicons name="gift" size={28} color="#FFFFFF" />
-                        <Text style={{ ...QUICK_ACTION_LABEL, color: '#FFFFFF' }}>
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </LinearGradient>
+                    {({ pressed }) => (
+                      <>
+                        {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: tokens.accent.orangeGlow }} />}
+                        <View
+                          style={{
+                            alignItems: 'center',
+                            transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                          }}
+                        >
+                          <Ionicons name="gift" size={28} color={noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor} />
+                          <Text style={{ ...QUICK_ACTION_LABEL, color: noGiftBalance ? disabledColors.label : pressed ? tokens.ink.primary : giftLabelColor }}>
+                            {t('wallet.gift', { defaultValue: 'Regalar' })}
+                          </Text>
+                        </View>
+                      </>
                     )}
                   </Pressable>
                 </View>

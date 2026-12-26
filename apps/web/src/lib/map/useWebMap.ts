@@ -14,6 +14,7 @@ import type { MapLoadState } from '@/components/MapStatus';
 import { HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { createWebMap } from '../createWebMap';
 import { followPageAppearance, pageMapStyle, pageMapTheme, type MapAppearance } from '../mapAppearance';
+import { followView } from './corners';
 import { nameMap } from './labels';
 
 /** After this long without a style, the page says so and offers to try again. */
@@ -94,7 +95,7 @@ export function useWebMap(options: WebMapOptions): WebMap {
       const made = createWebMap(
         // Its size is followed below: Mapbox only hears the window, and says that a
         // turned phone moved the map as a finger does (`originalEvent`).
-        { container, style: pageMapStyle(), attributionControl: false, trackResize: !hearsSizes, cooperativeGestures: true, ...camera() },
+        { container, style: pageMapStyle(), trackResize: !hearsSizes, cooperativeGestures: true, ...camera() },
         () => {
           clearTimeout(slowTimer.current);
           setUnavailable(true);
@@ -114,8 +115,6 @@ export function useWebMap(options: WebMapOptions): WebMap {
       createdRef.current = next;
       setCreated(true);
       next.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-      // Mapbox and OpenStreetMap ask for it on every map. Folded, and over what covers the map (map.css).
-      next.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
       onCreate?.(next);
       appearanceRef.current = followPageAppearance(next, {
         ownSources,
@@ -184,6 +183,9 @@ export function useWebMap(options: WebMapOptions): WebMap {
     // Whether the browser scrolls the page with a finger that starts on the map.
     made.getCanvasContainer().classList.toggle('mapboxgl-scrollable-page', sharesScroll);
   }, [sharesScroll, created, map]);
+
+  // The Mapbox logo and the credits, in view wherever the page is.
+  useEffect(() => (created && containerRef.current ? followView(containerRef.current) : undefined), [created]);
 
   const retry = useCallback(() => {
     if (!appearanceRef.current) return;
