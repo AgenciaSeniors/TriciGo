@@ -65,7 +65,7 @@ describe('the text of a field', () => {
   };
 
   it('has no line height of its own in one line on an iPhone, with the same size and height', async () => {
-    const free = [false, '16px', '24px'];
+    const free = [false, '14px', '21px'];
     expect(await draw('ios')).toEqual([free, free, [true, '', '']]);
   });
 

@@ -145,10 +145,11 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
 Input.displayName = 'Input';
 
 /**
- * `text-base` without its line height, and as tall as it. An iPhone puts a line taller than the font
- * at the bottom of a field of one line, and cut the letters while the person wrote.
+ * `text-base` without its line height, and as tall as it: 14 and 21 points, because a rem is 14 in the
+ * two apps. An iPhone puts a line taller than the font at the bottom of a field of one line, and cut
+ * the letters while the person wrote.
  */
-const IOS_ONE_LINE = { fontSize: 16, minHeight: 24 };
+const IOS_ONE_LINE = { fontSize: 14, minHeight: 21 };
 
 const HIDDEN_NAME_STYLE = {
   position: 'absolute' as const,
