@@ -127,15 +127,16 @@ SELECT rehearsal.sent('w8', 'beto', 'INSERT INTO public.ride_waypoints (ride_id,
   (''c0000000-0000-4000-8000-000000000002'', 0, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000002'', 1, ''POINT(-82.38 23.136)'', ''Coppelia'')');
 SELECT rehearsal.sent('w9', 'beto', 'INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
   (''c0000000-0000-4000-8000-000000000002'', 0, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000002'', 1, ''POINT(-82.38 23.136)'', ''Coppelia'')');
-SELECT rehearsal.is_so('W6 the stops of a booking that arrive again are not added again', rehearsal.rows('w8') = 2
+-- 00852 asks every stop to go after the others: the copy of one that is not the last is refused, and all
+-- of the request is undone. The 1.8.1 does not read that answer.
+SELECT rehearsal.is_so('W6 the stops of a booking that arrive again are not added again', rehearsal.rows('w8') = 2 AND rehearsal.a('w9') ->> 'details' = 'waypoint_order'
   AND (SELECT count(*) = 2 FROM public.ride_waypoints WHERE ride_id = 'c0000000-0000-4000-8000-000000000002'), rehearsal.a('w9')::text);
 SELECT rehearsal.is_so('W8 each one keeps its id and its position', (SELECT jsonb_agg(x -> 'id' ORDER BY x -> 'sort_order') FROM jsonb_array_elements(rehearsal.a('w8')) x)
   = (SELECT jsonb_agg(w.id ORDER BY w.sort_order) FROM public.ride_waypoints w WHERE w.ride_id = 'c0000000-0000-4000-8000-000000000002'), rehearsal.a('w9')::text);
 SELECT estimated_fare_cup AS fare2 FROM public.rides WHERE id = 'c0000000-0000-4000-8000-000000000002' \gset
 SELECT rehearsal.sent('w12', 'beto', 'INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
-  (''c0000000-0000-4000-8000-000000000002'', 0, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000002'', 2, ''POINT(-82.41 23.12)'', ''Zoológico''),
-  (''c0000000-0000-4000-8000-000000000002'', 1, ''POINT(-82.38 23.136)'', ''Coppelia'')');
-SELECT rehearsal.is_so('W10 a new stop between two repeated ones is charged', (SELECT count(*) = 3 FROM public.ride_waypoints WHERE ride_id = 'c0000000-0000-4000-8000-000000000002')
+  (''c0000000-0000-4000-8000-000000000002'', 1, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000002'', 2, ''POINT(-82.41 23.12)'', ''Zoológico'')');
+SELECT rehearsal.is_so('W10 a new stop that comes with a repeated one is charged', rehearsal.rows('w12') = 2 AND (SELECT count(*) = 3 FROM public.ride_waypoints WHERE ride_id = 'c0000000-0000-4000-8000-000000000002')
   AND (SELECT estimated_fare_cup > :fare2 FROM public.rides WHERE id = 'c0000000-0000-4000-8000-000000000002'), rehearsal.a('w12')::text);
 DELETE FROM public.ride_waypoints WHERE address = 'Zoológico';
 SELECT rehearsal.is_so('W11 taking it out gives its price back', estimated_fare_cup = :fare2, estimated_fare_cup::text) FROM public.rides WHERE id = 'c0000000-0000-4000-8000-000000000002';
@@ -173,5 +174,5 @@ INSERT INTO public.support_tickets (user_id, category, subject, description) VAL
 INSERT INTO public.support_tickets (user_id, category, subject, description) VALUES (rehearsal.person('ana'), 'other', 'De soporte', 'Uno');
 SELECT rehearsal.is_so('O1 a write of the server keeps its two rows', count(*) = 2, count(*)::text) FROM public.support_tickets WHERE subject = 'De soporte';
 SELECT rehearsal.is_so('O2 every row that was joined left a line, and nothing failed',
-  count(*) FILTER (WHERE outcome = 'joined') = 13 AND count(*) FILTER (WHERE outcome <> 'joined') = 0,
+  count(*) FILTER (WHERE outcome = 'joined') = 10 AND count(*) FILTER (WHERE outcome <> 'joined') = 0,
   string_agg(outcome || ' ' || (metadata ->> 'table') || coalesce(' ' || (metadata ->> 'error'), ''), ', ')) FROM public.rpc_attempt_log WHERE rpc_name = 'same_row_again';

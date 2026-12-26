@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rehearsal of 00863 (a repeated request counts once, TG-499), from supabase/tests/_template, plus races
-# between real sessions, negative runs of the migration's own checks and a CRLF copy. No PostGIS needed.
+# between real sessions, negative runs of the migration's own checks and a CRLF copy. Needs PostGIS (00852).
 #   supabase/tests/00863/run.sh none -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/00863/run.sh supabase/migrations/00863_a_repeated_request_counts_once.sql
 #                                    -> migration twice + everything: must PASS
@@ -100,7 +100,8 @@ races() {
   stop="rehearsal.write(\$q\$INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES ('c0000000-0000-4000-8000-000000000001', 0, 'POINT(-82.37 23.136)', 'Parque')\$q\$)"
   race stop COMMIT "$stop"
   expect "R4 a stop sent twice at once is one stop" "$(answer stop.b) $(one "SELECT count(*) FROM public.ride_waypoints")" "$(answer stop.a) 1"
-  # The copy that began first can write second.
+  # The copy that began first can write second. Another place, so after the one that is there (00852).
+  stop="${stop/, 0, \'POINT/, 1, \'POINT}"
   PGAPPNAME=race_late db -c "$ana" -c "SET ROLE authenticated" -c "BEGIN" -c "SELECT now()" -c "SELECT rehearsal.hold('late')" \
     -c "SELECT 'answer ' || (${stop/Parque/Cine})" -c "COMMIT" > "$OUT/late.a" 2>&1 &
   other=$!
@@ -109,14 +110,15 @@ races() {
   go late; wait "$other"
   expect "R3 the copy that began first and wrote second is the same stop" "$(answer late.a) $(one "SELECT count(*) FROM public.ride_waypoints WHERE address = 'Cine'")" "$(answer late.b) 1"
   # The driver marks a stop: the stop is locked and then the ride. The repeat: the ride and then the stop.
-  # Here both wait for somebody who has the ride, and nobody may be refused.
+  # Here both wait for somebody who has the ride. The repeat does not wait for the driver: it arrives as
+  # another stop in the same position, which 00852 refuses.
   one "UPDATE public.rides SET driver_id = 'd1000000-0000-4000-8000-0000000000d4', status = 'in_progress' WHERE id = '$trip'" >/dev/null
   PGAPPNAME=race_driver db -c "SELECT set_config('request.jwt.claim.sub', rehearsal.person('driver')::text, false)" -c "SET ROLE authenticated" \
-    -c "SELECT rehearsal.hold('driver')" -c "UPDATE public.ride_waypoints SET arrived_at = now() WHERE address = 'Parque' RETURNING 'answer arrived'" > "$OUT/driver.b" 2>&1 &
+    -c "SELECT rehearsal.hold('driver')" -c "UPDATE public.ride_waypoints SET arrived_at = now() WHERE address = 'Cine' RETURNING 'answer arrived'" > "$OUT/driver.b" 2>&1 &
   other=$!
-  race arrival COMMIT "$stop" "UPDATE public.rides SET estimated_fare_cup = estimated_fare_cup WHERE id = '$trip'"
+  race arrival COMMIT "${stop/Parque/Cine}" "UPDATE public.rides SET estimated_fare_cup = estimated_fare_cup WHERE id = '$trip'"
   wait "$other"
-  expect "R8 the driver marks a stop while it arrives again, and nobody is refused" "$(answer driver.b) $(answer arrival.b | wc -c)" "arrived 37"
+  expect "R8 the driver marks a stop while it arrives again: the mark stays, one stop, and no deadlock" "$(answer driver.b) $(answer arrival.b | cut -c1-23) $(one "SELECT count(*) FROM public.ride_waypoints WHERE address = 'Cine'")" "arrived P0001 Las paradas de es 1"
   company="public.register_corporate_account('a0000000-0000-4000-8000-0000000000a1', 'Flota de noche', '+5355550001') ->> 'id'"
   race company COMMIT "$company"
   expect "R5 a company sent twice at once is one account" "$(answer company.b) $(one "SELECT count(*) FROM public.corporate_accounts WHERE name = 'Flota de noche'")" "$(answer company.a) 1"

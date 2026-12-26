@@ -47,7 +47,7 @@ answer to the first one, not an error.
 
 | Write | Before | Now (00863, unless it says another) |
 |---|---|---|
-| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times: each one is charged and the driver has to mark each one | One stop, with its id. The fare, the distance and the minutes are not worked out again |
+| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times: each one is charged and the driver has to mark each one. Since 00852 the exact copy is refused, so the app shows an error for a stop that was saved, and trying again adds it twice | One stop, with its id. The fare, the distance and the minutes are not worked out again |
 | Safety report, SOS | Several cases for the team | One case. An SOS is never refused |
 | `broadcast-emergency` (SMS of an SOS) | The copy got a 429 and the app said that no contact was told, with the SMS already out | It waits for the first one, up to 35 s, and answers with the contacts that were texted (Edge Function). The call to 106 opens before, without waiting |
 | Ticket, message on a ticket | Several | One. A word said again after somebody else wrote is an answer, and stays |

@@ -1,6 +1,6 @@
 -- Scaffold of the rehearsal of migration 00863 (TG-499).
 -- Built on the one of 00814 (rides and ride_waypoints with their policies, the stops' guard and the
--- recalc that production ran before 00795), plus 00814 itself.
+-- recalc that production ran before 00795), plus 00814, 00834 and 00852 themselves.
 -- Real, from their own migrations: the guards of 00653 on the five tables, register_corporate_account
 -- (00601), and the functions of live-bodies.sql. ride_disputes is the table of the rehearsal of 00607.
 -- Stand-ins, kept minimal and labelled: what a push, an SMS or a staff alert would have sent is a row
@@ -8,8 +8,33 @@
 \ir ../00814/scaffold.sql
 
 SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS postgis;
 SET ROLE postgres;
 \ir ../../migrations/00814_client_ride_date_and_stop_limit.sql
+-- The type the location has in production, which 00852 reads.
+ALTER TABLE public.ride_waypoints ALTER COLUMN location TYPE geography(Point, 4326) USING location::geography;
+-- 00341, as production has it (00834 checks its md5; 00814's scaffold has it without its comments).
+CREATE OR REPLACE FUNCTION public.tg_recalc_fare_on_waypoint_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_catalog'
+AS $function$
+DECLARE
+  v_ride_id uuid;
+BEGIN
+  v_ride_id := COALESCE(NEW.ride_id, OLD.ride_id);
+  PERFORM public.recalc_ride_estimate_with_waypoints(v_ride_id);
+  RETURN COALESCE(NEW, OLD);
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'tg_recalc_fare_on_waypoint_change failed for ride %: % %',
+    v_ride_id, SQLSTATE, SQLERRM;
+  RETURN COALESCE(NEW, OLD);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.tg_recalc_fare_on_waypoint_change() FROM PUBLIC, anon, authenticated;
+\ir ../../migrations/00834_company_refuses_unpaid_stop.sql
+\ir ../../migrations/00852_client_stop_order_and_place.sql
 
 ALTER TABLE public.users ADD COLUMN full_name text;
 ALTER TABLE public.rides

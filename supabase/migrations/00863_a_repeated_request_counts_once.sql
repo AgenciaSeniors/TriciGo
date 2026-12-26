@@ -16,7 +16,10 @@
 --      the row, with its id and its time, so the app sees that it worked. An SOS is never refused, and
 --      its alerts go out as they did.
 --   2. The same stop of a ride, in the same position or right after itself, is the stop that is there.
---      Nothing is worked out again: the fare, the distance and the minutes stay as they are.
+--      Nothing is worked out again: the fare, the distance and the minutes stay as they are. A repeat of
+--      one that is not the last (the stops of a booking of the 1.8.1, sent together) is refused by the
+--      guard since 00852, and all of it is undone: the stops stay as they were. The 1.8.1 does not read
+--      that answer.
 --   3. register_corporate_account (the fleet form, and the company form of the 1.8.1): the same company
 --      from the same person within ten minutes is the account that is already waiting.
 --
@@ -25,7 +28,8 @@
 --   written what they write, it takes nothing out if another table points to that row, and any error in
 --   it lets the insert go on as before.
 --
--- ORDER: after 00793. Before or after the app and the Edge Functions of this change.
+-- ORDER: after 00793. In any order with 00834 and 00852, and with the app and the Edge Functions of this
+-- change.
 -- LOCKS: CREATE TRIGGER takes SHARE ROW EXCLUSIVE on five tables for a moment. lock_timeout is below
 --   prod's deadlock_timeout: if it cannot, the migration fails whole (55P03) and is run again.
 -- IDEMPOTENT. ROLLBACK: drop the five triggers created here, create trg_recalc_fare_on_waypoint_change
