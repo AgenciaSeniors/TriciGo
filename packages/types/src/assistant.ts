@@ -133,7 +133,7 @@ export type MyAssistant =
   | { available: false; reason: 'off' | 'not_driver' | 'month_cap' | 'provider' }
   | ({ available: true; reason: null; limit: number; remaining: number } & Partial<AssistantFacts> & { conversation?: AssistantConversation | null });
 
-/** get_my_rider_assistant() (00831). */
+/** get_my_rider_assistant() (00874). */
 export type MyRiderAssistant =
   | { available: false; reason: 'off' | 'not_rider' | 'month_cap' | 'provider' }
   | {
@@ -191,7 +191,7 @@ export interface PanelAssistantConversation {
   conversation_id: string;
   driver_profile_id: string | null;
   driver_name: string | null;
-  /** From 00831 on. */
+  /** From 00874 on. */
   user_id?: string;
   is_test: boolean;
   character: AssistantVoice;

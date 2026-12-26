@@ -27,6 +27,7 @@ import PartnerPhotoCropper from '@/components/PartnerPhotoCropper';
 import { RecordPagination } from '@/components/panel/RecordRides';
 import ServiceTypesPage from '@/app/settings/service-types/page';
 import ZonesPage from '@/app/settings/zones/page';
+import LiveMapPage from '@/app/live-map/page';
 
 const LONG_NAME = 'María de los Ángeles Fernández-Villaverde Rodríguez de la Caridad';
 const LONG_MAIL = 'mariadelosangelesfernandezvillaverderodriguez@correoelectronico.example';
@@ -201,6 +202,7 @@ function History() {
 }
 
 const PAGES: Record<string, ComponentType> = {
+  'live-map': LiveMapPage,
   windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';

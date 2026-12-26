@@ -285,17 +285,17 @@ export default function GiftScreen() {
               <View className="flex-row mb-3">
                 <Pressable
                   onPress={() => { setMode('code'); setQuery(''); }}
-                  className={`flex-1 py-2 rounded-l-lg items-center ${mode === 'code' ? 'bg-primary-500' : 'bg-gray-100'}`}
+                  className={`flex-1 py-2 rounded-l-lg items-center ${mode === 'code' ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev2'}`}
                 >
-                  <Text variant="bodySmall" style={{ color: mode === 'code' ? '#fff' : colors.neutral[600] }}>
+                  <Text variant="bodySmall" color="secondary" style={mode === 'code' ? { color: colors.brand.black } : undefined}>
                     {t('gift.by_code', { defaultValue: 'Código' })}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => { setMode('phone'); setQuery(''); }}
-                  className={`flex-1 py-2 rounded-r-lg items-center ${mode === 'phone' ? 'bg-primary-500' : 'bg-gray-100'}`}
+                  className={`flex-1 py-2 rounded-r-lg items-center ${mode === 'phone' ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev2'}`}
                 >
-                  <Text variant="bodySmall" style={{ color: mode === 'phone' ? '#fff' : colors.neutral[600] }}>
+                  <Text variant="bodySmall" color="secondary" style={mode === 'phone' ? { color: colors.brand.black } : undefined}>
                     {t('gift.by_phone', { defaultValue: 'Teléfono' })}
                   </Text>
                 </Pressable>

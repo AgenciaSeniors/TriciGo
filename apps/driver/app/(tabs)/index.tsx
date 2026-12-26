@@ -88,7 +88,7 @@ import { useNotificationsBlocked } from '@/hooks/useNotificationsBlocked';
 import { RideMapView } from '@/components/RideMapView';
 import type { RideMapViewRef } from '@/components/RideMapView';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { SubmitPoiSheet } from '@tricigo/ui';
 
@@ -648,11 +648,9 @@ function NativeDriverHomeScreen() {
   // The 60s poll below only runs while ONLINE — and an ineligible driver can
   // never GET online, because `isIneligible` is exactly what disables the
   // CONECTARSE button. So for the one driver who needs this to refresh, it
-  // never did: they read "recarga tus créditos", went to the Wallet tab,
-  // recharged, came back, and the button was still grey. Tab screens stay
-  // mounted, so neither dep changes and the effect does not re-run — only a
-  // full app restart cleared it, while `check_driver_eligibility` had already
-  // flipped them back to eligible server-side the moment the balance cleared.
+  // never did. Tab screens stay mounted, so neither dep changes and the effect
+  // does not re-run — only a full app restart cleared it after the server had.
+  // Only an admin changes the mark now (00833).
   //
   // Refetching on focus closes it, same as `refetchOwnVehicleType` above.
   const refetchEligibility = useCallback(() => {
@@ -669,7 +667,7 @@ function NativeDriverHomeScreen() {
     return () => clearInterval(interval);
   }, [refetchEligibility, isOnline]);
 
-  // Coming back from the Wallet tab after recharging is the whole point.
+  // Coming back to this tab is when it matters.
   useRefreshOnFocus(refetchEligibility);
 
   // ── The day's numbers and the sheet's height (TG-110) ──
@@ -1732,7 +1730,7 @@ const styles = StyleSheet.create({
 
   container: {
     flex: 1,
-    backgroundColor: '#0d0d1a',
+    backgroundColor: cubanDark.bg.paper,
   },
 
   // ── Header ──

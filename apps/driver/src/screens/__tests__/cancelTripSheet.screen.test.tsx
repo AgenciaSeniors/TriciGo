@@ -26,6 +26,11 @@ import type { CancellationReasonCode } from '@tricigo/types';
 const avoiding = vi.hoisted(() => [] as Record<string, unknown>[]);
 /** The style that the panel of each BottomSheet was given, as it was written. */
 const panelStyles = vi.hoisted(() => [] as Record<string, unknown>[]);
+/** What was asked to be shown above the keyboard. jsdom measures nothing: an iPhone showed the result. */
+const revealed = vi.hoisted(() => vi.fn());
+vi.mock('@tricigo/ui/useRevealFocusedField', async (importOriginal) => ({
+  ...(await importOriginal<object>()), revealFocusedField: revealed,
+}));
 vi.mock('react-native', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
@@ -440,6 +445,31 @@ describe('keyboard', () => {
     }
     await open('other');
     expect(avoiding.at(-1)?.behavior).toBeUndefined();
+  });
+
+  it('on iOS the note is shown whole when the keyboard opens, and scrolls inside when it is long (TG-150)', async () => {
+    const os = Platform.OS;
+    const shown: Array<(event: unknown) => void> = [];
+    const add = vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
+      if (name === 'keyboardDidShow') shown.push(listener);
+      return { remove: () => {} };
+    }) as never);
+    try {
+      (Platform as { OS: string }).OS = 'ios';
+      await open('too_far');
+      revealed.mockClear();
+      await act(async () => shown.forEach((listener) => listener({ endCoordinates: { screenY: 500, height: 300 } })));
+      expect(revealed).toHaveBeenCalledTimes(1);
+      const [, scroll, content, , covered] = revealed.mock.calls[0]!;
+      const note = getField(tr('trip.cancel_note_label', D));
+      // Measured against the end of the list: the sheet leaves room of its own under it.
+      expect(covered).toBe(0);
+      expect((content as HTMLElement).contains(note) && scroll).toBeTruthy();
+      expect(note.style.maxHeight).toBe('160px');
+    } finally {
+      add.mockRestore();
+      (Platform as { OS: string }).OS = os;
+    }
   });
 
   it('on Android the panel leaves the room of the keyboard, with the text and the button in what scrolls', async () => {

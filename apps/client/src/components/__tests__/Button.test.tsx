@@ -11,7 +11,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen } from '@tricigo/screen-test/dom';
 import { Button, buttonDisabledColors, type ButtonProps } from '@tricigo/ui/Button';
-import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight, midnightEmber } from '@tricigo/theme';
 import { blend, contrast, toHex } from '../../__tests__/contrast';
 
 const AA = 4.5;
@@ -60,6 +60,31 @@ describe('disabled colours', () => {
     for (const bg of [cubanDark.bg.paper, cubanDark.bg.elev1, cubanDark.bg.elev2, colors.neutral[900], '#0d0d1a', '#1a1a2e', '#252540']) {
       expect(contrast(buttonDisabledColors.dark.label, bg), bg).toBeGreaterThanOrEqual(AA);
     }
+  });
+
+  // TG-101: it was #262626 with a #404040 outline, loose greys on navy pages. The driver's pages are
+  // near black and a disabled button must not be harder to find there either.
+  const DARK_SURFACES = {
+    paper: cubanDark.bg.paper, elev1: cubanDark.bg.elev1, elev2: cubanDark.bg.elev2,
+    driverCanvas: midnightEmber.map.bg.canvas, driverSurface: midnightEmber.map.bg.surface,
+    driverElevated: midnightEmber.map.bg.elevated, signUp: '#0d0d1a', signUpCard: '#1a1a2e',
+  };
+
+  it.each(Object.entries(DARK_SURFACES))('the dark fill and outline are seen on %s at least as well as the greys they replace', (_name, bg) => {
+    expect(contrast(buttonDisabledColors.dark.fill, bg)).toBeGreaterThan(contrast('#262626', bg));
+    expect(contrast(buttonDisabledColors.dark.border, bg)).toBeGreaterThan(contrast('#404040', bg));
+  });
+
+  it.each(['fill', 'border'] as const)('the dark %s is a navy, not a grey', (part) => {
+    const [r, , b] = [1, 3, 5].map((i) => parseInt(buttonDisabledColors.dark[part].slice(i, i + 2), 16));
+    expect(b! - r!).toBeGreaterThanOrEqual(16);
+  });
+
+  it('a disabled button is still told from one that works', () => {
+    for (const on of [colors.primary[500], colors.neutral[100], colors.error.DEFAULT]) {
+      expect(contrast(buttonDisabledColors.dark.fill, on), on).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(buttonDisabledColors.dark.border, colors.primary[500])).toBeGreaterThan(2);
   });
 });
 

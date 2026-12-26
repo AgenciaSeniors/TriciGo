@@ -131,7 +131,7 @@ The same function answers the passenger app when the request says `audience: 'ri
 
 | | Drivers | Passengers |
 | --- | --- | --- |
-| Migration | `00801_driver_assistant.sql` | `00831_rider_assistant.sql`, after 00801 |
+| Migration | `00801_driver_assistant.sql` | `00874_rider_assistant.sql`, after 00801 |
 | Switch, limits | `driver_assistant_mode`, `_daily_limit`, `_monthly_usd` | `rider_assistant_mode`, `_daily_limit`, `_monthly_usd` |
 | Model | `driver_assistant_model` | the same one |
 | Where | La Piquera, several screens | Perfil → Ayuda; La Parada when its pictures are in the app |
@@ -145,14 +145,14 @@ provider is one for both, and it is paid from the drivers' cap, or from the pass
 has no room.
 
 To turn it on: 00834 (the weather of a scheduled ride, which its prices use) and its function
-`sync-weather-forecast`, the panel, 00831, the function `driver-assistant`, the app, the paragraph of privacy for passengers
+`sync-weather-forecast`, the panel, 00874, the function `driver-assistant`, the app, the paragraph of privacy for passengers
 (`docs/privacy/rider-assistant.md`),
 the questions tried with the real model, and then `rider_assistant_mode = test`. The app that was installed
 before does not have the door, so it changes nothing for it.
 
-The panel goes before 00831: one from before it shows the questions of both apps and saves any of them as the
-drivers'. Reload the tabs that were open. 00801 is not run again after 00831: it would undo a part of it, and
-every question would fail until 00831 is run again.
+The panel goes before 00874: one from before it shows the questions of both apps and saves any of them as the
+drivers'. Reload the tabs that were open. 00801 is not run again after 00874: it would undo a part of it, and
+every question would fail until 00874 is run again.
 
 ## Data
 

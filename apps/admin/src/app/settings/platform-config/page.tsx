@@ -55,7 +55,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
     helpKey: 'platform_config.driver_assistant_model_help',
     options: ['mistral-small-3.2-24b-instruct-2506', 'gemma-4-26b-a4b-it', 'qwen3.6-35b-a3b', 'deepseek-v4.1-flash-1214'].map((value) => ({ label: value, value })),
   },
-  // The passengers' one (00831) has its own switch, limit and money. The model is the same for both.
+  // The passengers' one (00874) has its own switch, limit and money. The model is the same for both.
   rider_assistant_mode: { type: 'select', helpKey: 'platform_config.rider_assistant_mode_help', options: ['off', 'test', 'on'].map((value) => ({ label: value, value })) },
   rider_assistant_daily_limit: { type: 'number', helpKey: 'platform_config.rider_assistant_daily_limit_help' },
   rider_assistant_monthly_usd: { type: 'number', helpKey: 'platform_config.rider_assistant_monthly_usd_help' },
@@ -139,7 +139,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   weather_manual_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_manual_surge_multiplier_help' },
   weather_cold_threshold_c: { type: 'number', helpKey: 'platform_config.weather_cold_threshold_c_help' },
   weather_cold_multiplier: { type: 'number', helpKey: 'platform_config.weather_cold_multiplier_help' },
-  // 00834: from this chance of rain on, the forecast raises the price of a scheduled ride.
+  // 00872: from this chance of rain on, the forecast raises the price of a scheduled ride.
   weather_forecast_min_rain_chance_pct: { type: 'number', helpKey: 'platform_config.weather_forecast_min_rain_chance_pct_help' },
   // ── Stuck-ride watchdog (00538, Paso 4 incidente b428022b) ──
   stuck_ride_watchdog_enabled: { type: 'text', helpKey: 'platform_config.stuck_ride_watchdog_enabled_help' },
@@ -150,6 +150,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
 
   // ── Shared ride (Compartir viaje) ──
   shared_ride_discount_per_seat_pct: { type: 'number', helpKey: 'platform_config.shared_ride_discount_per_seat_pct_help' },
+  // 00861: the seats of the discount, apart from the people a triciclo takes (max_passengers).
+  shared_ride_seats: { type: 'number', helpKey: 'platform_config.shared_ride_seats_help' },
 
   // ── Loyalty tiers (min completed trips per level; rider + driver combined) ──
   tier_plata_min_trips: { type: 'number', helpKey: 'platform_config.tier_plata_min_trips_help' },
@@ -233,7 +235,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   missed_ride_auto_apology_enabled: { type: 'select', helpKey: 'platform_config.missed_ride_auto_apology_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_since: { type: 'text', helpKey: 'platform_config.missed_ride_auto_apology_since_help' },
   scheduled_search_lead_min: { type: 'number', helpKey: 'platform_config.scheduled_search_lead_min_help' },
-  // 00835: the price of a scheduled ride follows the forecast.
+  // 00873: the price of a scheduled ride follows the forecast.
   scheduled_weather_reprice_enabled: {
     type: 'select',
     helpKey: 'platform_config.scheduled_weather_reprice_enabled_help',

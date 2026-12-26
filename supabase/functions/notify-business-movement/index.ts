@@ -226,7 +226,14 @@ Deno.serve(async (req) => {
       try {
         const r = await fetch('https://api.resend.com/emails', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${resendApiKey}`,
+            // The panel asks for this alert again when it sends a movement again (00864), because the first
+            // answer, and its alert with it, may have been lost. For 24 hours Resend answers a key it already
+            // sent with that same e-mail, and sends nothing. One that failed is not kept, so it goes out.
+            'Idempotency-Key': `${event_type}/${transaction_id}/${to}`,
+          },
           body: JSON.stringify({
             from: 'TriciGo <noreply@tricigo.com>',
             reply_to: 'soporte@tricigo.com', // replies reach the support inbox

@@ -6,6 +6,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
+import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
@@ -13,7 +14,7 @@ import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
 import type { GeoPoint, MapThemeTokens, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat, getMapFallbackLatLng } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken } from '@/lib/mapbox';
@@ -182,7 +183,7 @@ export function ConfirmLocationScreen({
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.4, 1],
+    outputRange: [SKELETON_OPACITY.max, SKELETON_OPACITY.min],
   });
 
   // Pin "lift": rises while the map moves under it and drops when it settles,
@@ -425,7 +426,7 @@ export function ConfirmLocationScreen({
 
   if (!MapboxGL) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? darkColors.background.primary : colors.neutral[100] }}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? cubanDark.bg.paper : colors.neutral[100] }}>
         <Text variant="body" color="secondary">
           {t('map.unavailable', { defaultValue: 'Mapa no disponible' })}
         </Text>
@@ -436,6 +437,9 @@ export function ConfirmLocationScreen({
 
   const off = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const confirmNeedsMap = t('ride.confirm_needs_map');
+  const confirmLabel = showConfidence && confidence === 'none'
+    ? t('ride.confirm_anyway', { defaultValue: 'Confirmar de todos modos' })
+    : t('ride.confirm_location');
   // The bar of the phone is over the screen: "Confirmar" goes above it.
   const buttonBottom = Math.max(insets.bottom + 12, 24);
   const other = counterpart && isFinitePoint(counterpart.location) ? counterpart : null;
@@ -586,7 +590,7 @@ export function ConfirmLocationScreen({
           top: clock + 12,
           left: 16,
           right: 16,
-          backgroundColor: isDark ? darkColors.card : colors.brand.white,
+          backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
           borderRadius: 12,
           paddingHorizontal: 16,
           paddingVertical: 14,
@@ -624,7 +628,7 @@ export function ConfirmLocationScreen({
             <Animated.View
               style={{
                 height: 14,
-                backgroundColor: isDark ? darkColors.background.tertiary : colors.neutral[200],
+                backgroundColor: isDark ? colors.skeleton.dark : colors.skeleton.light,
                 borderRadius: 4,
                 width: '80%',
                 opacity: shimmerOpacity,
@@ -685,7 +689,7 @@ export function ConfirmLocationScreen({
             width: 44,
             height: 44,
             borderRadius: 22,
-            backgroundColor: isDark ? darkColors.card : colors.brand.white,
+            backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
             alignItems: 'center',
             justifyContent: 'center',
             shadowColor: '#000',
@@ -722,6 +726,8 @@ export function ConfirmLocationScreen({
           onPress={handleConfirm}
           disabled={!canConfirm || confirming}
           accessibilityRole="button"
+          // Its own name: while it confirms, the words give way to the spinner.
+          accessibilityLabel={confirmLabel}
           accessibilityState={{ disabled: !canConfirm || confirming, busy: confirming }}
           accessibilityHint={noMap ? confirmNeedsMap : undefined}
           style={{
@@ -751,9 +757,7 @@ export function ConfirmLocationScreen({
                 textAlign: 'center',
               }}
             >
-              {showConfidence && confidence === 'none'
-                ? t('ride.confirm_anyway', { defaultValue: 'Confirmar de todos modos' })
-                : t('ride.confirm_location')}
+              {confirmLabel}
             </Text>
           )}
         </Pressable>

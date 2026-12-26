@@ -72,7 +72,7 @@ vi.mock('@expo/vector-icons', async () => {
 
 // Screen's SafeAreaView paints these through classes the stub drops; every
 // screen here also paints its paper on a panel over it.
-const SCREEN_PAGE: Record<Scheme, Rgba> = { dark: parseColor('#0d0d1a')!, light: parseColor('#FFFFFF')! };
+const SCREEN_PAGE: Record<Scheme, Rgba> = { dark: parseColor('#0a0e1a')!, light: parseColor('#FFFFFF')! };
 
 const USER = {
   id: '11111111-1111-4111-8111-111111111111',

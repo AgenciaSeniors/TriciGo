@@ -49,6 +49,8 @@ export default defineConfig({
       '../../supabase/functions/process-netopia-webhook/*.test.ts',
       // check-netopia-payment (TG-133): real handler; supabase-js, the rate limiter and NETOPIA mocked.
       '../../supabase/functions/check-netopia-payment/*.test.ts',
+      // quote-business-delivery (TG-445): real handler; supabase-js, the rate limiter and the routers mocked.
+      '../../supabase/functions/quote-business-delivery/*.test.ts',
       // create-stripe-payment-intent: real handler, external clients mocked and Deno stubbed.
       '../../supabase/functions/create-stripe-payment-intent/*.test.ts',
       // create-stripe-recharge-intent: real handler, external clients mocked and Deno stubbed.
@@ -75,7 +77,7 @@ export default defineConfig({
       // sync-weather (TG-168): the points of Havana and the multipliers; supabase-js replaced with
       // vi.mock, OpenWeather and wttr.in (fetch) stubbed, Deno stubbed.
       '../../supabase/functions/sync-weather/*.test.ts',
-      // sync-weather-forecast (00834): real handler; supabase-js mocked, fetch and Deno stubbed.
+      // sync-weather-forecast (00872): real handler; supabase-js mocked, fetch and Deno stubbed.
       '../../supabase/functions/sync-weather-forecast/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',

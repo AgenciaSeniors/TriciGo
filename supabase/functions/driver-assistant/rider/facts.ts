@@ -1,6 +1,6 @@
 // The passenger's account, in words (see ../facts.ts: the label and the value of a figure come from the
 // same field, and the sentences are ours). Only the fields read below exist for the assistant. No place
-// and no person: assistant_my_rides (00831) does not send them, and the app draws the route of a trip
+// and no person: assistant_my_rides (00874) does not send them, and the app draws the route of a trip
 // with the passenger's own session.
 import { Builder, formatNumber, list, movementName, number, object, triciCoin, when, type Data, type Reading } from '../facts.ts';
 import { text, type Text } from '../phrases.ts';
@@ -64,6 +64,7 @@ export const REASONS: Record<string, Text> = {
   search_timeout: text('Ningún conductor tomó el viaje', 'No driver took the ride', 'Nenhum motorista aceitou a viagem'),
   auto_canceled_no_drivers_after_5min: text('Ningún conductor tomó el viaje', 'No driver took the ride', 'Nenhum motorista aceitou a viagem'),
   admin_cancel: text('Cancelado por el equipo de TriciGo', 'Canceled by the TriciGo team', 'Cancelada pela equipe da TriciGo'),
+  company_no_longer_pays: text('La empresa dejó de pagar el viaje', 'The company stopped paying for the ride', 'A empresa deixou de pagar a viagem'),
   rider_canceled: text('Cancelado por el pasajero', 'Canceled by the passenger', 'Cancelada pelo passageiro'),
   moto_deportiva_fallback: text('Se cambió a Moto', 'Switched to Moto', 'Trocada por Moto'),
   delivery_details_failed: text('No se pudieron guardar los datos del envío', 'The delivery details could not be saved', 'Não foi possível salvar os dados da entrega'),

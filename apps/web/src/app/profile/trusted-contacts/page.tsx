@@ -24,10 +24,17 @@ import { useSessionUserId } from '@/lib/useSessionUserId';
 const MAX_CONTACTS = 5;
 type ContactSwitch = 'auto_share' | 'is_emergency';
 
-/** Who gets the SOS and the news of a ride (trusted_contacts). */
+/**
+ * Who gets the SOS and the news of a ride (trusted_contacts). One page per account: with another one
+ * signed in, in this tab or in another, nothing of the one before is left (TG-481).
+ */
 export default function TrustedContactsPage() {
-  const { t } = useTranslation();
   const { userId } = useSessionUserId();
+  return <AccountContacts key={userId} userId={userId} />;
+}
+
+function AccountContacts({ userId }: { userId: string | null }) {
+  const { t } = useTranslation();
   const contacts = useRead(userId, (id) => trustedContactService.getContacts(id), { refresh: true });
   const [adding, setAdding] = useState(false);
   // What is being saved, "<contact> <switch>" or "<contact> delete": each takes one press at a time.

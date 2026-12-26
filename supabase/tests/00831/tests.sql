@@ -1,232 +1,206 @@
--- 00831: the assistant of the passengers. It runs after the checks of 00801, in the same database: their
--- helpers (rehearsal.id, .act, .fail, .start, .done, .clean, .spent, .mode) and their people are there.
-\set ON_ERROR_STOP on
-SELECT rehearsal.fail('E0 the assistant of the passengers exists', to_regprocedure('public.assistant_begin_turn(uuid,uuid,text,text,text,uuid,bigint,text)') IS NOT NULL);
-SELECT to_regprocedure('public.assistant_begin_turn(uuid,uuid,text,text,text,uuid,bigint,text)') IS NOT NULL AS ready \gset
-\if :ready
-SELECT rehearsal.clean();
-UPDATE public.platform_config SET value = '30' WHERE key = 'driver_assistant_monthly_usd';
-UPDATE public.platform_config SET value = '20' WHERE key = 'driver_assistant_daily_limit';
-SELECT rehearsal.mode('"off"');
-INSERT INTO vault.secrets SELECT 'service_role_key', 'sb_secret_test' WHERE NOT EXISTS (SELECT 1 FROM vault.secrets);
+-- Checks of 00831. Each failed one leaves a row in rehearsal._t_fail.
+CREATE FUNCTION rehearsal.t(p_name text, p_ok boolean, p_detail text DEFAULT NULL) RETURNS void
+LANGUAGE sql AS $$ INSERT INTO rehearsal._t_fail SELECT p_name, p_detail WHERE p_ok IS NOT TRUE $$;
 
--- 121 and 122 passengers, 123 a test one, 124 blocked, 125 a driver who also travels, 126 with nothing
-INSERT INTO public.users (id, role, full_name, is_active, is_test) VALUES
-  (rehearsal.id(121), 'customer', ' Paula Pasajera', true, false), (rehearsal.id(122), 'customer', 'Quique Otro', true, false),
-  (rehearsal.id(123), 'customer', 'Tina Prueba', true, true), (rehearsal.id(124), 'customer', 'Blas Bloqueado', false, false),
-  (rehearsal.id(125), 'driver', 'Dora Chofera', true, false), (rehearsal.id(126), 'customer', 'Nadia Nueva', true, false);
-INSERT INTO public.driver_profiles (id, user_id, status) VALUES (rehearsal.id(225), rehearsal.id(125), 'approved');
+CREATE FUNCTION rehearsal.id(p_n text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT ('b0000000-0000-4000-8000-0000000000' || p_n)::uuid $$;
+CREATE FUNCTION rehearsal.ride(p_n text) RETURNS public.rides LANGUAGE sql AS
+$$ SELECT r FROM public.rides r WHERE id = rehearsal.id(p_n) $$;
 
-CREATE FUNCTION rehearsal.ask(p_user integer, p_msg text, p_conv uuid DEFAULT NULL, p_reserve bigint DEFAULT 1000, p_app text DEFAULT 'rider', p_char text DEFAULT 'tricigo')
-RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT public.assistant_begin_turn(rehearsal.id(p_user), md5(p_msg)::uuid, p_char, 'es', 'hola', p_conv, p_reserve, p_app) $f$;
-CREATE FUNCTION rehearsal.rider_mode(p_mode jsonb) RETURNS void LANGUAGE sql AS $f$ UPDATE public.platform_config SET value = p_mode WHERE key = 'rider_assistant_mode' $f$;
--- As the app: with the session of somebody, or without one.
-CREATE FUNCTION rehearsal.as_app(p_user integer, p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
-DECLARE r jsonb;
+-- Runs one statement as a signed-in user, through the role the API uses. An error comes back as {err}.
+CREATE FUNCTION rehearsal.as_user(p_user text, p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE j jsonb; v_msg text;
 BEGIN
-  PERFORM rehearsal.act(CASE WHEN p_user IS NULL THEN 'anon' ELSE 'authenticated' END, CASE WHEN p_user IS NULL THEN NULL ELSE rehearsal.id(p_user) END);
+  PERFORM set_config('request.jwt.claim.sub', 'a0000000-0000-4000-8000-00000000000' || p_user, true);
+  PERFORM set_config('role', 'authenticated', true);
   BEGIN
-    EXECUTE 'SELECT to_jsonb(' || p_sql || ')' INTO r;
+    EXECUTE p_sql INTO j;
   EXCEPTION WHEN OTHERS THEN
-    r := jsonb_build_object('sqlstate', SQLSTATE, 'message', SQLERRM);
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    j := jsonb_build_object('err', v_msg);
   END;
-  PERFORM set_config('role', 'none', true), set_config('request.jwt.claim.sub', '', true);
-  RETURN r;
-END $f$;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rehearsal TO PUBLIC;
+  PERFORM set_config('role', 'none', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  RETURN j;
+END $$;
 
--- 1. The switch is its own ------------------------------------------------------------------------
-SELECT public.assistant_set_provider(NULL, 1000);
-SELECT rehearsal.fail('A1 it is born off', rehearsal.ask(121, 'a1') = '{"status": "off"}');
-SELECT rehearsal.mode('"on"');
-SELECT rehearsal.fail('A2 the one of the drivers does not open it', rehearsal.ask(121, 'a2') ->> 'status' = 'off');
-SELECT rehearsal.mode('"off"');
-SELECT rehearsal.rider_mode('"test"');
-SELECT rehearsal.fail('A3 test is for test accounts', rehearsal.ask(121, 'a3') ->> 'status' = 'off' AND rehearsal.ask(123, 'a3') ->> 'status' = 'ok');
-SELECT rehearsal.rider_mode('"on"');
-SELECT rehearsal.fail('A4 ' || c.what, r ->> 'status' = c.expected, r::text) FROM (VALUES
-    ('a passenger', 121, 'ok'), ('a blocked account', 124, 'not_rider'), ('nobody', 999, 'not_rider'), ('a driver who travels', 125, 'ok')) c(what, who, expected),
-  LATERAL rehearsal.ask(c.who, 'a4') r;
-SELECT rehearsal.fail('A5 and it does not open the one of the drivers', rehearsal.ask(102, 'a5', NULL, 1000, 'driver', 'pancho') ->> 'status' = 'off');
-SELECT rehearsal.fail('A6 an app that nobody knows', rehearsal.as_app(121, 'public.get_my_rider_assistant(false)') @> '{"available": true, "limit": 20}'
-  AND public._assistant_mode('web') = 'off' AND public._assistant_cap_micro_usd('web') = 0 AND public._assistant_daily_limit('web') = 0);
-DO $t$ BEGIN
-  PERFORM rehearsal.ask(121, 'a7', NULL, 1000, 'web');
-  PERFORM rehearsal.fail('A7 nor can it be asked', false);
-EXCEPTION WHEN invalid_parameter_value THEN NULL; END $t$;
-SELECT rehearsal.fail('A8 ' || c.what, r ->> 'reason' = c.why, r::text) FROM (VALUES ('blocked', 124, 'not_rider')) c(what, who, why),
-  LATERAL rehearsal.as_app(c.who, 'public.get_my_rider_assistant(false)') r;
-SELECT public.assistant_set_provider('bad_key');
-SELECT rehearsal.fail('A9 the provider closes the two', rehearsal.as_app(121, 'public.get_my_rider_assistant(false)') ->> 'reason' = 'provider' AND rehearsal.ask(122, 'a9') ->> 'status' = 'provider');
-SELECT public.assistant_set_provider(NULL, 1000);
-
--- 2. What each app spends, and how many questions, apart ------------------------------------------
-SELECT rehearsal.clean();
-SELECT rehearsal.mode('"on"');
-CREATE TABLE rehearsal.r AS SELECT 'x'::text AS name, NULL::jsonb AS v WHERE false;
-UPDATE public.platform_config SET value = '1' WHERE key = 'rider_assistant_daily_limit';
-INSERT INTO rehearsal.r SELECT 'b1', rehearsal.ask(125, 'b1');
-SELECT rehearsal.fail('B1 a driver asks as a passenger', v @> '{"status": "ok", "remaining": 0, "approved": true}', v::text) FROM rehearsal.r WHERE name = 'b1';
-SELECT rehearsal.fail('B2 and meanwhile nothing in the other app: one question at a time', rehearsal.start(125, 'b2') = '{"status": "busy"}');
-SELECT rehearsal.fail('B3 it is answered', rehearsal.done(v) ->> 'status' = 'ok') FROM rehearsal.r WHERE name = 'b1';
-SELECT rehearsal.fail('B4 the money is of the passengers', (SELECT jsonb_object_agg(audience, micro_usd) FROM public.assistant_spend) = '{"rider": 200}', (SELECT jsonb_object_agg(audience, micro_usd)::text FROM public.assistant_spend));
-SELECT rehearsal.fail('B5 no more as a passenger today', rehearsal.ask(125, 'b5') = '{"status": "daily_limit", "limit": 1}');
-INSERT INTO rehearsal.r SELECT 'b6', rehearsal.start(125, 'b6');
-SELECT rehearsal.fail('B6 and all of them as a driver', v @> '{"status": "ok", "remaining": 19}', v::text) FROM rehearsal.r WHERE name = 'b6';
-SELECT rehearsal.fail('B6 who does not remember what was said in the other app', v -> 'history' = '[]' AND jsonb_path_exists(v, '$.faqs[*] ? (@.topic == "approval")') AND NOT jsonb_path_exists(v, '$.faqs[*] ? (@.topic == "request")')) FROM rehearsal.r WHERE name = 'b6';
-SELECT rehearsal.fail('B7 answered', rehearsal.done(v) ->> 'status' = 'ok') FROM rehearsal.r WHERE name = 'b6';
-SELECT rehearsal.fail('B7 each one paid its own', (SELECT jsonb_object_agg(audience, micro_usd) FROM public.assistant_spend) = '{"rider": 200, "driver": 200}');
-UPDATE public.platform_config SET value = '20' WHERE key = 'rider_assistant_daily_limit';
-UPDATE public.platform_config SET value = '0.001' WHERE key = 'rider_assistant_monthly_usd';
-SELECT rehearsal.fail('B8 without money for a passenger', rehearsal.ask(121, 'b8') = '{"status": "month_cap"}' AND rehearsal.as_app(121, 'public.get_my_rider_assistant(false)') ->> 'reason' = 'month_cap');
-SELECT rehearsal.fail('B8 the drivers go on', rehearsal.start(102, 'b8') ->> 'status' = 'ok');
-SELECT rehearsal.fail('B8 and the team is told of whom, once', count(*) = 2 AND bool_and(body ->> 'subject' = '[TriciGo] El asistente de pasajeros llegó al tope del mes'
-  AND body ->> 'template' LIKE '%rider_assistant_monthly_usd%'), max(body ->> 'subject')) FROM net.sent;
-SELECT rehearsal.ask(121, 'b8b');
-SELECT rehearsal.fail('B8 only once', count(*) = 2) FROM net.sent;
-UPDATE public.platform_config SET value = '30' WHERE key = 'rider_assistant_monthly_usd';
-UPDATE public.platform_config SET value = '0' WHERE key = 'driver_assistant_monthly_usd';
-SELECT rehearsal.clean();
-SELECT rehearsal.fail('B9 the word that opens the provider again is paid by who can', public.assistant_reserve(100));
-SELECT rehearsal.fail('B9 which here are the passengers', (SELECT jsonb_object_agg(audience, micro_usd) FROM public.assistant_spend) = '{"driver": 0, "rider": 100}', (SELECT jsonb_object_agg(audience, micro_usd)::text FROM public.assistant_spend));
-SELECT rehearsal.rider_mode('"off"');
-SELECT rehearsal.fail('B9 and not when theirs is off', NOT public.assistant_reserve(100));
-SELECT rehearsal.rider_mode('"on"');
-UPDATE public.platform_config SET value = '30' WHERE key = 'driver_assistant_monthly_usd';
-
--- 3. The conversation of each app -----------------------------------------------------------------
-SELECT rehearsal.clean();
-DELETE FROM rehearsal.r;
-INSERT INTO rehearsal.r SELECT 'c1', rehearsal.ask(125, 'c1');
-SELECT rehearsal.done(v, 'como pasajera') FROM rehearsal.r WHERE name = 'c1';
-INSERT INTO rehearsal.r SELECT 'c2', rehearsal.start(125, 'c2');
-SELECT rehearsal.done(v, 'como chofera') FROM rehearsal.r WHERE name = 'c2';
-SELECT rehearsal.fail('C1 the passenger app opens with its own', p #>> '{conversation,turns,0,answer,text}' = 'como pasajera' AND p #>> '{conversation,character}' = 'tricigo'
-  AND jsonb_array_length(p #> '{conversation,turns}') = 1 AND p ->> 'firstName' = 'Dora' AND NOT p ?| ARRAY['balance', 'trips', 'approval', 'reputation'], p::text)
-  FROM rehearsal.as_app(125, 'public.get_my_rider_assistant(true)') p;
--- The four of La Parada, and nobody else in either app.
-CREATE FUNCTION rehearsal.voice(p_app text, p_character text) RETURNS text LANGUAGE plpgsql AS $f$
+-- The rider (user 2) asks for ride <p_n>, 2240 CUP, and the driver (user 1) accepts it with production's function.
+CREATE FUNCTION rehearsal.request(p_n text) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.rides (id, customer_id, service_type, pickup_location, dropoff_location,
+    estimated_fare_cup, estimated_fare_trc, estimated_distance_m, estimated_duration_s)
+  VALUES (rehearsal.id(p_n), 'a0000000-0000-4000-8000-000000000002', 'moto_standard', 'POINT(-82.3597 23.1352)', 'POINT(-82.3830 23.1415)',
+    2240, 2240, 3200, 700) $$;
+CREATE FUNCTION rehearsal.accept(p_n text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
 BEGIN
-  INSERT INTO public.assistant_conversations (user_id, character, locale, audience) VALUES (rehearsal.id(125), p_character, 'es', p_app);
-  RAISE EXCEPTION USING ERRCODE = 'P0099';
-EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN 'yes';
-  WHEN check_violation THEN RETURN 'no';
-END
-$f$;
-SELECT rehearsal.fail('C0 ' || v.app || ' ' || v.who, rehearsal.voice(v.app, v.who) = v.want) FROM (VALUES ('rider', 'nena', 'yes'), ('rider', 'yoel', 'yes'),
-  ('rider', 'keyla', 'yes'), ('rider', 'chago', 'yes'), ('rider', 'tricigo', 'yes'), ('rider', 'pancho', 'no'), ('driver', 'pancho', 'yes'), ('driver', 'nena', 'no'), ('driver', 'tricigo', 'no')) v(app, who, want);
-SELECT rehearsal.fail('C2 and the driver app with the other', p #>> '{conversation,turns,0,answer,text}' = 'como chofera' AND p #>> '{conversation,character}' = 'pancho', p ->> 'conversation')
-  FROM rehearsal.as_app(125, 'public.get_my_assistant(true)') p;
-SELECT rehearsal.fail('C3 the conversation of the other app is a new one here', q ->> 'conversationId' <> v ->> 'conversationId')
-  FROM rehearsal.r, LATERAL rehearsal.ask(125, 'c3', (v ->> 'conversationId')::uuid) q WHERE name = 'c2';
-SELECT rehearsal.fail('C4 the same message in the other app does not bring what was said here', rehearsal.start(125, 'c1') ->> 'status' = 'closed');
-DO $t$ BEGIN
-  PERFORM rehearsal.clean();
-  PERFORM rehearsal.ask(121, 'c5', NULL, 1000, 'rider', 'pancho');
-  PERFORM rehearsal.fail('C5 the characters are of the drivers', false);
-EXCEPTION WHEN check_violation THEN NULL; END $t$;
+  INSERT INTO public.ride_offers (ride_id, driver_profile_id, expires_at)
+  VALUES (rehearsal.id(p_n), 'd0000000-0000-4000-8000-000000000001', now() + interval '1 minute');
+  j := rehearsal.as_user('1', format('SELECT public.accept_ride_v2(%L, ''d0000000-0000-4000-8000-000000000001'')', rehearsal.id(p_n)));
+  IF j ->> 'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ride % was not accepted: %', p_n, j; END IF;
+  UPDATE public.rides SET status = 'in_progress', accepted_at = now() - interval '20 minutes', pickup_at = now() - interval '10 minutes'
+  WHERE id = rehearsal.id(p_n);
+END $$;
+CREATE FUNCTION rehearsal.start(p_n text) RETURNS void LANGUAGE sql AS $$ SELECT rehearsal.request(p_n); SELECT rehearsal.accept(p_n) $$;
+CREATE FUNCTION rehearsal.complete(p_n text, p_schema text DEFAULT 'public') RETURNS jsonb LANGUAGE sql AS $$
+  SELECT rehearsal.as_user('1', format('SELECT %I.complete_ride_and_pay(%L, ''d0000000-0000-4000-8000-000000000001'', 3200, 600)',
+    p_schema, rehearsal.id(p_n))) $$;
+-- The two writes of the apps: "Dejar de compartir" (revokeShareToken) and a new link (generateShareToken).
+CREATE FUNCTION rehearsal.stop_sharing(p_n text) RETURNS void LANGUAGE sql AS $$
+  SELECT rehearsal.as_user('2', format('WITH u AS (UPDATE public.rides SET share_token = NULL, share_token_expires_at = NULL WHERE id = %L RETURNING id)
+    SELECT to_jsonb(u) FROM u', rehearsal.id(p_n))) $$;
+CREATE FUNCTION rehearsal.share(p_n text, p_token text) RETURNS void LANGUAGE sql AS $$
+  SELECT rehearsal.as_user('2', format('WITH u AS (UPDATE public.rides SET share_token = %L WHERE id = %L AND share_token IS NULL RETURNING id)
+    SELECT to_jsonb(u) FROM u', p_token, rehearsal.id(p_n))) $$;
+-- What somebody with the link sees.
+CREATE FUNCTION rehearsal.opens(p_token text) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce((SELECT status FROM public.get_shared_trip_state(p_token)), 'nothing') $$;
+CREATE FUNCTION rehearsal.link(p_n text) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' ', r.status, coalesce(r.share_token, 'no link'), coalesce(r.share_token_expires_at::text, 'no end')) FROM rehearsal.ride(p_n) r $$;
 
--- 4. The questions ---------------------------------------------------------------------------------
-SELECT rehearsal.clean();
-SELECT rehearsal.fail('D1 the ten of the passengers, and in order', (SELECT string_agg(f ->> 'topic', ' ' ORDER BY n) FROM jsonb_array_elements(b -> 'faqs') WITH ORDINALITY x(f, n))
-    = 'request pricing cancel payment late_driver lost_item support safety promo language', b -> 'faqs' ->> 0) FROM rehearsal.ask(121, 'd1') b;
-SELECT rehearsal.fail('D2 in three languages, and nobody writes to them as vos', count(*) = 10 AND bool_and(is_active AND question_en <> question_es AND answer_pt <> answer_es)
-  AND NOT bool_or(answer_es ~ '\m(podés|tenés|querés|abrí|tocá|elegí)\M')) FROM public.support_faqs WHERE audience = 'rider';
-SELECT rehearsal.fail('D3 none sends to a screen that is not where they read it, or pays by card from Cuba', NOT bool_or(answer_es ~ 'esta pantalla|\{\{') AND bool_or(answer_es LIKE '%Desde Cuba no se puede%')) FROM public.support_faqs WHERE audience = 'rider';
-SELECT rehearsal.fail('D4 the panel saves one of them', p = '{"success": true, "revision": 2}', p::text) FROM rehearsal.as_app(4, $q$public.admin_save_support_faq('rider', 'language', 1,
-  '{"question_es": "a", "answer_es": "b", "question_en": "a", "answer_en": "b", "question_pt": "a", "answer_pt": "b", "alternates": [], "sort_order": 100, "is_active": true, "before_approval": false}')$q$) p;
-SELECT rehearsal.fail('D5 and of no other app', rehearsal.as_app(4, $q$public.admin_save_support_faq('web', 'language', 1, '{}')$q$) = '{"error": "invalid_topic"}');
-SELECT rehearsal.fail('D6 a passenger reads them', rehearsal.as_app(121, $q$(SELECT count(*) FROM public.support_faqs WHERE audience = 'rider')$q$) = '10');
+CREATE TABLE rehearsal.r (k text PRIMARY KEY, j jsonb, link text);
 
--- 5. The trips of who asks ---------------------------------------------------------------------------
-CREATE FUNCTION rehearsal.trip(p_id integer, p_customer integer, p_ago interval, p_changes jsonb DEFAULT '{}') RETURNS void LANGUAGE sql AS $f$
-  INSERT INTO public.rides SELECT (jsonb_populate_record(NULL::public.rides, jsonb_build_object('id', rehearsal.id(p_id), 'customer_id', rehearsal.id(p_customer), 'service_type', 'triciclo_basico',
-    'status', 'completed', 'payment_method', 'cash', 'pickup_address', 'Calle Secreta 5', 'created_at', now() - p_ago, 'ride_mode', 'passenger',
-    'tip_amount', 0, 'estimated_fare_cup', 2000, 'discount_amount_cup', 0, 'cancellation_fee_cup', 0, 'is_scheduled', false, 'scheduled_notified', false, 'requester_rides_along', true) || p_changes)).* $f$;
-SELECT rehearsal.trip(801, 121, '10 days', '{"final_fare_cup": 1800, "tip_amount": 200, "discount_amount_cup": 200, "payment_method": "mixed"}');
-SELECT rehearsal.trip(802, 121, '9 days', jsonb_build_object('status', 'canceled', 'canceled_by', rehearsal.id(121), 'cancellation_reason_code', 'changed_plans', 'cancellation_reason', 'Cancelado por el pasajero'));
-SELECT rehearsal.trip(803, 121, '8 days', jsonb_build_object('status', 'canceled', 'driver_id', rehearsal.id(202), 'canceled_by', rehearsal.id(102), 'cancellation_reason_code', 'breakdown'));
-SELECT rehearsal.trip(804, 121, '7 days', jsonb_build_object('status', 'canceled', 'canceled_by', rehearsal.id(5), 'cancellation_reason', 'Cliente conflictivo, vive en Calle 8'));
-SELECT rehearsal.trip(805, 121, '6 days', '{"status": "canceled", "cancellation_reason": "searching_abandoned"}');
-SELECT rehearsal.trip(806, 121, '5 days', '{"status": "canceled", "cancellation_fee_cup": 150, "cancellation_reason": "duplicado"}');
-SELECT rehearsal.trip(807, 121, '1 hour', '{"status": "in_progress", "ride_mode": "cargo", "service_type": "moto_standard", "estimated_fare_cup": 900, "discount_amount_cup": 100, "payment_method": "tricicoin"}');
-SELECT rehearsal.trip(808, 121, '30 minutes', '{"status": "searching", "requester_rides_along": false}');
-SELECT rehearsal.trip(809, 121, '10 minutes', jsonb_build_object('status', 'searching', 'is_scheduled', true, 'scheduled_at', now() + interval '2 days'));
-SELECT rehearsal.trip(810, 121, '3 days', jsonb_build_object('status', 'searching', 'is_scheduled', true, 'scheduled_at', now() + interval '1 day'));
-SELECT rehearsal.trip(811, 121, '20 minutes', jsonb_build_object('status', 'searching', 'is_scheduled', true, 'scheduled_at', now() + interval '5 minutes', 'scheduled_notified', true));
-SELECT rehearsal.trip(812, 122, '1 minute', '{"final_fare_cup": 7777}');
-SELECT rehearsal.trip(813, 121, '20 days', '{"final_fare_cup": 5}');
-CREATE TABLE rehearsal.rides AS SELECT rehearsal.as_app(121, 'public.assistant_my_rides()') AS v;
-SELECT rehearsal.fail('F1 what is going on now, the newest first', (SELECT jsonb_agg(right(x ->> 'id', 3)) FROM jsonb_array_elements(v -> 'active') x) = '["811", "808", "807"]', v ->> 'active') FROM rehearsal.rides;
-SELECT rehearsal.fail('F2 the scheduled ones, the next first', (SELECT jsonb_agg(right(x ->> 'id', 3)) FROM jsonb_array_elements(v -> 'scheduled') x) = '["810", "809"]', v ->> 'scheduled') FROM rehearsal.rides;
-SELECT rehearsal.fail('F3 the last five that ended', (SELECT jsonb_agg(right(x ->> 'id', 3)) FROM jsonb_array_elements(v -> 'finished') x) = '["806", "805", "804", "803", "802"]', v ->> 'finished') FROM rehearsal.rides;
-SELECT rehearsal.fail('F4 ' || c.what, r @> c.want, r::text) FROM (VALUES
-    ('canceled by them', 802, '{"status": "canceled", "charge": "not_charged", "amount": 0, "canceledBy": "you", "reason": "changed_plans"}'::jsonb),
-    ('by the driver', 803, '{"canceledBy": "driver", "reason": "breakdown"}'),
-    ('by the team: what they typed stays here', 804, '{"canceledBy": "team", "reason": null}'),
-    ('by nobody', 805, '{"canceledBy": null, "reason": "searching_abandoned"}'),
-    ('with the fee that existed, and a word that somebody typed', 806, '{"charge": "cancellation_fee", "amount": 150, "reason": null}'),
-    ('a delivery on its way: what it should cost', 807, '{"delivery": true, "vehicle": "moto_standard", "charge": "estimated", "amount": 800, "payment": "tricicoin", "status": "in_progress"}'),
-    ('for somebody else', 808, '{"forOther": true, "delivery": false}'),
-    ('a scheduled one, with its hour', 810, '{"scheduled": true, "status": "searching", "charge": "estimated"}')) c(what, id, want),
-  rehearsal.rides, LATERAL (SELECT x FROM jsonb_path_query(v, '$.*[*]') x WHERE right(x ->> 'id', 3) = c.id::text) q(r);
-SELECT rehearsal.fail('F5 charged is the final price and the tip', public._assistant_ride(r) @> '{"charge": "charged", "amount": 2000, "payment": "mixed"}', public._assistant_ride(r)::text) FROM public.rides r WHERE id = rehearsal.id(801);
-SELECT rehearsal.fail('F5 completed and without a price is not zero: it is what it should cost', public._assistant_ride(jsonb_populate_record(r, '{"final_fare_cup": null}')) @> '{"charge": "estimated", "amount": 1800}') FROM public.rides r WHERE id = rehearsal.id(801);
-SELECT rehearsal.fail('F6 no address, place or person leaves', v::text !~* 'secreta|conflictivo|duplicado|POINT|address|"amount": 7777' AND NOT v::text LIKE '%' || rehearsal.id(102) || '%' AND NOT v::text LIKE '%' || rehearsal.id(202) || '%', v::text) FROM rehearsal.rides;
-SELECT rehearsal.fail('F7 who never traveled', rehearsal.as_app(126, 'public.assistant_my_rides()') = '{"active": [], "finished": [], "scheduled": []}');
-SELECT rehearsal.fail('F8 without a session', rehearsal.as_app(NULL, 'public.assistant_my_rides()') ->> 'sqlstate' = '42501' AND public.assistant_my_rides() IS NULL AND public.assistant_my_wallet() IS NULL);
+-- ── L. The link of a ride when it ends ──────────────────────
+SELECT rehearsal.start('01');
+INSERT INTO rehearsal.r SELECT 'L0', NULL, (rehearsal.ride('01')).share_token;
+SELECT rehearsal.t('L0 control: an accepted ride has a link, and it opens', rehearsal.opens((SELECT link FROM rehearsal.r WHERE k = 'L0')) = 'in_progress');
+INSERT INTO rehearsal.r SELECT 'L1', rehearsal.complete('01');
+SELECT rehearsal.t('L1 the ride ends with the link it had', (rehearsal.ride('01')).status::text = 'completed'
+  AND (rehearsal.ride('01')).share_token = (SELECT link FROM rehearsal.r WHERE k = 'L0'), rehearsal.link('01'));
+SELECT rehearsal.t('L2 for 48 hours more', (rehearsal.ride('01')).share_token_expires_at = now() + interval '48 hours', rehearsal.link('01'));
+SELECT rehearsal.t('L3 who had it sees that the ride ended', rehearsal.opens((SELECT link FROM rehearsal.r WHERE k = 'L0')) = 'completed');
+SELECT rehearsal.t('L4 the answer to the driver carries the same one',
+  (SELECT j ->> 'share_token' FROM rehearsal.r WHERE k = 'L1') = (SELECT link FROM rehearsal.r WHERE k = 'L0'), (SELECT j::text FROM rehearsal.r WHERE k = 'L1'));
+UPDATE public.rides SET share_token_expires_at = now() - interval '1 second' WHERE id = rehearsal.id('01');
+SELECT rehearsal.t('L5 after the 48 hours it opens nothing', rehearsal.opens((SELECT link FROM rehearsal.r WHERE k = 'L0')) = 'nothing');
 
--- 6. The balance of the passenger app ----------------------------------------------------------------
-INSERT INTO public.wallet_accounts (id, user_id, account_type, balance, is_frozen) VALUES (rehearsal.id(901), rehearsal.id(125), 'customer_cash', 1500, true), (rehearsal.id(902), rehearsal.id(125), 'tricicoin', 99999, false);
-INSERT INTO public.ledger_transactions (id, type, reference_type, created_at) VALUES (rehearsal.id(911), 'recharge', NULL, now() - interval '2 days'), (rehearsal.id(912), 'ride_payment', NULL, now() - interval '1 day'), (rehearsal.id(913), 'commission', NULL, now());
-INSERT INTO public.ledger_entries (transaction_id, account_id, amount) VALUES (rehearsal.id(911), rehearsal.id(901), 2500), (rehearsal.id(912), rehearsal.id(901), -1000), (rehearsal.id(913), rehearsal.id(902), -300);
-SELECT rehearsal.fail('G1 its own balance, and not the one of the driver', p @> '{"balanceTriciCoin": 1500, "frozen": true}' AND jsonb_array_length(p -> 'movements') = 2
-  AND p #> '{movements,0}' @> '{"kind": "ride", "amountTriciCoin": -1000}' AND p #> '{movements,1}' @> '{"kind": "recharge", "amountTriciCoin": 2500}', p::text) FROM rehearsal.as_app(125, 'public.assistant_my_wallet()') p;
-SELECT rehearsal.fail('G2 without a wallet it is zero, not a mistake', rehearsal.as_app(126, 'public.assistant_my_wallet()') = '{"balanceTriciCoin": 0, "frozen": false, "movements": []}');
+-- A link closed by the rider stays closed.
+SELECT rehearsal.start('02'); INSERT INTO rehearsal.r SELECT 'C', NULL, (rehearsal.ride('02')).share_token;
+SELECT rehearsal.stop_sharing('02');
+SELECT rehearsal.t('C0 control: the rider closed it', (rehearsal.ride('02')).share_token IS NULL, rehearsal.link('02'));
+INSERT INTO rehearsal.r SELECT 'C1', rehearsal.complete('02');
+SELECT rehearsal.t('C1 the end does not open another one', (rehearsal.ride('02')).status::text = 'completed'
+  AND (rehearsal.ride('02')).share_token IS NULL AND (rehearsal.ride('02')).share_token_expires_at IS NULL, rehearsal.link('02'));
+SELECT rehearsal.t('C2 and the answer says there is none', (SELECT j ? 'share_token' AND j ->> 'share_token' IS NULL FROM rehearsal.r WHERE k = 'C1'),
+  (SELECT j::text FROM rehearsal.r WHERE k = 'C1'));
+SELECT rehearsal.t('C3 the one that was closed opens nothing', rehearsal.opens((SELECT link FROM rehearsal.r WHERE k = 'C')) = 'nothing');
 
--- 7. The ticket, with its trip ---------------------------------------------------------------------------
-CREATE FUNCTION rehearsal.rider_ticket(p_user integer, p_card text, p_text text, p_ride integer DEFAULT NULL, p_category text DEFAULT 'ride_issue') RETURNS jsonb LANGUAGE sql AS $f$
-  SELECT rehearsal.as_app(p_user, format('public.send_rider_assistant_ticket(%L, %L, %L, %L, %L)', md5(p_card)::uuid, p_category, 'Asunto', p_text, CASE WHEN p_ride IS NOT NULL THEN rehearsal.id(p_ride) END)) $f$;
-SELECT rehearsal.fail('T1 with a trip of theirs', rehearsal.rider_ticket(121, 't1', 'me cobraron de más', 806) = to_jsonb(md5('t1')::uuid));
-SELECT rehearsal.fail('T1 it is there', count(*) = 1 AND bool_and(ride_id = rehearsal.id(806) AND status = 'open' AND category = 'ride_issue' AND user_id = rehearsal.id(121))) FROM public.support_tickets WHERE id = md5('t1')::uuid;
-SELECT rehearsal.fail('T2 the same words again are the same one', rehearsal.rider_ticket(121, 't2', ' me cobraron de más ', 806) = to_jsonb(md5('t1')::uuid) AND rehearsal.rider_ticket(121, 't2', 'otra cosa', 806) = to_jsonb(md5('t1')::uuid));
-SELECT rehearsal.fail('T3 about another trip they are another', rehearsal.rider_ticket(121, 't3', 'me cobraron de más', 805) = to_jsonb(md5('t3')::uuid));
-SELECT rehearsal.fail('T4 not with the trip of somebody else', r ->> 'message' = 'Ese viaje no es tuyo.', r::text) FROM rehearsal.rider_ticket(121, 't4', 'x', 812) r;
-SELECT rehearsal.fail('T5 without a trip', rehearsal.rider_ticket(121, 't5', 'una duda', NULL, 'other') = to_jsonb(md5('t5')::uuid));
-SELECT rehearsal.fail('T6 ' || c.what, r ->> 'sqlstate' = c.code, r::text) FROM (VALUES ('nobody', NULL, 'x', 'other', '42501'), ('without words', 121, '  ', 'other', '22023'), ('about something that does not exist', 121, 'x', 'sos', '22023')) c(what, who, words, category, code),
-  LATERAL rehearsal.rider_ticket(c.who, 't6', c.words, NULL, c.category) r;
+-- Closed, and shared again before the end: the second one is the one that lasts.
+SELECT rehearsal.start('03'); SELECT rehearsal.stop_sharing('03'); SELECT rehearsal.share('03', repeat('ab', 12));
+SELECT rehearsal.complete('03');
+SELECT rehearsal.t('A1 a link made during the ride is kept, for 48 hours', rehearsal.opens(repeat('ab', 12)) = 'completed'
+  AND (rehearsal.ride('03')).share_token_expires_at = now() + interval '48 hours', rehearsal.link('03'));
+-- Shared while searching: the acceptance keeps it, and so does the end.
+SELECT rehearsal.request('04'); SELECT rehearsal.share('04', repeat('cd', 12)); SELECT rehearsal.accept('04');
+SELECT rehearsal.complete('04');
+SELECT rehearsal.t('A2 and one shared before the driver took the ride', rehearsal.opens(repeat('cd', 12)) = 'completed', rehearsal.link('04'));
 
--- 8. The panel, by app -------------------------------------------------------------------------------------
-SELECT rehearsal.clean();
-DELETE FROM rehearsal.r;
-INSERT INTO rehearsal.r SELECT 'p1', rehearsal.ask(125, 'p1');
-SELECT rehearsal.done(v, 'como pasajera') FROM rehearsal.r WHERE name = 'p1';
-INSERT INTO rehearsal.r SELECT 'p2', rehearsal.start(125, 'p2');
-SELECT rehearsal.done(v, 'como chofera') FROM rehearsal.r WHERE name = 'p2';
-SELECT rehearsal.fail('X1 ' || c.app, p = jsonb_build_array(c.character, rehearsal.id(125), 1), p::text) FROM (VALUES ('rider', 'tricigo'), ('driver', 'pancho')) c(app, character),
-  LATERAL rehearsal.as_app(5, format($q$(SELECT jsonb_build_array(o."character", o.user_id, o.total_count) FROM public.admin_assistant_conversations_of(%L) o)$q$, c.app)) p;
-SELECT rehearsal.fail('X2 and what was there is about the drivers', rehearsal.as_app(4, $q$(SELECT jsonb_agg(o."character") FROM public.admin_assistant_conversations() o)$q$) = '["pancho"]');
-SELECT rehearsal.fail('X3 the figures', rehearsal.as_app(1, $q$public.admin_assistant_stats('rider', 30)$q$) @> '{"questions": 1, "drivers": 1, "mode": "on", "dailyLimit": 20, "spentMicroUsd": 200}'
-  AND rehearsal.as_app(1, 'public.admin_assistant_stats(30)') @> '{"questions": 1, "spentMicroUsd": 200}');
-SELECT rehearsal.fail('X4 not for a passenger', rehearsal.as_app(121, $q$public.admin_assistant_stats('rider', 30)$q$) ->> 'sqlstate' = '42501'
-  AND rehearsal.as_app(121, $q$(SELECT count(*) FROM public.admin_assistant_conversations_of('rider'))$q$) ->> 'sqlstate' = '42501');
-SELECT rehearsal.fail('X5 what a passenger said, the passenger rates', rehearsal.as_app(125, format('public.rate_assistant_turn(%L, true)', v ->> 'turnId')) = 'true' AND rehearsal.as_app(121, format('public.rate_assistant_turn(%L, true)', v ->> 'turnId')) = 'false') FROM rehearsal.r WHERE name = 'p1';
+-- ── E. A link made after the end ────────────────────────────
+SELECT rehearsal.share('02', repeat('ef', 12));
+SELECT rehearsal.t('E1 a link made after the end lasts 48 hours', (rehearsal.ride('02')).share_token = repeat('ef', 12)
+  AND (rehearsal.ride('02')).share_token_expires_at = now() + interval '48 hours', rehearsal.link('02'));
+SELECT rehearsal.stop_sharing('02');
+SELECT rehearsal.t('E2 closed after the end, it has neither', (rehearsal.ride('02')).share_token IS NULL AND (rehearsal.ride('02')).share_token_expires_at IS NULL,
+  rehearsal.link('02'));
+-- The 48 hours are counted once.
+UPDATE public.rides SET share_token_expires_at = now() + interval '1 hour' WHERE id = rehearsal.id('03');
+UPDATE public.rides SET status = 'disputed' WHERE id = rehearsal.id('03');
+UPDATE public.rides SET status = 'completed' WHERE id = rehearsal.id('03');
+SELECT rehearsal.t('E3 a dispute does not start them again', (rehearsal.ride('03')).share_token_expires_at = now() + interval '1 hour', rehearsal.link('03'));
+SELECT rehearsal.request('05'); SELECT rehearsal.share('05', repeat('12', 12));
+SELECT rehearsal.t('E4 a ride that goes on has no end for its link', (rehearsal.ride('05')).share_token_expires_at IS NULL, rehearsal.link('05'));
+UPDATE public.rides SET status = 'canceled' WHERE id = rehearsal.id('05');
+SELECT rehearsal.t('E5 a canceled ride, as before', (rehearsal.ride('05')).share_token_expires_at = now() + interval '48 hours', rehearsal.link('05'));
 
--- 9. The check of the provider ----------------------------------------------------------------------------
-DELETE FROM net.sent;
-SELECT rehearsal.mode('"off"');
-SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P1 with only the passengers on, it is checked', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant')) FROM net.sent;
-SELECT rehearsal.rider_mode('"off"');
-DELETE FROM net.sent;
-SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P2 with none, it is not', count(*) = 0) FROM net.sent;
-SELECT rehearsal.rider_mode('"on"');
+-- The rides of before the migration (scaffold.sql): only the two links with no end change.
+SELECT rehearsal.t('B1 a link that was open for ever ends 48 hours after its ride',
+  (SELECT string_agg(coalesce(to_char(share_token_expires_at AT TIME ZONE 'UTC', 'MM-DD HH24'), '-'), ', ' ORDER BY id)
+   FROM public.rides WHERE id::text LIKE 'b1%') = '11-03 12, 11-04 12, 11-04 00, -, -',
+  (SELECT string_agg(coalesce(share_token_expires_at::text, '-'), ', ' ORDER BY id) FROM public.rides WHERE id::text LIKE 'b1%'));
+SELECT rehearsal.t('B2 and nothing opens it now', rehearsal.opens(repeat('0a', 12)) = 'nothing' AND rehearsal.opens(repeat('0b', 12)) = 'nothing');
 
--- 10. Who can call what: only what the app and the panel need -----------------------------------------------
-SELECT rehearsal.fail('S1 ' || p.oid::regprocedure, false) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-  AND (p.proname LIKE '\_assistant\_%' OR p.proname IN ('assistant_begin_turn', 'assistant_finish_turn', 'assistant_reserve', 'check_assistant_provider'))
-  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE'));
-SELECT rehearsal.fail('S2 ' || t.name, rehearsal.as_app(121, format('(SELECT count(*) FROM public.%I)', t.name)) ->> 'sqlstate' = '42501') FROM unnest(ARRAY['assistant_conversations', 'assistant_turns', 'assistant_spend']) t(name);
-\endif
+-- ── M. The money: the same ride charged by the body before and by this one ──
+-- Everything the charge writes, without the link and the ids that are made on the way.
+CREATE FUNCTION rehearsal.outcome(p_n text, p_schema text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE a jsonb;
+BEGIN
+  a := rehearsal.complete(p_n, p_schema) - 'share_token';
+  RETURN jsonb_build_object('answer', a,
+    'ride', (SELECT to_jsonb(r) - 'share_token' - 'share_token_expires_at' FROM public.rides r WHERE r.id = rehearsal.id(p_n)),
+    'snapshots', (SELECT jsonb_agg(to_jsonb(s) - 'id' ORDER BY s.snapshot_type) FROM public.ride_pricing_snapshots s WHERE s.ride_id = rehearsal.id(p_n)),
+    'ledger', (SELECT coalesce(jsonb_agg(jsonb_build_array(to_jsonb(t) - 'id',
+                 (SELECT jsonb_agg(jsonb_build_array(w.user_id, w.account_type, e.amount, e.balance_after) ORDER BY w.user_id, w.account_type, e.amount, e.balance_after)
+                  FROM public.ledger_entries e JOIN public.wallet_accounts w ON w.id = e.account_id WHERE e.transaction_id = t.id))
+               ORDER BY t.idempotency_key COLLATE "C"), '[]') FROM public.ledger_transactions t WHERE t.reference_id = rehearsal.id(p_n)),
+    'wallets', (SELECT jsonb_agg(jsonb_build_array(user_id, account_type, balance, held_balance) ORDER BY user_id, account_type) FROM public.wallet_accounts),
+    'splits', (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.ride_splits s WHERE s.ride_id = rehearsal.id(p_n)),
+    'driver', (SELECT to_jsonb(d) FROM public.driver_profiles d WHERE d.id = 'd0000000-0000-4000-8000-000000000001'),
+    'events', (SELECT jsonb_agg(to_jsonb(v)) FROM public.validation_events v WHERE v.ride_id = rehearsal.id(p_n)));
+END $$;
+-- p_set: how this ride is paid. p_ledger: how many movements it leaves, so two failures are never "equal".
+CREATE FUNCTION rehearsal.same_money(p_n text, p_name text, p_set text, p_ledger integer, p_before text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE a jsonb; b jsonb;
+BEGIN
+  PERFORM rehearsal.start(p_n);
+  EXECUTE format('UPDATE public.rides SET %s WHERE id = %L', p_set, rehearsal.id(p_n));
+  IF p_before IS NOT NULL THEN EXECUTE p_before; END IF;
+  BEGIN
+    a := rehearsal.outcome(p_n, 'charged_before');
+    RAISE EXCEPTION USING ERRCODE = 'P0099';
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;  -- undone: the second charge starts from the same place
+  END;
+  b := rehearsal.outcome(p_n, 'public');
+  PERFORM rehearsal.t('M control: ' || p_name || ' is charged',
+    b -> 'ride' ->> 'status' = 'completed' AND b -> 'answer' ? 'final_fare_cup' AND jsonb_array_length(b -> 'ledger') = p_ledger,
+    concat_ws(' ', b -> 'answer', jsonb_array_length(b -> 'ledger')));
+  PERFORM rehearsal.t('M ' || p_name || ' moves the same money', a = b,
+    (SELECT string_agg(k.key || ' ' || (a -> k.key)::text || ' -> ' || (b -> k.key)::text, ' | ') FROM jsonb_object_keys(b) k(key) WHERE a -> k.key IS DISTINCT FROM b -> k.key));
+END $$;
+
+INSERT INTO public.users (id) VALUES ('a0000000-0000-4000-8000-000000000003'), ('a0000000-0000-4000-8000-000000000004');
+INSERT INTO public.wallet_accounts (user_id, account_type, balance) VALUES
+  ('a0000000-0000-4000-8000-000000000002', 'customer_cash', 30000),
+  ('a0000000-0000-4000-8000-000000000003', 'customer_cash', 100),
+  ('a0000000-0000-4000-8000-000000000004', 'corporate_cash', 50000);
+-- Two companies of user 4: one with a lower commission than everybody's 15 %, one with a higher one.
+INSERT INTO public.corporate_accounts (id, commission_percent, is_fleet_owner, created_by) VALUES
+  ('c0000000-0000-4000-8000-000000000001', 8,  false, 'a0000000-0000-4000-8000-000000000004'),
+  ('c0000000-0000-4000-8000-000000000002', 20, false, 'a0000000-0000-4000-8000-000000000004');
+CREATE FUNCTION rehearsal.rider_has(p_cup integer) RETURNS void LANGUAGE sql AS $$
+  UPDATE public.wallet_accounts SET balance = p_cup WHERE user_id = 'a0000000-0000-4000-8000-000000000002' AND account_type = 'customer_cash' $$;
+CREATE FUNCTION rehearsal.split(p_n text, p_pct numeric) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.ride_splits (id, ride_id, user_id, share_pct, accepted_at)
+  VALUES (rehearsal.id(p_n), rehearsal.id(p_n), 'a0000000-0000-4000-8000-000000000003', p_pct, now()) $$;
+CREATE FUNCTION rehearsal.no_estimate(p_n text) RETURNS void LANGUAGE sql AS $$
+  DELETE FROM public.ride_pricing_snapshots WHERE ride_id = rehearsal.id(p_n) $$;
+
+SELECT rehearsal.same_money('11', 'cash',                              'payment_method = ''cash''', 1);
+SELECT rehearsal.same_money('12', 'the wallet',                        'payment_method = ''tricicoin''', 1);
+SELECT rehearsal.same_money('13', 'a wallet that falls short',         'payment_method = ''tricicoin''', 2, 'SELECT rehearsal.rider_has(500)');
+SELECT rehearsal.same_money('21', 'an empty wallet',                   'payment_method = ''tricicoin''', 1, 'SELECT rehearsal.rider_has(0)');
+SELECT rehearsal.same_money('15', 'half and half',                     'payment_method = ''mixed'', wallet_ratio = 0.5', 2, 'SELECT rehearsal.rider_has(30000)');
+SELECT rehearsal.same_money('16', 'a ride split with somebody short',  'payment_method = ''tricicoin'', is_split = true', 3, $q$SELECT rehearsal.split('16', 33.33)$q$);
+-- Insurance, in each way of paying, and the waiting time.
+SELECT rehearsal.same_money('17', 'waiting time and insurance',        'payment_method = ''tricicoin'', wait_time_charge_cup = 300, insurance_selected = true, insurance_premium_cup = 100', 2);
+SELECT rehearsal.same_money('18', 'insurance in cash',                 'payment_method = ''cash'', insurance_selected = true, insurance_premium_cup = 100', 2);
+SELECT rehearsal.same_money('19', 'insurance half and half',           'payment_method = ''mixed'', wallet_ratio = 0.4, insurance_selected = true, insurance_premium_cup = 100', 3);
+SELECT rehearsal.same_money('20', 'insurance on a split ride',         'payment_method = ''tricicoin'', is_split = true, insurance_selected = true, insurance_premium_cup = 100', 4,
+  $q$SELECT rehearsal.split('20', 2)$q$);
+-- Discounts: the platform pays the driver what a promotion or a partner takes off, never the shared ride.
+SELECT rehearsal.same_money('31', 'a promotion',                       'promo_code_id = gen_random_uuid(), discount_amount_cup = 560', 2);
+SELECT rehearsal.same_money('32', 'a partner discount',                'partner_discount_cup = 560, discount_amount_cup = 560', 2);
+SELECT rehearsal.same_money('33', 'a promotion on a shared ride',      'promo_code_id = gen_random_uuid(), discount_amount_cup = 1000, shared_ride_discount_cup = 400', 2);
+SELECT rehearsal.same_money('35', 'a ride for free',                   'promo_code_id = gen_random_uuid(), discount_amount_cup = 2240', 2);
+-- Companies: the trigger charges them from the final snapshot.
+SELECT rehearsal.same_money('41', 'a company with its own commission', 'payment_method = ''corporate'', corporate_account_id = ''c0000000-0000-4000-8000-000000000001''', 1);
+SELECT rehearsal.same_money('42', 'a company at the usual one',        'payment_method = ''corporate'', corporate_account_id = ''c0000000-0000-4000-8000-000000000002''', 1);
+SELECT rehearsal.t('M control: a company pays its lower commission', (SELECT string_agg(e.amount::text, ' ' ORDER BY e.amount)
+  FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.reference_id = rehearsal.id('41')) = '-2083 179 1904');
+-- With no estimate the fare comes from the distance: up to 1.3 times the one announced, or the one of the trail.
+SELECT rehearsal.same_money('51', 'a ride with no estimate',           'surge_multiplier = 1.7, estimated_distance_m = 1000', 1, $q$SELECT rehearsal.no_estimate('51')$q$);
+SELECT rehearsal.same_money('54', 'a ride measured by its trail',      'estimated_distance_m = 9000', 1, $q$SELECT rehearsal.no_estimate('54')$q$);
+SELECT rehearsal.same_money('52', 'a rate of the driver',              'driver_custom_rate_cup = 400', 1, $q$SELECT rehearsal.no_estimate('52')$q$);
+SELECT rehearsal.same_money('53', 'TropiPay, that charges by itself',  'payment_method = ''tropipay''', 0);
+SELECT rehearsal.same_money('55', 'a link the rider closed',           'share_token = NULL', 1);
+-- A second tap.
+SELECT rehearsal.t('M a ride is charged once', rehearsal.complete('55') ->> 'err' LIKE '%cannot be completed%'
+  AND (SELECT count(*) FROM public.ledger_transactions WHERE reference_id = rehearsal.id('55')) = 1);

@@ -471,7 +471,7 @@ function RideDetail() {
                 </Text>
                 <Pressable
                   onPress={handleCopyOtp}
-                  className="bg-primary-50 rounded-lg py-4 mb-3 items-center"
+                  className="bg-primary-50 dark:bg-cuban-dark-elev2 rounded-lg py-4 mb-3 items-center"
                   accessibilityRole="button"
                   accessibilityLabel={t('delivery.otp_copy', { defaultValue: 'Copiar código' })}
                 >
@@ -498,7 +498,7 @@ function RideDetail() {
               />
             )}
             {deliveryDetails.recipient_name && (
-              <View className="flex-row justify-between mt-3 pt-3 border-t border-neutral-200">
+              <View className="flex-row justify-between mt-3 pt-3 border-t border-neutral-200 dark:border-cuban-dark-border">
                 <Text variant="caption" color="secondary">
                   {t('delivery.recipient', { defaultValue: 'Destinatario' })}
                 </Text>
@@ -697,7 +697,8 @@ function RideDetail() {
             and dark paired: an unpaired `!` light class also wins in dark mode. */}
         {dispute && (
           <Card variant="outlined" padding="md" className="mb-4 !border-orange-200 dark:!border-orange-800 !bg-orange-50 dark:!bg-orange-900/30">
-            <Text variant="label" className="mb-1">{t('dispute.your_dispute')}</Text>
+            {/* The driver can open one too (TG-496). */}
+            <Text variant="label" className="mb-1">{t(dispute.opened_by === userId ? 'dispute.your_dispute' : 'dispute.title')}</Text>
             <View className="flex-row items-center justify-between">
               <Text variant="bodySmall" color="secondary">
                 {t(`dispute.reason_${dispute.reason}`)}
@@ -773,14 +774,14 @@ function RideDetail() {
 
         {/* Prominent action CTAs for completed rides */}
         {isCompleted && (!dispute || canReportLostItem) && (
-          <Card variant="elevated" padding="lg" className="mb-4 !bg-neutral-50 dark:!bg-neutral-800">
+          <Card variant="elevated" padding="lg" className="mb-4 !bg-neutral-50 dark:!bg-cuban-dark-elev1">
             <View className="gap-3">
               {!dispute && (
                 <Pressable
                   onPress={() => disputesEnabled
                     ? router.push(`/ride/dispute/${id}`)
                     : router.push({ pathname: '/profile/help', params: { newTicket: 'ride_issue', rideId: ride.id } })}
-                  className="flex-row items-center bg-white dark:bg-neutral-800 border border-orange-200 dark:border-orange-800 rounded-xl px-4 py-3.5"
+                  className="flex-row items-center bg-white dark:bg-cuban-dark-elev2 border border-orange-200 dark:border-orange-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.report_issue')}
                 >
@@ -794,7 +795,7 @@ function RideDetail() {
                   onPress={() => lostFoundEnabled && ride.driver_user_id
                     ? router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)
                     : router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId: ride.id } })}
-                  className="flex-row items-center bg-white dark:bg-neutral-800 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-3.5"
+                  className="flex-row items-center bg-white dark:bg-cuban-dark-elev2 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.lost_item')}
                 >

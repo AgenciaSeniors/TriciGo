@@ -1,6 +1,6 @@
 'use client';
 
-// The questions of Help, of each app (support_faqs, 00800 and 00831; TG-32, TG-38). Its assistant answers
+// The questions of Help, of each app (support_faqs, 00800 and 00874; TG-32, TG-38). Its assistant answers
 // with them too, so a change reaches both at once, without a new version of the app. The whole team of the
 // panel writes them (help.write): each text keeps who wrote it and can be brought back (EarlierTexts).
 //

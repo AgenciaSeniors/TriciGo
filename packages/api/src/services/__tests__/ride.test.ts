@@ -1740,52 +1740,61 @@ describe('rideService.getShareRideTerms', () => {
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
-  /** Each table's chain, to see what it was asked for. */
-  let chains: Record<string, ReturnType<typeof createMockQueryChain>>;
-  function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
-    chains = {};
+  type Row = { data: { value: unknown } | null; error: unknown };
+  /** What each key answers, and the keys that were read. */
+  let asked: string[];
+  function answer(pct: Row, seats: Row) {
+    asked = [];
     mockFrom.mockImplementation(((table: string) => {
-      chains[table] = createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any });
-      return chains[table];
+      expect(table).toBe('platform_config');
+      return { select: () => ({ eq: (column: string, key: string) => ({ maybeSingle: async () => {
+        expect(column).toBe('key');
+        asked.push(key);
+        return key === 'shared_ride_seats' ? seats : pct;
+      } }) }) };
     }) as never);
   }
+  const row = (value: unknown): Row => ({ data: { value }, error: null });
+  const none: Row = { data: null, error: null };
+  const failed: Row = { data: null, error: { message: 'offline' } };
 
-  it("reads the setting and the triciclo's capacity, the rows the server reads", async () => {
-    answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
+  it('reads the two settings the server reads, not the people a triciclo takes (00861)', async () => {
+    answer(row(5), row(5));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
-    // The fallbacks are 7 and 4, so a wrong key or slug would read nothing and look right.
-    expect(chains.platform_config!.eq).toHaveBeenCalledWith('key', 'shared_ride_discount_per_seat_pct');
-    expect(chains.service_type_configs!.eq).toHaveBeenCalledWith('slug', 'triciclo_basico');
+    expect(asked.sort()).toEqual(['shared_ride_discount_per_seat_pct', 'shared_ride_seats']);
   });
 
-  it('a setting of 0 or less, or a capacity under 2, saves nothing: no terms', async () => {
-    answer({ data: { value: 0 }, error: null }, { data: { max_passengers: 4 }, error: null });
+  it('a setting of 0 or less saves nothing: no terms', async () => {
+    answer(row(0), row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
     // With a negative setting the server adds to the fare; the booking must not show a saving.
-    answer({ data: { value: -5 }, error: null }, { data: { max_passengers: 4 }, error: null });
-    expect(await rideService.getShareRideTerms()).toBeNull();
-    answer({ data: { value: 7 }, error: null }, { data: { max_passengers: 1 }, error: null });
+    answer(row(-5), row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
   });
 
   it('a setting written as a string counts, like get_platform_config_numeric', async () => {
-    answer({ data: { value: '6.5' }, error: null }, { data: { max_passengers: 4 }, error: null });
-    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 4 });
+    answer(row('6.5'), row(' 5 '));
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 5 });
   });
 
-  it("a missing or non-numeric setting and a missing capacity are the server's fallbacks: 7 and 4", async () => {
-    answer({ data: null, error: null }, { data: null, error: null });
+  it.each([[1, 2], [0, 2], [-3, 2], [4.5, 5], [8, 8], [40, 8]])('%s seats count as %s, like the server', async (value, capacity) => {
+    answer(row(7), row(value));
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity });
+  });
+
+  it("missing or non-numeric settings are the server's fallbacks: 7 and 4", async () => {
+    answer(none, none);
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
-    answer({ data: { value: 'mucho' }, error: null }, { data: { max_passengers: null }, error: null });
+    answer(row('mucho'), row(''));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
-    answer({ data: { value: true }, error: null }, { data: { max_passengers: 4 }, error: null });
+    answer(row(true), row(null));
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
   });
 
   it('a read that fails gives no terms: nothing is guessed', async () => {
-    answer({ data: null, error: { message: 'offline' } }, { data: { max_passengers: 4 }, error: null });
+    answer(failed, row(4));
     expect(await rideService.getShareRideTerms()).toBeNull();
-    answer({ data: { value: 7 }, error: null }, { data: null, error: { message: 'offline' } });
+    answer(row(7), failed);
     expect(await rideService.getShareRideTerms()).toBeNull();
     mockFrom.mockImplementation((() => { throw new Error('network'); }) as never);
     expect(await rideService.getShareRideTerms()).toBeNull();
@@ -2719,7 +2728,7 @@ describe('rideService.validatePromoCode', () => {
     mockRpc.mockResolvedValueOnce({
       data: {
         valid: true,
-        promotion_id: 'promo-rpc-1',
+        promotion_id: '44444444-4444-4444-8444-444444444444',
         code: 'SAVE20',
         type: 'percentage_discount',
         discount_amount: 1000,
@@ -2740,7 +2749,7 @@ describe('rideService.validatePromoCode', () => {
     });
     expect(result.valid).toBe(true);
     expect(result.discountAmount).toBe(1000);
-    expect(result.promotion?.id).toBe('promo-rpc-1');
+    expect(result.promotion?.id).toBe('44444444-4444-4444-8444-444444444444');
     expect(result.promotion?.code).toBe('SAVE20');
   });
 
@@ -2759,6 +2768,53 @@ describe('rideService.validatePromoCode', () => {
     expect(result.valid).toBe(false);
     expect(result.error).toBe('already_used');
     expect(result.discountAmount).toBe(0);
+  });
+
+  // TG-84: the app takes the home's code out of the field when the server refuses it. Only an
+  // answer about the code is a refusal; the rest did not check it.
+  it.each([
+    ['no body', null],
+    ['an empty object', {}],
+    ['a list', []],
+    ['a refusal without its reason', { valid: false }],
+    ['no session', { valid: false, error: 'unauthenticated' }],
+    ['another account', { valid: false, error: 'forbidden' }],
+    ['a reason that is an object', { valid: false, error: { code: 'expired' } }],
+    ['a blank reason', { valid: false, error: '   ' }],
+    ['a reason the contract does not have', { valid: false, error: 'internal_error' }],
+    ['valid as a text', { valid: 'false', error: 'expired' }],
+    ['valid as a text, with a discount', { valid: 'false', promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: 125 }],
+    ['accepted without its promotion', { valid: true, discount_amount: 125 }],
+    ['accepted without its discount', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444' }],
+    ['accepted with a negative discount', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: -5 }],
+    ['accepted with a discount that is a text', { valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', discount_amount: '125' }],
+    ['accepted with an id that createRide refuses', { valid: true, promotion_id: 'promo-1', discount_amount: 125 }],
+    ['accepted with a blank id', { valid: true, promotion_id: '   ', discount_amount: 125 }],
+  ])('throws when the answer is not about the code: %s', async (_, data) => {
+    mockRpc.mockResolvedValueOnce({ data, error: null });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('validate_promo_code');
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each(['invalid', 'expired', 'max_uses', 'already_used', 'phone_required', 'first_ride_only'])('a refusal for «%s» is about the code', async (error) => {
+    mockRpc.mockResolvedValueOnce({ data: { valid: false, error }, error: null });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).resolves.toEqual({ valid: false, discountAmount: 0, error });
+  });
+
+  it('a missing helper of the function is a failed check, not a server without the function', async () => {
+    const error = { code: '42883', message: 'function public._reward_claim_status(uuid, text) does not exist' };
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toMatchObject(error);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Could not find the function public.validate_promo_code(p_code, p_fare_amount, p_user_id) in the schema cache',
+    'function public.validate_promo_code(text, uuid, integer) does not exist',
+  ])('a server without the function still reads the table: %s', async (message) => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42883', message } });
+    mockFrom.mockImplementation(() => { throw new Error('legacy read'); });
+    await expect(rideService.validatePromoCode({ code: 'ANY', userId: 'user-1', fareAmount: 5000 })).rejects.toThrow('legacy read');
   });
 
   it('rethrows non-missing RPC errors instead of falling back', async () => {
@@ -3647,8 +3703,8 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
   });
 
   it('any other insert error keeps the generic wrapping', async () => {
-    insertResult({ data: null, error: { code: '23505', message: 'duplicate key value', details: 'Key (id)=(x) already exists.', hint: null } });
-    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: duplicate key value');
+    insertResult({ data: null, error: { code: '23514', message: 'violates check constraint', details: 'Failing row contains (x).', hint: null } });
+    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: violates check constraint');
   });
 });
 
@@ -4223,6 +4279,57 @@ describe('rideService.getMySignupPromotion', () => {
       expect(await rideService.getMySignupPromotion()).toBeNull();
       expect(warn).not.toHaveBeenCalled();
     });
+  });
+});
+
+// The app puts the home's promotion in the booking only when the server says the rider has none of
+// their own (TG-84): a read that failed is not an answer.
+describe('rideService.readMySignupPromotion', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockReset();
+    warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => { warn.mockRestore(); });
+
+  it.each([
+    ['no rows', { data: [], error: null }],
+    ['the function missing', { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }],
+  ])('is null when the server has none: %s', async (_, answer) => {
+    mockRpc.mockResolvedValueOnce(answer);
+    expect(await rideService.readMySignupPromotion()).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an error', { data: null, error: { code: 'XX000', message: 'temporary outage' } }],
+    ['no body', { data: null, error: null }],
+    ['an answer that is no list', { data: {}, error: null }],
+    ['a row without its code', { data: [{ type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a blank code', { data: [{ code: '   ', type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a code that is a number', { data: [{ code: 12, type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['a code that is an object', { data: [{ code: { a: 1 }, type: 'fixed_discount', signup_code: 'X' }], error: null }],
+    ['another function missing', { data: null, error: { code: 'XX000', message: 'Could not find the function public.other()' } }],
+  ])('throws when it could not be read: %s', async (_, answer) => {
+    mockRpc.mockResolvedValueOnce(answer);
+    await expect(rideService.readMySignupPromotion()).rejects.toBeTruthy();
+  });
+
+  it('throws when the call itself fails', async () => {
+    mockRpc.mockRejectedValueOnce(new Error('network'));
+    await expect(rideService.readMySignupPromotion()).rejects.toThrow('network');
+  });
+
+  it('reads the promotion', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{
+        code: 'SIGN25', type: 'percentage_discount', discount_percent: 25, discount_fixed_cup: null,
+        first_ride_only: true, valid_until: null, signup_code: 'VIGO',
+      }],
+      error: null,
+    });
+    expect(await rideService.readMySignupPromotion()).toMatchObject({ code: 'SIGN25', signupCode: 'VIGO' });
   });
 });
 

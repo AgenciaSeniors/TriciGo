@@ -45,7 +45,7 @@ export function TicketCard({ question, facts, rideId, danger, onOutcome, onSee }
   const [ticketId, setTicketId] = useState<string | null>(null);
   const sending = useRef(false);
   // Nobody knows whether one that failed arrived. The same words go again with the same id, and other
-  // words are another message (send_rider_assistant_ticket, 00831).
+  // words are another message (send_rider_assistant_ticket, 00874).
   const ids = useRef(new Map<string, string>());
   const owner = useRef(useAuthStore.getState().user?.id);
   const here = useRef(true);

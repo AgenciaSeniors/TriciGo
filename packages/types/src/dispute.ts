@@ -66,6 +66,7 @@ export interface RideDispute {
 
   // Admin
   assigned_to: string | null;
+  /** Always null since 00857: both parties read this row. The notes: caseOpsService.getDisputeNotes. */
   admin_notes: string | null;
 
   // SLA tracking

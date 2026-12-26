@@ -1722,6 +1722,11 @@ a.bento-tile:hover {
   color: var(--text-primary);
 }
 
+.ride-card-price-ask {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .ride-card-time {
   font-size: 0.875rem;
   color: var(--text-secondary);

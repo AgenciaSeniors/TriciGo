@@ -32,6 +32,7 @@
     "too_far": "Puedes programar un viaje hasta con 7 días de anticipación.",
     "done_title": "Viaje programado",
     "done_msg": "{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.",
+    "kept_first_msg": "{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.",
     "detail_body": "{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.",
     "cancel": "Cancelar viaje",
     "cancel_ask": "¿Cancelar este viaje programado? Es gratis.",
@@ -245,6 +246,8 @@
     "or_with_phone": "o con teléfono",
     "continue_with_google": "Continuar con Google",
     "continue_with_apple": "Continuar con Apple",
+    "entering_with_google": "Entrando con Google…",
+    "entering_with_apple": "Entrando con Apple…",
     "google": "Google",
     "apple": "Apple",
     "driver_tagline": "Tu app para conducir en Cuba",
@@ -254,8 +257,6 @@
     "switch_account_confirm_body": "Vas a cerrar sesión y volver al inicio.",
     "login_required": "Inicia sesión para ver tu saldo TriciCoin",
     "phone_input_label": "Número de teléfono",
-    "sign_in_google": "Iniciar sesión con Google",
-    "sign_in_apple": "Iniciar sesión con Apple",
     "saving": "Guardando...",
     "not_you_sign_out": "¿No eres tú? Cerrar sesión",
     "oauth_provider_error": "No se completó el inicio de sesión con el proveedor. Intenta de nuevo.",
@@ -342,6 +343,7 @@
     "recharge_amount_usd": "Monto (USD)",
     "recharge_preview_charge": "Pagas ${{charge}} USD (incluye ${{fee}} de comisión)",
     "recharge_preview_credit": "Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)",
+    "rate_source": "Tasa informal de elTOQUE",
     "recharge_min_warning": "Mínimo ${{min}} USD por recarga.",
     "recharge_max_warning": "Máximo ${{max}} USD por recarga.",
     "recharge_inapp_hint": "Pagas con tarjeta de forma segura sin salir de la app.",
@@ -1458,5 +1460,9 @@
       "a11y": "{{temp}} grados",
       "a11y_city": "{{temp}} grados, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "No pudimos cargar tu cuenta",
+    "body": "Tu sesión sigue abierta. Revisa tu conexión: lo seguimos intentando."
   }
 }

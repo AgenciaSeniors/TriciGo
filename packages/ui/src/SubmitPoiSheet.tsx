@@ -243,7 +243,7 @@ export function SubmitPoiSheet({
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
                 className={`flex-row items-center px-3 py-2 m-1 rounded-full border-2 ${
-                  isSelected ? 'border-primary-500' : 'border-neutral-200 dark:border-neutral-700'
+                  isSelected ? 'border-primary-500' : 'border-neutral-200 dark:border-cuban-dark-border'
                 }`}
                 style={{
                   backgroundColor: isSelected ? group.color : 'transparent',

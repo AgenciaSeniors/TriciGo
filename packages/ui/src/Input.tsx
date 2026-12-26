@@ -3,12 +3,14 @@ import {
   View,
   TextInput,
   Text,
+  Platform,
   type TextInputProps,
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
 import { hasOwnCountryCode } from '@tricigo/utils';
 import { useOpeningCovers } from './motion/openingCover';
+import { oneLineText } from './oneLineText';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -80,6 +82,11 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
       if (!TextInput.State.currentlyFocusedInput?.()) inputRef.current?.focus();
     }, [openingCovers]);
 
+    // On an iPhone a field of one line has no line height. The «+53» beside the number loses it too:
+    // the two are then centred on the same line.
+    const oneLineOnIOS = Platform.OS === 'ios' && !props.multiline;
+    const oneLine = oneLineText();
+
     return (
       <View className={`mb-4 ${className ?? ''}`}>
         {label ? (
@@ -99,12 +106,13 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
         ) : null}
         <View
           className={`flex-row items-center border rounded-lg px-3 py-3 ${bgColor} ${borderColor}`}
-          style={phonePrefix ? { alignItems: 'baseline' } : undefined}
+          style={phonePrefix && !oneLineOnIOS ? { alignItems: 'baseline' } : undefined}
         >
           {leftIcon && <View className="mr-2">{leftIcon}</View>}
           {phonePrefix ? (
             <Text
-              className={`text-base ${textColor} mr-2`}
+              className={`${oneLineOnIOS ? '' : 'text-base '}${textColor} mr-2`}
+              style={oneLineOnIOS && { fontSize: oneLine.style?.fontSize }}
               onPress={onPhoneCountryPress}
               accessibilityRole={onPhoneCountryPress ? 'button' : undefined}
             >
@@ -114,7 +122,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
           <TextInput
             ref={inputRef}
             autoFocus={autoFocus && !waitsForOpening.current}
-            className={`flex-1 text-base ${textColor}`}
+            className={`flex-1 ${oneLineOnIOS ? '' : 'text-base '}${textColor}`}
             placeholderTextColor={placeholderColor}
             accessibilityLabel={spokenName ?? props.placeholder}
             // Android reads a field's text (its value, or the placeholder while it is empty)
@@ -124,7 +132,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             accessibilityState={error ? { disabled: false } : undefined}
             accessibilityHint={error || hint || undefined}
             {...props}
-            style={phonePrefix ? [{ paddingVertical: 0 }, props.style] : props.style}
+            style={[oneLineOnIOS && oneLine.style, !!phonePrefix && { paddingVertical: 0 }, props.style]}
           />
           {rightIcon && <View className="ml-2">{rightIcon}</View>}
         </View>

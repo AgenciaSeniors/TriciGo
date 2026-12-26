@@ -9,7 +9,8 @@
 // no contacts until the retry answered.
 //
 // The same for the driver's own delete or switch: a read from before it brought
-// the contact back, or turned the switch back.
+// the contact back, or turned the switch back. That read is asked again after the
+// change: it can bring what the change does not (TG-481).
 // ============================================================
 
 import { act } from 'react';
@@ -22,9 +23,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
 
 // What the app calls after a contact is added and on a pull.
-const app = vi.hoisted(() => ({ onAdded: () => {}, pull: () => {}, pulling: false }));
+const app = vi.hoisted(() => ({ onAdded: (_contact: unknown) => {}, pull: () => {}, pulling: false }));
 vi.mock('@/components/AddContactSheet', () => ({
-  AddContactSheet: (props: { onAdded: () => void }) => { app.onAdded = props.onAdded; return null; },
+  AddContactSheet: (props: { onAdded: (contact: unknown) => void }) => { app.onAdded = props.onAdded; return null; },
 }));
 vi.mock('react-native', async (importOriginal) => {
   const rn = await importOriginal<typeof import('react-native')>();
@@ -67,7 +68,7 @@ function holdReads() {
   return reads;
 }
 
-describe.each([['a contact added', () => app.onAdded()], ['a pull', () => app.pull()]])(
+describe.each([['a contact added', () => app.onAdded(contact('Beto'))], ['a pull', () => app.pull()]])(
   'the older read, when it ends after the one of %s',
   (_, readAgain) => {
     async function openWithTwoReads() {
@@ -162,7 +163,6 @@ describe('a read from before a delete or a switch', () => {
   });
 
   const pull = () => act(async () => { app.pull(); });
-  const added = () => act(async () => { app.onAdded(); });
   async function hold(start: () => Promise<void>) {
     held = [];
     await start();
@@ -190,7 +190,8 @@ describe('a read from before a delete or a switch', () => {
     await flush();
   }
 
-  describe.each([['a pull', pull], ['the read after a contact is added', added]])('%s', (_, start) => {
+  describe('a pull', () => {
+    const start = pull;
     it('does not bring back the contact just deleted', async () => {
       const old = await hold(start);
       await removeBeto();
@@ -229,12 +230,17 @@ describe('a read from before a delete or a switch', () => {
     });
   });
 
-  it.each([['delete', removeBeto], ['switch', switchAna]] as const)('the spinner of a pull stops when the %s ends', async (_, act_) => {
+  it.each([['delete', removeBeto], ['switch', switchAna]] as const)('a pull cut by a %s is asked again, and brings what was new', async (_, act_) => {
+    stored = [...stored, contact('Carla')];
     const old = await hold(pull);
     expect(app.pulling).toBe(true);
     await act_();
-    expect(app.pulling).toBe(false);
+    await waitFor(() => expect(held).toHaveLength(2));
     await old.answer();
+    expect(screenText()).not.toContain('Carla');
+    expect(app.pulling).toBe(true);
+    await held![1]!.answer();
+    expect(screenText()).toContain('Carla');
     expect(app.pulling).toBe(false);
   });
 
@@ -243,11 +249,13 @@ describe('a read from before a delete or a switch', () => {
     await removeBeto();
     stored = [...stored, contact('Carla')];
     await pull();
-    await waitFor(() => expect(held).toHaveLength(2));
+    // The first pull, the one asked again after the delete, and this one.
+    await waitFor(() => expect(held).toHaveLength(3));
     expect(app.pulling).toBe(true);
     await old.answer();
-    expect(app.pulling).toBe(true);
     await held![1]!.answer();
+    expect(app.pulling).toBe(true);
+    await held![2]!.answer();
     expect(app.pulling).toBe(false);
     expect(screenText()).toContain('Carla');
     expect(screenText()).not.toContain('Beto');

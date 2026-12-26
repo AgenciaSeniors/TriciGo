@@ -32,7 +32,7 @@ const row = (id: string, kind: string, description: string | null | undefined, o
 
 let backend: FakeSupabase;
 beforeEach(async () => {
-  vi.spyOn(exchangeRateService, 'getConfirmedUsdCupRate').mockResolvedValue(null);
+  vi.spyOn(exchangeRateService, 'getConfirmedRate').mockResolvedValue(null);
   backend = installFakeSupabase();
   await backend.signIn({ id: RIDER });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
