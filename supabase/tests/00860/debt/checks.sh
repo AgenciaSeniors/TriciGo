@@ -60,7 +60,8 @@ if [ "$MIG" != none ]; then
   # finds the dollars of the gift there again.
   db -c "SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['W10', 'W11']) w; CREATE TABLE stub.gift_10 AS SELECT w, stub.gift(w, w || ' friend', 30000) AS id FROM unnest(ARRAY['W10', 'W11']) w" >/dev/null || exit 2
   G="(SELECT id FROM stub.gift_10 WHERE w = "; left() { value "SELECT stub.balance('$1') || ' ' || public._recharge_shortfall(stub.id('$1')) || ' ' || stub.balance('$1 friend')"; }
-  S="$(beside "SELECT stub.returned('W10 r')" "SELECT stub.ungift(${G}'W10'))" 2>&1)"
+  # The refund has the reserve and has not touched the wallets yet: one that took the wallets first would lock with it.
+  S="$(beside "SELECT pg_sleep(0.5); SELECT stub.returned('W10 r')" "SELECT stub.ungift(${G}'W10'))" 2>&1)"
   check "W10 a gift taken back while the recharge that paid it is returned" "$(left W10) $(grep -c 'Una de las dos personas debe dinero' <<<"$S")" "0 30000 30000 1"
   beside "SELECT stub.ungift(${G}'W11'))" "SELECT stub.returned('W11 r')" >/dev/null 2>&1
   check "W11 and the other way round" "$(left W11)" "0 0 0"
