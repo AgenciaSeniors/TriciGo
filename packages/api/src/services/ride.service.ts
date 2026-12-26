@@ -1959,7 +1959,7 @@ export const rideService = {
       vehicle_photo_url: null,
       vehicle_year: null,
       vehicle_type: null,
-      vehicle_is_sport: false,
+      vehicle_is_sport: null,
     };
 
     // If driver assigned, fetch details

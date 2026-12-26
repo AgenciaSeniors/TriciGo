@@ -48,10 +48,16 @@ request is searching. Many drivers have asked to join, so it stops being occasio
 - The online trigger and the activation notice read sport motos instead of pilots.
 - 00745's pilot triggers (`pilot_needs_moto`, `moto_deportiva_pilots_need_moto`) are removed: the
   condition is now true by construction.
-- Backfill: each current pilot's chosen moto gets `sport_status = 'approved'`. The pilot table stays
+- Losing the mark with an offer on the screen: `_chosen_vehicle_carries` (00861) asks for it, so the
+  sport offers are withdrawn and a ride is not assigned. A new photo (a document) reviews the mark
+  again. An approval needs a photo.
+- The waitlist notice is of a real driver, to real accounts (`_moto_deportiva_send_notice`).
+- Backfill: each current pilot's chosen moto gets `sport_status = 'approved'`; a pilot without one
+  stops the migration. The pilot table stays
   (no writes) for history and is dropped in a later migration.
-- Pricing: copy the current `moto_standard` USD values into every `moto_deportiva` band and the
-  service row (minimum included), then `recompute_cup_from_usd_prices()`. Set
+- Pricing: copy the current `moto_standard` USD values into every `moto_deportiva` band (minimum
+  included) and the service row (all but its minimum: it is the floor the server refuses a ride
+  under, and fares quoted before the migration or without reading the offset are 200 lower), then `recompute_cup_from_usd_prices()`. Set
   `moto_deportiva_price_offset_cup` to `0`, so installed apps (which still add the offset to the moto
   fare) quote the moto price.
 - md5 guard on every patched body, live bodies copied from prod, rehearsal in

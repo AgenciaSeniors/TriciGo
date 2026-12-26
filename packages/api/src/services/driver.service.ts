@@ -484,7 +484,8 @@ export const driverService = {
   },
 
   /**
-   * The vehicle the driver works with (his chosen vehicle, `is_active`).
+   * The vehicle the driver works with (his chosen vehicle, `is_active`), with the reason of a mark or
+   * a review that was refused: "Editar vehículo" opens it from here and from the list.
    */
   async getVehicle(driverId: string): Promise<Vehicle | null> {
     const supabase = getSupabaseClient();
@@ -496,7 +497,7 @@ export const driverService = {
       .limit(1)
       .maybeSingle();
     if (error) throw error;
-    return data as Vehicle | null;
+    return data ? (await withReviewNotes([data as Vehicle]))[0]! : null;
   },
 
   /**

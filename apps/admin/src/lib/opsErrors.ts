@@ -63,6 +63,8 @@ const CODES = new Set([
   'vehicle_changed',
   'driver_in_review',
   'vehicle_documents_missing',
+  // 00856
+  'vehicle_photo_missing',
   // 00782
   'driver_license_missing',
   'plate_in_use_elsewhere',

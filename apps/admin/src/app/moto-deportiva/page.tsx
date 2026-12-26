@@ -222,7 +222,10 @@ export default function MotoDeportivaPage() {
         ? <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[12px] font-medium text-green-700 dark:text-green-400">
             {t('moto_deportiva.mark_approved', { defaultValue: 'Aprobada' })}
           </span>
-        : <Link href="/vehicle-review" className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[12px] font-medium text-amber-800 underline-offset-2 hover:underline dark:text-amber-400">
+        // In the review queue, or with a driver (or a moto) still to be approved, decided in his page.
+        : <Link
+            href={(p.status === 'approved' || p.status === 'suspended') && p.vehicle_review_status !== 'rejected' ? '/vehicle-review' : `/drivers/${p.driver_profile_id}`}
+            className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[12px] font-medium text-amber-800 underline-offset-2 hover:underline dark:text-amber-400">
             {t('moto_deportiva.mark_pending', { defaultValue: 'Por revisar' })}
           </Link>),
     },

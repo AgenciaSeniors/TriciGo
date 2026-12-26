@@ -359,6 +359,26 @@ describe('panel: vehicle review queue', () => {
       expect(sportReviews[0]!.body).toMatchObject({ p_decision: 'reject', p_reason: 'Es una moto de 125' });
     });
 
+    it('without a photo it can only be refused, and says why', async () => {
+      queue = [{ ...sportCard(), photo_url: null, documents: [] }];
+      await renderScreen(Page);
+      await settle(() => cardOf('Moto M900900'));
+      const card = cardOf('Moto M900900');
+      expect(card.textContent).toContain(a('vehicle_review.sport_photo_missing'));
+      expect(buttonIn(card, a('vehicle_review.sport_approve'))!.hasAttribute('disabled')).toBe(true);
+      expect(buttonIn(card, a('vehicle_review.sport_reject'))!.hasAttribute('disabled')).toBe(false);
+    });
+
+    it('says what the server answers when the photo went away', async () => {
+      queue = [sportCard()];
+      backend.onPath('/rest/v1/rpc/ops_review_vehicle_sport', () => json({ error: 'vehicle_photo_missing' }));
+      await renderScreen(Page);
+      await settle(() => cardOf('Moto M900900'));
+      expect(cardOf('Moto M900900').textContent).not.toContain(a('vehicle_review.sport_photo_missing'));
+      await press(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_approve'))!);
+      await settle(() => expect(screenText()).toContain(a('ops_errors.vehicle_photo_missing')));
+    });
+
     it('shows no sport decision while the moto itself is in review', async () => {
       queue = [sportCard()].map((c) => ({ ...c, review_status: 'pending' as const }));
       await renderScreen(Page);

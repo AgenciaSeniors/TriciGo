@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Negative tests of 00856: a CRLF copy still passes; an unknown live body stops the migration
-# without changing anything; an open helper stops it; the notify body PR #2160 leaves is accepted.
+# without changing anything; an open helper stops it; the notify body PR #2160 leaves is accepted; a
+# function of its own that somebody changed is not written over; a pilot without a chosen, approved
+# moto stops it before the list is emptied.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$DIR/../../.."
@@ -27,4 +29,30 @@ mkdir -p "$TMP/n4"; cp "$DIR"/run.sh "$DIR"/tests.sql "$TMP/n4/"
 cat "$DIR/scaffold.sql" "$DIR/pr2160-notify.sql" > "$TMP/n4/scaffold.sql"
 out=$(bash "$TMP/n4/run.sh" "$MIG" 2>&1)
 echo "$out" | tail -1 | grep -q "^PASS" && echo "PASS N4 body of PR 2160 accepted" || { echo "FAIL N4: $out" | tail -3; rc=1; }
+
+# refused <name> <what the error says> <SQL added to the scaffold>
+refused() {
+  local dir="$TMP/$1"; mkdir -p "$dir"; cp "$DIR"/run.sh "$DIR"/tests.sql "$dir/"
+  { cat "$DIR/scaffold.sql"; echo "$3"; } > "$dir/scaffold.sql"
+  out=$(bash "$dir/run.sh" "$MIG" 2>&1)
+  if echo "$out" | grep -q "$2" && echo "$out" | grep -q "FAIL migration (pass 1)"; then echo "PASS $1"; else echo "FAIL $1: $(echo "$out" | tail -3)"; rc=1; fi
+}
+# N5: the functions this migration creates, already there with another body.
+AS="LANGUAGE sql AS 'SELECT"
+refused n5_has_sport_motos "_moto_deportiva_has_sport_motos() is not the expected body" "CREATE FUNCTION public._moto_deportiva_has_sport_motos() RETURNS boolean $AS true';"
+refused n5_review "ops_review_vehicle_sport(uuid,text,text,text) is not the expected body" \
+  "CREATE FUNCTION public.ops_review_vehicle_sport(p_vehicle_id uuid, p_decision text, p_expected_token text, p_reason text DEFAULT NULL) RETURNS jsonb $AS ''{}''::jsonb';"
+for f in tg_vehicles_sport tg_driver_documents_sport_photo; do
+  refused "n5_$f" "$f() is not the expected body" "CREATE FUNCTION public.$f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';"
+done
+# N6: pilots that the backfill cannot turn into one approved sport moto each.
+E3="id = '00000000-0000-0000-0000-0000000000e3'"
+refused n6_no_chosen_moto "1 pilots and 0 chosen approved motos" "UPDATE public.vehicles SET is_active = false, removed_at = now() WHERE $E3;"
+refused n6_moto_in_review "1 pilots and 0 chosen approved motos" "UPDATE public.vehicles SET review_status = 'pending' WHERE $E3;"
+refused n6_one_of_two "2 pilots and 1 chosen approved motos" "INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('00000000-0000-0000-0000-0000000000d1');
+  UPDATE public.vehicles SET type = 'auto' WHERE id = '00000000-0000-0000-0000-0000000000e1';"
+# N7: before 00861, or with its trigger off.
+refused n7_carries "_chosen_vehicle_carries(public.rides,uuid) is not the expected body" \
+  "CREATE OR REPLACE FUNCTION public._chosen_vehicle_carries(p_ride public.rides, p_driver_id uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';"
+refused n7_trigger_off "missing, disabled or old trigger: rides_driver_mode_check" "ALTER TABLE public.rides DISABLE TRIGGER rides_driver_mode_check;"
 exit $rc

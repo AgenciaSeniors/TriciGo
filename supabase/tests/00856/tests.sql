@@ -13,9 +13,9 @@ CREATE FUNCTION pg_temp.as_user(p uuid) RETURNS void LANGUAGE sql AS
 $$ SELECT set_config('request.jwt.claim.sub', coalesce(p::text, ''), false) $$;
 
 -- Ids: operator a1, super admin a2; drivers d1 (Ana, moto e1 + auto e4), d2 (Beto, moto e2),
--- d3 (Pepe, the pilot of 00679, moto e3); rider c1.
+-- d3 (Pepe, the pilot of 00679, works with moto e3 and has e5 too); riders c1 and c2 (a test account).
 
--- S1. The pilot's moto became an approved sport moto and the list is empty.
+-- S1. The moto the pilot works with became an approved sport moto, not his other one, and the list is empty.
 DO $$ BEGIN
   PERFORM pg_temp.t('S1 pilot moto approved',
     (SELECT sport_status FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3') = 'approved');
@@ -199,6 +199,167 @@ EXCEPTION
   WHEN OTHERS THEN PERFORM pg_temp.t('P1', false, SQLERRM);
 END $$;
 
+-- P2. A new photo, which the app saves as a document, reviews the mark again and nothing else.
+DO $$
+DECLARE v text; f text[] := '{}'; e3 constant uuid := '00000000-0000-0000-0000-0000000000e3';
+BEGIN
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
+  SET LOCAL ROLE authenticated;
+  INSERT INTO public.driver_documents (driver_id, vehicle_id, document_type, storage_path)
+  VALUES ('00000000-0000-0000-0000-0000000000d3', e3, 'vehicle_registration', 'driver-docs/r.jpg');
+  UPDATE public.driver_documents SET is_verified = true WHERE vehicle_id = e3;
+  SELECT sport_status INTO v FROM public.vehicles WHERE id = e3;
+  f := f || pg_temp.chk('P2 another document or its review changes nothing', v = 'approved', v);
+  INSERT INTO public.driver_documents (driver_id, vehicle_id, document_type, storage_path)
+  VALUES ('00000000-0000-0000-0000-0000000000d3', e3, 'vehicle_photo', 'driver-docs/new.jpg');
+  -- What the app does next: it saves the vehicle with the box still marked and no photo_url.
+  UPDATE public.vehicles SET sport_status = 'pending', color = 'Rojo' WHERE id = e3;
+  SELECT sport_status || ' ' || review_status INTO v FROM public.vehicles WHERE id = e3;
+  f := f || pg_temp.chk('P2 a new photo: the mark in review, the moto approved', v = 'pending approved', v);
+  RESET ROLE;
+  f := f || pg_temp.chk('P2 no more Moto Deportiva', NOT public._md_driver_allowed('00000000-0000-0000-0000-0000000000d3', 'moto_deportiva'));
+  f := f || pg_temp.chk('P2 still a moto', public._md_driver_allowed('00000000-0000-0000-0000-0000000000d3', 'moto_standard'));
+  f := f || pg_temp.chk('P2 the flag of the writer is closed', coalesce(current_setting('app.vehicles_internal', true), '') = '');
+  UPDATE public.vehicles SET sport_status = 'approved' WHERE id = e3;
+  UPDATE public.driver_documents SET storage_path = 'driver-docs/other.jpg' WHERE storage_path = 'driver-docs/new.jpg';
+  SELECT sport_status INTO v FROM public.vehicles WHERE id = e3;
+  f := f || pg_temp.chk('P2 a document that points to another photo', v = 'pending', v);
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('P2', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
+
+-- W1. The mark goes away with an offer on the screen: the sport offer is taken back, the moto one stays, and
+-- the ride is not given to him by any way (accepting, support and a ride given back write driver_id).
+DO $$
+DECLARE f text[] := '{}'; how text; v text; v_sport uuid; v_moto uuid;
+  d3 constant uuid := '00000000-0000-0000-0000-0000000000d3'; e3 constant uuid := '00000000-0000-0000-0000-0000000000e3';
+BEGIN
+  FOREACH how IN ARRAY ARRAY['UPDATE public.vehicles SET sport_status = NULL WHERE id = $1', 'UPDATE public.vehicles SET model = ''CBR 125'' WHERE id = $1',
+    'INSERT INTO public.driver_documents (driver_id, vehicle_id, document_type, storage_path) SELECT driver_id, id, ''vehicle_photo'', ''n.jpg'' FROM public.vehicles WHERE id = $1'] LOOP
+    DELETE FROM public.ride_offers; DELETE FROM public.rides;
+    UPDATE public.vehicles SET sport_status = 'approved' WHERE id = e3;
+    INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_deportiva') RETURNING id INTO v_sport;
+    INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard') RETURNING id INTO v_moto;
+    INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES (v_sport, d3), (v_moto, d3);
+    f := f || pg_temp.chk('W1 both offers land', (SELECT count(*) FROM public.ride_offers WHERE status = 'pending') = 2);
+    PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000b3');
+    SET LOCAL ROLE authenticated;
+    EXECUTE how USING e3;
+    RESET ROLE;
+    PERFORM pg_temp.as_user(NULL);
+    SELECT string_agg(r.service_type || ' ' || o.status || CASE WHEN o.withdrawn_at IS NULL THEN '' ELSE ' withdrawn' END, ', ' ORDER BY r.service_type) INTO v
+      FROM public.ride_offers o JOIN public.rides r ON r.id = o.ride_id;
+    f := f || pg_temp.chk('W1 only the sport offer goes', v = 'moto_deportiva expired withdrawn, moto_standard pending', how || ' -> ' || v);
+    BEGIN
+      UPDATE public.rides SET driver_id = d3, status = 'accepted' WHERE id = v_sport;
+      v := 'taken';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS v = PG_EXCEPTION_DETAIL;
+    END;
+    f := f || pg_temp.chk('W1 the sport ride is refused', v = 'vehicle_cannot_carry', v);
+    f := f || pg_temp.chk('W1 and keeps searching', (SELECT status = 'searching' AND driver_id IS NULL FROM public.rides WHERE id = v_sport));
+    UPDATE public.rides SET driver_id = d3, status = 'accepted' WHERE id = v_moto;
+    f := f || pg_temp.chk('W1 the moto ride is his', (SELECT status = 'accepted' FROM public.rides WHERE id = v_moto));
+    -- An offer that lands later does not stay either.
+    UPDATE public.ride_offers SET status = 'pending', expires_at = now() + interval '1 minute' WHERE ride_id = v_sport;
+    f := f || pg_temp.chk('W1 a new sport offer is taken back', (SELECT status = 'expired' FROM public.ride_offers WHERE ride_id = v_sport));
+  END LOOP;
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('W1', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
+
+-- N1. The notice: of a real driver, to real accounts, by every way that sends it; a test one never uses the cooldown.
+DO $$
+DECLARE f text[] := '{}'; v jsonb; tok text; e1 constant uuid := '00000000-0000-0000-0000-0000000000e1';
+BEGIN
+  UPDATE public.users SET is_test = true WHERE id = '00000000-0000-0000-0000-0000000000b1';
+  UPDATE public.driver_profiles SET is_online = true, last_heartbeat_at = now() WHERE id = '00000000-0000-0000-0000-0000000000d1';
+  UPDATE public.vehicles SET sport_status = 'pending' WHERE id = e1;
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  tok := public._vehicle_review_token(e1);
+  v := public.ops_review_vehicle_sport(e1, 'approve', tok, NULL);
+  f := f || pg_temp.chk('N1 the test moto is approved', v->>'sport_status' = 'approved', v::text);
+  PERFORM public.admin_set_moto_deportiva(false);
+  v := public.admin_set_moto_deportiva(true);
+  f := f || pg_temp.chk('N1 switched on with a test driver only', (v->>'notified')::int = 0, v::text);
+  f := f || pg_temp.chk('N1 a test driver tells nobody', NOT EXISTS (SELECT 1 FROM net.http_calls WHERE url = 'moto-deportiva-waitlist'));
+  f := f || pg_temp.chk('N1 and does not use the cooldown', NOT EXISTS (SELECT 1 FROM public.moto_deportiva_notices));
+  UPDATE public.users SET is_test = false WHERE id = '00000000-0000-0000-0000-0000000000b1';
+  PERFORM set_config('app.vehicles_internal', '1', true);
+  UPDATE public.vehicles SET sport_status = 'pending' WHERE id = e1;
+  PERFORM set_config('app.vehicles_internal', '', true);
+  v := public.ops_review_vehicle_sport(e1, 'approve', public._vehicle_review_token(e1), NULL);
+  f := f || pg_temp.chk('N1 a real driver tells the real rider only', (SELECT string_agg(body->>'user_ids', ' ') FROM net.http_calls WHERE url = 'moto-deportiva-waitlist')
+    = '["00000000-0000-0000-0000-0000000000c1"]', (SELECT string_agg(body->>'user_ids', ' ') FROM net.http_calls WHERE url = 'moto-deportiva-waitlist'));
+  f := f || pg_temp.chk('N1 one notice, for one person', (SELECT array_agg(recipients) = '{1}' FROM public.moto_deportiva_notices));
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('N1', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
+
+-- V1. The fare a ride is refused under (the real trigger of 00813): the same as before this migration, so a fare
+-- quoted then, or by an app that could not read the offset (the moto's 781 less 200), still goes.
+DO $$
+DECLARE f text[] := '{}'; v text := ''; fare int; p constant geography := 'SRID=4326;POINT(-82.3666 23.1357)'; d constant geography := 'SRID=4326;POINT(-82.3800 23.1400)';
+BEGIN
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000c1');
+  FOREACH fare IN ARRAY ARRAY[568, 569, 581, 780, 781] LOOP
+    BEGIN
+      INSERT INTO public.rides (customer_id, service_type, estimated_fare_cup, pickup_location, dropoff_location)
+      VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_deportiva', fare, p, d);
+      v := v || fare || ' in ';
+    EXCEPTION WHEN raise_exception THEN v := v || fare || ' out ';
+    END;
+  END LOOP;
+  f := f || pg_temp.chk('V1 fares', v = '568 out 569 in 581 in 780 in 781 in ', v);
+  f := f || pg_temp.chk('V1 a quote takes the minimum of the moto from its band',
+    (SELECT bool_and(d2.min_fare_cup = m.min_fare_cup) FROM public.pricing_rules d2 JOIN public.pricing_rules m
+      ON m.service_type = 'moto_standard' AND m.time_window_start = d2.time_window_start WHERE d2.service_type = 'moto_deportiva'));
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('V1', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
+
+-- O2. A mark is approved with a photo, of the card on the screen; without one it can only be rejected. And the panel
+-- counts the marks the queue shows.
+DO $$
+DECLARE f text[] := '{}'; v jsonb; tok text; st text; e1 constant uuid := '00000000-0000-0000-0000-0000000000e1';
+BEGIN
+  UPDATE public.vehicles SET sport_status = 'pending' WHERE id = e1;
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+  tok := public._vehicle_review_token(e1);
+  INSERT INTO public.driver_documents (driver_id, vehicle_id, document_type, storage_path)
+  VALUES ('00000000-0000-0000-0000-0000000000d1', e1, 'vehicle_photo', 'driver-docs/newer.jpg');
+  v := public.ops_review_vehicle_sport(e1, 'approve', tok, NULL);
+  f := f || pg_temp.chk('O2 a photo newer than the card', v->>'error' = 'vehicle_changed', v::text);
+  DELETE FROM public.driver_documents WHERE vehicle_id = e1 AND document_type = 'vehicle_photo';
+  v := public.ops_review_vehicle_sport(e1, 'approve', public._vehicle_review_token(e1), NULL);
+  f := f || pg_temp.chk('O2 no photo, no approval', v->>'error' = 'vehicle_photo_missing', v::text);
+  FOREACH st IN ARRAY ARRAY['approved', 'suspended', 'under_review', 'rejected'] LOOP
+    UPDATE public.driver_profiles SET status = st WHERE id = '00000000-0000-0000-0000-0000000000d1';
+    v := public.admin_moto_deportiva_overview();
+    f := f || pg_temp.chk('O2 the count is the queue, driver ' || st, (v->>'pending_count')::bigint = public.ops_vehicles_to_review(),
+      (v->>'pending_count') || ' and ' || public.ops_vehicles_to_review());
+  END LOOP;
+  UPDATE public.driver_profiles SET status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000d1';
+  v := public.ops_review_vehicle_sport(e1, 'reject', public._vehicle_review_token(e1), 'Sube una foto de la moto');
+  f := f || pg_temp.chk('O2 it can be rejected', v->>'sport_status' = 'rejected', v::text);
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('O2', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
+
 -- F1. Price: the moto's rates, the offset at 0; the pilot RPCs answer automatic.
 DO $$
 DECLARE v jsonb; f text[] := '{}';
@@ -207,7 +368,9 @@ BEGIN
     SELECT 1 FROM public.pricing_rules d JOIN public.pricing_rules m
       ON m.service_type = 'moto_standard' AND m.time_window_start = d.time_window_start
      WHERE d.service_type = 'moto_deportiva' AND (d.min_fare_usd, d.min_fare_cup) IS DISTINCT FROM (m.min_fare_usd, m.min_fare_cup)));
-  PERFORM pg_temp.t('F1 service equal', (SELECT min_fare_cup FROM public.service_type_configs WHERE slug = 'moto_deportiva') = 781);
+  -- The rates of the service, but not its minimum: that one is what the server refuses a ride under (V1).
+  PERFORM pg_temp.t('F1 service equal but its floor', (SELECT (s.per_km_rate_cup, s.base_fare_cup, s.min_fare_cup) = (403, 0, 569)
+    FROM public.service_type_configs s WHERE slug = 'moto_deportiva'));
   PERFORM pg_temp.t('F1 offset 0', (SELECT value FROM public.platform_config WHERE key = 'moto_deportiva_price_offset_cup') = '0'::jsonb);
   PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
   v := public.admin_add_moto_deportiva_pilot('+5355550101');
@@ -224,3 +387,46 @@ DO $$ BEGIN
   PERFORM pg_temp.t('G1 internal helpers closed', NOT has_function_privilege('authenticated', 'public._moto_deportiva_has_sport_motos()', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public._md_driver_allowed(uuid,text)', 'EXECUTE'));
 EXCEPTION WHEN OTHERS THEN PERFORM pg_temp.t('G1', false, SQLERRM); END $$;
+
+-- X. Two sessions at once: the driver takes his mark off while he accepts the ride (what accept_ride_v2 does: the ride,
+-- the offer, and driver_id, whose trigger takes his profile). Whoever has the profile goes first.
+CREATE EXTENSION IF NOT EXISTS dblink;
+DO $$
+DECLARE
+  v_conn text := format('host=127.0.0.1 port=%s dbname=%s user=%s', inet_server_port(), current_database(), session_user);
+  v_ride uuid := '00000000-0000-0000-0000-00000000ace1'; v text; v_pid int; v_waits boolean; v_first text;
+  c_accept constant text := $q$UPDATE public.rides SET driver_id = '00000000-0000-0000-0000-0000000000d3', status = 'accepted' WHERE id = '00000000-0000-0000-0000-00000000ace1' RETURNING 'accepted'$q$;
+  c_mark constant text := $q$UPDATE public.vehicles SET sport_status = NULL WHERE id = '00000000-0000-0000-0000-0000000000e3' RETURNING 'saved'$q$;
+BEGIN
+  PERFORM dblink_connect(c, v_conn), dblink_exec(c, 'SET statement_timeout = ''10s''') FROM unnest(ARRAY['one', 'two']) c;
+  v_pid := (SELECT r::int FROM dblink('two', 'SELECT pg_backend_pid()::text') t(r text));
+  FOREACH v_first IN ARRAY ARRAY['mark', 'accept'] LOOP
+    PERFORM dblink_exec('one', $q$DELETE FROM public.ride_offers; DELETE FROM public.rides; UPDATE public.vehicles SET sport_status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000e3';
+      INSERT INTO public.rides (id, customer_id, service_type) VALUES ('00000000-0000-0000-0000-00000000ace1', '00000000-0000-0000-0000-0000000000c1', 'moto_deportiva');
+      INSERT INTO public.ride_offers (ride_id, driver_profile_id) VALUES ('00000000-0000-0000-0000-00000000ace1', '00000000-0000-0000-0000-0000000000d3')$q$);
+    PERFORM dblink_exec('one', 'BEGIN'), dblink_exec('two', 'BEGIN');
+    SELECT r INTO v FROM dblink('one', CASE v_first WHEN 'mark' THEN c_mark ELSE c_accept END) t(r text);
+    PERFORM dblink_send_query('two', CASE v_first WHEN 'mark' THEN c_accept ELSE c_mark END);
+    v_waits := NULL;
+    FOR i IN 1..400 LOOP
+      IF EXISTS (SELECT 1 FROM pg_locks WHERE pid = v_pid AND NOT granted) THEN v_waits := true; EXIT; END IF;
+      IF dblink_is_busy('two') = 0 THEN v_waits := false; EXIT; END IF;
+      PERFORM pg_sleep(0.02);
+    END LOOP;
+    PERFORM dblink_exec('one', 'COMMIT');
+    SELECT r INTO v FROM dblink_get_result('two', false) t(r text);
+    v := coalesce(v, dblink_error_message('two'));
+    PERFORM * FROM dblink_get_result('two', false) t(r text);
+    PERFORM dblink_exec('two', 'COMMIT', false);
+    PERFORM pg_temp.t('X the second waits, ' || v_first || ' first', v_waits, v);
+    IF v_first = 'mark' THEN
+      PERFORM pg_temp.t('X the mark first: refused', v LIKE '%no caben%', v);
+      PERFORM pg_temp.t('X the mark first: the ride keeps searching', (SELECT status = 'searching' AND driver_id IS NULL FROM public.rides WHERE id = v_ride));
+    ELSE
+      PERFORM pg_temp.t('X the ride first: it is his, and the mark goes off', v = 'saved'
+        AND (SELECT status = 'accepted' FROM public.rides WHERE id = v_ride)
+        AND (SELECT sport_status IS NULL FROM public.vehicles WHERE id = '00000000-0000-0000-0000-0000000000e3'), v);
+    END IF;
+  END LOOP;
+  PERFORM dblink_disconnect('one'), dblink_disconnect('two');
+EXCEPTION WHEN OTHERS THEN PERFORM pg_temp.t('X', false, SQLERRM); END $$;

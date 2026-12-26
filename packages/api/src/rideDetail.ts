@@ -11,7 +11,7 @@ export type RideDetailGroup = 'driver' | 'profile' | 'vehicle' | 'contact';
 const DETAIL_GROUP_FIELDS: Record<RideDetailGroup, readonly (keyof RideWithDriver)[]> = {
   driver: ['driver_user_id', 'driver_rating', 'driver_total_rides'],
   profile: ['driver_name', 'driver_avatar_url'],
-  vehicle: ['vehicle_make', 'vehicle_model', 'vehicle_color', 'vehicle_plate', 'vehicle_photo_url', 'vehicle_year'],
+  vehicle: ['vehicle_make', 'vehicle_model', 'vehicle_color', 'vehicle_plate', 'vehicle_photo_url', 'vehicle_year', 'vehicle_is_sport'],
   contact: ['driver_phone', 'driver_masked_phone'],
 };
 

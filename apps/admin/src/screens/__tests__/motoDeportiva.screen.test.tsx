@@ -87,6 +87,16 @@ describe('Moto Deportiva overview', () => {
     expect(screenText()).not.toContain(label('card_hidden_badge'));
   });
 
+  // Each mark to review leads to where it can be decided.
+  it.each([
+    ['approved', 'approved', '/vehicle-review'], ['suspended', 'pending', '/vehicle-review'],
+    ['under_review', 'pending', '/drivers/b'], ['approved', 'rejected', '/drivers/b'],
+  ])('a mark of a driver %s with a moto %s goes to %s', async (status, vehicle_review_status, href) => {
+    backend.onPath(overview, () => json({ ...summary, visible: true, pilots: [{ ...summary.pilots[1], status, vehicle_review_status }] }));
+    await open();
+    expect(getByText(label('mark_pending')).closest('a')?.getAttribute('href')).toBe(href);
+  });
+
   it('supports an older overview without a card switch and empty lists', async () => {
     backend.onPath(overview, () => json({
       active: false, status: 'off', pilots: [], last_notice_at: null, waitlist_count: 0,

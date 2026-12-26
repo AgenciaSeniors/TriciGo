@@ -410,6 +410,18 @@ describe('driverService', () => {
       expect(result).toEqual(mockVehicle);
     });
 
+    // 00856: "Editar vehículo" from the profile reads it here, and from "Mis vehículos" with getVehicles.
+    it('says why the sport mark was refused, as the list does', async () => {
+      const row = { id: 'v-1', driver_id: 'd-1', is_active: true, review_status: 'approved', sport_status: 'rejected' };
+      const chain = createMockQueryChain();
+      chain.maybeSingle.mockResolvedValue({ data: row, error: null });
+      mockFrom.mockReturnValueOnce(chain).mockReturnValueOnce(createMockQueryChain({
+        data: [{ vehicle_id: 'v-1', review_reason: null, sport_review_reason: 'Es una moto de 125' }], error: null,
+      }));
+
+      await expect(driverService.getVehicle('d-1')).resolves.toEqual({ ...row, sport_reason: 'Es una moto de 125' });
+    });
+
     it('throws on supabase error', async () => {
       const err = { message: 'DB error', code: '42P01' };
       const chain = createMockQueryChain();

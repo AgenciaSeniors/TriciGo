@@ -299,6 +299,8 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
     }
   };
 
+  // The server approves the mark only with a photo of the moto (vehicle_photo_missing).
+  const sportPhotoMissing = !photo && !card.photo_url;
   const sportReviewable = !removed && card.sport_status === 'pending' && card.review_status === 'approved';
   const decideSport = async (decision: 'approve' | 'reject') => {
     const text = sportReason.trim();
@@ -577,6 +579,9 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       {canReview && sportReviewable && (
         <div className="mt-3 border-t border-line pt-3" data-testid="sport-review">
           <p className="mb-2 text-[12px] text-ink-muted">{t('vehicle_review.sport_review_hint')}</p>
+          {sportPhotoMissing && (
+            <p className="mb-2 text-[12px] font-medium text-amber-800 dark:text-amber-400">{t('vehicle_review.sport_photo_missing')}</p>
+          )}
           {!sportRejecting ? (
             <div className="flex flex-wrap justify-end gap-2">
               <button
@@ -591,7 +596,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
               <button
                 type="button"
                 onClick={() => void decideSport('approve')}
-                disabled={sportBusy}
+                disabled={sportBusy || sportPhotoMissing}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />

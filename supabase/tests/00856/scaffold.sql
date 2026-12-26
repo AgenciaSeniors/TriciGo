@@ -18,6 +18,7 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 CREATE SCHEMA IF NOT EXISTS net AUTHORIZATION postgres;
 GRANT USAGE ON SCHEMA net TO PUBLIC;
 
+CREATE EXTENSION IF NOT EXISTS postgis;
 SET ROLE postgres;
 CREATE TABLE net.http_calls (id bigserial PRIMARY KEY, url text, body jsonb);
 GRANT ALL ON net.http_calls TO PUBLIC; GRANT ALL ON SEQUENCE net.http_calls_id_seq TO PUBLIC;
@@ -32,13 +33,15 @@ CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid REFERENCE
   status text NOT NULL DEFAULT 'approved', is_online boolean NOT NULL DEFAULT false,
   is_on_break boolean NOT NULL DEFAULT false, last_heartbeat_at timestamptz,
   is_financially_eligible boolean NOT NULL DEFAULT true, match_score numeric NOT NULL DEFAULT 50,
-  cargo_only boolean NOT NULL DEFAULT false);
+  cargo_only boolean NOT NULL DEFAULT false, total_rides_offered int NOT NULL DEFAULT 0);
 CREATE TABLE public.vehicles (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   driver_id uuid NOT NULL REFERENCES public.driver_profiles(id), type public.vehicle_type NOT NULL,
   make text, model text, year int, color text, plate_number text, has_plate boolean NOT NULL DEFAULT true,
   capacity int, photo_url text, accepts_cargo boolean, is_active boolean NOT NULL DEFAULT false,
   review_status text NOT NULL DEFAULT 'pending', reviewed_at timestamptz, removed_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(), plate_key text);
+  created_at timestamptz NOT NULL DEFAULT now(), plate_key text, accepted_cargo_categories text[], max_cargo_weight_kg numeric,
+  max_cargo_length_cm int, max_cargo_width_cm int, max_cargo_height_cm int);
+CREATE UNIQUE INDEX vehicles_one_chosen_per_driver ON public.vehicles (driver_id) WHERE is_active;  -- 00745
 CREATE TABLE public.vehicle_review_notes (
   vehicle_id uuid PRIMARY KEY REFERENCES public.vehicles(id) ON DELETE CASCADE,
   driver_id uuid NOT NULL REFERENCES public.driver_profiles(id) ON DELETE CASCADE,
@@ -47,7 +50,16 @@ CREATE TABLE public.driver_documents (id uuid PRIMARY KEY DEFAULT gen_random_uui
   vehicle_id uuid, document_type text, storage_path text, mime_type text, uploaded_at timestamptz DEFAULT now(),
   is_verified boolean DEFAULT false, rejection_reason text);
 CREATE TABLE public.rides (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid, driver_id uuid,
-  status text NOT NULL DEFAULT 'searching', service_type text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), vehicle_id uuid, ride_mode text DEFAULT 'passenger');
+  status text NOT NULL DEFAULT 'searching', service_type text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), vehicle_id uuid, ride_mode text DEFAULT 'passenger',
+  passenger_count int DEFAULT 1, shared_ride boolean, shared_ride_seats_occupied int, estimated_fare_cup int, surge_multiplier numeric,
+  pickup_location geography, dropoff_location geography);
+CREATE TABLE public.delivery_details (ride_id uuid PRIMARY KEY, package_category text, estimated_weight_kg numeric,
+  package_length_cm int, package_width_cm int, package_height_cm int);
+CREATE TABLE public.ride_offers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL REFERENCES public.rides(id),
+  driver_profile_id uuid NOT NULL REFERENCES public.driver_profiles(id), status text NOT NULL DEFAULT 'pending',
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes', withdrawn_at timestamptz,
+  UNIQUE (ride_id, driver_profile_id));
+CREATE TABLE public.pricing_experiments (service_type text, status text, variant_a_multiplier numeric, variant_b_multiplier numeric);
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
 CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true,
   updated_at timestamptz, base_fare_cup int, per_km_rate_cup int, per_minute_rate_cup int, min_fare_cup int,
@@ -729,6 +741,312 @@ CREATE TRIGGER driver_profiles_moto_deportiva_online AFTER UPDATE OF is_online O
 REVOKE ALL ON FUNCTION public._md_driver_allowed(uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._moto_deportiva_raw_status() FROM PUBLIC, anon, authenticated;
 
+-- What 00861 and 00781 leave in production (2026-12-26): the offers of a driver whose vehicle changes, and the ride
+-- given to a driver. And the fare a ride is refused under (00813), with stand-ins for its zones and for the bay.
+CREATE FUNCTION public._zone_fare_minimum(text, text, geography, geography) RETURNS TABLE (min_fare_cup int) LANGUAGE sql STABLE AS $$ SELECT NULL::int WHERE false $$;
+CREATE FUNCTION public._zone_fare_floor_enforced() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public._vehicle_bay_detour_km(text, geography, geography) RETURNS numeric LANGUAGE sql STABLE AS $$ SELECT NULL::numeric $$;
+
+CREATE OR REPLACE FUNCTION public._ride_refused_by_mode(p_ride public.rides, p_driver_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT (NOT (COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria')
+          AND EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))
+      OR (p_ride.service_type IS DISTINCT FROM 'bicicleta_envio'
+          AND EXISTS (SELECT 1 FROM public.vehicles v
+                       WHERE v.driver_id = p_driver_id AND v.is_active AND v.type = 'bicicleta'))
+$function$;
+
+CREATE OR REPLACE FUNCTION public._ride_people(p_ride public.rides)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO ''
+AS $function$
+  SELECT GREATEST(1, p_ride.passenger_count,
+                  CASE WHEN p_ride.shared_ride THEN p_ride.shared_ride_seats_occupied END)
+$function$;
+
+CREATE OR REPLACE FUNCTION public._chosen_vehicle_carries(p_ride public.rides, p_driver_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE WHEN COALESCE(p_ride.ride_mode::text, '') = 'cargo' OR p_ride.service_type = 'mensajeria' THEN
+      EXISTS (
+        SELECT 1 FROM public.vehicles v
+         LEFT JOIN public.delivery_details dd ON dd.ride_id = p_ride.id
+         WHERE v.driver_id = p_driver_id AND v.is_active AND v.accepts_cargo IS TRUE
+           AND (dd.package_category IS NULL OR (
+                 v.accepted_cargo_categories IS NOT NULL
+                 AND array_length(v.accepted_cargo_categories, 1) > 0
+                 AND dd.package_category = ANY(v.accepted_cargo_categories::text[])))
+           AND (dd.estimated_weight_kg IS NULL
+                OR (v.max_cargo_weight_kg IS NOT NULL AND v.max_cargo_weight_kg >= dd.estimated_weight_kg))
+           AND (dd.package_length_cm IS NULL
+                OR (v.max_cargo_length_cm IS NOT NULL AND v.max_cargo_length_cm >= dd.package_length_cm))
+           AND (dd.package_width_cm IS NULL
+                OR (v.max_cargo_width_cm IS NOT NULL AND v.max_cargo_width_cm >= dd.package_width_cm))
+           AND (dd.package_height_cm IS NULL
+                OR (v.max_cargo_height_cm IS NOT NULL AND v.max_cargo_height_cm >= dd.package_height_cm)))
+    ELSE  -- 00861: seats for everyone. One person fits in any vehicle.
+      public._ride_people(p_ride) = 1 OR EXISTS (
+        SELECT 1 FROM public.vehicles v
+         WHERE v.driver_id = p_driver_id AND v.is_active AND v.capacity >= public._ride_people(p_ride))
+    END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offers_clear_withdrawn()
+ RETURNS trigger LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  NEW.withdrawn_at := NULL;
+  RETURN NEW;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offers_withdraw_check()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_ride    public.rides%ROWTYPE;
+  v_trusted text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND (OLD.withdrawn_at IS NULL) <> (NEW.withdrawn_at IS NULL) THEN
+    v_trusted := current_setting('app.trusted_driver_update', true);
+    PERFORM set_config('app.trusted_driver_update', '1', true);
+    UPDATE public.driver_profiles
+       SET total_rides_offered = GREATEST(0, COALESCE(total_rides_offered, 0) + CASE WHEN NEW.withdrawn_at IS NULL THEN 1 ELSE -1 END)
+     WHERE id = NEW.driver_profile_id;
+    PERFORM set_config('app.trusted_driver_update', COALESCE(v_trusted, ''), true);
+  END IF;
+  IF NEW.status = 'pending' THEN
+    SELECT * INTO v_ride FROM public.rides WHERE id = NEW.ride_id;
+    IF public._ride_refused_by_mode(v_ride, NEW.driver_profile_id)
+       OR NOT public._chosen_vehicle_carries(v_ride, NEW.driver_profile_id) THEN  -- 00861
+      UPDATE public.ride_offers
+         SET status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())
+       WHERE id = NEW.id AND status = 'pending';
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_rides_driver_mode_check()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- Waits for a change of mode, or of his vehicle, in progress; the next statement reads its result.
+  PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
+  IF public._ride_refused_by_mode(NEW, NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Este conductor solo hace envíos y no puede tomar este viaje.',
+      DETAIL = 'driver_cargo_only';
+  END IF;
+  -- 00861: he may have changed his vehicle since the offer was made.
+  IF NOT public._chosen_vehicle_carries(NEW, NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'En el vehículo elegido no caben las personas o el paquete de este viaje.',
+      DETAIL = 'vehicle_cannot_carry';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_vehicles_withdraw_offers()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE v_offers uuid[];
+BEGIN
+  -- 00861. The guard of vehicles (00745) has it already for almost every writer.
+  PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
+  SELECT array_agg(x.id) INTO v_offers FROM (
+    SELECT o.id FROM public.ride_offers o
+      JOIN public.rides r ON r.id = o.ride_id
+     WHERE o.driver_profile_id = NEW.driver_id AND o.status = 'pending' AND o.expires_at > clock_timestamp()
+       AND NOT public._chosen_vehicle_carries(r, NEW.driver_id)
+       FOR UPDATE OF o SKIP LOCKED) x;
+  -- As "Solo mensajería" takes one back (00781): it does not count in his acceptance.
+  UPDATE public.ride_offers
+     SET status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())
+   WHERE id = ANY (v_offers) AND status = 'pending';
+  RETURN NULL;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tg_rides_validate_estimated_fare()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_min integer;
+  v_client boolean := auth.uid() IS NOT NULL AND NOT is_admin();
+  v_base numeric;
+  v_per_km numeric;
+  v_per_min numeric;
+  v_min_fare numeric;
+  v_route_km numeric;
+  v_ceiling numeric;
+  v_zone_min integer;
+  v_zone_mult numeric := 1;
+  v_around_km numeric;
+BEGIN
+  -- 00631: the only surge left is the weather one, which get_weather_surge()
+  -- keeps in [1, 3]. A client may not declare more (the snapshot keeps it and
+  -- the waypoint surcharge multiplies by it).
+  IF v_client THEN
+    NEW.surge_multiplier := LEAST(GREATEST(COALESCE(NEW.surge_multiplier, 1), 1), 3);
+  END IF;
+
+  IF NEW.estimated_fare_cup IS NULL OR NEW.estimated_fare_cup <= 0 THEN
+    -- 00655: without a price there is no floor, no ceiling and no estimate
+    -- snapshot, and complete_ride_and_pay charges the uncapped GPS trail.
+    IF v_client THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'No pudimos calcular el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.',
+        DETAIL = 'fare_required';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- 00725: the zone minimum (the airport): a passenger ride that enters or
+  -- leaves an active zone with a minimum for its service. The ceiling always
+  -- counts it; the floor only with zone_fare_floor_enforced on, because the
+  -- installed apps that predate the zone quote less. A failed lookup never
+  -- blocks a ride.
+  BEGIN
+    SELECT zm.min_fare_cup INTO v_zone_min
+    FROM public._zone_fare_minimum(NEW.service_type, NEW.ride_mode,
+                                   NEW.pickup_location, NEW.dropoff_location) zm;
+  EXCEPTION WHEN OTHERS THEN
+    v_zone_min := NULL;
+    RAISE WARNING 'tg_rides_validate_estimated_fare: zone lookup failed: % %', SQLSTATE, SQLERRM;
+  END;
+
+  SELECT min_fare_cup INTO v_min
+  FROM service_type_configs
+  WHERE slug = NEW.service_type AND is_active = true
+  LIMIT 1;
+
+  IF v_min IS NULL THEN
+    SELECT MIN(min_fare_cup) INTO v_min
+    FROM pricing_rules
+    WHERE service_type = NEW.service_type AND is_active = true;
+  END IF;
+
+  IF v_min IS NOT NULL AND v_min > 0 AND NEW.estimated_fare_cup < v_min THEN
+    RAISE EXCEPTION 'estimated_fare_cup % is below the minimum fare % for service % (server-side fare floor / tamper guard)',
+      NEW.estimated_fare_cup, v_min, NEW.service_type;
+  END IF;
+
+  IF v_client AND v_zone_min IS NOT NULL AND NEW.estimated_fare_cup < v_zone_min
+     AND public._zone_fare_floor_enforced() THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'El precio de este viaje cambió. Vuelve a calcularlo; si sigue igual, actualiza la app.',
+      DETAIL = 'zone_fare_minimum',
+      HINT = format('estimated_fare_cup %s is below the zone minimum %s for %s',
+                    NEW.estimated_fare_cup, v_zone_min, NEW.service_type);
+  END IF;
+
+  -- 00631: the ceiling. The snapshot taken after this insert is what
+  -- complete_ride_and_pay charges, and a promo above the commission pays the
+  -- driver a share of it, so the fare a client declares must be one the
+  -- tariff could produce: the most expensive band of the service, a route of
+  -- 4 x the straight distance + 5 km driven at 10 km/h (6 min per km), the
+  -- surge, and 50 % on top. 00725: and the zone minimum, below.
+  IF v_client THEN
+    SELECT max(t.base_fare_cup), max(t.per_km_rate_cup), max(t.per_minute_rate_cup), max(t.min_fare_cup)
+      INTO v_base, v_per_km, v_per_min, v_min_fare
+    FROM (
+      SELECT s.base_fare_cup, s.per_km_rate_cup, s.per_minute_rate_cup, s.min_fare_cup
+      FROM service_type_configs s WHERE s.slug = NEW.service_type
+      UNION ALL
+      SELECT p.base_fare_cup, p.per_km_rate_cup, p.per_minute_rate_cup, p.min_fare_cup
+      FROM pricing_rules p WHERE p.service_type = NEW.service_type AND p.is_active
+    ) t;
+
+    v_route_km := ST_Distance(NEW.pickup_location, NEW.dropoff_location) / 1000.0 * 4 + 5;
+    -- 00813: from La Punta to El Morro there are 600 m in a straight line and 20 km
+    -- for a vehicle that may not use the bay tunnel. For it, the route counts as at
+    -- least twice the shortest way round. A failed lookup leaves the ceiling as it was.
+    BEGIN
+      v_around_km := public._vehicle_bay_detour_km(NEW.service_type, NEW.pickup_location, NEW.dropoff_location);
+    EXCEPTION WHEN OTHERS THEN
+      v_around_km := NULL;
+      RAISE WARNING 'tg_rides_validate_estimated_fare: bay lookup failed: % %', SQLSTATE, SQLERRM;
+    END;
+    v_route_km := GREATEST(v_route_km, 2 * v_around_km);
+    v_ceiling := ceil(
+      GREATEST(COALESCE(v_min_fare, 0),
+               COALESCE(v_base, 0) + COALESCE(v_per_km, 0) * v_route_km
+                 + COALESCE(v_per_min, 0) * v_route_km * 6)
+      * NEW.surge_multiplier * 1.5);
+
+    -- 00725: the zone minimum times the surge and the highest active pricing
+    -- experiment of the service. No 50 % on top: that margin is for the route,
+    -- and the minimum does not depend on it (a promo above the commission pays
+    -- the driver a share of whatever fits under the ceiling).
+    IF v_zone_min IS NOT NULL THEN
+      BEGIN
+        SELECT GREATEST(1, COALESCE(max(GREATEST(e.variant_a_multiplier, e.variant_b_multiplier)), 1))
+          INTO v_zone_mult
+        FROM public.pricing_experiments e
+        WHERE e.status = 'active' AND e.service_type = NEW.service_type;
+      EXCEPTION WHEN OTHERS THEN
+        v_zone_mult := 1.5;
+      END;
+      v_ceiling := GREATEST(v_ceiling, ceil(v_zone_min * NEW.surge_multiplier * v_zone_mult));
+    END IF;
+
+    IF v_ceiling > 0 AND NEW.estimated_fare_cup > v_ceiling THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'No pudimos confirmar el precio de este viaje. Vuelve a calcularlo e inténtalo de nuevo.',
+        DETAIL = 'fare_above_ceiling',
+        HINT = format('estimated_fare_cup %s is above the ceiling %s for %s', NEW.estimated_fare_cup, v_ceiling, NEW.service_type);
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE TRIGGER vehicles_withdraw_offers
+  AFTER UPDATE ON public.vehicles
+  FOR EACH ROW WHEN (NEW.is_active AND
+    (OLD.is_active, OLD.capacity, OLD.accepts_cargo, OLD.accepted_cargo_categories, OLD.max_cargo_weight_kg,
+     OLD.max_cargo_length_cm, OLD.max_cargo_width_cm, OLD.max_cargo_height_cm) IS DISTINCT FROM
+    (NEW.is_active, NEW.capacity, NEW.accepts_cargo, NEW.accepted_cargo_categories, NEW.max_cargo_weight_kg,
+     NEW.max_cargo_length_cm, NEW.max_cargo_width_cm, NEW.max_cargo_height_cm))
+  EXECUTE FUNCTION public.tg_vehicles_withdraw_offers();
+CREATE OR REPLACE TRIGGER rides_driver_mode_check
+  BEFORE UPDATE OF driver_id ON public.rides
+  FOR EACH ROW WHEN (NEW.driver_id IS NOT NULL AND NEW.driver_id IS DISTINCT FROM OLD.driver_id
+                     AND NEW.status::text IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'))
+  EXECUTE FUNCTION public.tg_rides_driver_mode_check();
+CREATE OR REPLACE TRIGGER ride_offers_clear_withdrawn
+  BEFORE UPDATE OF status ON public.ride_offers
+  FOR EACH ROW WHEN (NEW.status = 'pending' AND OLD.status <> 'pending')
+  EXECUTE FUNCTION public.tg_ride_offers_clear_withdrawn();
+CREATE OR REPLACE TRIGGER ride_offers_withdraw_check
+  AFTER INSERT OR UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offers_withdraw_check();
+CREATE TRIGGER trg_rides_validate_estimated_fare BEFORE INSERT ON public.rides
+  FOR EACH ROW WHEN (NEW.estimated_fare_cup IS NOT NULL) EXECUTE FUNCTION public.tg_rides_validate_estimated_fare();
+
 -- A stand-in for the client guard: sends an approved vehicle back to review when its type or plate
 -- changes (what 00745 does), so the trigger order of 00856 is exercised.
 CREATE FUNCTION public.tg_vehicles_client_guard() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -750,7 +1068,9 @@ INSERT INTO public.users (id, full_name, role) VALUES
   ('00000000-0000-0000-0000-0000000000b1', 'Ana Moto', 'driver'),
   ('00000000-0000-0000-0000-0000000000b2', 'Beto Moto', 'driver'),
   ('00000000-0000-0000-0000-0000000000b3', 'Pepe Piloto', 'driver'),
-  ('00000000-0000-0000-0000-0000000000c1', 'Rita Pasajera', 'customer');
+  ('00000000-0000-0000-0000-0000000000c1', 'Rita Pasajera', 'customer'),
+  ('00000000-0000-0000-0000-0000000000c2', 'Prueba Pasajera', 'customer');
+UPDATE public.users SET is_test = true WHERE id = '00000000-0000-0000-0000-0000000000c2';
 INSERT INTO public.driver_profiles (id, user_id) VALUES
   ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000b1'),
   ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000b2'),
@@ -760,9 +1080,14 @@ INSERT INTO public.vehicles (id, driver_id, type, make, model, plate_number, is_
   ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000d2', 'moto', 'Suzuki', 'AX', 'M200', true, 'approved'),
   ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000d3', 'moto', 'Honda', 'CBR', 'M300', true, 'approved'),
   ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000d1', 'auto', 'Lada', '2107', 'A400', false, 'approved');
-UPDATE public.vehicles SET plate_key = public._plate_key(plate_number);
+UPDATE public.vehicles SET plate_key = public._plate_key(plate_number), capacity = 1;
+-- The pilot has another approved moto, newer, that he does not work with.
+INSERT INTO public.vehicles (id, driver_id, type, make, model, plate_number, plate_key, capacity, is_active, review_status, created_at) VALUES
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000d3', 'moto', 'Suzuki', 'GN 125', 'M500', 'M500', 1, false, 'approved', now() + interval '1 hour');
+INSERT INTO public.driver_documents (driver_id, vehicle_id, document_type, storage_path)
+SELECT driver_id, id, 'vehicle_photo', 'driver-docs/' || id || '/first.jpg' FROM public.vehicles WHERE type = 'moto';
 INSERT INTO public.moto_deportiva_pilots (driver_profile_id) VALUES ('00000000-0000-0000-0000-0000000000d3');
-INSERT INTO public.moto_deportiva_waitlist (user_id) VALUES ('00000000-0000-0000-0000-0000000000c1');
+INSERT INTO public.moto_deportiva_waitlist (user_id) VALUES ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2');
 INSERT INTO public.platform_config (key, value) VALUES
   ('moto_deportiva_price_offset_cup', '-200'), ('moto_deportiva_card_visible', 'true'),
   ('moto_deportiva_show_when_unavailable', 'true'), ('moto_deportiva_waitlist_cooldown_h', '3');
