@@ -239,7 +239,7 @@ export default function DisputeFormScreen() {
           {t('dispute.evidence_hint', { defaultValue: 'Adjunta capturas o fotos como evidencia (máx. {{max}})', max: MAX_EVIDENCE_PHOTOS })}
         </Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-6">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-6">
           <View className="flex-row">
             {evidenceUris.map((uri, index) => (
               // The list cuts what is outside of it, so the room for the button is inside the tile.

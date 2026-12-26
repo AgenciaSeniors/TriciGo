@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { MAP_THEME } from '@tricigo/utils';
+import { themeStore } from '@/stores/theme.store';
 import { DriverInfoMiniCard } from '../DriverInfoMiniCard';
 
 const search = { drivers: [], isSearching: true, fareDisplay: '2,500 CUP', etaLabel: '~16 min' };
@@ -39,4 +41,17 @@ it('keeps the duration alone for a delivery with no fare', async () => {
   await renderScreen(DriverInfoMiniCard, { ...search, isDelivery: true, fareDisplay: null });
   expect(screenText()).toContain(search.etaLabel);
   expect(screenText()).not.toContain(i18n.t('ride.estimated_fare', { ns: 'rider' }));
+});
+
+it.each(['light', 'dark'] as const)('its pickup has the colour of the pin on the map above it (%s)', async theme => {
+  themeStore.setState({ resolvedScheme: theme });
+  try {
+    await renderScreen(DriverInfoMiniCard, { ...search, pickupAddress: 'Prado e/ Dragones y San José' });
+    const dot = document.querySelector('[data-testid="summary-pickup-dot"]')!;
+    const pin = document.createElement('i');
+    pin.style.backgroundColor = MAP_THEME[theme].pickup.disc;
+    expect(getComputedStyle(dot).backgroundColor).toBe(pin.style.backgroundColor);
+  } finally {
+    themeStore.setState({ resolvedScheme: 'light' });
+  }
 });

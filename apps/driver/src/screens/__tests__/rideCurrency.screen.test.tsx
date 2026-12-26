@@ -90,13 +90,20 @@ describe('a charged ride', () => {
     });
 });
 
-it('a TriciCoin ride nobody charged: its estimate, in TriciCoin', async () => {
+it('a TriciCoin ride nobody charged: no amount, in either currency (TG-109)', async () => {
   const c = FARE_RIDES.find((r) => r.name === 'canceled before a driver took it')!;
   show({ ...c, ride: { ...c.ride, payment_method: 'tricicoin' } });
   await renderScreen(TripsScreen);
-  await waitFor(() => expect(said()).toMatch(/6,384/));
-  expect(said()).toContain('6,384 TriciCoin');
-  expect(said()).not.toContain('6,384 CUP');
+  await waitFor(() => expect(said()).toContain(tr('ride_charge.not_charged', { ns: 'common' })));
+  expect(units()).toEqual(new Set());
+});
+
+it('Mis viajes, a TriciCoin ride with the old cancellation fee: in TriciCoin', async () => {
+  const c = FARE_RIDES.find((r) => r.name === 'canceled before a driver took it')!;
+  show({ ...c, ride: { ...c.ride, payment_method: 'tricicoin', cancellation_fee_cup: 300 } });
+  await renderScreen(TripsScreen);
+  await waitFor(() => expect(said()).toContain('300 TriciCoin'));
+  expect(units()).toEqual(new Set(['TriciCoin']));
 });
 
 it('the detail of a TriciCoin ride with the old cancellation fee: in TriciCoin', async () => {

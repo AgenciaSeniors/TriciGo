@@ -159,8 +159,15 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
 });
 
 describe('R8-09: the stop surcharge is in the ride currency', () => {
+  // TG-102 R1-02: the app uses the shared rule for a ride's amounts (formatRideAmount), the same one
+  // as the fare line above it, so the two add up on screen.
+  it('apps/client/src/components/RideActiveView.tsx', () => {
+    const code = parse('apps/client/src/components/RideActiveView.tsx').getText();
+    expect(code).toMatch(/formatRideAmount\(activeRide, pendingStop\.extraFareCup\)/);
+    expect(code).toMatch(/formatRideAmount\(activeRide, riderExpectedFareCup\(activeRide\)\)/);
+    expect(code).not.toContain('según la ruta real');
+  });
   it.each([
-    ['apps/client/src/components/RideActiveView.tsx', "activeRide?.payment_method === 'tricicoin'"],
     ['apps/web/src/app/track/[id]/page.tsx', "ride.payment_method === 'tricicoin'"],
   ])('%s', (rel, condition) => {
     const code = parse(rel).getText();

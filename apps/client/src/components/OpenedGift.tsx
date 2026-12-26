@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
-import { formatTriciCoin, getRelativeDay, logger, triggerHaptic } from '@tricigo/utils';
+import { formatTriciCoin, getRelativeDay, logger, movementNote, triggerHaptic } from '@tricigo/utils';
 import type { WalletMovement } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
-import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WORDS } from '@/lib/walletRow';
+import { creditColor, ROW_AMOUNT, ROW_BODY, rowWords } from '@/lib/walletRow';
 import { useThemeStore } from '@/stores/theme.store';
 
 const TRANSFER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -103,6 +103,7 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
   const { t } = useTranslation('common');
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
+  const words = rowWords(useWindowDimensions().fontScale);
   const detail = { color: tokens.ink.secondary, fontSize: 13, marginTop: 2 } as const;
 
   if (failed) {
@@ -125,17 +126,19 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
     );
   }
   if (!gift) return null;
+  const title = t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' });
+  const note = movementNote(gift, title);
   return (
     <View
       accessible
       style={{ ...BOX, flexDirection: 'row', backgroundColor: tokens.bg.elev1, borderWidth: 1.5, borderColor: tokens.accent.orange }}
     >
       <View style={ROW_BODY}>
-        <View style={ROW_WORDS}>
+        <View style={words}>
           <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
-            {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
+            {title}
           </Text>
-          {gift.gift_note && <Text style={detail}>{gift.gift_note}</Text>}
+          {note && <Text style={detail}>{note}</Text>}
           {gift.gift_reversed && (
             <Text style={detail}>{t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}</Text>
           )}
