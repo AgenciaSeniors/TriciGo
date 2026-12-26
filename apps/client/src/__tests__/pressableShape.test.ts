@@ -39,7 +39,7 @@ it('the receipt pill is written in the dark ink, like in the driver app', () => 
   const from = code.indexOf('openReceiptNative(receipt.pdf_storage_path!');
   const pill = code.slice(from, code.indexOf('</Pressable>', from));
   expect(pill).toContain('backgroundColor: tokens.accent.warm');
-  expect(code).toContain('const ON_ORANGE = colors.neutral[950];');
+  expect(code).toContain('const ON_ORANGE = colors.brand.black;');
   expect(pill.match(/color(?:=\{|: )ON_ORANGE/g)).toHaveLength(2);
   expect(pill).not.toMatch(/#fff/i);
 });
