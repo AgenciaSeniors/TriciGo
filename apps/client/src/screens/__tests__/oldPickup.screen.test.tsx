@@ -543,10 +543,10 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
       });
     });
 
-    // Each one in a place of its own: the phone remembers the addresses it asked for.
-    it.each([['before any street was drawn', false, -82.4320], ['after the streets of the first place were drawn', true, -82.4350]])(
+    // Each one in a place that no other test of this file asks for: the phone remembers the addresses.
+    it.each([['before any street was drawn', false, -82.4600], ['after the streets of the first place were drawn', true, -82.4650]])(
       '%s, it cannot be confirmed with what was seen before', async (_when, drawn, longitude) => {
-        const there = { latitude: 23.1120, longitude };
+        const there = { latitude: 23.0950, longitude };
         if (drawn) await idle(CAPITOLIO);
         await goTo(there);
         expect(isDisabled(confirmButton())).toBe(true);
@@ -568,7 +568,7 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
       });
 
     it('nor when it goes there after the tap', async () => {
-      const there = { latitude: 23.1120, longitude: -82.4380 };
+      const there = { latitude: 23.0950, longitude: -82.4700 };
       await goTo({ latitude: CAPITOLIO.latitude + 0.00005, longitude: CAPITOLIO.longitude });
       await act(async () => { confirmButton().click(); });
       await goTo(there);
