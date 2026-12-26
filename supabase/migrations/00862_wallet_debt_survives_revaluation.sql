@@ -281,10 +281,8 @@ $function$;
 -- ── The functions that move the dollars of a wallet ──────────
 -- * A gift, and an administrator who takes it back: the dollars with their decimals.
 -- * A recharge writes down how much of it paid a debt.
--- * A recharge that comes back does with a driver or a company what 00860 does with a rider: the wallet is brought up to
---   date, and then the dollars that the recharge put in leave at that rate. What is not behind the wallet any more is
---   owed; and what had paid a debt is that debt again, in the same pesos. So one that nobody spent leaves nothing.
---   With the dollars of the card and a balance of the last night, it could leave it below zero, or with pesos to give away.
+-- * The refund of 00860 writes down what a driver or a company owes afterwards, and what the recharge had paid of a debt
+--   is that debt again, in the same pesos.
 DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
@@ -300,46 +298,25 @@ $p$ ELSE '{}'::jsonb END  -- 00860
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00862
 $p$]),
-    ('public.process_recharge_refund(uuid,jsonb)', '7e4d5b020fb87292f993e96659c03d7d', '30e5b71920fc06413969de48cf3f9509', ARRAY[
-$p$  v_by_dollars := v_account_type = 'customer_cash';  -- 00860: only riders. 00862 does it for drivers and companies too.
-$p$,
-$p$  v_by_dollars := true;  -- 00862: every wallet
-$p$,
-$p$  v_by_dollars boolean;  -- 00860
-$p$,
-$p$  v_by_dollars boolean;  -- 00860
-  v_debt integer;        -- 00862
-$p$,
+    ('public.process_recharge_refund(uuid,jsonb)', '9ff49e996c7933e06366bc7f75d4c490', '7c735191530ba93b3826053da2ac39d2', ARRAY[
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
 $p$,
-$p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_bal_before, v_anchor, v_unbacked, v_debt
+$p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_bal_before, v_anchor, v_unbacked, v_below  -- 00862
 $p$,
-$p$    v_worth := ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked;
+$p$  -- 00860: with nothing behind it, what the balance is missing is owed. A rider's never goes below zero.
+  IF v_account_type <> 'customer_cash' AND v_anchor = 0 AND v_unbacked = 0 THEN v_below := GREATEST(-v_bal_before, 0); END IF;
 $p$,
-$p$    v_worth := ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked - v_debt;
+$p$$p$,
+$p$  v_covered := COALESCE(v_intent.recovers_cup, 0);
 $p$,
-$p$    v_covered := COALESCE(v_intent.recovers_cup, 0);
+$p$  v_covered := COALESCE(v_intent.recovers_cup, 0);
+  IF v_account_type <> 'customer_cash' THEN  -- 00862: what this recharge paid of a debt
+    v_covered := COALESCE((SELECT (metadata ->> 'debt_paid_cup')::integer FROM ledger_transactions WHERE id = v_intent.transaction_id), 0);
+  END IF;
 $p$,
-$p$    v_covered := COALESCE(v_intent.recovers_cup, 0);
-    IF v_account_type <> 'customer_cash' THEN  -- 00862: what this recharge paid of a debt
-      v_covered := COALESCE((SELECT (metadata ->> 'debt_paid_cup')::integer FROM ledger_transactions WHERE id = v_intent.transaction_id), 0);
-    END IF;
+$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
 $p$,
-$p$    IF v_shortfall = 1 THEN v_shortfall := 0; END IF;  -- a rounding
-$p$,
-$p$    IF v_shortfall = 1 THEN v_shortfall := 0; END IF;  -- a rounding
-    IF v_account_type <> 'customer_cash' THEN  -- 00862: their wallet goes below zero and keeps it
-      v_debt := v_debt + v_shortfall;
-      v_shortfall := 0;
-    END IF;
-$p$,
-$p$    v_debit_cup := GREATEST(v_bal_before - ROUND(v_anchor / 100.0 * v_rate_today)::int - v_unbacked, 0);
-$p$,
-$p$    v_debit_cup := GREATEST(v_bal_before - ROUND(v_anchor / 100.0 * v_rate_today)::int - v_unbacked + v_debt, 0);
-$p$,
-$p$    UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
-$p$,
-$p$    UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked, debt_cup = v_debt WHERE id = v_account_id;
+$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked, debt_cup = v_below WHERE id = v_account_id;  -- 00862
 $p$])) v(fn, before, after, pairs)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.fn);

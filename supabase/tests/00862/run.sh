@@ -69,11 +69,11 @@ if [ "$MIG" != none ]; then
   check "K2 and none of them owes" "$(value "SELECT count(*) FROM public.wallet_accounts WHERE debt_cup <> 0 OR balance < 0")" 0
 fi
 
-fresh
-if [ "$MIG" != none ]; then
+if [ "$MIG" = none ]; then fresh; else
+  fresh without-00860
   # Below zero already when the migration arrives. H1 and H2 owe it. H4 and H5 do not: the dollar rose, and a recharge
   # returned whole took more pesos than it had given (H4 has dollars left). H6 and H7 had spent part of it and then got a
-  # bonus, which paid for the rest: until now the refund left that bonus behind the wallet, and the night gave it back.
+  # bonus, which paid for the rest: before 00860 the refund left that bonus behind the wallet, and the night gave it back.
   # Nothing in the wallet tells them apart, so the migration stops until somebody who looked at their movements says what
   # each one really has.
   db -c "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'), stub.open('H3', 'customer_cash'), stub.open('H4'), stub.open('H5'), stub.open('H6'), stub.open('H7');
@@ -82,6 +82,7 @@ if [ "$MIG" != none ]; then
          SELECT stub.recharge('H4', 'H4 r', 50), stub.recharge('H4', 'H4 r2', 2), stub.recharge('H5', 'H5 r', 50); SELECT stub.rate(1100); SELECT stub.returned('H4 r'); SELECT stub.rate(1010); SELECT stub.returned('H5 r'); SELECT stub.rate(1000);
          SELECT stub.recharge('H1', 'H1 r', 50), stub.recharge('H2', 'H2 r', 50), stub.recharge('H3', 'H3 r', 50);
          SELECT stub.move('H1', -50000); SELECT stub.move('H1', 5000, 'promo_credit'); SELECT stub.returned('H1 r'); SELECT stub.move('H2', -52000);" >/dev/null || exit 2
+  apply "$M860" >/dev/null || { echo "FAIL 00860 does not run"; exit 1; }
   says() { db -1 -c "SET SESSION AUTHORIZATION postgres" -c "SELECT set_config('app.m00862_worth', (SELECT jsonb_object_agg((stub.wallet(w)).id, n) FROM (VALUES $1) v(w, n))::text, false)" -f "$2" 2>&1; }
   # One missing; more debt than the balance shows; more than there is behind the wallet; and nothing about H7, above zero.
   H="('H2', -2000), ('H4', 2000), ('H5', 0), ('H6', 0)"
