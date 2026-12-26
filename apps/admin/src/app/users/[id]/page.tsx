@@ -11,6 +11,7 @@ import type { User, UserLevel, ReviewTagSummaryItem } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { personLabel } from '@/components/data/PersonCell';
+import { useOncePerWindow } from '@/hooks/useOncePerWindow';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -99,20 +100,23 @@ function AdminUserDetailPage() {
   };
   const closeBlockModal = () => { setBlockModalOpen(false); setBlockReason(''); };
 
+  const adjustOnce = useOncePerWindow(walletModalOpen, `adjust:${id}`);
   const handleAdjustWallet = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     if (!id) return;
     setWalletAdjusting(true);
     try {
-      const result = await adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason);
-      showToast('success', t('admin_ops.adjust_success', {
-        balance: formatCurrency(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
-      }));
+      const result = await adjustOnce((requestId) => adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason, requestId));
+      const balance = formatCurrency(result.new_balance);
+      showToast('success', result.repeated
+        ? t('admin_ops.adjust_repeated', { balance })
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
       setWalletModalOpen(false);
       // The new balance. Not waited for: the window can be opened again meanwhile.
       refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
+      // It may be done all the same: what is behind the window has to be the balance of now.
+      refreshDetail().catch(() => {});
     } finally {
       setWalletAdjusting(false);
     }

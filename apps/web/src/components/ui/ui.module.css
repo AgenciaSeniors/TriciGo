@@ -246,6 +246,7 @@
   cursor: pointer;
 }
 
+.item:focus-visible,
 .action:focus-visible {
   outline-offset: -3px;
 }

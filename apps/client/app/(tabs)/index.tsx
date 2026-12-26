@@ -111,7 +111,7 @@ import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, MAX_SEATS, noRoomReason, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
 import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
@@ -155,7 +155,7 @@ const WEB_SERVICES: {
   slug: ServiceTypeSlug;
   img: any;
 }[] = [
-  { nameKey: 'service_type.triciclo_basico', defaultName: 'Triciclo', descKey: 'service_desc.triciclo_basico', defaultDesc: 'Hasta 3 personas', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
+  { nameKey: 'service_type.triciclo_basico', defaultName: 'Triciclo', descKey: 'service_desc.triciclo_basico', defaultDesc: 'Hasta 6 personas', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
   { nameKey: 'service_type.moto_standard', defaultName: 'Moto', descKey: 'service_desc.moto_standard', defaultDesc: 'Rápido', slug: 'moto_standard', img: require('../../assets/vehicles/selection/moto.png') },
   { nameKey: 'service_type.moto_deportiva', defaultName: 'Moto Deportiva', descKey: 'service_desc.moto_deportiva', defaultDesc: 'Exclusiva', slug: 'moto_deportiva', img: require('../../assets/vehicles/selection/moto_deportiva.png') },
   // TODO: dedicated side-view almendrón asset pending. Using selection/auto.png
@@ -3742,7 +3742,7 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   moto_standard: { defaultLabel: 'Moto', defaultDesc: 'Rápido', maxPax: 1, slug: 'moto_standard' },
   moto_deportiva: { defaultLabel: 'Moto Deportiva', defaultDesc: 'Exclusiva', maxPax: 1, slug: 'moto_deportiva' },
   // TG-106: what it is, not "Económico" (it costs more than the moto for the same trip).
-  triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
+  triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 6 personas', maxPax: 6, slug: 'triciclo_basico' },
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
   mensajeria: { defaultLabel: 'Mensajería', defaultDesc: 'Paquetes', maxPax: 0, slug: 'mensajeria' },
@@ -3764,6 +3764,9 @@ const VEHICLE_ICONS: Record<string, any> = {
   mensajeria: require('../../assets/vehicles/selection/mensajeria.png'),
   bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
+
+/** Room for the longest word of a vehicle's name at the normal text size: "Motorcycle" is 70 points on Android and 77 on iPhone. */
+const VEHICLE_NAME_ROOM = 80;
 
 // ── Selecting View ─────────────────────────────────────────
 
@@ -3788,6 +3791,12 @@ function SelectingView({ openPicker }: {
   // `key` prop in RideMapView remounts cleanly on each update.
   // Permission was already requested in IdleView, so this only reads it.
   const userCenter = useTwoStageUserCenter(true);
+  // TG-480: with larger text, a vehicle keeps room for a whole word of its name and the price goes
+  // under it when both do not fit ("Mensajer|ía" at 200 %). A minimum width, and not a basis: Yoga
+  // ignores the basis when only one part of a row can grow. `Text` grows up to twice.
+  const { fontScale } = useWindowDimensions();
+  const vehicleRowWraps = { flexWrap: 'wrap', justifyContent: 'flex-end' } as const;
+  const vehicleNameRoom = { minWidth: VEHICLE_NAME_ROOM * Math.min(fontScale, 2) };
   const mapRef = useRef<RideMapViewHandle>(null);
   // The keyboard covered the fields in the sheet (TG-150 on an iPhone, TG-84 on
   // Android): the sheet sits on the keyboard while it is open. Android counts the
@@ -4182,16 +4191,18 @@ function SelectingView({ openPicker }: {
     ? Math.round(selectedEstimate.estimated_fare_trc * (netCup / grossCup))
     : selectedEstimate?.estimated_fare_trc;
 
-  // "Compartir viaje" toggle. When enabling sharing on a tricycle, clamp the
-  // passenger count into the nested stepper's range (1–3) so the single visible
-  // control never shows an out-of-range value carried over from another service.
+  // More people than a shared trip takes (up to 6 fit in a triciclo, 00861): sharing is not
+  // offered, and one turned on before the group grew goes off. The count is never lowered.
+  const canShare = (draft.passengerCount || 1) <= shareMaxOccupied;
+  useEffect(() => {
+    if (draft.shareRide && !canShare) setShareRide(false);
+  }, [draft.shareRide, canShare, setShareRide]);
+
+  // "Compartir viaje" toggle.
   const handleShareRideToggle = (val: boolean) => {
     // Only the Triciclo is shared: turning it on chooses it, or a new price could change the vehicle.
     if (val) setServiceType(draft.serviceType);
     setShareRide(val);
-    if (val && draft.serviceType === 'triciclo_basico' && (draft.passengerCount || 1) > shareMaxOccupied) {
-      setPassengerCount(shareMaxOccupied);
-    }
   };
 
   // TG-106: the vehicle selected before the rider taps one: the last one used,
@@ -4510,6 +4521,17 @@ function SelectingView({ openPicker }: {
   const choosePickupText = isDelivery
     ? t('ride.choose_pickup_delivery', { defaultValue: 'Elige dónde recogemos el paquete' })
     : t('ride.choose_pickup', { defaultValue: 'Elige dónde te recogemos' });
+  const pickupLine = shownAddress(draft.pickup?.address) || (pickupMissing
+    ? choosePickupText
+    : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }));
+  const dropoffLine = shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' });
+  /** The address of a row is its button for a screen reader (TG-476). */
+  const addressButton = (field: 'pickup' | 'dropoff', line: string) => ({
+    onPress: () => setSearchingField(field),
+    suppressHighlighting: true,
+    accessibilityRole: 'button' as const,
+    accessibilityLabel: `${field === 'pickup' ? t('ride.pickup') : t('ride.dropoff')}: ${line}`,
+  });
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
@@ -4530,6 +4552,7 @@ function SelectingView({ openPicker }: {
     tooClose,
     tooFar: tooFar !== null,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
+    noRoom: defaultSelection === 'no_room',
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
     estimating: isFareEstimating || defaultSelection === 'wait',
     isDelivery,
@@ -4546,7 +4569,7 @@ function SelectingView({ openPicker }: {
   const keptSizes = useRef<KeptSizes>({}).current;
   // In the place of an amount: a price that failed is not on its way.
   const noAmount = ctaState.kind === 'calculating' ? t('home.calculating', { defaultValue: 'Calculando...' }) : '—';
-  const offersSharing = draft.serviceType === 'triciclo_basico' && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
+  const offersSharing = draft.serviceType === 'triciclo_basico' && canShare && ((selectedEstimate?.estimated_fare_cup ?? 0) > 0 || keepsFare);
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
   // It stays while the price on screen is asked for again, every minute: the sheet must not move for
@@ -4635,6 +4658,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
+      : ctaState.kind === 'no_room'
+      ? t('ride.no_room_cta', { defaultValue: 'No caben todos' })
       : ctaState.kind === 'choose_vehicle'
       ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
       : ctaState.kind === 'calculating'
@@ -4647,7 +4672,15 @@ function SelectingView({ openPicker }: {
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
-  const fareProblem = ctaState.kind === 'too_far'
+  // TG-478: or why this vehicle cannot be requested for so many people.
+  const noRoom = ctaState.kind === 'no_room' ? noRoomReason(draft.serviceType, draft.passengerCount || 1) : null;
+  const fareProblem = noRoom
+    ? noRoom === 'any'
+      ? t('ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 6 personas. Baja el número de pasajeros.' })
+      : noRoom === 'auto'
+      ? t('ride.no_room_auto', { defaultValue: 'En auto caben 4 personas. Elige otro vehículo.' })
+      : t('ride.no_room_moto', { defaultValue: 'En moto cabe 1 persona. Elige otro vehículo.' })
+    : ctaState.kind === 'too_far'
     ? t(tooFar === 'stops' ? 'common:errors.ride_too_far_stops' : 'common:errors.ride_too_far', { km: MAX_RIDE_DISTANCE_M / 1000 })
     : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
@@ -4764,19 +4797,19 @@ function SelectingView({ openPicker }: {
             <Ionicons name="close" size={22} color={overMap.secondary} />
           </Pressable>
 
+          {/* TG-476: a row is not one piece for a screen reader: its address is a button, and the
+              details under it another one that VoiceOver could not reach. */}
           {/* Two compact address rows — tap to open fullscreen search; the
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
           <View style={{ flex: 1, ...overMap.surface, borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? overMap.tint : undefined }}>
-              <Pressable onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
+              <Pressable accessible={false} onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 {/* The disc of its pin on the map. */}
                 <View testID="address-pickup-dot" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MAP_THEME[mode].pickup.disc, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.pickup?.address ? overMap.ink : pickupMissing ? overMap.link : overMap.quiet }}>
-                    {shownAddress(draft.pickup?.address) || (pickupMissing
-                      ? choosePickupText
-                      : t('ride.enter_pickup', { defaultValue: 'Punto de recogida' }))}
+                  <Text variant="body" numberOfLines={1} {...addressButton('pickup', pickupLine)} style={{ color: draft.pickup?.address ? overMap.ink : pickupMissing ? overMap.link : overMap.quiet }}>
+                    {pickupLine}
                   </Text>
                   {adjusting === 'pickup' && (
                     <Text variant="caption" style={{ color: overMap.link }}>
@@ -4784,7 +4817,7 @@ function SelectingView({ openPicker }: {
                     </Text>
                   )}
                   {draft.pickup && (
-                    <Pressable onPress={() => setDetailsTarget('pickup')} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                    <Pressable onPress={() => setDetailsTarget('pickup')} hitSlop={6} accessibilityRole="button" accessibilityLabel={[t('ride.add_details_pickup'), draft.pickup.notes].filter(Boolean).join(': ')} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                       <Ionicons name={draft.pickup.notes ? 'document-text' : 'add-circle-outline'} size={12} color={overMap.link} />
                       <Text variant="caption" numberOfLines={1} style={{ color: draft.pickup.notes ? overMap.secondary : overMap.link, marginLeft: 4, flex: 1 }}>
                         {draft.pickup.notes || t('ride.add_details', { defaultValue: 'Agregar detalles (apto, edificio, timbre)' })}
@@ -4792,7 +4825,7 @@ function SelectingView({ openPicker }: {
                     </Pressable>
                   )}
                 </View>
-                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} />
+                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} accessibilityElementsHidden importantForAccessibility="no" />
               </Pressable>
               {draft.pickup && (
                 <Pressable
@@ -4810,11 +4843,11 @@ function SelectingView({ openPicker }: {
             {/* TG-87: the stops, in order, between the pickup and the destination. */}
             <BookingStopRows waypoints={draft.waypoints} onRemove={removeWaypoint} />
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
+              <Pressable accessible={false} onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" numberOfLines={1} style={{ color: draft.dropoff?.address ? overMap.ink : overMap.quiet }}>
-                    {shownAddress(draft.dropoff?.address) || t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
+                  <Text variant="body" numberOfLines={1} {...addressButton('dropoff', dropoffLine)} style={{ color: draft.dropoff?.address ? overMap.ink : overMap.quiet }}>
+                    {dropoffLine}
                   </Text>
                   {adjusting === 'dropoff' && (
                     <Text variant="caption" style={{ color: overMap.link }}>
@@ -4822,7 +4855,7 @@ function SelectingView({ openPicker }: {
                     </Text>
                   )}
                   {draft.dropoff && (
-                    <Pressable onPress={() => setDetailsTarget('dropoff')} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                    <Pressable onPress={() => setDetailsTarget('dropoff')} hitSlop={6} accessibilityRole="button" accessibilityLabel={[t('ride.add_details_dropoff'), draft.dropoff.notes].filter(Boolean).join(': ')} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                       <Ionicons name={draft.dropoff.notes ? 'document-text' : 'add-circle-outline'} size={12} color={overMap.link} />
                       <Text variant="caption" numberOfLines={1} style={{ color: draft.dropoff.notes ? overMap.secondary : overMap.link, marginLeft: 4, flex: 1 }}>
                         {draft.dropoff.notes || t('ride.add_details', { defaultValue: 'Agregar detalles (apto, edificio, timbre)' })}
@@ -4830,7 +4863,7 @@ function SelectingView({ openPicker }: {
                     </Pressable>
                   )}
                 </View>
-                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} />
+                <Ionicons name="pencil-outline" size={14} color={overMap.quiet} accessibilityElementsHidden importantForAccessibility="no" />
               </Pressable>
               {draft.dropoff && (
                 <Pressable
@@ -5061,6 +5094,9 @@ function SelectingView({ openPicker }: {
             ).map((slug) => {
               const meta = SERVICE_META[slug];
               const motoLocked = slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+              // The locked row also at the normal size: why it cannot be asked for in a company or
+              // scheduled ride takes the line, and the name was left one letter to a line.
+              const nameNeedsRoom = fontScale > 1 || motoLocked;
               // Mensajería muestra el precio del VEHÍCULO elegido (no su config
               // plano): resuelve al slug del vehículo. Alinea con la web.
               // TG-106: sin vehículo no hay precio (el plano no es de ningún vehículo).
@@ -5074,9 +5110,9 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <PressSink key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                <PressSink key={slug} disabled={motoLocked} accessible={motoLocked ? false : undefined} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, ...(nameNeedsRoom ? vehicleNameRoom : null) }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
                     <Text variant="caption" color="tertiary">
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
@@ -5148,7 +5184,8 @@ function SelectingView({ openPicker }: {
                      selection actually sticks and `deliveryVehicleToSlug`
                      can do its job at submit time. */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
-                {/* Five vehicles do not fit in one line of a small phone. */}
+                {/* Five vehicles do not fit in one line of a small phone, and with larger text not even
+                    four: "Triciclo" was cut in the middle at 200 %. Two to a line then (TG-480). */}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
                   {deliveryVehicleOptions.map((opt) => {
                     const vt = opt.type;
@@ -5175,7 +5212,7 @@ function SelectingView({ openPicker }: {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel, disabled: blocked }}
                         accessibilityLabel={reason ? `${vLabel} — ${reason}` : vLabel}
-                        style={{ flexGrow: 1, flexBasis: deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
+                        style={{ flexGrow: 1, flexBasis: fontScale > 1 ? '40%' : deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
                         <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                         {/* TG-106: what each vehicle costs for this delivery. */}
@@ -5348,7 +5385,7 @@ function SelectingView({ openPicker }: {
                     <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>−</Text>
                   </Pressable>
                   <Text variant="body" style={{ fontWeight: '700', minWidth: 20, textAlign: 'center' }}>{draft.passengerCount || 1}</Text>
-                  <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(6, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
+                  <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(MAX_SEATS, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>+</Text>
                   </Pressable>
                 </View>
@@ -5380,7 +5417,7 @@ function SelectingView({ openPicker }: {
 
             {/* Mixed payment slider */}
             {draft.paymentMethod === 'mixed' && (showsFare || keepsFare) && (
-              <View style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
+              <View testID="mixed-payment" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
                   <Text variant="caption" color="secondary">
                     {t('ride.mixed_wallet_pct', { defaultValue: 'Billetera: {{pct}}%', pct: Math.round(draft.walletRatio * 100) })}

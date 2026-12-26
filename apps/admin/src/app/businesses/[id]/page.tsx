@@ -14,14 +14,15 @@ import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { contactWasErased } from '../contactWasErased';
 import { formatAdminDate } from '@/lib/formatDate';
-import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
+import { BusinessPlaces } from '@/components/BusinessPlaces';
+import { BusinessStaff } from '@/components/BusinessStaff';
 import { FleetReview } from '@/components/FleetReview';
 import { PageTitle } from '@/components/panel/PageTitle';
 import type {
   CorporateAccount,
   CorporateAccountStatus,
-  CorporateEmployeeWithUser,
   CorporateRide,
 } from '@tricigo/types';
 
@@ -49,7 +50,6 @@ function BusinessDetail({ id }: { id: string }) {
 
   const [account, setAccount] = useState<CorporateAccount | null>(null);
   const [hasFleet, setHasFleet] = useState(false);
-  const [employees, setEmployees] = useState<CorporateEmployeeWithUser[]>([]);
   const [rides, setRides] = useState<CorporateRide[]>([]);
   const [balance, setBalance] = useState<{ available: number; held: number }>({ available: 0, held: 0 });
   const [loading, setLoading] = useState(true);
@@ -99,16 +99,14 @@ function BusinessDetail({ id }: { id: string }) {
     if (!id) return;
     setLoading(true);
     try {
-      const [acc, emps, rds, bal, withFleet] = await Promise.all([
+      const [acc, rds, bal, withFleet] = await Promise.all([
         corporateService.getAccount(id),
-        corporateService.getEmployees(id, 0, 50),
         corporateService.getCorporateRides(id, 0, 20),
         walletService.getCorporateBalance(id),
         fleetService.getAccountIdsWithFleet([id]),
       ]);
       setAccount(acc);
       setHasFleet(withFleet.has(id));
-      setEmployees(emps);
       setRides(rds);
       setBalance(bal);
       setCommissionInput(
@@ -422,44 +420,10 @@ function BusinessDetail({ id }: { id: string }) {
         </div>
       )}
 
-      {/* Employees */}
-      <div className="admin-card p-5">
-        <h3 className="text-sm font-medium text-ink-muted mb-3">
-          {t('businesses.employees_title')} ({employees.length})
-        </h3>
-        {employees.length === 0 ? (
-          <p className="text-sm text-ink-subtle">{t('businesses.no_employees', { defaultValue: 'Sin empleados' })}</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-ink-muted">
-                <th className="pb-2">{t('common.name', { defaultValue: 'Nombre' })}</th>
-                <th className="pb-2">{t('common.phone', { defaultValue: 'Teléfono' })}</th>
-                <th className="pb-2">{t('common.role', { defaultValue: 'Rol' })}</th>
-                <th className="pb-2">{t('common.status', { defaultValue: 'Estado' })}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map((emp) => (
-                <tr key={emp.id} className="border-b last:border-0">
-                  <td className="py-2">{emp.users?.full_name ?? '-'}</td>
-                  <td className="py-2 text-ink-muted">{emp.users?.phone ?? '-'}</td>
-                  <td className="py-2">
-                    <span className={`px-2 py-0.5 rounded text-xs ${emp.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                      {labelFor(t, CORPORATE_ROLE_LABEL, emp.role)}
-                    </span>
-                  </td>
-                  <td className="py-2">
-                    <span className={`px-2 py-0.5 rounded text-xs ${emp.is_active ? 'bg-green-100 text-green-700' : 'bg-surface-sunken text-ink-muted'}`}>
-                      {emp.is_active ? t('common.active', { defaultValue: 'Activo' }) : t('common.inactive', { defaultValue: 'Inactivo' })}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <BusinessPlaces key={`places:${adminUserId}`} accountId={id} />
+
+      {/* The key of the request above is its sibling: two equal keys keep the first one on the page. */}
+      <BusinessStaff key={`staff:${adminUserId}`} accountId={id} />
 
       {/* Recent corporate rides */}
       <div className="admin-card p-5">
