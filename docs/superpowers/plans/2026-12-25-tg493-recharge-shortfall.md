@@ -51,7 +51,9 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    are its TriciCoin at the rate there was at that moment, from `exchange_rates`. The balance shows the rate of the last
    night, so the refund first brings the wallet up to date with the rate of now, as the night does and against the same
    `platform_fx_reserve`, and then takes the dollars at that rate. What stays is, to the peso, what is behind the wallet;
-   without anything else in it, 0. It is one more movement in the history, the one of the exchange rate.
+   without anything else in it, 0. It is one more movement in the history, the one of the exchange rate. It is the same
+   for the wallet of a driver or a company: 00639 took from them the dollars of the card out of the balance of the last
+   night, so one that they had not touched left -400, or 400 TriciCoin that nobody had paid.
 8. **The dollars of a recharge that covered another one are not in the wallet any more.** If it is returned and there is a
    promotion in the balance, the refund takes it from there, and `unbacked_cup` goes down with it. Without that, the
    revaluation of the night gave the promotion back and nobody owed anything. The refund writes what is left behind the
@@ -68,10 +70,9 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 
 ## Out
 
-- **Drivers and companies.** Their wallets go below zero (00639), nothing is taken from their next recharge, and their
-  refunds do not change here. What a returned recharge takes from them, and what they owe afterwards, is 00862 (TG-498,
-  #2165), which goes after this one: the revaluation of the night (`revalue_anchored_wallets`) sets a wallet to what is
-  behind it, so it would put such a wallet back at 0 and forgive the debt. It has never happened: there were no refunds and
+- **What drivers and companies owe.** Their wallets go below zero (00639) and nothing is taken from their next recharge.
+  That the debt stays is 00862 (TG-498, #2165), which goes after this one: the revaluation of the night
+  (`revalue_anchored_wallets`) sets a wallet to what is behind it, so it puts such a wallet back at 0 and forgives it. It has never happened: there were no refunds and
   no wallet below zero on 2026-12-25, and no driver or company had paid a recharge on 2026-12-26.
 - **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
   not change. What arrives afterwards is not touched.
@@ -105,7 +106,9 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
   round of Codex are there: another rate between the request and the payment, before and after the night, a refund that
   takes 0 from the balance, and the time of the call running out. And the ones of the second cycle: the rate that changes
   between the credit and what is taken from it, a covering recharge returned at another rate, two recharges at different
-  rates with either one returned (48 cases, against a wallet that never had it), and a refund while the night runs.
+  rates with either one returned (48 cases, against a wallet that never had it), and a refund while the night runs. For a
+  driver and a company, 36 cases of one that nobody touched: three rates to pay and three to return, with a night in
+  between or not, and with a promotion or not.
 - 1,154 refunds in 700 random histories (recharges, rides, gifts, rates up and down, also in the middle of a credit, nights): the wallet and what is
   owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and the
   balance after a refund is what is behind the wallet, to the peso.

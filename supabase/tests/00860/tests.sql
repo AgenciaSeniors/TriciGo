@@ -246,21 +246,35 @@ SELECT pg_temp.eq(format('T12 recharges at 1000 and %s, the number %s returned a
     pg_temp.against_control(k, s, r, n, m, c), 'the same')
   FROM generate_series(1, 2) k, unnest(ARRAY['1010', '960']) s, unnest(ARRAY['1000', '1010', '975']) r, unnest(ARRAY[false, true]) n, (VALUES (0, 0), (7000, 0), (7000, 20000)) v(m, c);
 
--- A driver and a company: nothing changes here, the 40 dollars of the card go back at the rate of the refund. What a
--- returned recharge takes from them is 00862 (TG-498), which also keeps what they owe.
-CREATE FUNCTION pg_temp.not_a_rider(p_paid text, p_returned text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v text;
+-- A driver and a company, with the rate moving between asking, paying and returning, and with a night in between or not:
+-- a recharge that nobody touched leaves the balance and the dollars that were there before it, at once and after the
+-- night. With 7,000 of a promotion, those stay. What they already spent of it leaves the balance below zero, as 00639
+-- says; that the night does not forgive it is 00862 (TG-498).
+CREATE FUNCTION pg_temp.not_a_rider(p_paid text, p_returned text, p_night boolean, p_promo int, p_spent int, OUT at_once text, OUT next_day text) LANGUAGE plpgsql AS $$
+DECLARE w record;
 BEGIN
-  PERFORM stub.wallet('dante', 0, 0, 'tricicoin'), stub.recharge('old dante', 'dante', 40, 'tricicoin'), stub.wallet('cora', 0, 0, 'corporate_cash'), stub.recharge('old cora', 'cora', 40);
+  FOR w IN SELECT * FROM (VALUES ('dante', 'tricicoin'), ('cora', 'corporate_cash')) v(who, kind) LOOP
+    PERFORM stub.wallet(w.who, p_promo, p_promo, w.kind), stub.recharge('old ' || w.who, w.who, 40, CASE w.who WHEN 'dante' THEN 'tricicoin' ELSE 'customer' END);
+  END LOOP;
   INSERT INTO public.corporate_accounts VALUES (stub.id('company'), stub.id('cora'));
   UPDATE public.payment_intents SET corporate_account_id = stub.id('company') WHERE id = stub.id('old cora');
   PERFORM set_config('app.test_rate', p_paid, false); PERFORM stub.paid('old dante'), stub.paid('old cora');
-  PERFORM set_config('app.test_rate', p_returned, false); PERFORM stub.returned('old dante'), stub.returned('old cora');
-  SELECT string_agg(balance::text, ' ') INTO v FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'));
-  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
-SELECT pg_temp.eq(format('T10 a driver and a company, asked at 1000, paid at %s and returned at %s: as before', p, r), pg_temp.not_a_rider(p, r), w)
-  FROM (VALUES ('990', '1000', '0 0'), ('1010', '1000', '0 0'), ('1000', '1010', '-400 -400')) v(p, r, w);
+  IF p_spent > 0 THEN PERFORM stub.spend('dante', p_spent), stub.spend('cora', p_spent); END IF;
+  PERFORM set_config('app.test_rate', p_returned, false);
+  IF p_night THEN PERFORM public.revalue_anchored_wallets(); END IF;
+  PERFORM stub.returned('old dante'), stub.returned('old cora');
+  SELECT string_agg(balance || ' ' || round(anchor_usd_cents, 2) || ' ' || unbacked_cup, ', ') INTO at_once FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'));
+  UPDATE public.ledger_transactions SET idempotency_key = gen_random_uuid()::text WHERE type = 'fx_revaluation';  -- it is another day
+  PERFORM public.revalue_anchored_wallets();
+  SELECT string_agg(balance || ' ' || round(anchor_usd_cents, 2) || ' ' || unbacked_cup, ', ') INTO next_day FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'));
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = at_once || '|' || next_day;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); at_once := split_part(SQLERRM, '|', 1); next_day := split_part(SQLERRM, '|', 2); END $$;
+SELECT pg_temp.eq(format('T10 a driver and a company, asked at 1000, paid at %s, returned at %s, night in between %s, promotion %s', p, r, n, promo), x.at_once || '|' || x.next_day,
+                  format('%1$s 0.00 %1$s, %1$s 0.00 %1$s|%1$s 0.00 %1$s, %1$s 0.00 %1$s', promo))
+  FROM unnest(ARRAY['990', '1000', '1010']) p, unnest(ARRAY['990', '1000', '1010']) r, unnest(ARRAY[false, true]) n, unnest(ARRAY[0, 7000]) promo, pg_temp.not_a_rider(p, r, n, promo, 0) x;
+SELECT pg_temp.eq('T13 what a driver or a company spent of it leaves the balance below zero', (pg_temp.not_a_rider('1000', '1000', false, 0, 35000)).at_once, '-35000 0.00 0, -35000 0.00 0');
+SELECT pg_temp.eq('T13 a promotion pays first', (pg_temp.not_a_rider('1000', '1000', false, 7000, 47000)).at_once, '-40000 0.00 0, -40000 0.00 0');
+SELECT pg_temp.eq('T13 one that was already below zero owes both', (pg_temp.not_a_rider('1000', '1000', false, 0, 45000)).at_once, '-45000 0.00 0, -45000 0.00 0');
 
 -- The balance is revalued once a night. What is owed cannot depend on whether it already was, up or down.
 CREATE FUNCTION pg_temp.returned_before_and_after(p_rate text, OUT before text, OUT after text) LANGUAGE plpgsql AS $$
