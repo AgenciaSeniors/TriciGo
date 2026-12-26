@@ -251,7 +251,7 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
   beforeEach(() => { look.scheme = scheme; });
 
   /** A close left without an answer by a trip that is no longer on the screen. */
-  async function homeWithPendingClose() {
+  async function homeWithPendingClose({ offShift = false } = {}) {
     const trip = row('arrived_at_destination');
     await backendFor(trip).signIn({ id: USER });
     useDriverRideStore.getState().setActiveTrip(trip);
@@ -261,6 +261,7 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     await settle();
     await tripView.unmount();
     await act(async () => { useDriverRideStore.setState({ activeTrip: null }); });
+    if (offShift) useDriverStore.setState({ isOnline: false });
     await renderScreen(HomeScreen);
     await settle();
   }
@@ -275,6 +276,18 @@ describe.each(['light', 'dark'] as const)('Home, %s theme: the notices are in th
     await signal(false);
     expectReadable(NO_SIGNAL, paper);
     for (const el of queryAllByText(NO_SIGNAL)) expect(inSheet(el)).toBe(true);
+  });
+
+  // TG-110 m3 R2: off shift the line under «Conectarme» is the home's one connection notice, also
+  // with a pending close whose «Consultar estado» is off for the same reason.
+  it('off shift, a pending close and no signal: «Necesitas conexión» once, under «Conectarme»', async () => {
+    await homeWithPendingClose({ offShift: true });
+    const line = tr('trip.close_pending_ride', { ...D, code: RIDE.slice(0, 8), status: PENDING_CLOSE });
+    expectReadable(line, paper);
+    await signal(false);
+    expect(timesOnScreen(NO_SIGNAL)).toBe(1);
+    expectReadable(NO_SIGNAL, paper);
+    expect(getButton(tr('trip.check_close', D)).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('no signal and nothing pending: Home does not ask for a connection to go on', async () => {
@@ -555,7 +568,7 @@ describe('the header pill off shift: its shape and its dot (TG-389)', () => {
   it('without words it is a circle like the language button, with the dot in the middle', () => {
     const box = getComputedStyle(pill());
     const language = getComputedStyle(document.querySelector<HTMLElement>('[data-icon="Ionicons:globe-outline"]')!.parentElement!);
-    expect([box.minWidth, box.minHeight]).toEqual([language.width, language.height]);
+    expect([box.minWidth, box.height]).toEqual([language.width, language.height]);
     expect(parseFloat(box.borderTopLeftRadius)).toBe(parseFloat(language.width) / 2);
     // Nothing in it makes it wider than that.
     const inside = 10 + parseFloat(box.paddingLeft) + parseFloat(box.paddingRight) + 2 * parseFloat(box.borderLeftWidth);
