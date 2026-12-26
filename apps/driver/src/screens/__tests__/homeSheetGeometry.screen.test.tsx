@@ -150,6 +150,7 @@ describe('B5: back from the background, the sheet is mounted again where the dri
 // (popular zones, simple map, suggest a place). Online with a location, at 480, 640 and 800 pt,
 // with the sheet open and expanded: no two touch areas overlap.
 // ============================================================
+import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_ROW_WIDTH, homeMapCovers, placeMapOrnaments } from '@tricigo/utils';
 import { MAP_EDGE } from '@/components/MapRoundButton';
 import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom } from '@/utils/homeSheet';
 
@@ -178,8 +179,12 @@ describe('m2 B6: the map controls never overlap', () => {
     for (let index = 0; index < points.length; index += 1) {
       const sheetH = homeSheetHeightAt(points, index);
       const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
-      const recenter: Rect = { name: 'recenter', x: recenterSide === 'left' ? MAP_EDGE : W - MAP_EDGE - SIZE, y: windowH - recenterBottom - SIZE };
+      const recenter: Rect = { name: 'recenter', x: recenterSide === 'left' ? MAP_ORNAMENT_ROW_WIDTH : W - MAP_EDGE - SIZE, y: windowH - recenterBottom - SIZE };
       for (const button of column) expect(hit(recenter, button), `${button.name} at index ${index}`).toBe(false);
+      // TG-8: on the left, the Mapbox logo and its "i" rest over the sheet too.
+      const logoTop = windowH - placeMapOrnaments(homeMapCovers({ windowHeight: windowH, screenHeight: containerH, sheet: { px: sheetH }, top: topInset })) - MAP_ORNAMENT_HEIGHT;
+      const besideLogo = recenter.x >= MAP_ORNAMENT_ROW_WIDTH || recenter.y >= logoTop + MAP_ORNAMENT_HEIGHT || recenter.y + SIZE <= logoTop;
+      expect(besideLogo, `the logo at index ${index}`).toBe(true);
       // Still under the header and above the sheet's top edge or on it, as before.
       expect(recenter.y, `index ${index}`).toBeGreaterThanOrEqual(topInset);
     }

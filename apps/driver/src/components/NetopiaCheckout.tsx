@@ -53,7 +53,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { paymentService } from '@tricigo/api';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import WebViewProxy from '../../modules/webview-proxy';
@@ -77,14 +77,14 @@ const APP_SCHEMES = ['tricigo://', 'tricigo-driver://'];
 // Checkout chrome palette (dark, brand-aligned). Sourced from @tricigo/theme
 // so it tracks the brand tokens (Go Orange #FF4D00, dark surfaces).
 const PALETTE = {
-  bg: '#0d0d1a',
-  header: '#0a0a0a',
+  bg: cubanDark.bg.paper,
+  header: cubanDark.bg.elev1,
   orange: colors.brand.orange,
   orangeSoft: 'rgba(255,77,0,0.14)',
   orangeBorder: 'rgba(255,77,0,0.35)',
-  textPrimary: '#f5f5f5',
-  textSecondary: '#a0a0a0',
-  textMuted: '#6b6b75',
+  textPrimary: cubanDark.ink.primary,
+  textSecondary: cubanDark.ink.secondary,
+  textMuted: cubanDark.ink.subtle,
   borderSubtle: 'rgba(255,255,255,0.07)',
   chipBg: 'rgba(255,255,255,0.06)',
   success: colors.success.DEFAULT,

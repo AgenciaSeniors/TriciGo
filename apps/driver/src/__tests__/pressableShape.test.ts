@@ -28,6 +28,8 @@ it.each([
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
   ['src/components/MapRoundButton.tsx', '{children(ink)}'],
   ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.recharge_a11y'"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.gift'"],
   // Seen on the iPhone 17 (TG-466): the receipt touched the edge of its card, 29 points tall, and the
   // e-mail and the phones of Help were 19.
   ['app/(tabs)/wallet.tsx', 'openReceiptNative(receipt.pdf_storage_path!'],

@@ -29,12 +29,10 @@ import {
   RefreshControl,
   Animated,
   Easing,
-  StyleSheet,
   useColorScheme,
 } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -238,23 +236,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
           }
         >
           {/* ── Hero Earnings Card ─────────────────────────────────── */}
-          <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-            {/* Layer 1: base gradient */}
-            <LinearGradient
-              colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
-            />
-            {/* Layer 2: orange glow corner */}
-            <LinearGradient
-              colors={[palette.accent.orangeGlow, 'transparent']}
-              start={{ x: 1, y: 0 }}
-              end={{ x: 0.5, y: 0.5 }}
-              style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-              pointerEvents="none"
-            />
-            {/* Layer 3: content */}
+          <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
             <View style={{ padding: 24 }}>
               <Text
                 style={{
