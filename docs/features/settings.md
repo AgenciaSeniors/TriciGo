@@ -17,6 +17,10 @@ Check the actual booking before relying on a preference. The passenger
 app's `useMapDetail` stores the optional 3D layer on the device. Web
 offers appearance settings separately.
 
+News by e-mail is `users.marketing_opt_in`, written here, in the web profile and by the
+link at the end of each marketing e-mail (`/correos/baja`, 00823). That page only takes people
+out, when they press its button: opening the link changes nothing.
+
 ## Driver preferences
 
 The pickup limit cycles through unrestricted, 1, 2, 3 and 5 km.
