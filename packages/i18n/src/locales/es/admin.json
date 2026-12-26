@@ -914,6 +914,8 @@
     "work_wallet": "Saldo de trabajo (TriciCoin)"
   },
   "wallet_admin": {
+    "text_recharge": "Recarga vía {{provider}}",
+    "text_recharge_refund": "Devolución de una recarga",
     "filter_type": "Tipo de movimiento",
     "filter_status": "Estado del movimiento",
     "filter_from": "Desde",

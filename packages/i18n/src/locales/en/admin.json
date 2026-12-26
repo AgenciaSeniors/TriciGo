@@ -914,6 +914,8 @@
     "work_wallet": "Work balance (TriciCoin)"
   },
   "wallet_admin": {
+    "text_recharge": "Top-up via {{provider}}",
+    "text_recharge_refund": "Refund of a top-up",
     "filter_type": "Transaction type",
     "filter_status": "Transaction status",
     "filter_from": "From",

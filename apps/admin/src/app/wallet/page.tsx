@@ -46,7 +46,7 @@ export default function WalletPage() {
       {
         id: 'description',
         header: t('wallet_admin.col_description', { defaultValue: 'Descripción' }),
-        cell: (tx) => <span className="font-medium text-ink">{movementText(tx.description) ?? '—'}</span>,
+        cell: (tx) => <span className="font-medium text-ink">{movementText(tx, t) ?? '—'}</span>,
         primary: true,
       },
       {
@@ -107,7 +107,7 @@ export default function WalletPage() {
       ledger.rows.map((row) => ({
         ...row,
         type: ledgerTypeLabel(row.type, row.type),
-        description: movementText(row.description),
+        description: movementText(row, t),
       })),
       [
         { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },
