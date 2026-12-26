@@ -78,6 +78,7 @@ const REROUTE_COOLDOWN_MS = 4_000;
  */
 const WAY_ROUND_RETRY_MS = 30_000;
 const NO_STEPS: NavigationStep[] = [];
+const mayGuide = (route: NavigationRouteResult | null) => route?.vehicle_route?.status !== 'unavoidable';
 
 export interface InAppNavState {
   /** Whether navigation is active */
@@ -110,6 +111,8 @@ export interface InAppNavState {
   nextManeuverDistance_m: number | null;
   /** Full route coordinates for map rendering */
   routeCoordinates: [number, number][];
+  /** The route is still the one of the stops, or the vehicle, of before: the new one has not come. */
+  isStale: boolean;
   /** Set when the ride's vehicle may not use all of the car's route (TG-89). */
   vehicleRoute: VehicleRouteNotice | null;
   /** Whether route is loading */
@@ -159,6 +162,7 @@ export function useInAppNavigation(
   const [requested, setRequested] = useState<InAppNavState['requested']>(null);
   const isLoading = requested !== null;
   const [isRerouting, setIsRerouting] = useState(false);
+  const [isStale, setIsStale] = useState(false);
   // The point and the leg of the RUNNING navigation, set together with isNavigating so
   // the trip screen can tell which leg the banner is guiding (TG-78).
   const [destination, setDestination] = useState<GeoPoint | null>(null);
@@ -186,6 +190,7 @@ export function useInAppNavigation(
   // destination). navWpKeyRef dedupes re-fetches when the list is unchanged.
   const waypointsRef = useRef<GeoPoint[]>([]);
   const navWpKeyRef = useRef<string>('');
+  const serviceRef = useRef(service);
   const lastRerouteRef = useRef(0);
   /**
    * Play the trip-start welcome (TRIP_INTRO_ES) once, before the depart
@@ -220,12 +225,25 @@ export function useInAppNavigation(
   /** Keep voiceEnabled fresh without re-running the step-advance effect. */
   const voiceEnabledRef = useRef(voiceEnabled);
   /**
-   * Bumped when the navigation stops or a new one starts. Speech waits behind
+   * Bumped when the navigation stops and with every new route. Speech waits behind
    * Speech.stop(); what was queued for a navigation that has ended since is dropped.
    * A pickup route that answered late and was stopped at once (the ride had moved
    * on) used to say its first instruction during the ride (TG-78 dispatch review).
    */
   const speechEpochRef = useRef(0);
+  /**
+   * The one way a route comes in: what was queued for the one before is dropped, so no maneuver of it
+   * is said over the new one (Codex on #2076), and into a stretch this vehicle may not use the voice
+   * goes quiet at once.
+   */
+  const applyRoute = useCallback((next: NavigationRouteResult) => {
+    speechEpochRef.current += 1;
+    if (!mayGuide(next)) Speech.stop().catch(() => {});
+    setRoute(next);
+    setCurrentStepIndex(0);
+    setIsStale(false);
+    resetAnnouncements();
+  }, [resetAnnouncements]);
   /** Says `text` once the current utterance stops, if its navigation is still the current one. */
   const speakAfterStop = useCallback((text: string) => {
     const epoch = speechEpochRef.current;
@@ -246,7 +264,7 @@ export function useInAppNavigation(
 
   // TG-89: a route through a stretch this vehicle may not use is followed for what is left of the
   // trip, but none of its maneuvers is said or shown: they lead there.
-  const guides = route?.vehicle_route?.status !== 'unavoidable';
+  const guides = mayGuide(route);
   const steps = route?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
@@ -344,6 +362,7 @@ export function useInAppNavigation(
     // Queue the trip-start welcome for the depart announce (in_progress only).
     introPendingRef.current = options?.intro ?? false;
     destinationRef.current = target;
+    serviceRef.current = service;
     waypointsRef.current = waypoints;
     navWpKeyRef.current = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
     try {
@@ -351,18 +370,16 @@ export function useInAppNavigation(
       // Stopped (or replaced) while the route was on its way: this answer is not ours.
       if (seq !== requestSeqRef.current) return;
       if (result && result.steps.length > 0) {
-        speechEpochRef.current += 1;
         legRef.current = options?.leg ?? null;
         setLeg(options?.leg ?? null);
         setDestination(target);
-        setRoute(result);
-        setCurrentStepIndex(0);
+        applyRoute(result);
         setIsNavigating(true);
       }
     } finally {
       if (seq === requestSeqRef.current) setRequested(null);
     }
-  }, [driverLocation, isNavigating, isLoading, fetchRoute]);
+  }, [driverLocation, isNavigating, isLoading, fetchRoute, applyRoute]);
 
   /**
    * Re-thread the ACTIVE navigation through a new set of pending stops (the
@@ -373,33 +390,36 @@ export function useInAppNavigation(
   const updateNavWaypoints = useCallback(async (waypoints: GeoPoint[]) => {
     if (!isNavigating || !destinationRef.current || !driverLocation) return;
     const key = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-    if (key === navWpKeyRef.current) return;
+    if (key === navWpKeyRef.current && serviceRef.current === service) return;
     navWpKeyRef.current = key;
+    serviceRef.current = service;
     waypointsRef.current = waypoints;
     const seq = ++requestSeqRef.current;
     setIsRerouting(true);
+    setIsStale(true);
     try {
       const result = await fetchRoute(driverLocation, destinationRef.current);
       if (seq !== requestSeqRef.current) return;
-      if (result && result.steps.length > 0) {
-        setRoute(result);
-        setCurrentStepIndex(0);
-        resetAnnouncements();
-      }
+      if (result && result.steps.length > 0) applyRoute(result);
     } finally {
       if (seq === requestSeqRef.current) setIsRerouting(false);
     }
-  }, [isNavigating, driverLocation, fetchRoute, resetAnnouncements]);
+  }, [isNavigating, driverLocation, service, fetchRoute, applyRoute]);
+
+  // Another vehicle, like another stop (TG-89).
+  useEffect(() => {
+    if (isNavigating && serviceRef.current !== service) void updateNavWaypoints(waypointsRef.current);
+  }, [isNavigating, service, updateNavWaypoints]);
 
   /**
    * Guiding along a stretch this vehicle may not use, because the way round did not come (TG-89):
    * ask again, each time after twice as long, until it does. A driver who follows the line never
-   * leaves it, so nothing else would ask.
+   * leaves it, so nothing else would ask. The same for the route of new stops, or of another vehicle.
    */
   const latestRef = useRef({ driverLocation, isRerouting, fetchRoute });
   latestRef.current = { driverLocation, isRerouting, fetchRoute };
   useEffect(() => {
-    if (!isNavigating || route?.vehicle_route?.status !== 'unavoidable') return;
+    if (!isNavigating || (mayGuide(route) && !isStale)) return;
     let timer: ReturnType<typeof setTimeout>;
     let ended = false;
     const askIn = (ms: number) => {
@@ -409,10 +429,8 @@ export function useInAppNavigation(
           const seq = ++requestSeqRef.current;
           const found = await ask(from, destinationRef.current).catch(() => null);
           if (ended) return;
-          if (seq === requestSeqRef.current && found?.steps.length && found.vehicle_route?.status !== 'unavoidable') {
-            setRoute(found);
-            setCurrentStepIndex(0);
-            resetAnnouncements();
+          if (seq === requestSeqRef.current && found?.steps.length && (mayGuide(found) || isStale)) {
+            applyRoute(found);
             return;
           }
         }
@@ -421,7 +439,7 @@ export function useInAppNavigation(
     };
     askIn(WAY_ROUND_RETRY_MS);
     return () => { ended = true; clearTimeout(timer); };
-  }, [isNavigating, route, resetAnnouncements]);
+  }, [isNavigating, route, isStale, applyRoute]);
 
   /**
    * Ends the navigation; what it is saying is left alone. The end of the route uses it
@@ -435,6 +453,7 @@ export function useInAppNavigation(
     setIsNavigating(false);
     setRequested(null);
     setIsRerouting(false);
+    setIsStale(false);
     setRoute(null);
     setCurrentStepIndex(0);
     setDestination(null);
@@ -466,13 +485,14 @@ export function useInAppNavigation(
       resetAnnouncements();
       return;
     }
-    if (!voiceEnabledRef.current) return;
+    // Nothing is said while the vehicle may not follow the route, the welcome neither: it comes with the guide.
+    if (!voiceEnabledRef.current || !guides) return;
     if (departAnnouncedRef.current) return;
     const step = steps[0];
     if (!step) return;
 
     departAnnouncedRef.current = true;
-    const departText = guides ? buildSpokenInstruction(step, legRef.current) : '';
+    const departText = buildSpokenInstruction(step, legRef.current);
     // Trip start (in_progress) plays a welcome BEFORE the first instruction;
     // pickup nav and reroutes don't. Fires once — clear the flag now.
     const playIntro = introPendingRef.current;
@@ -623,7 +643,7 @@ export function useInAppNavigation(
         // announced, that phrase is let finish (a stop would cut it, or drop it if it was
         // still queued); if not, it is the last thing this navigation says.
         const arrivalText =
-          voiceEnabledRef.current && imminentAnnouncedStepRef.current !== currentStepIndex
+          voiceEnabledRef.current && guides && imminentAnnouncedStepRef.current !== currentStepIndex
             ? buildSpokenInstruction(lastStep, legRef.current)
             : '';
         clearNavigation();
@@ -656,21 +676,17 @@ export function useInAppNavigation(
           if (seq !== requestSeqRef.current) return;
           // The way round is on screen and only the car's route came: the one the vehicle may
           // take stays, and it is asked again in a while.
-          if (route.vehicle_route?.status === 'avoided' && newRoute?.vehicle_route?.status === 'unavoidable') {
+          if (!isStale && route.vehicle_route?.status === 'avoided' && !mayGuide(newRoute)) {
             lastRerouteRef.current = Date.now() + WAY_ROUND_RETRY_MS - REROUTE_COOLDOWN_MS;
             return;
           }
-          if (newRoute && newRoute.steps.length > 0) {
-            setRoute(newRoute);
-            setCurrentStepIndex(0);
-            resetAnnouncements();
-          }
+          if (newRoute && newRoute.steps.length > 0) applyRoute(newRoute);
         })
         .finally(() => {
           if (seq === requestSeqRef.current) setIsRerouting(false);
         });
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, fetchRoute, clearNavigation, isRerouting, resetAnnouncements, speakAfterStop]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, fetchRoute, clearNavigation, isRerouting, isStale, applyRoute, speakAfterStop]);
 
   return {
     isNavigating,
@@ -685,6 +701,7 @@ export function useInAppNavigation(
     remainingDuration_s,
     nextManeuverDistance_m: guides ? nextManeuverDistance_m : null,
     routeCoordinates,
+    isStale,
     vehicleRoute: route?.vehicle_route ?? null,
     isLoading,
     requested,

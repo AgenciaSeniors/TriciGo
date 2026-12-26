@@ -104,5 +104,14 @@ describe('a tricycle across the bay', { timeout: 40_000 }, () => {
     await chooseTrip(TUNNEL);
     expect(screenText()).toContain(tr('ride.route_may_be_longer', { ns: 'rider', place: 'Túnel de la bahía' }));
     expect(isDisabled(getButton(`Solicitar viaje Triciclo · ${TUNNEL}`))).toBe(false);
+
+    // The network is back and the map finds the way round: the line stays the one of the price.
+    h.roundIsDown = false;
+    await press(getButton(/^Auto/));
+    await press(getButton(/^Triciclo/));
+    await waitFor(() => getButton(`Solicitar viaje Triciclo · ${TUNNEL}`), WAIT);
+    await new Promise((done) => { setTimeout(done, 300); });
+    await waitFor(() => expect(h.line?.length).toBeGreaterThan(10));
+    expect(goesRound()).toBe(false);
   });
 });

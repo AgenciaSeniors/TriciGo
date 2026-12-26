@@ -1278,6 +1278,7 @@ export const rideService = {
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
         ...(forVehicle.notice ? { vehicle_route: forVehicle.notice } : {}),
+        ...(forVehicle.quoted ? { quoted_route: forVehicle.quoted } : {}),
         ...(pricingBand ? { pricing_band: pricingBand } : {}),
         ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };

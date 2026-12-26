@@ -13,7 +13,7 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { tr } from '@tricigo/screen-test/i18n';
 import { routeFixture } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
 
-const h = vi.hoisted(() => ({ lines: [] as ([number, number][] | null)[], router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() } }));
+const h = vi.hoisted(() => ({ roundIsDown: false, lines: [] as ([number, number][] | null)[], router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() } }));
 vi.mock('next/navigation', () => ({
   useRouter: () => h.router,
   useSearchParams: () => new URLSearchParams(),
@@ -32,7 +32,7 @@ vi.mock('next/dynamic', () => ({
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
   fetchRoute: async () => routeFixture('habana-del-este', 'vedado', 'today'),
-  fetchMultiStopRoute: async () => routeFixture('habana-del-este', 'vedado', 'allowed'),
+  fetchMultiStopRoute: async () => (h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed')),
 }));
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
@@ -40,6 +40,7 @@ vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
 
+import { resetVehicleRoutes } from '@tricigo/api';
 import BookPage from '@/app/book/page';
 
 const WAIT = 15_000;
@@ -90,4 +91,19 @@ it('prices, draws and explains the way each vehicle can go', async () => {
   await waitFor(() => expect(goesRound()).toBe(false));
   expect(h.lines.length).toBeGreaterThan(0);
   expect(h.lines).not.toContain(null);
+}, 40_000);
+
+it('a price without the way round keeps its line, although the map finds one later', async () => {
+  h.roundIsDown = true;
+  h.lines.length = 0;
+  resetVehicleRoutes();
+  await renderScreen(BookPage);
+  await press(await waitFor(() => getButton(/^Triciclo.*1,299/), WAIT));
+  h.roundIsDown = false;
+  await press(getButton(/^Auto.*1,299/));
+  await press(getButton(/^Triciclo.*1,299/));
+  await new Promise((done) => { setTimeout(done, 300); });
+  expect(card()).toContain(tr('book.route_may_be_longer', { ns: 'web', place: 'Túnel de la bahía' }));
+  await waitFor(() => expect((h.lines.at(-1) ?? []).length).toBeGreaterThan(10));
+  expect(h.lines.at(-1)!.some(([lat]) => lat < 23.121)).toBe(false);
 }, 40_000);

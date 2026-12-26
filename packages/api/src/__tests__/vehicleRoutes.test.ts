@@ -186,6 +186,14 @@ describe('with the switch on', () => {
       .toEqual({ ...car, vehicle_route: { status: 'unavoidable', place: 'Túnel de la bahía' } });
   });
 
+  // Codex on #2076: it was kept for half an hour, and nobody asked for a good one.
+  it('one that comes back through the tunnel is not kept', async () => {
+    router = () => car;
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('unavoidable');
+    router = (points) => (isRound(points) ? round : car);
+    expect((await fetchVehicleRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('avoided');
+  });
+
   it('does not keep the rider waiting for a way round that never answers', async () => {
     vi.useFakeTimers();
     const normal = fetch;

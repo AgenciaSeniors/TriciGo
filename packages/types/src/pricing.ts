@@ -171,6 +171,11 @@ export interface FareEstimate {
   pricing_zone_name?: string;
   /** TG-89: present only when the vehicle may not use a stretch of the car's route. */
   vehicle_route?: VehicleRouteNotice;
+  /**
+   * TG-89: with `vehicle_route` 'avoided', the way round this quote was made with and the trip it is
+   * of. The booking's map draws this one, never another it asks for (routeOfQuote, @tricigo/api).
+   */
+  quoted_route?: { trip: string; coordinates: [number, number][]; distance_m: number; duration_s: number };
   /** The time band this fare was priced with, "HH:MM" on Cuba's clock. Only to say it. */
   pricing_band?: { from: string; to: string };
   /** What waiting at the pickup costs in this band. Only to say it: the server charges it at the

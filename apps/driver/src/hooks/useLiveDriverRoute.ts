@@ -51,6 +51,8 @@ export function useLiveDriverRoute(
   // moves (the way round the bay takes two answers, TG-89); only another leg drops its answer.
   const legRef = useRef<string | null>(null);
   const inFlightRef = useRef<string | null>(null);
+  /** One number per request: the same leg can be asked for again after another one. */
+  const requestRef = useRef(0);
   const mountedRef = useRef(true);
   const lastLegRef = useRef<string | null>(null);
 
@@ -65,6 +67,8 @@ export function useLiveDriverRoute(
       setCoordinates(null);
       currentRouteRef.current = null;
       lastFetchTimeRef.current = 0;
+      inFlightRef.current = null;
+      requestRef.current += 1;
     }
   }, [enabled]);
 
@@ -125,6 +129,7 @@ export function useLiveDriverRoute(
     });
 
     inFlightRef.current = leg;
+    const request = ++requestRef.current;
 
     (async () => {
       const result = await fetchVehicleRoute(
@@ -132,7 +137,8 @@ export function useLiveDriverRoute(
         service,
       );
 
-      if (inFlightRef.current === leg) inFlightRef.current = null;
+      if (request !== requestRef.current) return;
+      inFlightRef.current = null;
       if (legRef.current !== leg || !mountedRef.current) return;
 
       lastFetchTimeRef.current = Date.now();

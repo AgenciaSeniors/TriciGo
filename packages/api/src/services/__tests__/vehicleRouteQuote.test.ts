@@ -61,7 +61,7 @@ vi.mock('../../client', () => ({ getSupabaseClient: () => client }));
 vi.mock('../exchange-rate.service', () => ({ exchangeRateService: { getConfirmedUsdCupRate: vi.fn().mockResolvedValue(980) } }));
 
 import { clearRouteCache } from '@tricigo/utils';
-import { resetVehicleRoutes } from '../../vehicleRoutes';
+import { fetchCarRoute, fetchVehicleRoute, resetVehicleRoutes, routeOfQuote } from '../../vehicleRoutes';
 import { rideService } from '../ride.service';
 
 const quote = (from: string, to: string, service_type: 'triciclo_basico' | 'moto_standard' | 'auto_standard') => {
@@ -145,6 +145,31 @@ describe('the price and the note say the same', () => {
       resetVehicleRoutes();
       down = lost;
       expect(await withStop()).toEqual([3653, today, 'unavoidable']);
+    }
+  });
+
+  // Codex on #2076: the price said 3.7 km and the map drew 19.4.
+  it('the map draws the route of the price, whichever of the two is lost and although its own came', async () => {
+    switchOn = true;
+    const points = [home!, stop!, morro!];
+    const losses = [() => false, (p: string[]) => isRound(p) && hasStop(p), (p: string[]) => isRound(p) && !hasStop(p)];
+    for (const [i, lost] of losses.entries()) {
+      clearRouteCache();
+      resetVehicleRoutes();
+      down = lost;
+      const e = await rideService.getLocalFareEstimate({
+        service_type: 'triciclo_basico', pickup_lat: home!.lat, pickup_lng: home!.lng, dropoff_lat: morro!.lat, dropoff_lng: morro!.lng, waypoints: [stop!],
+      });
+      down = () => false; // the map asks a moment later, with the network back
+      const own = await fetchVehicleRoute(points, 'triciclo_basico');
+      expect(own?.vehicle_route?.status).toBe('avoided');
+      const drawn = routeOfQuote(e, points, own, await fetchCarRoute(points))!;
+      expect(drawn.distance_m).toBe(e.estimated_distance_m);
+      expect(drawn.coordinates.some(([lat]) => lat < 23.121)).toBe(i === 0);
+      expect(e.vehicle_route?.status).toBe(i === 0 ? 'avoided' : 'unavoidable');
+      // The quote of another trip decides nothing of this one's way round.
+      expect(routeOfQuote(e, [morro!, home!], null, null)).toBeNull();
+      expect(routeOfQuote(null, points, own, null)).toBe(own);
     }
   });
 

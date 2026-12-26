@@ -17,7 +17,7 @@ const PLACES = {
   Origen: { address: 'Camilo Cienfuegos, Habana del Este', latitude: 23.15941, longitude: -82.32786 },
   Destino: { address: 'Coppelia, Vedado', latitude: 23.13933, longitude: -82.38238 },
 };
-const h = vi.hoisted(() => ({ line: [] as [number, number][] }));
+const h = vi.hoisted(() => ({ line: [] as [number, number][], roundIsDown: false }));
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/components/WebMapView', () => ({
@@ -32,7 +32,7 @@ vi.mock('@/components/WebAddressInput', () => ({
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<typeof import('@tricigo/utils')>()),
   fetchRoute: async () => routeFixture('habana-del-este', 'vedado', 'today'),
-  fetchMultiStopRoute: async () => routeFixture('habana-del-este', 'vedado', 'allowed'),
+  fetchMultiStopRoute: async () => (h.roundIsDown ? null : routeFixture('habana-del-este', 'vedado', 'allowed')),
 }));
 
 import { useAuthStore } from '@/stores/auth.store';
@@ -44,6 +44,7 @@ let backend: FakeSupabase;
 
 beforeEach(async () => {
   (Platform as { OS: string }).OS = 'web';
+  h.roundIsDown = false;
   resetVehicleRoutes();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -78,4 +79,19 @@ it('draws and prices the way each vehicle can go', async () => {
   expect(screenText()).not.toContain(note);
   await waitFor(() => expect(goesRound()).toBe(false));
   expect(h.line.length).toBeGreaterThan(10);
+}, 40000);
+
+it('a price without the way round keeps its line, although the map finds one later', async () => {
+  h.roundIsDown = true;
+  await renderScreen(HomeScreen);
+  await press(await waitFor(() => getButton('elegir Origen')));
+  await press(getButton('elegir Destino'));
+  await waitFor(() => expect(screenText()).toContain('1,299 CUP'), 15000);
+  h.roundIsDown = false;
+  await press(getButton(/^Auto/));
+  await press(getButton(/^Triciclo/));
+  await new Promise((done) => { setTimeout(done, 300); });
+  expect(screenText()).toContain(tr('ride.route_may_be_longer', { ns: 'rider', place: 'Túnel de la bahía' }));
+  await waitFor(() => expect(h.line.length).toBeGreaterThan(10));
+  expect(h.line.some(([lat]) => lat < 23.121)).toBe(false);
 }, 40000);

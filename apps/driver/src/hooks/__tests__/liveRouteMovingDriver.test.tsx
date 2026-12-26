@@ -64,3 +64,13 @@ it("another vehicle asks at once, without moving: a car's line goes through the 
   await reply(2, 23.12);
   expect(JSON.stringify(drawn)).not.toContain('23.14');
 });
+
+it('back to the first vehicle, its late first answer does not replace the new one', async () => {
+  await ride('auto_standard');
+  await ride('triciclo_basico');
+  expect(asked).toHaveLength(3);
+  await reply(2, 23.12);
+  await reply(0, 23.14);
+  expect(JSON.stringify(drawn)).toContain('23.12');
+  expect(JSON.stringify(drawn)).not.toContain('23.14');
+});

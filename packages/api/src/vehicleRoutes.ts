@@ -10,7 +10,7 @@ import {
   type NavigationRouteResult,
   type RouteResult,
 } from '@tricigo/utils';
-import type { VehicleRouteNotice } from '@tricigo/types';
+import type { FareEstimate, VehicleRouteNotice } from '@tricigo/types';
 import { getSupabaseClient } from './client';
 
 /**
@@ -53,7 +53,7 @@ export function routeForVehicle(
   points: RoutePoint[],
   service: string | null | undefined,
 ): Promise<RouteResult | null> {
-  return avoid(base, points, service, fetchAround);
+  return avoid(base, points, service, (via) => fetchAround(via, service));
 }
 
 /** The same with the steps the voice says. */
@@ -82,12 +82,12 @@ export async function quoteRoutes(
   direct: RouteResult | null,
   points: RoutePoint[],
   service: string | null | undefined,
-): Promise<{ route: RouteResult | null; directRoute: RouteResult | null; notice?: VehicleRouteNotice }> {
+): Promise<{ route: RouteResult | null; directRoute: RouteResult | null; notice?: VehicleRouteNotice; quoted?: FareEstimate['quoted_route'] }> {
   const ends = [points[0]!, points.at(-1)!];
   const asked = points.length > 2
     ? [{ base: through, points }, { base: direct, points: ends }]
     : [{ base: through, points }];
-  const found = await Promise.all(asked.map((r) => avoid(r.base, r.points, service, fetchAround)));
+  const found = await Promise.all(asked.map((r) => avoid(r.base, r.points, service, (via) => fetchAround(via, service))));
   const lost = found.find((r) => r?.vehicle_route?.status === 'unavoidable')?.vehicle_route;
   if (lost) return { route: through, directRoute: direct, notice: lost };
   const unseen = asked.find((r) => checkRoute(r.base?.coordinates, service).status === 'unknown');
@@ -95,11 +95,34 @@ export async function quoteRoutes(
   if (place && (await isVehicleRoutesOn())) {
     return { route: through, directRoute: direct, notice: { status: 'unavoidable', place } };
   }
+  const route = found[0] ?? null;
+  const notice = found[0]?.vehicle_route ?? found[1]?.vehicle_route;
   return {
-    route: found[0] ?? null,
+    route,
     directRoute: found[1] ?? direct,
-    notice: found[0]?.vehicle_route ?? found[1]?.vehicle_route,
+    notice,
+    quoted: notice && route
+      ? { trip: tripOf(points), coordinates: route.coordinates, distance_m: route.distance_m, duration_s: route.duration_s }
+      : undefined,
   };
+}
+
+const tripOf = (points: RoutePoint[]) => points.map((p) => `${p.lat},${p.lng}`).join(';');
+
+/**
+ * The line and the distance of a booking are those of its price. The quote decides once, with both of
+ * its routes; the map asks for the car's (`car`) and may find a way round the quote did not (`own`),
+ * so it draws that one only while there is no price.
+ */
+export function routeOfQuote(
+  quote: Pick<FareEstimate, 'quoted_route'> | null | undefined,
+  points: RoutePoint[],
+  own: RouteResult | null,
+  car: RouteResult | null,
+): RouteResult | null {
+  if (!quote) return own;
+  if (quote.quoted_route?.trip === tripOf(points)) return quote.quoted_route;
+  return own?.vehicle_route?.status === 'avoided' ? car : own;
 }
 
 /**
@@ -159,8 +182,8 @@ async function pointsAround(
 
 const aroundCache = new Map<string, { at: number; route: Promise<RouteResult | null> }>();
 
-/** One request for every vehicle and screen that needs the same way round. A failure is not kept. */
-function fetchAround(via: RoutePoint[]): Promise<RouteResult | null> {
+/** One request for every vehicle and screen that needs the same way round. A failure is not kept, nor one this vehicle may not take. */
+function fetchAround(via: RoutePoint[], service: string | null | undefined): Promise<RouteResult | null> {
   const key = via.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';');
   const cached = aroundCache.get(key);
   if (cached && Math.abs(Date.now() - cached.at) < AROUND_TTL_MS) return cached.route;
@@ -169,7 +192,7 @@ function fetchAround(via: RoutePoint[]): Promise<RouteResult | null> {
   aroundCache.set(key, { at: Date.now(), route });
   if (aroundCache.size > AROUND_MAX) aroundCache.delete(aroundCache.keys().next().value!);
   const forget = () => { if (aroundCache.get(key)?.route === route) aroundCache.delete(key); };
-  route.then((r) => { if (!r) forget(); }, forget);
+  route.then((r) => { if (checkRoute(r?.coordinates, service).status !== 'allowed') forget(); }, forget);
   return route;
 }
 

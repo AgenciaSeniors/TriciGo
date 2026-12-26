@@ -27,7 +27,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -933,7 +933,7 @@ function WebHomeScreen() {
   const bookedStops = useMemo(() => fallbackStops.map(({ location }) => location), [fallbackStops]);
   // Not while a ride has the screen: it asks for its own.
   const formShown = useRideStore((s) => s.flowStep === 'idle' || s.flowStep === 'selecting') && !requestSuccess;
-  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops, routeService);
+  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops, routeService, selectedEstimate);
   const routeCoords = useMemo(
     () => (bookingRoute.coordinates ?? []).map((p) => [p.latitude, p.longitude] as [number, number]),
     [bookingRoute.coordinates],
@@ -4034,7 +4034,7 @@ function SelectingView({ openPicker }: {
       .map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude })),
     [draft.waypoints],
   );
-  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints, selectedFareSlug(draft));
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints, selectedFareSlug(draft), selectedFareOf({ draft, allFareEstimates }));
   // ── Which vehicles can actually carry this package ──
   // Dispatch filters cargo offers fail-closed on accepts_cargo, weight and
   // category (00326 wired up by 00512). A rider who picks a vehicle that

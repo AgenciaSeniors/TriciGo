@@ -6,8 +6,8 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { GeoPoint } from '@tricigo/utils';
 
-const h = vi.hoisted(() => ({ ask: vi.fn(), speak: vi.fn() }));
-vi.mock('expo-speech', () => ({ speak: h.speak, stop: vi.fn(async () => undefined) }));
+const h = vi.hoisted(() => ({ ask: vi.fn(), speak: vi.fn(), stop: vi.fn(async () => undefined as void) }));
+vi.mock('expo-speech', () => ({ speak: h.speak, stop: h.stop }));
 vi.mock('@tricigo/api', () => ({ fetchVehicleNavigationRoute: h.ask }));
 vi.mock('@tricigo/utils', async () => ({
   ...(await import('../../../../../packages/utils/src/geo')),
@@ -31,8 +31,9 @@ let root: Root;
 let nav: UseInAppNavigationReturn;
 let position = at(-82.38);
 let voice = false;
+let service = 'triciclo_basico';
 function Harness() {
-  nav = useInAppNavigation(position, voice, 'triciclo_basico');
+  nav = useInAppNavigation(position, voice, service);
   return null;
 }
 const render = () => act(async () => root.render(createElement(Harness)));
@@ -41,6 +42,8 @@ beforeEach(async () => {
   h.ask.mockReset();
   h.speak.mockReset();
   voice = false;
+  service = 'triciclo_basico';
+  h.stop.mockReset().mockResolvedValue(undefined);
   position = at(-82.38);
   root = createRoot(document.createElement('div'));
   await render();
@@ -182,10 +185,58 @@ describe('with the voice on, along a stretch this vehicle may not use', () => {
     expect(nav.nextStep).not.toBeNull();
   });
 
+  it('a maneuver that was waiting its turn is dropped when a new stop brings the forbidden route', async () => {
+    h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
+    await start();
+    h.speak.mockReset();
+    let quiet!: () => void;
+    h.stop.mockReturnValue(new Promise<void>((done) => { quiet = done; }));
+    await drive(-82.3783); // the turn waits for the phrase before it
+    h.ask.mockResolvedValue(tunnel);
+    await act(async () => { await nav.updateNavWaypoints([at(-82.377)]); });
+    expect(nav.vehicleRoute).toEqual(unavoidable);
+    await act(async () => { quiet(); });
+    silent();
+  });
+
+  it('nothing at all is said, neither the welcome nor the arrival; the welcome comes with the guide', async () => {
+    h.ask.mockResolvedValue(tunnel);
+    await act(async () => { await nav.startNavigation(at(-82.376), [], { leg: 'dropoff', intro: true }); });
+    silent();
+    h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
+    await pass(30_000);
+    expect(said()[0]).toMatch(/TriciGo/);
+    await act(async () => { nav.stopNavigation(); });
+    h.speak.mockReset();
+    h.ask.mockResolvedValue(tunnel);
+    position = at(-82.38);
+    await render();
+    await start();
+    for (const lng of [-82.379, -82.378, -82.377, -82.37605]) await drive(lng);
+    expect(nav.isNavigating).toBe(false);
+    expect(said()).toEqual([]);
+  });
+
   it('through the same places with the way round, the turn is said', async () => {
     h.ask.mockResolvedValue({ ...tunnel, vehicle_route: avoided });
     await start();
     for (const lng of [-82.3788, -82.3783]) await drive(lng);
     expect(said().join(' ')).toMatch(/izquierda/);
   });
+});
+
+it('another vehicle asks again, and the old route is not called the one of now until the answer comes', async () => {
+  vi.useFakeTimers();
+  service = 'auto_standard';
+  await render();
+  h.ask.mockResolvedValue(answer());
+  await start();
+  h.ask.mockResolvedValue(null); // no network
+  service = 'triciclo_basico';
+  await render();
+  expect(h.ask).toHaveBeenLastCalledWith(expect.anything(), 'triciclo_basico');
+  expect(nav.isStale).toBe(true);
+  h.ask.mockResolvedValue(answer(avoided));
+  await pass(30_000);
+  expect(nav).toMatchObject({ isStale: false, vehicleRoute: avoided });
 });

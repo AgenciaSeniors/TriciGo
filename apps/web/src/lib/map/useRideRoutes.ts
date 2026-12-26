@@ -73,13 +73,15 @@ export function usePlannedRoute(points: readonly GeoPoint[], active: boolean, se
   const key = `${line}#${online}#${service ?? ''}`;
   const latest = useRef(points);
   latest.current = points;
+  const request = useRef(0);
 
   useEffect(() => {
     if (!active || asked.current === key) return;
     asked.current = key;
     const from = latest.current;
+    const id = ++request.current;
     void askRoute(from, service).then((answer) => {
-      if (asked.current !== key) return;
+      if (request.current !== id) return;
       const found = answer ?? straightRoute(from);
       setRoute(found && { ...found, key: line });
     });
