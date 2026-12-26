@@ -64,10 +64,13 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 
 ## Out
 
-- **Drivers and companies.** Their wallets go below zero (00639). Found while doing this, and not changed here: the
+- **Drivers and companies.** Their wallets go below zero (00639), and nothing is taken from their next recharge. Only one
+  thing changes for them: a returned recharge takes the dollars it put in, as in rule 7, so one that nobody spent leaves
+  the wallet as it was. Found while doing this, and fixed in 00862 (TG-498, #2165): the
   revaluation of the night (`revalue_anchored_wallets`) sets a wallet to what is behind it, so it would put such a
   wallet back at 0 and forgive the debt. It has never happened: there were no refunds and no wallet below zero on
-  2026-12-25. It is a task of its own.
+  2026-12-25. Nor had any driver or company paid a recharge on
+  2026-12-26.
 - **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
   not change. What arrives afterwards is not touched.
 - **A recharge somebody else pays** (tricigo.com/recargar, or an admin). It arrives whole. Taking part of it would mean

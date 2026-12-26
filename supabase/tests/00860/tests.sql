@@ -165,6 +165,17 @@ SELECT stub.returned('old tamara');
 SELECT pg_temp.eq('T9 one of two is returned', (SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('tamara') FROM public.wallet_accounts WHERE user_id = stub.id('tamara')), '40000 4000.00 0');
 RESET app.test_rate;
 
+-- A driver and a company: asked at 1000, paid and returned at 1010 with nothing spent. Their wallets go below zero, and
+-- until 00860 this left them at -400.
+SELECT stub.wallet('dante', 0, 0, 'tricicoin'), stub.recharge('old dante', 'dante', 40, 'tricicoin'), stub.wallet('cora', 0, 0, 'corporate_cash'), stub.recharge('old cora', 'cora', 40);
+INSERT INTO public.corporate_accounts VALUES (stub.id('company'), stub.id('cora'));
+UPDATE public.payment_intents SET corporate_account_id = stub.id('company') WHERE id = stub.id('old cora');
+SET app.test_rate = 1010;
+SELECT stub.paid('old dante'), stub.paid('old cora'); SELECT stub.returned('old dante'), stub.returned('old cora');
+SELECT pg_temp.eq('T10 nor does a driver or a company lose what they did not spend',
+  (SELECT string_agg(balance || ' ' || anchor_usd_cents::numeric(12,2), ', ') FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'))), '0 0.00, 0 0.00');
+RESET app.test_rate;
+
 -- The balance is revalued once a night. What is owed cannot depend on whether it already was, up or down.
 CREATE FUNCTION pg_temp.returned_before_and_after(p_rate text, OUT before text, OUT after text) LANGUAGE plpgsql AS $$
 BEGIN

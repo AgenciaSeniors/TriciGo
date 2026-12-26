@@ -15,7 +15,8 @@
 --     how the exchange rate moved nor on whether the balance was already revalued that night;
 --   * a recharge paid by somebody else (tricigo.com/recargar) carries no recovers_cup, so it arrives whole.
 --
--- Only riders: the wallets of drivers and companies go below zero (00639).
+-- Only riders: the wallets of drivers and companies go below zero (00639). What does change for them is how many dollars
+-- a returned recharge takes: the ones it put in, and not the ones of the card.
 --
 -- If taking the part fails, the recharge is credited all the same: the card was already charged. It stays in
 -- rpc_attempt_log and is owed for the next one.
@@ -173,7 +174,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._recover_recharge_shortfall(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'd00bd9393d116be29c778d3badebb433', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'ed16a0053b01e6419627e2aba90954a2', ARRAY[
 $p$  v_amount_delta NUMERIC;
 BEGIN
 $p$,
@@ -188,10 +189,10 @@ $p$WHERE user_id = v_account_user AND account_type = v_account_type::wallet_acco
 $p$WHERE user_id = v_account_user AND account_type = v_account_type::wallet_account_type FOR UPDATE;
   IF v_account_id IS NULL THEN$p$,
 $p$  INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)$p$,
-$p$  -- 00860: a rider's recharge says how many dollars it puts behind the wallet, and the trigger takes them from here.
-  -- They are the ones the trigger already added, at the rate of now, which may not be the one of the intent. If the
-  -- recharge is returned, its refund takes back these, not the ones of the card.
-  v_rate := CASE WHEN v_account_type = 'customer_cash' THEN public.get_current_exchange_rate() END;
+$p$  -- 00860: a recharge says how many dollars it puts behind the wallet, and the trigger takes them from here. They are
+  -- the ones the trigger already added, at the rate of now, which may not be the one of the intent. If the recharge is
+  -- returned, its refund takes back these, not the ones of the card.
+  v_rate := public.get_current_exchange_rate();
 
   INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)$p$,
 $p$'webhook_currency', NULLIF(v_webhook_currency, '')),
@@ -236,7 +237,7 @@ $p$]);
 --     a promotion, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'fb58a584e13849a7efbcd30e3aee27c4', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'd5051799c782e72ce0af493f1645a7ce', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -248,11 +249,11 @@ BEGIN
 $p$,
 $p$  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,$p$,
 $p$  v_orig_usd_cents := COALESCE(
-                               -- 00860: what a rider's recharge put behind the wallet.
+                               -- 00860: what this recharge put behind the wallet.
                                (SELECT COALESCE((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric,
                                                 v_intent.amount_cup / NULLIF((SELECT er.usd_cup_rate FROM exchange_rates er
                                                   WHERE er.created_at <= lt.created_at ORDER BY er.created_at DESC LIMIT 1), 0) * 100)
-                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id AND v_account_type = 'customer_cash'),
+                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id),
                                v_intent.amount_usd * 100,$p$,
 $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
