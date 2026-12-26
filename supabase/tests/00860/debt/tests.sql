@@ -318,7 +318,7 @@ SELECT stub.rate(1000); SELECT stub.open('G19', 'customer_cash'), stub.open('G19
 SELECT pg_temp.is('G19 a peso of rounding', pg_temp.tries('G19', 'G19 friend', 33000) || ' ' || pg_temp.shows('G19 friend') || ' ' || pg_temp.behind('G19 friend'), 'sent 0 0 0.000000 0 0');
 
 -- To somebody who owes: what a gift says is what it pays, at once. All of the debt and nothing over (G17), a part (G11), or all and the rest stays (G12).
-SELECT stub.rate(1000); SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G11','G12','G17']) w; SELECT stub.open('G13', 'customer_cash'), stub.open('G13 friend'), stub.recharge('G13 friend', 'G13 r', 50);
+SELECT stub.rate(1000); SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G11','G12','G17']) w;
 SELECT stub.move('G11 friend', -50500); SELECT stub.move('G12 friend', -20000); SELECT stub.move('G17 friend', -50000);
 SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
 SELECT pg_temp.is(w || ' not what it is not worth', pg_temp.tries(w, w || ' friend', 50500), 'Tu saldo vale hoy 50,000 TriciCoin. Escribe un monto menor.') FROM unnest(ARRAY['G11','G12','G17']) w;
@@ -353,7 +353,7 @@ BEGIN
     UPDATE undone SET gift = stub.gift(w, w || ' friend', 40000) WHERE r = g.r AND slept = g.slept;
     PERFORM stub.rate(g.r); IF g.slept THEN PERFORM stub.night(); END IF;
     PERFORM pg_temp.undoes(gift) FROM undone WHERE r = g.r AND slept = g.slept;
-    INSERT INTO pg_temp.undone_seen SELECT w, 'at once', pg_temp.behind(w || x) || ' ' || CASE WHEN x LIKE '%friend%' THEN (stub.balance(w || x) = ROUND((stub.wallet(w || x)).anchor_usd_cents / 100 * g.r) + (stub.wallet(w || x)).unbacked_cup)::text ELSE '' END, pg_temp.behind(w || x || ' alone') || ' ' || CASE WHEN x LIKE '%friend%' THEN 'true' ELSE '' END
+    INSERT INTO pg_temp.undone_seen SELECT w, 'at once', pg_temp.behind(w || x) || ' ' || (abs(stub.balance(w || x) - (stub.wallet(w || x)).anchor_usd_cents / 100 * g.r - (stub.wallet(w || x)).unbacked_cup) <= 1)::text, pg_temp.behind(w || x || ' alone') || ' true'
       FROM undone, unnest(ARRAY['', ' friend']) x WHERE r = g.r AND slept = g.slept;
     PERFORM stub.night();
     INSERT INTO pg_temp.undone_seen SELECT w, 'after the night, but for the peso of rounding that it leaves', (stub.balance(w || x) - stub.balance(w || x || ' alone') BETWEEN -1 AND 1)::text, 'true' FROM undone, unnest(ARRAY['', ' friend']) x WHERE r = g.r AND slept = g.slept;
@@ -371,57 +371,70 @@ SELECT stub.rate(1000); SELECT stub.open('G21', 'customer_cash'), stub.open('G21
 CREATE TEMP TABLE gift_21 AS SELECT stub.gift('G21', 'G21 friend', 40000) AS id; SELECT stub.move('G21 friend', -5000); SELECT pg_temp.undoes(id) FROM gift_21;
 SELECT pg_temp.is('G21 a gift taken back after a part of it was spent', pg_temp.behind('G21') || ' ' || pg_temp.behind('G21 friend'), '5000.000000 5000 0 1500.000000 0 0');
 SELECT pg_temp.tries('G21', 'G21 friend', 41000); SELECT stub.move('G21 friend', -30000);
-SELECT pg_temp.is('G21 and after more than what they had', (SELECT pg_temp.undoes(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G21') AND t.amount = 41000), 'Cannot reverse: recipient already spent the gift (balance 26000, gift 41000)');
+SELECT pg_temp.is('G21 and after more than what they had', (SELECT pg_temp.undoes(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G21') AND t.amount = 41000), 'La otra persona ya gastó el regalo: tiene 26,000 TriciCoin y hacen falta 41,000.');
 -- Without a rate of today there is no number to give back: it waits. And a gift of before the dollars were written is worth its number.
 SELECT stub.move('G21 friend', 30000, 'recharge'); SELECT stub.rate(1000, 48);
 SELECT pg_temp.is('G22 without a rate of today it is not taken back', (SELECT pg_temp.undoes(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G21') AND t.amount = 41000), 'No hay una tasa de cambio de hoy. Intenta de nuevo cuando se actualice.');
 SELECT stub.rate(1000); UPDATE public.ledger_transactions SET metadata = metadata - 'anchor_directives' WHERE id = (SELECT transaction_id FROM public.wallet_transfers WHERE from_user_id = stub.id('G21') AND amount = 41000);
 SELECT pg_temp.is('G23 a gift of before', (SELECT pg_temp.undoes(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G21') AND t.amount = 41000) || ' ' || stub.balance('G21') || ' ' || stub.balance('G21 friend'), 'undone 55000 15000');
--- Beside somebody who had no gift, nobody owes anything else and nobody loses anything when it is taken back. The rate still, lower and
--- higher, with a night before and after it or not; and then the recharge of each of the two is returned.
--- G24: it paid a debt of 30,000, all of it, or 30,000 out of 40,000, and a recharge came in later.
--- G25: they spent it, and a promotion came in later. G26: it paid a debt, and a promotion came in later.
+-- G24: they spent it, and a promotion came in later. Who sent it gets their dollars, not those pesos, and their recharge comes back whole. The rate
+-- still, lower and higher, with a night before and after it or not.
 CREATE TEMP TABLE without_gift (name text, got text, want text);
 CREATE FUNCTION pg_temp.returned_whole(p_who text) RETURNS text LANGUAGE sql AS $$
   SELECT concat_ws(' ', pg_temp.shows(p_who), i.status, to_jsonb(i) ->> 'shortfall_cup') FROM public.payment_intents i WHERE i.id = stub.id(p_who || ' r') $$;
 DO $without$
-DECLARE c record; g uuid; w text; f text; p text;
+DECLARE c record; g uuid; w text; f text;
 BEGIN
-  FOR c IN SELECT * FROM unnest(ARRAY['G24','G24b','G25','G26']) k, unnest(ARRAY[1000, 900, 1100]) r, unnest(ARRAY[false, true]) n1, unnest(ARRAY[false, true]) n2 LOOP
-    w := format('%s %s %s %s', c.k, c.r, c.n1, c.n2); f := w || ' friend'; PERFORM stub.rate(1000);
-    PERFORM stub.open(f, 'customer_cash'), stub.recharge(f, f || ' r', 50);
-    FOREACH p IN ARRAY ARRAY[w, w || ' alone'] LOOP
-      PERFORM stub.open(p); IF c.k <> 'G25' THEN PERFORM stub.move(p, CASE c.k WHEN 'G24b' THEN -40000 ELSE -30000 END); END IF;
-    END LOOP;
-    g := stub.gift(f, w, 30000);
-    IF c.k = 'G25' THEN PERFORM stub.move(w, -30000); END IF;
-    FOREACH p IN ARRAY ARRAY[w, w || ' alone'] LOOP
-      IF c.k LIKE 'G24%' THEN PERFORM stub.recharge(p, p || ' r', 50); ELSE PERFORM stub.move(p, 30000, 'promo_credit'); END IF;
-    END LOOP;
-    PERFORM stub.rate(c.r); IF c.n1 THEN PERFORM stub.night(); END IF;
+  FOR c IN SELECT * FROM unnest(ARRAY[1000, 900, 1100]) r, unnest(ARRAY[false, true]) n1, unnest(ARRAY[false, true]) n2 LOOP
+    w := format('G24 %s %s %s', c.r, c.n1, c.n2); f := w || ' friend'; PERFORM stub.rate(1000);
+    PERFORM stub.open(f, 'customer_cash'), stub.recharge(f, f || ' r', 50), stub.open(w); g := stub.gift(f, w, 30000);
+    PERFORM stub.move(w, -30000); PERFORM stub.move(w, 30000, 'promo_credit'); PERFORM stub.rate(c.r); IF c.n1 THEN PERFORM stub.night(); END IF;
     -- 30,000 of a promotion are less than 30 dollars when the dollar went up: then it is not taken back.
-    INSERT INTO without_gift VALUES (w || ' taken back', pg_temp.undoes(g), CASE WHEN c.k = 'G25' AND c.r > 1000 THEN 'Cannot reverse: recipient already spent the gift (balance 30000, gift 33000)' ELSE 'undone' END);
-    IF c.k = 'G25' AND c.r > 1000 THEN CONTINUE; END IF;
-    INSERT INTO without_gift VALUES (w || ' who sent it has their dollars', pg_temp.behind(f), '5000.000000 0 0');
+    INSERT INTO without_gift VALUES (w || ' taken back', pg_temp.undoes(g), CASE WHEN c.r > 1000 THEN 'La otra persona ya gastó el regalo: tiene 30,000 TriciCoin y hacen falta 33,000.' ELSE 'undone' END);
+    IF c.r > 1000 THEN CONTINUE; END IF;
+    INSERT INTO without_gift VALUES (w || ' who sent it has their dollars', pg_temp.behind(f) || ' ' || stub.balance(f), '5000.000000 0 0 ' || 50 * c.r);
     IF c.n2 THEN PERFORM stub.night(); END IF;
     PERFORM stub.returned(f || ' r'); INSERT INTO without_gift VALUES (w || ' and their recharge comes back whole', pg_temp.returned_whole(f), '0 0 refunded');
-    IF c.k LIKE 'G24%' THEN
-      PERFORM stub.returned(w || ' r'), stub.returned(w || ' alone r');
-      INSERT INTO without_gift SELECT w || ' and the debt is the one of before' || x, pg_temp.shows(w || x), CASE c.k WHEN 'G24b' THEN '-40000 40000' ELSE '-30000 30000' END FROM unnest(ARRAY['', ' alone']) x;
-    ELSE
-      INSERT INTO without_gift VALUES (w || ' and they have what is left', stub.balance(w)::text, CASE WHEN c.k = 'G26' THEN 0 ELSE 30000 - 3 * c.r * 10 END::text);
-    END IF;
+    INSERT INTO without_gift VALUES (w || ' and they have what is left', stub.balance(w)::text, (30000 - 30 * c.r)::text);
   END LOOP;
 END
 $without$;
-SELECT pg_temp.is(name, got, want) FROM without_gift; SELECT pg_temp.is('G26 all of them were looked at', (SELECT count(*) FROM without_gift), 204::bigint);
+SELECT pg_temp.is(name, got, want) FROM without_gift; SELECT pg_temp.is('G24 all of them were looked at', (SELECT count(*) FROM without_gift), 36::bigint);
+
+-- G25, G26: with a debt in between there is no right answer, so it is not taken back, it says why and nothing moves. A debt is in pesos since its day:
+-- what paid it, or what comes back to pay one, is worth something else at another rate.
+-- G25: the gift paid a debt, all of it, a part, or with something left; also with money of their own by then.
+SELECT stub.rate(1000); CREATE TEMP TABLE refused (w text, id uuid, before text);
+CREATE FUNCTION pg_temp.both(p_who text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN pg_temp.shows(p_who) || ' ' || pg_temp.behind(p_who) || ' ' || public._recharge_shortfall(stub.id(p_who)) || ' / '
+  || pg_temp.shows(p_who || ' friend') || ' ' || pg_temp.behind(p_who || ' friend') || ' ' || public._recharge_shortfall(stub.id(p_who || ' friend')); EXCEPTION WHEN undefined_function THEN RETURN SQLERRM; END $$;
+SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G25','G25b','G25c','G25d']) w;
+SELECT stub.move(w || ' friend', -30000) FROM unnest(ARRAY['G25','G25b','G25c','G25d']) w;
+INSERT INTO refused SELECT w, stub.gift(w, w || ' friend', a) FROM (VALUES ('G25', 30000), ('G25b', 20000), ('G25c', 40000), ('G25d', 30000)) v(w, a); SELECT stub.recharge('G25d friend', 'G25d friend r', 50);
+UPDATE refused SET before = pg_temp.both(w); SELECT stub.rate(1010);
+SELECT pg_temp.is(w || ' it paid a debt', pg_temp.undoes(id) || ' ' || pg_temp.both(w), 'Ese regalo pagó una deuda y no se puede revertir. Ajusta las dos billeteras a mano. ' || before) FROM refused; TRUNCATE refused;
+-- G26: one of the two owes by then. A rider whose own recharge was returned, before they sent it (b) or after; a driver, after it (c), or before
+-- it and with dollars of another recharge beside the debt (d); the other person (e, f);
+-- and a rider with money who still owes from before (g).
+SELECT stub.rate(1000); SELECT stub.open(w, CASE WHEN w IN ('G26c','G26d') THEN 'tricicoin' ELSE 'customer_cash' END), stub.open(w || ' friend', CASE w WHEN 'G26f' THEN 'customer_cash' ELSE 'tricicoin' END) FROM unnest(ARRAY['G26','G26b','G26c','G26d','G26e','G26f','G26g']) w;
+SELECT stub.recharge(w, w || ' r0', 30) FROM unnest(ARRAY['G26b','G26g']) w; SELECT stub.move(w, -30000, 'ride_payment') FROM unnest(ARRAY['G26b','G26d','G26g']) w; SELECT stub.recharge('G26d', 'G26d r0', 30); SELECT stub.returned(w || ' r0') FROM unnest(ARRAY['G26b','G26g']) w;
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G26','G26b','G26c','G26d','G26e','G26f','G26g']) w; SELECT stub.returned('G26d r0');
+INSERT INTO refused SELECT w, stub.gift(w, w || ' friend', 20000) FROM unnest(ARRAY['G26','G26b','G26c','G26d','G26e','G26f','G26g']) w;
+SELECT stub.returned(w || ' r') FROM unnest(ARRAY['G26','G26b','G26c']) w;
+SELECT stub.move('G26e friend', -50000); SELECT stub.recharge('G26f friend', 'G26f friend r', 10); SELECT stub.move('G26f friend', -25000, 'ride_payment'); SELECT stub.returned('G26f friend r'); SELECT stub.move('G26f friend', 25000, 'recharge');
+UPDATE refused SET before = pg_temp.both(w); SELECT stub.rate(990);
+SELECT pg_temp.is(w || ' one of the two owes', pg_temp.undoes(id) || ' ' || pg_temp.both(w), 'Una de las dos personas debe dinero y el regalo no se puede revertir. Ajusta las dos billeteras a mano. ' || before) FROM refused;
+SELECT pg_temp.is('G26 all of them were looked at', (SELECT count(*) FROM refused), 7::bigint);
+-- Once nobody owes, it can. The dollars are the ones that it took.
+SELECT stub.rate(1000); SELECT stub.recharge('G26c', 'G26c r2', 70); SELECT pg_temp.is('G26c the debt is paid', pg_temp.behind('G26c'), '5000.000000 0 0');
+SELECT pg_temp.is('G26c and now it is taken back', (SELECT pg_temp.undoes(id) FROM refused WHERE w = 'G26c') || ' ' || pg_temp.behind('G26c') || ' ' || pg_temp.behind('G26c friend'), 'undone 7000.000000 0 0 0.000000 0 0');
+SELECT stub.night();
 SELECT stub.rate(1000);
 -- A driver who owes and has dollars gives away only what is left after the debt. G31 loses more dollars than there are: pesos are left in their place.
-CREATE TEMP TABLE gift_27 (id uuid);
-DO $g27$ DECLARE w text; BEGIN FOREACH w IN ARRAY ARRAY['G27', 'G31'] LOOP
-  PERFORM stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' r', 50); INSERT INTO gift_27 VALUES (stub.gift(w || ' friend', w, 30000)); PERFORM stub.recharge(w, w || ' r2', 50);
-END LOOP; END $g27$;
-SELECT pg_temp.undoes(id) FROM gift_27; SELECT stub.move('G31', -10000, 'transfer_out', -6000, 0); SELECT pg_temp.is('G31 more dollars than there are', pg_temp.shows('G31') || ' ' || pg_temp.behind('G31'), '10000 30000 0.000000 40000 30000');
+-- It paid the debt with a recharge, recharged again, and the first one was returned.
+CREATE FUNCTION pg_temp.owes_beside(p_who text, p_usd integer) RETURNS void LANGUAGE plpgsql AS $$ BEGIN
+  PERFORM stub.open(p_who), stub.open(p_who || ' friend', 'customer_cash'); PERFORM stub.move(p_who, -30000); PERFORM stub.recharge(p_who, p_who || ' r', 30); PERFORM stub.recharge(p_who, p_who || ' r2', p_usd); PERFORM stub.returned(p_who || ' r'); END $$;
+SELECT pg_temp.owes_beside(w, 50) FROM unnest(ARRAY['G27', 'G31']) w;
+SELECT stub.move('G31', -10000, 'transfer_out', -6000, 0); SELECT pg_temp.is('G31 more dollars than there are', pg_temp.shows('G31') || ' ' || pg_temp.behind('G31'), '10000 30000 0.000000 40000 30000');
 SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
 SELECT pg_temp.is('G27 what they have is not all theirs', pg_temp.shows('G27') || ' ' || pg_temp.tries('G27', 'G27 friend', 20500), '20500 30000 Tu saldo vale hoy 20,000 TriciCoin. Escribe un monto menor.');
 SELECT pg_temp.is('G27 the rest of it is', pg_temp.tries('G27', 'G27 friend', 20000) || ' ' || pg_temp.behind('G27'), 'sent 3000.000000 0 30000'); SELECT stub.night();
@@ -445,22 +458,19 @@ SELECT pg_temp.is('G29 the smallest gift, with nothing behind it', stub.balance(
 CREATE TEMP TABLE gift_29 AS SELECT stub.gift('G29 friend', 'G29', 1) AS id; SELECT stub.rate(400);
 SELECT pg_temp.is('G29 one that is worth less than a peso by now', (SELECT pg_temp.undoes(id) FROM gift_29) || ' ' || pg_temp.behind('G29 friend') || ' ' || pg_temp.behind('G29'), 'undone 5000.000000 0 0 0.000000 0 0');
 SELECT stub.rate(1000); SELECT stub.night();
--- G32: a driver owes 30,000, recharges twice and spends nothing. Both are returned, at two rates: they owe what they owed. The same after a gift that
--- paid it is taken back. G33: with a debt beside dollars, who spends the balance they see owes nothing for what the dollar fell, as who has only dollars.
+-- G32: a driver owes 30,000, recharges twice and spends nothing. Both are returned, at two rates: they owe what they owed. G33: with a debt beside dollars, who spends the balance they see owes nothing for what the dollar fell, as who has only dollars.
 CREATE TEMP TABLE beside (name text, got text, want text);
 DO $beside$
-DECLARE r integer; o text[]; k boolean; w text; g uuid; what text;
+DECLARE r integer; o text[]; w text; what text;
 BEGIN
-  FOR r, k, o IN SELECT a, b, c.x FROM unnest(ARRAY[1000, 900, 1100]) a, unnest(ARRAY[false, true]) b, (VALUES (ARRAY[' r1', ' r2']), (ARRAY[' r2', ' r1'])) c(x) LOOP
-    w := format('G32 %s %s%s', r, k, o[1]); PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000);
-    IF k THEN PERFORM stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50); g := stub.gift(w || ' friend', w, 30000); END IF;
-    PERFORM stub.recharge(w, w || ' r1', 50); IF k THEN PERFORM pg_temp.undoes(g); END IF; PERFORM stub.recharge(w, w || ' r2', 20);
+  FOR r, o IN SELECT a, c.x FROM unnest(ARRAY[1000, 900, 1100]) a, (VALUES (ARRAY[' r1', ' r2']), (ARRAY[' r2', ' r1'])) c(x) LOOP
+    w := format('G32 %s%s', r, o[1]); PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000);
+    PERFORM stub.recharge(w, w || ' r1', 50); PERFORM stub.recharge(w, w || ' r2', 20);
     PERFORM stub.returned(w || o[1]); PERFORM stub.rate(r); PERFORM stub.night(); PERFORM stub.returned(w || o[2]);
     INSERT INTO beside VALUES (w || ' first', pg_temp.shows(w) || ' ' || pg_temp.behind(w), '-30000 30000 0.000000 0 30000');
   END LOOP;
   FOREACH what IN ARRAY ARRAY['commission', 'ride_payment', 'adjustment'] LOOP
-    w := 'G33 ' || what; PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50);
-    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', 50); PERFORM pg_temp.undoes(g); PERFORM stub.rate(900);
+    w := 'G33 ' || what; PERFORM stub.rate(1000), pg_temp.owes_beside(w, 50); PERFORM stub.rate(900);
     IF what = 'adjustment' THEN PERFORM stub.adjust(w, -20000); ELSE PERFORM stub.move(w, -20000, what); END IF; PERFORM stub.night();
     INSERT INTO beside VALUES (w, stub.balance(w)::text, '0');
   END LOOP;
@@ -469,81 +479,28 @@ $beside$;
 -- But only that. Below zero they spend nothing that they see: a commission leaves them owing what it would after the night. And spending the little that
 -- is shown does not lower what they owe.
 DO $beside$
-DECLARE w text; g uuid; n integer; x integer; ends text;
+DECLARE w text; n integer; x integer; ends text;
 BEGIN
   FOR w, n, x, ends IN VALUES ('G33 below zero', 20, -5000, '-17000'), ('G33 a little above', 31, -1000, '-2100'), ('G33 past it', 31, -4000, '-5100') LOOP
-    PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50);
-    g := stub.gift(w || ' friend', w, 30000); PERFORM stub.recharge(w, w || ' r', n); PERFORM pg_temp.undoes(g); PERFORM stub.rate(900); PERFORM stub.move(w, x);
+    PERFORM stub.rate(1000), pg_temp.owes_beside(w, n); PERFORM stub.rate(900); PERFORM stub.move(w, x);
     PERFORM stub.night(); INSERT INTO beside VALUES (w, stub.balance(w)::text, ends);
   END LOOP;
 END
 $beside$;
-SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of them were looked at', (SELECT count(*) FROM beside), 18::bigint);
+SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of them were looked at', (SELECT count(*) FROM beside), 12::bigint);
 
--- G34: the recharge of who sent it is returned first, and the gift is taken back later. A rider does not get to spend it: it covers what they
--- owe for that recharge. What they owed before the gift stays. A driver pays their debt with it, as with anything that comes in.
-SELECT stub.rate(1000); CREATE TEMP TABLE gift_34 (w text, id uuid);
-SELECT stub.open(w || ' friend', 'customer_cash'), stub.open(w, k) FROM (VALUES ('G34', 'customer_cash'), ('G34b', 'customer_cash'), ('G34c', 'customer_cash'), ('G34d', 'tricicoin')) v(w, k);
-SELECT stub.recharge('G34b', 'G34b r0', 10); SELECT stub.move('G34b', -10000, 'ride_payment'); SELECT stub.returned('G34b r0');
-SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G34','G34b','G34c','G34d']) w; INSERT INTO gift_34 SELECT w, stub.gift(w, w || ' friend', 30000) FROM unnest(ARRAY['G34','G34b','G34c','G34d']) w;
-SELECT stub.returned(w || ' r') FROM unnest(ARRAY['G34','G34b','G34d']) w;
-CREATE FUNCTION pg_temp.owes(p_who text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN stub.balance(p_who) || ' ' || public._recharge_shortfall(stub.id(p_who)); EXCEPTION WHEN undefined_function THEN RETURN SQLERRM; END $$;
-SELECT pg_temp.is('G34 they owe what the gift took', pg_temp.owes('G34') || ', ' || pg_temp.owes('G34b') || ', ' || pg_temp.shows('G34d'), '0 30000, 0 40000, -30000 30000');
-SELECT pg_temp.undoes(id) FROM gift_34;
-SELECT pg_temp.is('G34 taken back, it covers that', pg_temp.owes('G34') || ' ' || pg_temp.behind('G34'), '0 0 0.000000 0 0');
-SELECT pg_temp.is('G34 and not what they owed before', pg_temp.owes('G34b') || ' ' || pg_temp.behind('G34b'), '0 10000 0.000000 0 0');
-SELECT pg_temp.is('G34 who owes nothing keeps it', pg_temp.owes('G34c') || ' ' || pg_temp.behind('G34c'), '50000 0 5000.000000 0 0');
--- With no recharge returned after the gift, what they owed before it stays too: the money is theirs again, as it was.
-SELECT stub.open('G34e', 'customer_cash'), stub.recharge('G34e', 'G34e r0', 10); SELECT stub.move('G34e', -10000, 'ride_payment'); SELECT stub.returned('G34e r0'); SELECT stub.recharge('G34e', 'G34e r', 50);
-SELECT pg_temp.is('G34 one more', pg_temp.undoes(stub.gift('G34e', 'G34c friend', 30000)), 'undone');
-SELECT pg_temp.is('G34 only what they owed before', pg_temp.owes('G34e') || ' ' || pg_temp.behind('G34e'), '50000 10000 5000.000000 0 0');
--- The pesos of a promotion that went with the gift cover it too, after its dollars: it ends as if there had been no gift.
-SELECT stub.open(w, 'customer_cash'), stub.move(w, 20000, 'promo_credit'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G34f','G34g']) w;
-CREATE TEMP TABLE gift_34f AS SELECT stub.gift('G34f', 'G34c friend', 30000) AS id; SELECT stub.move(w, -35000, 'ride_payment') FROM unnest(ARRAY['G34f','G34g']) w; SELECT stub.returned(w || ' r') FROM unnest(ARRAY['G34f','G34g']) w;
-SELECT pg_temp.is('G34 with a promotion, before', pg_temp.owes('G34f'), '0 45000'); SELECT pg_temp.undoes(id) FROM gift_34f;
-SELECT pg_temp.is('G34 with a promotion', pg_temp.owes('G34f') || ' ' || pg_temp.behind('G34f'), '0 15000 0.000000 0 0');
-SELECT pg_temp.is('G34 as who sent no gift', pg_temp.owes('G34g') || ' ' || pg_temp.behind('G34g'), '0 15000 0.000000 0 0');
-SELECT pg_temp.is('G34 a driver', pg_temp.shows('G34d') || ' ' || pg_temp.behind('G34d'), '0 0 0.000000 0 0');
-SELECT pg_temp.is('G34 it is written in the history, once', (SELECT string_agg(public._wallet_movement_kind(t.type::text, t.reference_type, t.metadata ->> 'kind') || ' ' || e.amount, ', ' ORDER BY t.created_at DESC)
-  FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE e.account_id = (stub.wallet('G34')).id AND t.created_at >= (SELECT created_at FROM public.wallet_transfers r JOIN gift_34 g ON r.reversal_of = g.id AND g.w = 'G34')), 'recharge_recovery -30000, gift_reversal 30000');
-
--- G35: what paid a debt needs no balance to be owed again: at once, with a recharge that the dollar left a little short, and below zero.
-SELECT stub.rate(1000); CREATE TEMP TABLE gift_35 (w text, id uuid);
-SELECT stub.open(w), stub.move(w, -30000), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w || ' friend', w || ' friend r', 50) FROM unnest(ARRAY['G35','G35b','G35c','G35d']) w;
-INSERT INTO gift_35 SELECT w, stub.gift(w || ' friend', w, CASE w WHEN 'G35d' THEN 40000 ELSE 30000 END) FROM unnest(ARRAY['G35','G35b','G35c','G35d']) w;
-SELECT pg_temp.is('G35 at once', (SELECT pg_temp.undoes(id) FROM gift_35 WHERE w = 'G35') || ' ' || pg_temp.shows('G35') || ' ' || pg_temp.behind('G35 friend'), 'undone -30000 30000 5000.000000 0 0');
-SELECT stub.recharge('G35b', 'G35b r', 30); SELECT stub.move('G35c', -5000); SELECT stub.move('G35d', -4000); SELECT stub.rate(990);
-SELECT pg_temp.is('G35 a little short', (SELECT pg_temp.undoes(id) FROM gift_35 WHERE w = 'G35b') || ' ' || pg_temp.shows('G35b') || ' ' || pg_temp.behind('G35b'), 'undone -300 30000 3000.000000 0 30000');
-SELECT pg_temp.is('G35 below zero', (SELECT pg_temp.undoes(id) FROM gift_35 WHERE w = 'G35c') || ' ' || pg_temp.shows('G35c'), 'undone -35000 35000');
-SELECT pg_temp.is('G35 but the rest of it does', (SELECT pg_temp.undoes(id) FROM gift_35 WHERE w = 'G35d'), 'Cannot reverse: recipient already spent the gift (balance 5940, gift 9900)');
-SELECT stub.night(); SELECT pg_temp.is('G35 the same after the night', pg_temp.shows('G35') || ', ' || pg_temp.shows('G35b') || ', ' || pg_temp.shows('G35c'), '-30000 30000, -300 30000, -35000 35000');
 SELECT stub.rate(1000); SELECT stub.night();
-
 -- G30: a large one, all of it from a promotion.
 SELECT stub.open('G30', 'customer_cash'), stub.open('G30 friend', 'customer_cash'); SELECT stub.move('G30', 200000, 'promo_credit'); CREATE TEMP TABLE gift_30 AS SELECT stub.gift('G30', 'G30 friend', 150000) AS id;
 SELECT pg_temp.is('G30 a large gift', (SELECT pg_temp.undoes(id) FROM gift_30) || ' ' || pg_temp.behind('G30') || ' ' || pg_temp.behind('G30 friend'), 'undone 0.000000 200000 0 0.000000 0 0');
 
--- It goes to somebody who owes by then.
-SELECT stub.night();
-SELECT stub.open('G18', 'customer_cash'), stub.open('G18 friend'), stub.recharge('G18 friend', 'G18 r', 50); CREATE TEMP TABLE gift_18 AS SELECT stub.gift('G18 friend', 'G18', 50000) AS id;
-SELECT stub.move('G18 friend', -50000); CREATE TEMP TABLE gift_13 (id uuid); INSERT INTO gift_13 SELECT stub.gift('G13 friend', 'G13', 50000); SELECT stub.move('G13 friend', -20000);
-SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(990); SELECT pg_temp.undoes(id) FROM gift_18; SELECT pg_temp.undoes(id) FROM gift_13;
-SELECT pg_temp.is('G18 a gift taken back pays a part of a debt', pg_temp.shows('G18') || ' ' || pg_temp.shows('G18 friend'), '0 0 -500 500');
-SELECT pg_temp.is('G13 and one that pays all of it', pg_temp.shows('G13') || ' ' || pg_temp.shows('G13 friend'), '0 0 29500 0');
-SELECT stub.night();
-SELECT pg_temp.is('G18 the same after the night', stub.balance('G18') || ' ' || stub.balance('G18 friend') || ' ' || stub.balance('G13') || ' ' || stub.balance('G13 friend'), '0 -500 0 29500');
-SELECT stub.rate(1000); SELECT stub.night();
-
 -- At a rate that does not divide the amount, a gift that is backed whole brings all of it: 20 of them pay a debt to the peso.
-SELECT stub.rate(950); SELECT stub.open('G14', 'customer_cash'), stub.open('G14 friend'), stub.open('G15', 'customer_cash'), stub.open('G15 friend'), stub.recharge('G14', 'G14 r', 50), stub.recharge('G15 friend', 'G15 r', 50);
+SELECT stub.rate(950); SELECT stub.open('G14', 'customer_cash'), stub.open('G14 friend'), stub.recharge('G14', 'G14 r', 50);
 SELECT stub.move('G14 friend', -(SELECT sum(1000 + i)::int FROM generate_series(1, 20) i));
 SELECT stub.gift('G14', 'G14 friend', 1000 + i) FROM generate_series(1, 20) i;
 SELECT pg_temp.is('G14 gifts that pay a debt exactly', (SELECT concat_ws(' ', x.balance, to_jsonb(x) ->> 'debt_cup', round(x.anchor_usd_cents, 6), x.unbacked_cup) FROM stub.wallet('G14 friend') x), '0 0 0.000000 0');
-CREATE TEMP TABLE gift_15 AS SELECT stub.gift('G15 friend', 'G15', 1000) AS id; SELECT stub.move('G15 friend', -47500 + 0);
-SELECT stub.ungift(id) FROM gift_15;
-SELECT pg_temp.is('G15 and one that is taken back', (SELECT concat_ws(' ', x.balance, to_jsonb(x) ->> 'debt_cup', round(x.anchor_usd_cents, 6), x.unbacked_cup) FROM stub.wallet('G15 friend') x), '0 0 0.000000 0');
 SELECT stub.rate(1050); SELECT stub.night();
-SELECT pg_temp.is(w || ' and the night gives nothing', stub.balance(w), 0) FROM unnest(ARRAY['G14 friend','G15 friend']) w;
+SELECT pg_temp.is(w || ' and the night gives nothing', stub.balance(w), 0) FROM unnest(ARRAY['G14 friend']) w;
 SELECT stub.rate(1000); SELECT stub.night();
 
 -- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.

@@ -56,6 +56,14 @@ if [ "$MIG" != none ]; then
   U="SELECT stub.ungift((SELECT id FROM stub.gift_9))"
   beside "$U" "$U" >"$TMP/w9.txt" 2>&1
   check "W9 two administrators take back the same one: once, and the other is told" "$(value "SELECT stub.balance('W9') || ' ' || stub.balance('W9 friend') || ' ' || (SELECT count(*) FROM public.wallet_transfers WHERE reversal_of = (SELECT id FROM stub.gift_9))") $(grep -c 'Gift already reversed' "$TMP/w9.txt" "$TMP"/*.err 2>/dev/null | head -n 1 | sed 's/.*://')" "50000 0 1 1"
+  # The recharge of who sent it is being returned: taking the gift back waits for that and then reads what they owe. The other way round, the refund
+  # finds the dollars of the gift there again.
+  db -c "SELECT stub.open(w, 'customer_cash'), stub.open(w || ' friend', 'customer_cash'), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['W10', 'W11']) w; CREATE TABLE stub.gift_10 AS SELECT w, stub.gift(w, w || ' friend', 30000) AS id FROM unnest(ARRAY['W10', 'W11']) w" >/dev/null || exit 2
+  G="(SELECT id FROM stub.gift_10 WHERE w = "; left() { value "SELECT stub.balance('$1') || ' ' || public._recharge_shortfall(stub.id('$1')) || ' ' || stub.balance('$1 friend')"; }
+  S="$(beside "SELECT stub.returned('W10 r')" "SELECT stub.ungift(${G}'W10'))" 2>&1)"
+  check "W10 a gift taken back while the recharge that paid it is returned" "$(left W10) $(grep -c 'Una de las dos personas debe dinero' <<<"$S")" "0 30000 30000 1"
+  beside "SELECT stub.ungift(${G}'W11'))" "SELECT stub.returned('W11 r')" >/dev/null 2>&1
+  check "W11 and the other way round" "$(left W11)" "0 0 0"
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   check "W3 and the night leaves them so" "$(value "SELECT stub.balance('W1') || ' ' || stub.balance('W2')")" "10000 70000"
 fi

@@ -461,11 +461,16 @@ export const walletService = {
     anchorUsdCents: number | null;
     /** The part of the balance with no USD anchor (00446): promos, bonuses, admin credits. */
     unbackedCup: number | null;
+    /** What the wallet of a driver or a company owes, in pesos (00860). The one of a rider never owes. */
+    debtCup: number;
   }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('wallet_accounts')
-      .select('balance, held_balance, balance_usd_cents, held_balance_usd_cents, migration_rate, migration_bonus_pct, anchor_usd_cents, unbacked_cup')
+      // Every column for a wallet that can owe: before 00860 there is no debt_cup, and asked for by its name the read fails.
+      .select(accountType === 'customer_cash'
+        ? 'balance, held_balance, balance_usd_cents, held_balance_usd_cents, migration_rate, migration_bonus_pct, anchor_usd_cents, unbacked_cup'
+        : '*')
       .eq('user_id', userId)
       .eq('account_type', accountType)
       .single();
@@ -478,9 +483,9 @@ export const walletService = {
       throw error;
     }
     if (!data) {
-      return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null };
+      return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null, debtCup: 0 };
     }
-    const row = data as {
+    const row = data as unknown as {
       balance: number;
       held_balance: number;
       balance_usd_cents: number | null;
@@ -491,6 +496,7 @@ export const walletService = {
       // string; coerce to a number like migration_rate.
       anchor_usd_cents: string | number | null;
       unbacked_cup?: number | null;
+      debt_cup?: number | null;
     };
     return {
       available: row.balance,
@@ -501,6 +507,7 @@ export const walletService = {
       migrationBonusPct: row.migration_bonus_pct != null ? Number(row.migration_bonus_pct) : null,
       anchorUsdCents: row.anchor_usd_cents != null ? Number(row.anchor_usd_cents) : null,
       unbackedCup: row.unbacked_cup != null ? Number(row.unbacked_cup) : null,
+      debtCup: Number(row.debt_cup ?? 0),
     };
   },
 

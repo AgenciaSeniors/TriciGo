@@ -9,12 +9,14 @@ import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
 import * as WebBrowser from 'expo-web-browser';
-import { flush, getButton, getField, isDisabled, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const proxy = vi.hoisted(() => ({ setProxyOverride: vi.fn(), clearProxyOverride: vi.fn() }));
 vi.mock('../../../modules/webview-proxy', () => ({ default: proxy }));
-vi.mock('react-native-webview', () => ({ WebView: ({ source }: { source: { uri: string } }) => createElement('div', { 'data-page': source.uri }) }));
+type Page = { source: { uri: string }; onNavigationStateChange?: (state: { url: string }) => void };
+let page: Page | null = null;
+vi.mock('react-native-webview', () => ({ WebView: (props: Page) => { page = props; return createElement('div', { 'data-page': props.source.uri }); } }));
 
 import { useAuthStore } from '@/stores/auth.store';
 import RechargeScreen from '../../../app/wallet/recharge';
@@ -82,6 +84,32 @@ describe.each([['inside the app', 'true'], ['in the browser', 'false']])('the pa
     expect(isDisabled(getButton('Pagar con tarjeta'))).toBe(true);
     await act(async () => answers[1]!(payment(`${PAGE}/second`)));
     await waitFor(() => expect(opened()).toEqual([`${PAGE}/second`]));
+  });
+
+  it('what was paid and its receipt are not shown to the one who signs in after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      vi.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValueOnce({ type: 'success', url: 'https://tricigo.com/app/driver/wallet' } as never);
+      backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [{ id: INTENT, user_id: USER, status: 'completed' }]));
+      backend.onPath('/rest/v1/wallet_receipts', (req) => restRowsResponse(req, [{ id: 'r1', payment_intent_id: INTENT, receipt_no: 'TRG-0001', pdf_storage_path: 'a.pdf' }]));
+      await renderScreen(RechargeScreen);
+      await typeInto(getField('Monto personalizado (USD)'), '50');
+      await advance(100);
+      await press(getButton('Pagar con tarjeta'));
+      await advance(100);
+      await act(async () => answers[0]!(json({ ok: true, intentId: INTENT, redirectUrl: PAGE, chargeUsd: 51.5, amountCupCredited: 10000 })));
+      await advance(100);
+      if (enabled === 'true') await act(async () => { page!.onNavigationStateChange?.({ url: 'https://tricigo.com/app/driver/wallet' }); });
+      await advance(3000);
+      expect(screenText()).toContain('¡Recarga exitosa!');
+      expect(screenText()).toContain('TRG-0001');
+      await act(async () => { await signIn(OTHER); });
+      expect(screenText()).not.toMatch(/Recarga exitosa|TRG-0001|51\.50/);
+      expect(screenText()).toContain('Pagar con tarjeta');
+      // Back to the one who paid: it is theirs.
+      await act(async () => { await signIn(USER); });
+      expect(screenText()).toContain('TRG-0001');
+    } finally { vi.useRealTimers(); }
   });
 
   it('nor once the screen is left', async () => {

@@ -127,15 +127,21 @@ export default function RechargeScreen() {
   // RECARGA V2 PARITY: success state. After NETOPIA returns and we've
   // polled the intent to `completed`, we stay on this screen and show
   // a "Ver recibo" chip once the PDF is generated (async post-webhook,
-  // ~5-10s). Mirror of the web wallet success step.
-  const [successView, setSuccessView] = useState<null | {
+  // ~5-10s). Mirror of the web wallet success step. It belongs to the account that paid and to that
+  // payment: another one that signs in here sees the form (TG-493).
+  const [paid, setSuccessView] = useState<null | {
+    account: string;
+    intentId: string;
     chargeUsd: number;
     tcCredited: number;
   }>(null);
-  const [successReceipt, setSuccessReceipt] = useState<null | {
+  const successView = paid && paid.account === user?.id ? paid : null;
+  const [paidReceipt, setSuccessReceipt] = useState<null | {
+    intentId: string;
     receipt_no: string;
     pdf_storage_path: string;
   }>(null);
+  const successReceipt = paidReceipt && paidReceipt.intentId === successView?.intentId ? paidReceipt : null;
   const [openingReceipt, setOpeningReceipt] = useState(false);
 
   // NaN-safe. `Number('')` is 0, but `Number('20.5.5')`, `Number('-')` and
@@ -285,9 +291,12 @@ export default function RechargeScreen() {
         // doesn't land in time, the driver can still download it later
         // from wallet/index.tsx (we cached the receipts map there).
         setSuccessView({
+          account: user.id,
+          intentId: result.intentId,
           chargeUsd: result.chargeUsd,
           tcCredited: result.amountCupCredited,
         });
+        setAmount('');  // paid: the form that another account would see starts empty
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
@@ -306,6 +315,7 @@ export default function RechargeScreen() {
               );
               if (found?.pdf_storage_path) {
                 setSuccessReceipt({
+                  intentId: result.intentId,
                   receipt_no: found.receipt_no,
                   pdf_storage_path: found.pdf_storage_path,
                 });

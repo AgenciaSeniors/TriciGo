@@ -34,8 +34,12 @@ and what comes in afterwards pays it first. A balance below zero with no debt is
 the exchange rate of that day: the revaluation of the night corrects it. The
 wallet of a passenger stops at zero.
 
-When a gift or a recharge that paid part of a debt is taken back, that part is
-owed again. After that, a wallet can owe and have dollars at the same time.
+When a recharge that paid part of a debt is taken back, that part is owed again.
+After that, a wallet can owe and have dollars at the same time, and the app does
+not say that its balance has a protected value.
+
+A gift is not taken back when it paid a debt or when one of the two people owes
+something: the panel says so and an administrator adjusts the two wallets.
 
 ## The text of a movement
 

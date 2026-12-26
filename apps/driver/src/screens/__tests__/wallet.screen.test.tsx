@@ -54,7 +54,7 @@ const PROFILE = 'df000000-0000-4000-8000-000000000001';
 
 let backend: FakeSupabase;
 
-function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | null }) {
+function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | null; debtCup?: number }) {
   backend.onPath('/rest/v1/rpc/get_wallet_summary', () =>
     json([{ available_balance: 5371, held_balance: 0, total_earned: 6446, total_spent: 1075, currency: 'TRC', account_id: ACCOUNT }]),
   );
@@ -64,7 +64,7 @@ function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | nul
   backend.onPath('/rest/v1/wallet_accounts', (req) =>
     restRowsResponse(req, [{
       balance: 5371, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null,
-      migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: opts.anchorUsdCents, unbacked_cup: opts.unbackedCup,
+      migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: opts.anchorUsdCents, unbacked_cup: opts.unbackedCup, debt_cup: opts.debtCup,
     }]),
   );
   // The original tests exercise the supported fallback on deployments before 00778.
@@ -347,6 +347,15 @@ describe('driver Credit tab: the dollar line under the balance', () => {
     await renderScreen(WalletScreen);
 
     await waitFor(() => expect(screenText()).toContain('≈ 5.48 USD · con valor protegido'));
+  });
+
+  // TG-498: 5,371 are left of 20 dollars after a debt of 14,229 pesos. They do not keep their value in dollars.
+  it('a debt beside the dollars: only the equivalent', async () => {
+    wallet({ anchorUsdCents: '2000.0000', unbackedCup: 0, debtCup: 14229 });
+    await renderScreen(WalletScreen);
+
+    await waitFor(() => expect(screenText()).toContain('≈ 5.48 USD'));
+    expect(screenText()).not.toContain('valor protegido');
   });
 
   it('lists the approval bonus, which the old direct read never returned', async () => {

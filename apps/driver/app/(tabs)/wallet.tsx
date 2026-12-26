@@ -128,6 +128,7 @@ function WalletView({ userId }: { userId?: string }) {
   // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
   const [anchorUsdCents, setAnchorUsdCents] = useState<number | null>(null);
   const [unbackedCup, setUnbackedCup] = useState<number | null>(null);
+  const [debtCup, setDebtCup] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   // Keep the continuation out of the focus effect dependencies.
@@ -172,6 +173,7 @@ function WalletView({ userId }: { userId?: string }) {
       setSummary(summaryData);
       setAnchorUsdCents(balanceData?.anchorUsdCents ?? null);
       setUnbackedCup(balanceData?.unbackedCup ?? null);
+      setDebtCup(balanceData?.debtCup ?? 0);
       const cursor = restart ? null : previous?.cursor;
       if (!restart && !cursor) return;
       const page = accountId
@@ -546,7 +548,7 @@ function WalletView({ userId }: { userId?: string }) {
   // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
   // were worth $1.48, when only 1,446 of them were anchored.
   const usd = isUsableUsdCupRate(exchangeRate)
-    ? walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup }) : null;
+    ? walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup, debtCup }) : null;
   const balanceUsdLine = usd && `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
     usd.allProtected
       ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`

@@ -21,7 +21,7 @@ if [ "$MIG" != none ]; then
   check "L5 two gifts of before" "$(value "$G")" "996 1000, 4 0, 100 101, 900 899"
   db -c "SELECT stub.ungift(id) FROM public.wallet_transfers" >/dev/null || { echo "FAIL L5 a gift of before cannot be taken back"; FAILED=1; }
   # The 900 had been rounded too, to 89 cents: the night puts back the peso that is missing.
-  check "L5 and taken back" "$(value "$G")" "1000 1000, 0 0, 999 1000, 0 0"
+  check "L5 and taken back" "$(value "$G")" "1000 1000, 0 0, 1000 1000, 0 0"
   db -c "SELECT stub.ungift(id) FROM public.wallet_transfers WHERE amount = 4" >/dev/null 2>&1 && { echo "FAIL L5 it was taken back twice"; FAILED=1; }
   L="SELECT string_agg(stub.balance(w) || '', ' ' ORDER BY w) FROM unnest(ARRAY['L1','L2','L3','L4']) w"
   db -c "SELECT stub.returned(w || ' r') FROM unnest(ARRAY['L1','L2','L3','L4']) w; SELECT stub.night()" >/dev/null || exit 2
