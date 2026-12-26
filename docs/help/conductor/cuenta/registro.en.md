@@ -28,6 +28,6 @@ When you see **We're reviewing your application**, wait for the decision. If the
 
 ## If your application is rejected
 
-1. Look in your phone's notifications and in your email for which document did not pass and why. If you cannot find it, tap **Contact support**.
-2. On **Application rejected**, tap **Upload documents again**. Replace the file, even if it says **Uploaded**, and tap **Next**.
+1. On **Application rejected**, read the reason. If it does not say which document to fix, look in your phone's notifications and in your email, or tap **Contact support**.
+2. Tap **Upload documents again**. Replace the file, even if it says **Uploaded**, and tap **Next**.
 3. The app asks for your details and the vehicle's again. Fill them in, tick the box and tap **Submit application**. Nobody reviews it again until you send it.
