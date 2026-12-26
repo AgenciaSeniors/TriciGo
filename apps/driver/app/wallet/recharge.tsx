@@ -663,7 +663,7 @@ export default function RechargeScreen() {
 
         {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
             "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
-        <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
+        <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
           <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
             {relativesCanTry ? t('common:wallet.recharge_cuba_notice_driver') : t('common:wallet.recharge_cuba_notice_support')}
           </Text>
