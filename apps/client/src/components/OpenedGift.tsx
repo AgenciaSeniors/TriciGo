@@ -4,7 +4,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
-import { formatTriciCoin, getRelativeDay, logger, triggerHaptic } from '@tricigo/utils';
+import { formatTriciCoin, getRelativeDay, logger, movementNote, triggerHaptic } from '@tricigo/utils';
 import type { WalletMovement } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -126,6 +126,8 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
     );
   }
   if (!gift) return null;
+  const title = t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' });
+  const note = movementNote(gift, title);
   return (
     <View
       accessible
@@ -134,9 +136,9 @@ export function OpenedGift({ lookup: { gift, failed, looking, retry }, accountId
       <View style={ROW_BODY}>
         <View style={words}>
           <Text style={{ color: tokens.ink.primary, fontWeight: '700', fontSize: 14 }}>
-            {t('wallet.gift_opened_title', { defaultValue: 'Te regalaron TriciCoin' })}
+            {title}
           </Text>
-          {gift.gift_note && <Text style={detail}>{gift.gift_note}</Text>}
+          {note && <Text style={detail}>{note}</Text>}
           {gift.gift_reversed && (
             <Text style={detail}>{t('wallet.gift_opened_reversed', { defaultValue: 'Este regalo se revirtió después.' })}</Text>
           )}
