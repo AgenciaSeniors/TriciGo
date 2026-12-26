@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Image } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
-import { spacing } from '@tricigo/theme';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { ProfileSection } from '@/components/profile/ProfileSection';
@@ -23,7 +23,7 @@ export default function AboutScreen() {
   const tokens = useTokens();
 
   return (
-    <Screen scroll bg="cuban" padded={false} style={{ paddingHorizontal: spacing[5], paddingTop: 14 }}>
+    <Screen scroll bg="cuban" padded={false} style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
       <View>
         <ScreenHeader title={t('profile.about_title')} onBack={() => router.back()} />
 

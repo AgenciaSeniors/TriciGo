@@ -17,6 +17,7 @@ import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVI
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { User } from '@tricigo/types';
 
 vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
@@ -48,7 +49,6 @@ const ROOM = KEYBOARD_HEIGHT + 44;
 const LIST = { listTop: 80, listHeight: 720 };
 /** What of it is over the keyboard and the bar. */
 const FREE = LIST.listHeight - ROOM - NAVIGATION_BAR;
-const STATUS_BAR = 24;
 const AIR = 12;
 /** In the personal data, "Aplicar código" too: 13 + 16 + 8 + 40 points under the code, and air. */
 const APPLY = 90;
@@ -149,7 +149,7 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
 describe('"Recargar", with "Pagar con tarjeta" under the list (TG-491)', { timeout: 30_000 }, () => {
   /** The list ends over the button, and the view of both ends over the keyboard: nothing of it is covered. */
   const SHORT_LIST = { listTop: 80, listHeight: 300 };
-  const START = STATUS_BAR + 8;
+  const START = SCREEN_HEADER_TOP;
   const pay = () => getButton(tr('wallet.pay_with_card', { ns: 'driver' }));
   const frameOf = (list: Element) => list.parentElement as HTMLElement;
 

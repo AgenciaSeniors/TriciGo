@@ -5,12 +5,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { ErrorState } from '@tricigo/ui/ErrorState';
-import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { HEADER_TITLE_FITS, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { Input } from '@tricigo/ui/Input';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
-import { spacing } from '@tricigo/theme';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -20,9 +20,6 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { logger, formatTimestamp } from '@tricigo/utils';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
-
-/** The side margin of the header, the messages and the reply box. */
-const GUTTER = spacing[5];
 
 export default function TicketDetailScreen() {
   const { t } = useTranslation('common');
@@ -180,8 +177,8 @@ export default function TicketDetailScreen() {
   };
 
   const header = (title: string, status?: string) => (
-    <View style={{ paddingHorizontal: GUTTER, paddingTop: 14, borderBottomWidth: 1, borderBottomColor: tokens.line }}>
-      <ScreenHeader title={title} subtitle={status} onBack={() => router.back()} />
+    <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, borderBottomWidth: 1, borderBottomColor: tokens.line }}>
+      <ScreenHeader title={title} titleLines={title.length > HEADER_TITLE_FITS ? 2 : undefined} subtitle={status} onBack={() => router.back()} />
     </View>
   );
 
@@ -189,7 +186,7 @@ export default function TicketDetailScreen() {
     return (
       <Screen bg="cuban" padded={false}>
         {header('Ticket')}
-        <View style={{ paddingHorizontal: GUTTER, paddingTop: GUTTER }}>
+        <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_GUTTER }}>
           <SkeletonCard lines={2} />
           <SkeletonCard lines={4} />
         </View>
@@ -217,7 +214,7 @@ export default function TicketDetailScreen() {
   const isClosed = ticket.status === 'closed' || ticket.status === 'resolved';
   const status = STATUS_LABELS[ticket.status] ?? ticket.status;
   const footer = {
-    paddingHorizontal: GUTTER,
+    paddingHorizontal: SCREEN_GUTTER,
     paddingVertical: 12,
     borderTopWidth: 1,
     borderTopColor: tokens.line,
@@ -236,12 +233,13 @@ export default function TicketDetailScreen() {
             data={messages}
             keyExtractor={(item) => item.id}
             renderItem={renderMessage}
-            contentContainerStyle={{ padding: GUTTER, flexGrow: 1 }}
+            contentContainerStyle={{ padding: SCREEN_GUTTER, flexGrow: 1 }}
             onContentSizeChange={() => {
               if (messages.length > 0) {
                 flatListRef.current?.scrollToEnd({ animated: false });
               }
             }}
+            ListHeaderComponent={ticket.subject.length > HEADER_TITLE_FITS ? <Text variant="body" className="font-semibold mb-4">{ticket.subject}</Text> : null}
             ListEmptyComponent={
               <View className="flex-1 items-center justify-center">
                 <Text variant="bodySmall" color="tertiary" className="text-center">
