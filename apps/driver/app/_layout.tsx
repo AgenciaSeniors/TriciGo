@@ -298,7 +298,8 @@ function RootNavigator() {
     if (!profileLoadError || driverProfile || !authUserId) return;
     const id = setInterval(async () => {
       const result = await driverService.getProfileResilient(authUserId);
-      if (result.ok) setProfile(result.profile);
+      // «No profile» says nothing of whose it was: an answer for the previous account is dropped here.
+      if (result.ok && useDriverStore.getState().ownerId === authUserId) setProfile(result.profile);
     }, 4000);
     return () => clearInterval(id);
   }, [profileLoadError, driverProfile, authUserId, setProfile]);

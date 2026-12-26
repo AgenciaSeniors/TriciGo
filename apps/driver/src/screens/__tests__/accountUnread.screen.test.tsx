@@ -17,6 +17,7 @@ import { AccountUnread } from '@tricigo/ui/AccountUnread';
 import { advance, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
 
 vi.mock('@/lib/authStorage', () => ({}));
 const { useAuthInit, retryAccount } = await import('@/hooks/useAuth');
@@ -25,6 +26,8 @@ const { useLogout } = await import('@/hooks/useLogout');
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const COPY = 'tricigo_driver_user_cache_v1';
+const PROFILE_COPY = 'tricigo_driver_profile_cache_v1';
+const profile = (id: string) => ({ id: `driver-${id}`, user_id: id, status: 'approved', is_online: true, auto_offline_at: null });
 const row = (id: string) => ({ id, full_name: 'Prueba', phone: '+5350000001', role: 'customer', level: 'bronce', is_active: true });
 const UNREAD = 'No pudimos cargar tu cuenta';
 
@@ -51,6 +54,7 @@ const phoneKeeps = (session: object | null | 'locked') => configureStorage(creat
 beforeEach(async () => {
   await AsyncStorage.clear();
   phoneKeeps(null);
+  useDriverStore.getState().reset();
   useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true, isInitialized: false, accountUnread: false, sessionUserId: undefined });
   answer = lost;
   backend = installFakeSupabase();
@@ -183,5 +187,72 @@ describe('the library says that there is no session', () => {
     await AsyncStorage.setItem(COPY, JSON.stringify(row(A)));
     await renderScreen(App);
     await waitFor(() => expect(screenText()).toBe('la app'));
+  });
+});
+
+// Two drivers use this phone. The approval of the one who left opens the app for whoever
+// enters, so it only counts for its own account (review of #2135, B1).
+describe('the profile of the driver who used the phone before', () => {
+  /** What `_layout` waits for before it shows a screen or sends to the onboarding. */
+  const opens = () => useAuthStore.getState().isAuthenticated && useDriverStore.getState().isProfileLoaded;
+  let profileAnswer: (id: string) => Response | Promise<Response>;
+
+  beforeEach(() => {
+    profileAnswer = lost;
+    backend.onPath('/rest/v1/driver_profiles', async (req) => {
+      const id = /user_id=eq\.([\w-]+)/.exec(req.path)?.[1];
+      if (!id) return emptyRestResponse(req);
+      const said = await profileAnswer(id);
+      return said.headers.get('x-row') ? restRowsResponse(req, [profile(id)]) : said;
+    });
+  });
+
+  it('is not taken from the phone when the account is read at the second try and its profile is not', async () => {
+    await AsyncStorage.setItem(COPY, JSON.stringify(row(A)));
+    await AsyncStorage.setItem(PROFILE_COPY, JSON.stringify(profile(A)));
+    await backend.signIn({ id: B });
+    vi.useFakeTimers();
+    await renderScreen(App);
+    await advance(1000);
+    expect(screenText()).toContain(UNREAD);
+
+    answer = found;
+    await advance(4500);
+    await advance(20_000);
+
+    expect(useAuthStore.getState().user?.id).toBe(B);
+    expect(useDriverStore.getState()).toMatchObject({ profile: null, isProfileLoaded: false, profileLoadError: true });
+    expect(opens()).toBe(false);
+  });
+
+  it('is gone from the screen while the one of the new account is on its way', async () => {
+    answer = found;
+    profileAnswer = found;
+    await backend.signIn({ id: A });
+    await renderScreen(App);
+    await waitFor(() => expect(useDriverStore.getState().profile?.user_id).toBe(A));
+    expect(opens()).toBe(true);
+
+    let late!: () => void;
+    profileAnswer = () => new Promise<Response>((resolve) => { late = () => resolve(found()); });
+    await act(async () => { await backend.signIn({ id: B }); });
+    await waitFor(() => expect(useAuthStore.getState().user?.id).toBe(B));
+
+    expect(useDriverStore.getState().profile).toBeNull();
+    expect(opens()).toBe(false);
+
+    await waitFor(() => expect(late).toBeDefined());
+    await act(async () => { late(); });
+    await waitFor(() => expect(useDriverStore.getState().profile?.user_id).toBe(B));
+    expect(opens()).toBe(true);
+  });
+
+  it('of the same account does open the app without internet', async () => {
+    phoneKeeps({ user: { id: A } });
+    await AsyncStorage.setItem(COPY, JSON.stringify(row(A)));
+    await AsyncStorage.setItem(PROFILE_COPY, JSON.stringify(profile(A)));
+    await renderScreen(App);
+    await waitFor(() => expect(useDriverStore.getState().profile?.user_id).toBe(A));
+    expect(opens()).toBe(true);
   });
 });

@@ -51,10 +51,12 @@ async function readCachedUser(): Promise<User | null> {
   }
 }
 
-async function readCachedProfile(): Promise<unknown | null> {
+/** The copy of this account's profile. The one of whoever used the phone before is none (TG-501). */
+async function readCachedProfile(userId: string): Promise<unknown | null> {
   try {
     const raw = await AsyncStorage.getItem(PROFILE_CACHE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const profile = raw ? (JSON.parse(raw) as { user_id?: unknown } | null) : null;
+    return profile?.user_id === userId ? profile : null;
   } catch {
     return null;
   }
@@ -178,7 +180,7 @@ async function applyDriverProfile(
     // never as "onboarding", so an approved-but-not-yet-cached driver is safe.
     cacheAuthSnapshot(user, result.profile);
   } else {
-    const cachedProfile = await readCachedProfile();
+    const cachedProfile = await readCachedProfile(user.id);
     if (!mounted.current) return;
     if (cachedProfile) setProfile(cachedProfile);
     else setProfileError();
@@ -256,7 +258,7 @@ async function hydrateFromCacheOrReset(
   if (cachedUser && fitsSession(cachedUser.id)) {
     setUser(cachedUser);
     identifyUser(cachedUser.id, { email: realEmail(cachedUser.email) ?? undefined, role: 'driver' });
-    const cachedProfile = await readCachedProfile();
+    const cachedProfile = await readCachedProfile(cachedUser.id);
     // Only while what is on screen is still that cached user: a load that ended meanwhile wins.
     if (mounted.current && useAuthStore.getState().user === cachedUser) {
       if (cachedProfile) {

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { User } from '@tricigo/types';
+import { useDriverStore } from './driver.store';
 
 interface AuthState {
   user: User | null;
@@ -31,8 +32,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   sessionUserId: undefined,
   accountUnread: false,
   sessionGeneration: 0,
-  setUser: (user) =>
-    set({ user, isAuthenticated: !!user, isLoading: false, isInitialized: true, accountUnread: false }),
+  setUser: (user) => {
+    // First: with the user of this account and the profile of the previous one, the app opens.
+    if (user) useDriverStore.getState().bindOwner(user.id);
+    set({ user, isAuthenticated: !!user, isLoading: false, isInitialized: true, accountUnread: false });
+  },
   setLoading: (isLoading) => set({ isLoading }),
   waitForAccount: () => set({ user: null, isAuthenticated: false, isLoading: true, accountUnread: true }),
   reset: () =>
