@@ -2193,6 +2193,7 @@
     "manual_override": "Ajuste manual",
     "manual_override_desc": "Define uma taxa USD/CUP manualmente. Muda agora as tarifas em CUP e o valor das carteiras ancoradas ao dólar. A próxima sincronização automática com o elTOQUE, a cada 15 minutos, a substitui.",
     "set_rate": "Definir taxa",
+    "super_admin_only": "Só um superadministrador pode mudar a taxa manualmente.",
     "rate_saved": "Taxa de câmbio atualizada com sucesso",
     "error_invalid_rate": "Insira uma taxa válida maior que 0",
     "error_rate_out_of_range": "A taxa deve estar entre 100 e 5000 CUP por USD",

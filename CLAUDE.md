@@ -5942,6 +5942,8 @@ Decisión de Eduardo: un solo nombre visible, también para el saldo del conduct
 
 **Modelo.** `pricing_rules` tiene 4 franjas por servicio (00–06, 06–12, 12–18, 18–24, hora del celular). Precio = `max(base + km × per_km + min × per_min, mínima)` (`calculateBaseFare`); los minutos salen de la duración neutra de OSRM, no de la del vehículo. El único recargo es el clima. **La fuente de verdad son las columnas `*_usd`**: `recompute_cup_from_usd_prices()` deriva los CUP con la tasa vigente y el cron de FX lo corre en cada cambio de tasa. Una migración que escriba solo CUP se revierte en el próximo cambio de tasa: escribir USD y llamar a `recompute_cup_from_usd_prices()`.
 
+**La tasa del dólar a mano, solo un super admin (00866, TG-32).** Lo cumple `upsert_exchange_rate` (DETAIL `exchange_rate_super_admin_only`). `sync-exchange-rate` llama con la clave de servicio y sigue con sus propios límites. Cuerpo tras 00866: `42d678c9…`; una migración que lo redefina conserva sus líneas `-- 00866`. Ensayo: `supabase/tests/00866/run.sh`. **Estado:** sin aplicar en prod.
+
 **El piso que rompe viajes.** `tg_rides_validate_estimated_fare` rechaza todo viaje con precio menor que `service_type_configs.min_fare_cup`. Si bajás la mínima de una franja por debajo de ese piso, **bajá el piso en el mismo cambio** o todo viaje corto falla al pedirlo. `accept_ride_v2` lee esa config pero no la usa.
 
 | Migración | Qué hizo |
