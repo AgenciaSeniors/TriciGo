@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advance, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { formatCUP, formatTRC } from '@tricigo/utils';
@@ -99,6 +99,16 @@ describe('the searching screen says the amount and the method', () => {
   it('a company ride', async () => {
     const text = await showSearching({ payment_method: 'corporate' });
     expect(text).toContain(rt('ride_payment.before_corporate', { amount: `~${formatCUP(1544)}` }));
+  });
+
+  // The summary card said "Tarifa estimada 1,544 CUP" right above a line that said "~1,544 CUP".
+  it.each([
+    ['cash', {}, `~${formatCUP(1544)}`],
+    ['with a discount', { discount_amount_cup: 200 }, `${formatCUP(1544)}~${formatCUP(1344)}`],
+    ['TriciCoin', { payment_method: 'tricicoin' }, `~${formatTRC(1544)}`],
+  ])('the summary card says it is an estimate too: %s', async (_name, over, fare) => {
+    await showSearching(over);
+    expect(screenText()).toContain(`${rt('ride.estimated_fare')}${fare}`);
   });
 
   it('the rider\'s raise is in the figure (00708 puts it in estimated_fare_cup)', async () => {

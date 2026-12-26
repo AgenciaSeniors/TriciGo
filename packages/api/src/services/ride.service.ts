@@ -60,6 +60,7 @@ import {
   deriveReceiptNo,
   driverFare,
   chargedMixed,
+  isCompanyChargeUnknown,
   rideCharge,
   rideFareBreakdown,
   rideFareRecord,
@@ -4218,7 +4219,7 @@ export const rideService = {
     const { data: _rideRaw, error: rideErr } = await supabase
       .from('rides')
       .select(
-        'id, status, customer_id, driver_id, service_type, payment_method, ' +
+        'id, status, customer_id, driver_id, service_type, payment_method, ride_mode, ' +
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup, ' +
         'fare_raise_cup, fare_raise_pct, wait_time_charge_cup, wait_time_minutes, tip_amount, ' +
@@ -4312,6 +4313,7 @@ export const rideService = {
         driverName: (driverUser?.full_name as string | null) ?? null,
         vehiclePlate,
         fare: rideFareBreakdown(ride, record),
+        companyChargeUnknown: isCompanyChargeUnknown(ride),
       };
     }
 

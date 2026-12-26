@@ -61,8 +61,10 @@ beforeEach(() => {
 });
 
 describe.each(PAYMENT_CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
-  it.each(['accepted', 'in_progress'])('%s', async (status) => {
-    await show(c, { status }, false);
+  // Back in the search after an invite, the ride has its mark for long (00612).
+  const staleMark = Array.isArray(c.splits?.open) && !c.ride.is_split;
+  it.each(staleMark ? ['accepted', 'in_progress'] : ['searching', 'accepted', 'in_progress'])('%s', async (status) => {
+    await show(c, { status, ...(status === 'searching' ? { driver_id: null, accepted_at: null } : {}) }, false);
     await says(c.rider.way);
   });
   it('at the destination', async () => {

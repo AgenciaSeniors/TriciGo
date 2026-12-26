@@ -6,6 +6,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { PAYMENT_CASES, PAYMENT_RIDE, type PaymentCase } from '@tricigo/screen-test/payment-table';
@@ -13,8 +14,10 @@ import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => createElement('div', { 'data-testid': 'ride-map' }) }));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
 vi.mock('@/hooks/useDriverPosition', () => ({
   useDriverPositionWithCache: () => ({ position: null, isCached: false, cachedAt: null }), useDriverPosition: () => null,
 }));
@@ -45,13 +48,13 @@ async function show(c: PaymentCase, over: Record<string, unknown>, closed: boole
     ...PAYMENT_RIDE, ...c.ride, ...(closed ? { ...c.charged, completed_at: now } : {}), ...over,
   };
   useRideStore.setState({
-    activeRide: ride as never, flowStep: closed ? 'completed' : 'active',
+    activeRide: ride as never, flowStep: closed ? 'completed' : over.status === 'searching' ? 'searching' : 'active',
     rideWithDriver: { ...ride, driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'QA Moto', driver_rating: 4 } as never,
   });
   // The rows were read and then an older copy of the ride came in without its mark.
   const staleMark = Array.isArray(splits) && !ride.is_split;
   if (staleMark) useRideStore.setState({ splits: splits.map((s) => ({ ...s, ride_id: RIDE_ID })) as never, splitsRead: { rideId: RIDE_ID, closed } as never });
-  await renderScreen(closed ? RideCompleteView : RideActiveView);
+  await renderScreen(closed ? RideCompleteView : over.status === 'searching' ? HomeScreen : RideActiveView);
   if (splits && !staleMark) await waitFor(() => expect(splitReads()).toBeGreaterThan(0));
 }
 
@@ -65,12 +68,20 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
 
 describe.each(PAYMENT_CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+  it('searching', async () => {
+    await show(c, { status: 'searching', driver_id: null, accepted_at: null }, false);
+    await says(c.rider.way);
+    // The summary card above the line: the fare of the ride, an estimate too.
+    const [, fare] = screenText().match(/Tarifa estimada(?:[\d,]+ (?:CUP|TriciCoin))?(~?[\d,]+) (?:CUP|TriciCoin)/) ?? [];
+    expect(fare).toMatch(/^~[\d,]+$/);
+  });
   it.each(['accepted', 'in_progress'])('%s', async (status) => {
     await show(c, { status }, false);
     await says(c.rider.way);

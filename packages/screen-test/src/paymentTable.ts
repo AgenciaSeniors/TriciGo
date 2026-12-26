@@ -4,8 +4,10 @@
  * An amount on a screen is one of three things: confirmed by the server (as it is), estimated (with
  * "~") or not known, and then it is not said. ridePayment.ts and driverPayment.ts decide which; the
  * paymentTable screen test of each app and of the web draws the real screens for these same rides.
- * The rows are the server's (complete_ride_and_pay, 00447, 00537, 00637, 00849) and the texts are
- * written by hand, never taken from the code under test. A new way to pay is a new case here.
+ * The amounts are the server's (complete_ride_and_pay, 00447, 00537, 00637, 00849) and the texts are
+ * written by hand, never taken from the code under test. A new way to pay is a new case here. Two
+ * cases are not rows the server leaves today, but what a screen can have: an old mixed ride without
+ * its parts, and a read that came back without the commission.
  */
 
 /** What the driver reads. Null: that figure is not said. */
@@ -27,7 +29,7 @@ export interface PaymentCase {
   recorded: { commission: number | null; subsidy: number };
   /** A shipment of the business pilot: the share the server says once the driver has it. */
   driverShare?: number;
-  /** The payment line: on the way, at the destination and closed. Null: there is no line. */
+  /** The payment line: searching and on the way, at the destination and closed. Null: there is no line. */
   rider: {
     way: string | null;
     arrived: string | null;

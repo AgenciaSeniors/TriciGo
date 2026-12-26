@@ -16,7 +16,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, estimatedFigure, sayFigure, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -654,7 +654,7 @@ function WebSearchingState({
               )}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
-              {money(selectedEstimate.estimated_fare_cup)}
+              {sayFigure(estimatedFigure(selectedEstimate.estimated_fare_cup), money)}
             </div>
           </div>
         )}
@@ -1670,7 +1670,7 @@ function WebHomeScreen() {
       pickupAddress={displayedRide.pickup_address ?? ''}
       dropoffAddress={displayedRide.dropoff_address ?? ''}
       selectedEstimate={{
-        estimated_fare_cup: displayedRide.estimated_fare_cup,
+        estimated_fare_cup: riderExpectedFareCup(displayedRide),
         estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
         estimated_distance_m: displayedRide.estimated_distance_m,
         estimated_duration_s: displayedRide.estimated_duration_s,
@@ -1689,7 +1689,8 @@ function WebHomeScreen() {
       dropoff={dropoff}
       pickupAddress={pickupAddress}
       dropoffAddress={dropoffAddress}
-      selectedEstimate={selectedEstimate}
+      // The ride that was asked for: its fare has the discount taken off, as the payment on the phone (TG-109).
+      selectedEstimate={selectedEstimate && displayedRide ? { ...selectedEstimate, estimated_fare_cup: riderExpectedFareCup(displayedRide) } : selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
       onReset={handleCancelWebSearch}
       onSwitchToMoto={handleSwitchToMoto}
@@ -6125,7 +6126,7 @@ function SearchingView() {
         // The fare the rider will pay, with the discount (promo, apology
         // coupon, shared ride) taken off, as the booking screen showed it.
         // The pre-discount fare goes struck through next to it.
-        const fareDisplay = money(riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), money);
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? money(activeRide.estimated_fare_cup ?? 0)
           : null;
