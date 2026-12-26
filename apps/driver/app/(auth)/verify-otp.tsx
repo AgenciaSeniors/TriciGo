@@ -232,6 +232,7 @@ export default function VerifyOTPScreen() {
               onPress={handleVerify}
               loading={loading}
               disabled={code.length < 6 || loading}
+              forceDark
               fullWidth
               size="lg"
             />

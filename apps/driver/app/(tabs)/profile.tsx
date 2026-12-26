@@ -1,7 +1,7 @@
 // ============================================================
 // Driver Profile tab — Cuban Modern redesign (post PR #234).
 //
-// Pattern: cubanLight/cubanDark palette, hero LinearGradient orange-glow,
+// Pattern: cubanLight/cubanDark palette, flat profile header,
 // 3-stat row Inter_800ExtraBold tabular-nums, custom Cuban menu rows
 // (no shared MenuRow for full visual control), text logout with spring scale,
 // stagger entrance.
@@ -25,7 +25,6 @@ import {
 import { Motion } from '@tricigo/ui/motion';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
@@ -400,21 +399,7 @@ function NativeDriverProfileScreen() {
           </Text>
 
           {/* ── Hero card — avatar + name + status pill ── */}
-          <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-            <LinearGradient
-              colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
-            />
-            <LinearGradient
-              colors={[palette.accent.orangeGlow, 'transparent']}
-              start={{ x: 1, y: 0 }}
-              // It ends before the left and bottom edges of its square: at 0.3, 0.7 the edge was seen as a line.
-              end={{ x: 0.5, y: 0.5 }}
-              style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-              pointerEvents="none"
-            />
+          <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
             <View style={{ padding: 24, flexDirection: 'row', alignItems: 'center' }}>
               {/* Avatar */}
               <View
