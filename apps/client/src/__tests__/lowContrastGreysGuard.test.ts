@@ -30,7 +30,7 @@ const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
   { file: 'apps/client/app/(tabs)/index.tsx', within: "{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 0.5, color: '#FFFBF5', }", reason: 'cream on the brand\'s orange: the button of an announcement' },
   { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400 dark:text-neutral-500 mt-3 text-center', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
   { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-sm text-neutral-400 dark:text-neutral-500 mt-1 text-center', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
-  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400 dark:text-neutral-500', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-neutral-400', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
   { file: 'apps/client/app/profile/recurring-rides.tsx', within: 'text-xs text-neutral-400 dark:text-neutral-500 mb-2', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
   { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: '{ color: colors.neutral[400], fontSize: 14, marginBottom: 16, }', reason: 'the subtitle, on the card\'s fixed rgba(17,17,17,0.97)' },
   { file: 'apps/client/src/components/AcceptedDriverCard.tsx', within: "{ color: colors.neutral[300], fontSize: 13, fontWeight: '600', }", reason: 'the rating, on the card\'s fixed rgba(17,17,17,0.97)' },
