@@ -19,6 +19,7 @@ import {
   screenText,
   selectOption,
   typeInto,
+  waitFor,
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -146,6 +147,22 @@ describe('switches', () => {
     expect(screenText()).toContain(at('exchange_rate.super_admin_only'));
     expect(document.querySelector('input[type="number"]')).toBeNull();
     expect(screenText()).not.toContain(at('exchange_rate.set_rate'));
+  });
+
+  it.each([
+    ['exchange_rate_super_admin_only', 'exchange_rate.super_admin_only'],
+    [null, 'exchange_rate.error_saving'],
+  ])('exchange rate: the server refuses it (detail %s) and the page says why', async (details, key) => {
+    table('/rest/v1/exchange_rates', [
+      { id: 'x-1', usd_cup_rate: 600, source: 'eltoque_api', fetched_at: new Date().toISOString(), is_current: true },
+    ]);
+    backend.onPath('/rest/v1/rpc/upsert_exchange_rate', () => json({ code: 'P0001', message: 'refused', details, hint: null }, { status: 400 }));
+    await open(ExchangeRatePage);
+    await typeInto(document.querySelector<HTMLInputElement>('input[type="number"]')!, '660');
+    await press(getButton(at('exchange_rate.set_rate')));
+    await press(getButton(at('exchange_rate.confirm_button')));
+    await waitFor(() => expect(screenText()).toContain(at(key)));
+    expect(screenText()).not.toContain(at('exchange_rate.rate_saved'));
   });
 
   // The text the server sends, from the newest migration that writes it.

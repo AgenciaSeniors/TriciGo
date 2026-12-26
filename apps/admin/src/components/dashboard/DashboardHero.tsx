@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { cubaTimeZone } from '@tricigo/utils';
+import { cubaHour, formatAdminLongDay, formatAdminTime } from '@/lib/formatDate';
 
 type Props = {
   name: string;
@@ -14,24 +14,6 @@ function greeting(hour: number) {
   return 'Buenas noches';
 }
 
-function formatDateLong(d: Date) {
-  return new Intl.DateTimeFormat('es', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: cubaTimeZone(d),
-  }).format(d);
-}
-
-function formatClock(d: Date) {
-  return new Intl.DateTimeFormat('es', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: cubaTimeZone(d),
-  }).format(d);
-}
 
 export function DashboardHero({ name }: Props) {
   const [now, setNow] = useState<Date | null>(null);
@@ -43,11 +25,7 @@ export function DashboardHero({ name }: Props) {
   }, []);
 
   const hour = now
-    ? Number(
-        new Intl.DateTimeFormat('es', { hour: '2-digit', hour12: false, timeZone: cubaTimeZone(now) })
-          .format(now)
-          .replace(/\D/g, ''),
-      )
+    ? cubaHour(now)
     : 9;
   const firstName = name?.split(/[.@\s]/)[0] || '';
   const capitalized = firstName ? firstName[0]!.toUpperCase() + firstName.slice(1) : '';
@@ -59,7 +37,7 @@ export function DashboardHero({ name }: Props) {
       <div className="relative flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end md:justify-between">
         <div className="flex max-w-full flex-col gap-1 md:flex-1">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-ink-subtle">
-            {now ? formatDateLong(now) : '—'}
+            {now ? formatAdminLongDay(now) : '—'}
           </span>
           <h1 className="break-words font-display text-page-md font-semibold leading-[1.08] tracking-[-0.025em] text-ink md:text-page-xl">
             {greeting(hour)}
@@ -81,7 +59,7 @@ export function DashboardHero({ name }: Props) {
               </span>
             </span>
             <span className="font-editorial text-[28px] leading-none italic text-ink" data-tabular>
-              {now ? formatClock(now) : '—'}
+              {now ? formatAdminTime(now) : '—'}
             </span>
             {/* Where the service runs today, not the size of Cuba (TG-124). */}
             <span className="text-[10px] text-ink-subtle">Servicio sobre todo en La Habana</span>

@@ -8,7 +8,7 @@ import type { Zone } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { ActiveBadge } from '@/components/data/ActiveBadge';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
-import { BackToSettings } from '@/components/settings/BackToSettings';
+import { SettingsHeader } from '@/components/panel/SettingsHeader';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
@@ -79,6 +79,8 @@ export default function ZonesPage() {
     setSaveError(null);
     try {
       await adminService.updateZone(editing.id, { name: next });
+      // The table stays on screen while it is read again, so it says what was just saved.
+      setZones((prev) => prev.map((z) => (z.id === editing.id ? { ...z, name: next } : z)));
       setEditing(null);
       showToast('success', t('common.changes_saved'));
       void fetchZones();
@@ -92,6 +94,9 @@ export default function ZonesPage() {
   async function toggleActive(zone: ZoneRow) {
     try {
       await adminService.updateZone(zone.id, { is_active: !zone.is_active });
+      // A read still on its way is from before this change.
+      beginRequest();
+      setLoading(false);
       setZones((prev) => prev.map((z) => z.id === zone.id ? { ...z, is_active: !zone.is_active } : z));
       setPendingToggle(null);
     } catch (err) {
@@ -115,20 +120,15 @@ export default function ZonesPage() {
   ], [t]);
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <BackToSettings />
-        <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">
-          {t('zones.title')}
-        </h1>
-        <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{t('zones.map_note')}</p>
-      </div>
+    <div>
+      <SettingsHeader title={t('zones.title')} description={t('zones.map_note')} />
 
       <DataTable<ZoneRow>
         columns={columns}
         rows={zones}
         keyField="id"
-        loading={loading}
+        // Only the first read: after a save the table stays while it is read again (TG-155).
+        loading={loading && zones.length === 0}
         error={error}
         onRetry={() => void fetchZones()}
         empty={{ icon: MapIcon, title: t('zones.no_zones') }}

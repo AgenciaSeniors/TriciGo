@@ -19,6 +19,7 @@ import { getStatusLabel } from '@/lib/status-registry';
 import { BusinessPlaces } from '@/components/BusinessPlaces';
 import { BusinessStaff } from '@/components/BusinessStaff';
 import { FleetReview } from '@/components/FleetReview';
+import { PageTitle } from '@/components/panel/PageTitle';
 import type {
   CorporateAccount,
   CorporateAccountStatus,
@@ -26,9 +27,9 @@ import type {
 } from '@tricigo/types';
 
 const statusClasses: Record<CorporateAccountStatus, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-green-100 text-green-800',
-  suspended: 'bg-red-100 text-red-800',
+  pending: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+  approved: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  suspended: 'bg-red-500/10 text-red-700 dark:text-red-400',
   rejected: 'bg-surface-sunken text-ink-muted',
 };
 
@@ -241,16 +242,14 @@ function BusinessDetail({ id }: { id: string }) {
       <AdminBreadcrumb items={[{ label: t('sidebar.businesses'), href: '/businesses' }, { label: account.name }]} />
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-3">
-            {account.name}
-            {!outdated && (
-              <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusClasses[account.status]}`}>
-                {getStatusLabel('corporate', account.status, t)}
-              </span>
-            )}
-          </h1>
+          <PageTitle eyebrow={t('panel_texts.eyebrow_business')}>{account.name}</PageTitle>
+          {!outdated && (
+            <span className={`mt-2 inline-block rounded-full px-2 py-1 text-xs font-medium ${statusClasses[account.status]}`}>
+              {getStatusLabel('corporate', account.status, t)}
+            </span>
+          )}
         </div>
 
         {/* Actions */}
@@ -308,7 +307,7 @@ function BusinessDetail({ id }: { id: string }) {
       {/* Info cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Contact */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
           {!outdated && account.contact_phone && <p className="font-medium">{account.contact_phone}</p>}
           {!outdated && account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
@@ -322,7 +321,7 @@ function BusinessDetail({ id }: { id: string }) {
         </div>
 
         {/* Wallet */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.wallet_title')}</h3>
           <p className="text-2xl font-bold">{formatTriciCoin(balance.available)}</p>
           <p className="text-xs text-ink-muted">{t('businesses.held', { defaultValue: 'Retenido' })}: {formatTriciCoin(balance.held)}</p>
@@ -346,7 +345,7 @@ function BusinessDetail({ id }: { id: string }) {
         </div>
 
         {/* Policies */}
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
+        <div className="admin-card p-5">
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.policy_title')}</h3>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
@@ -372,7 +371,7 @@ function BusinessDetail({ id }: { id: string }) {
       </div>
 
       {/* Commission override */}
-      <div className="bg-surface-elevated border-line rounded-xl p-5">
+      <div className="admin-card p-5">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h3 className="text-sm font-medium text-ink-muted mb-1">{t('businesses.variable_commission', { defaultValue: 'Comisión variable' })}</h3>
@@ -415,8 +414,8 @@ function BusinessDetail({ id }: { id: string }) {
           flagged. A fleet request sent from the app is only flagged once
           approved, and its drivers have to be reviewed before that. */}
       {(account.is_fleet_owner || hasFleet) && (
-        <div className="bg-surface-elevated border-line rounded-xl p-5">
-          <h3 className="text-sm font-medium text-ink-muted mb-3">Flota — conductores</h3>
+        <div className="admin-card p-5">
+          <h3 className="text-sm font-medium text-ink-muted mb-3">{t('panel_texts.fleet_drivers')}</h3>
           <FleetReview corporateAccountId={account.id} canReview={can('fleets.review')} />
         </div>
       )}
@@ -427,7 +426,7 @@ function BusinessDetail({ id }: { id: string }) {
       <BusinessStaff key={`staff:${adminUserId}`} accountId={id} />
 
       {/* Recent corporate rides */}
-      <div className="bg-surface-elevated border-line rounded-xl p-5">
+      <div className="admin-card p-5">
         <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.rides_title')}</h3>
         {rides.length === 0 ? (
           <p className="text-sm text-ink-subtle">{t('businesses.no_rides', { defaultValue: 'Sin viajes corporativos' })}</p>
@@ -548,7 +547,7 @@ function BusinessRequestDetails({ details, pending, onRetry }: { details: Reques
   if (details && details !== 'failed' && 'resolution' in details) {
     const date = formatAdminDate(details.resolved_at);
     return (
-      <section className="bg-surface-elevated border-line rounded-xl p-5 text-sm">
+      <section className="admin-card p-5 text-sm">
         <h3 className="text-base font-medium mb-3">{t('businesses.request.title')}</h3>
         <p data-testid="request-decision">
           {details.resolved_by_name
@@ -565,7 +564,7 @@ function BusinessRequestDetails({ details, pending, onRetry }: { details: Reques
   if (!pending && !details) return null;
   const form = details && details !== 'failed' && 'contact_name' in details ? details : null;
   return (
-    <section className="bg-surface-elevated border-line rounded-xl p-5">
+    <section className="admin-card p-5">
       <h3 className="font-medium mb-3">{t('businesses.request.title')}</h3>
       {details === undefined ? (
         <p role="status">{t('businesses.request.loading')}</p>

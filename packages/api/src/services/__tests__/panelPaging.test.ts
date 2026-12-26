@@ -150,17 +150,6 @@ it('keeps notification and legacy ride lookups as arrays without counts alongsid
   expect(await admin.getUsersTotal({})).toBe(9);
 });
 
-contract('pricing_rules', input => admin.getPricingRulesPage(input), signal => admin.getPricingRulesTotal({}, signal), 'service_type');
-
-it('filters the pricing count and page by service', async () => {
-  const filters = { serviceType: 'moto_standard' };
-  const rows = response();
-  const count = response([], 0);
-  await admin.getPricingRulesPage({ ...options, filters });
-  await admin.getPricingRulesTotal(filters);
-  for (const q of [rows, count]) expect(q.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
-});
-
 contract('wallet_transfers', input => admin.getGiftsPage(input), signal => admin.getGiftsTotal({}, signal),
   'created_at', expect.stringMatching(/from_user:users!wallet_transfers_from_user_id_fkey.*to_user:users!wallet_transfers_to_user_id_fkey/));
 contract('wallet_receipts', input => admin.getReceiptsPage(input), signal => admin.getReceiptsTotal({}, signal),

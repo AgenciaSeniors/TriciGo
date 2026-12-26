@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageTitle } from '@/components/panel/PageTitle';
 import { MapPin, Plus, Lock, Unlock, EyeOff, Eye } from 'lucide-react';
 import { poiService, TRICIGO_CATEGORIES } from '@tricigo/api';
 import type { Poi, PoiInput, TriciGoCategory, PoiSource } from '@tricigo/api';
@@ -213,9 +214,9 @@ export default function PoisAdminPage() {
       header: 'Nombre',
       cell: (p) => (
         <div className="flex flex-col">
-          <span className="font-semibold text-neutral-900 dark:text-neutral-100">{p.name}</span>
+          <span className="font-semibold text-ink">{p.name}</span>
           {p.address && (
-            <span className="text-xs text-neutral-500 truncate max-w-md">{p.address}</span>
+            <span className="text-xs text-ink-muted truncate max-w-md">{p.address}</span>
           )}
         </div>
       ),
@@ -224,10 +225,10 @@ export default function PoisAdminPage() {
       id: 'category',
       header: 'Categoría',
       cell: (p) => p.tricigo_category ? (
-        <span className="px-2 py-0.5 rounded text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+        <span className="px-2 py-0.5 rounded text-xs bg-surface-sunken text-ink-muted">
           {labelFor(t, POI_CATEGORY_LABEL, p.tricigo_category)}
         </span>
-      ) : <span className="text-xs text-neutral-400">—</span>,
+      ) : <span className="text-xs text-ink-subtle">—</span>,
     },
     {
       id: 'municipality',
@@ -271,7 +272,7 @@ export default function PoisAdminPage() {
     {
       id: 'updated_at',
       header: 'Actualizado',
-      cell: (p) => <span className="text-xs text-neutral-500">{formatAdminDate(p.updated_at)}</span>,
+      cell: (p) => <span className="text-xs text-ink-muted">{formatAdminDate(p.updated_at)}</span>,
     },
     {
       id: 'actions',
@@ -315,7 +316,7 @@ export default function PoisAdminPage() {
             </>
           )}
           {!p.is_admin && (
-            <span title="La actualización automática puede cambiar este lugar" className="p-1.5 text-neutral-400">
+            <span title="La actualización automática puede cambiar este lugar" className="p-1.5 text-ink-subtle">
               <Lock size={14} />
             </span>
           )}
@@ -328,13 +329,10 @@ export default function PoisAdminPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <MapPin className="text-orange-500" />
-            POIs (Cuba)
-          </h1>
-          <p className="text-sm text-neutral-500 mt-1">
+          <PageTitle eyebrow={t('panel_texts.eyebrow_pois')}>{t('sidebar.pois')}</PageTitle>
+          <p className="text-sm text-ink-muted mt-1">
             {!loading && !error && <>{t('pois.result', { count: total, formatted: total.toLocaleString() })} </>}
             {t('pois.edit_hint')}
           </p>
@@ -343,7 +341,7 @@ export default function PoisAdminPage() {
         {canAct && (
           <button
             onClick={openCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-lg font-medium"
+            className="flex items-center gap-2 px-4 py-2 bg-primary-500 hover:bg-primary-600 text-white rounded-lg font-medium"
           >
             <Plus size={16} /> Agregar POI
           </button>
@@ -351,19 +349,19 @@ export default function PoisAdminPage() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-lg p-4 mb-4">
+      <div className="admin-card p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <input
             type="search"
             placeholder="Buscar por nombre..."
             value={search}
             onChange={(e) => { setPage(0); setSearch(e.target.value); }}
-            className="px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+            className="px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
           />
           <select
             value={category}
             onChange={(e) => { setPage(0); setCategory(e.target.value as TriciGoCategory | 'all'); }}
-            className="px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+            className="px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
           >
             <option value="all">Todas las categorías</option>
             {TRICIGO_CATEGORIES.map((c) => (
@@ -373,7 +371,7 @@ export default function PoisAdminPage() {
           <select
             value={source}
             onChange={(e) => { setPage(0); setSource(e.target.value as PoiSource | 'all'); }}
-            className="px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+            className="px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
           >
             <option value="all">Todas las fuentes</option>
             {SOURCES.map((s) => (
@@ -409,28 +407,26 @@ export default function PoisAdminPage() {
         error={error}
         onRetry={refresh}
         keyField="id"
-        empty={{
-          icon: MapPin,
-          title: filtered ? t('pois.empty_filtered') : t('pois.empty'),
-          action: filtered ? { label: t('pois.reset'), onClick: clearFilters } : undefined,
-        }}
+        filtered={filtered}
+        onClearFilters={clearFilters}
+        empty={{ icon: MapPin, title: t('pois.empty') }}
       />
 
-      {/* Pagination */}
-      {!loading && !error && total > PAGE_SIZE && (
+      {/* Pagination. It stays while the next page loads: the button keeps its place and the focus. */}
+      {!error && total > PAGE_SIZE && (
         <div className="flex items-center justify-between mt-4 text-sm">
           <button
             onClick={() => setPage(Math.max(0, page - 1))}
-            disabled={page === 0}
-            className="px-3 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 disabled:opacity-50"
+            disabled={loading || page === 0}
+            className="px-3 py-1.5 rounded border border-line disabled:opacity-50"
           >
             Anterior
           </button>
-          <span className="text-neutral-500">Página {page + 1} de {totalPages}</span>
+          <span className="text-ink-muted">Página {page + 1} de {totalPages}</span>
           <button
             onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-            disabled={page >= totalPages - 1}
-            className="px-3 py-1.5 rounded border border-neutral-300 dark:border-neutral-700 disabled:opacity-50"
+            disabled={loading || page >= totalPages - 1}
+            className="px-3 py-1.5 rounded border border-line disabled:opacity-50"
           >
             Siguiente
           </button>
@@ -461,7 +457,7 @@ export default function PoisAdminPage() {
               type="text"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="ej. Paladar Las Margaritas"
             />
           </div>
@@ -470,7 +466,7 @@ export default function PoisAdminPage() {
             <select
               value={form.tricigo_category}
               onChange={(e) => setForm({ ...form, tricigo_category: e.target.value as TriciGoCategory })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
             >
               {TRICIGO_CATEGORIES.map((c) => (
                 <option key={c} value={c}>{labelFor(t, POI_CATEGORY_LABEL, c)}</option>
@@ -483,7 +479,7 @@ export default function PoisAdminPage() {
               type="text"
               value={geoInputValue('municipality', form.municipality)}
               onChange={(e) => setForm({ ...form, municipality: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="ej. Centro Habana"
             />
           </div>
@@ -494,7 +490,7 @@ export default function PoisAdminPage() {
               step="0.000001"
               value={form.latitude}
               onChange={(e) => setForm({ ...form, latitude: parseFloat(e.target.value) || 0 })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm font-mono"
             />
           </div>
           <div>
@@ -504,7 +500,7 @@ export default function PoisAdminPage() {
               step="0.000001"
               value={form.longitude}
               onChange={(e) => setForm({ ...form, longitude: parseFloat(e.target.value) || 0 })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm font-mono"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm font-mono"
             />
           </div>
           <div className="md:col-span-2">
@@ -513,7 +509,7 @@ export default function PoisAdminPage() {
               type="text"
               value={form.address ?? ''}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="ej. Calle 23 e/ M y N"
             />
           </div>
@@ -523,7 +519,7 @@ export default function PoisAdminPage() {
               type="text"
               value={geoInputValue('province', form.province)}
               onChange={(e) => setForm({ ...form, province: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="ej. La Habana"
             />
           </div>
@@ -533,7 +529,7 @@ export default function PoisAdminPage() {
               type="tel"
               value={form.phone ?? ''}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="+5378334501"
             />
           </div>
@@ -543,7 +539,7 @@ export default function PoisAdminPage() {
               type="url"
               value={form.website ?? ''}
               onChange={(e) => setForm({ ...form, website: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="https://ejemplo.com"
             />
           </div>
@@ -553,7 +549,7 @@ export default function PoisAdminPage() {
               type="text"
               value={form.hours ?? ''}
               onChange={(e) => setForm({ ...form, hours: e.target.value })}
-              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 dark:bg-neutral-800 rounded-md text-sm"
+              className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-md text-sm"
               placeholder="ej. Mo-Su 12:00-23:00"
             />
           </div>

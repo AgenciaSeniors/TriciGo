@@ -9,7 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { ServiceTypeConfig } from '@tricigo/types';
 import { ActiveBadge } from '@/components/data/ActiveBadge';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
-import { BackToSettings } from '@/components/settings/BackToSettings';
+import { SettingsHeader } from '@/components/panel/SettingsHeader';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
@@ -139,6 +139,8 @@ export default function ServiceTypesPage() {
     setSaveError(null);
     try {
       await adminService.updateServiceTypeConfig(editing.id, updates);
+      // The table stays on screen while it is read again, so it says what was just saved.
+      setConfigs((prev) => prev.map((c) => (c.id === editing.id ? { ...c, ...updates } : c)));
       setEditing(null);
       showToast('success', t('common.changes_saved'));
       void fetchConfigs();
@@ -155,6 +157,9 @@ export default function ServiceTypesPage() {
       await adminService.updateServiceTypeConfig(config.id, { is_active: !config.is_active });
       setConfigs((prev) => prev.map((c) => c.id === config.id ? { ...c, is_active: !config.is_active } : c));
       setPendingToggle(null);
+      // A read still on its way is from before this change, and it may be bringing the prices that follow
+      // one just saved: another one takes its place.
+      void fetchConfigs();
     } catch (err) {
       // The question stays open: the same button tries again.
       showToast('error', opsErrorMessage(err, t));
@@ -201,17 +206,11 @@ export default function ServiceTypesPage() {
   );
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <BackToSettings />
-        <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">
-          {t('service_types.title')}
-        </h1>
-        <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{t('service_types.description')}</p>
-      </div>
+    <div>
+      <SettingsHeader title={t('service_types.title')} description={t('service_types.description')} />
 
       {!superAdminLoading && !isSuperAdmin && (
-        <p role="status" className="admin-card border-amber-500/40 bg-amber-500/5 px-[16px] py-3 text-[0.8125rem] text-amber-800 dark:text-amber-400">
+        <p role="status" className="admin-card mb-5 border-amber-500/40 bg-amber-500/5 px-[16px] py-3 text-[0.8125rem] text-amber-800 dark:text-amber-400">
           {t('settings.super_admin_only')}
         </p>
       )}
@@ -220,7 +219,8 @@ export default function ServiceTypesPage() {
         columns={columns}
         rows={configs}
         keyField="id"
-        loading={loading}
+        // Only the first read: after a save the table stays while it is read again (TG-155).
+        loading={loading && configs.length === 0}
         error={error}
         onRetry={() => void fetchConfigs()}
         empty={{ icon: Car, title: t('service_types.no_service_types') }}

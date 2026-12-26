@@ -586,6 +586,11 @@ export default function DriversPage() {
                       <span className={`text-xs ${status.text}`}>{t(STATUS_LABEL_KEYS[driver.status])}</span>
                     </span>
                     {driver.cargo_only && <CargoOnlyBadge />}
+                    {driver.is_on_break && (
+                      <span className="inline-flex items-center rounded bg-amber-500/10 px-1.5 py-0.5 text-[0.625rem] font-medium text-amber-800 dark:text-amber-400">
+                        {t('drivers.on_break', { defaultValue: 'En descanso' })}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <ChevronRight size={16} className="text-ink-subtle shrink-0" aria-hidden="true" />

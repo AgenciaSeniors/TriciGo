@@ -394,7 +394,13 @@
   "live_map": {
     "driver_no_signal": "Sem sinal",
     "layer_online": "Motoristas on-line",
-    "last_signal": "Último sinal"
+    "last_signal": "Último sinal",
+    "no_active_rides": "Nenhuma viagem ativa",
+    "no_rides_for_filter": "Nenhuma viagem com status {{status}} agora.",
+    "show_all_rides": "Ver todas as viagens",
+    "count_unavailable": "sem dados",
+    "rides_status_unavailable": "Não conseguimos carregar as viagens com status {{status}}. Vamos tentar de novo em alguns segundos.",
+    "rides_some_unavailable": "Não conseguimos carregar as viagens com status: {{statuses}}. A lista pode estar incompleta."
   },
   "dashboard": {
     "title": "Painel de controle",
@@ -1030,6 +1036,8 @@
     "messages_loading": "Carregando mensagens…",
     "messages_error": "Não foi possível carregar as mensagens.",
     "toast_sent": "Resposta enviada",
+    "toast_sent_to": "Resposta enviada para «{{subject}}»",
+    "toast_send_failed_to": "A resposta para «{{subject}}» não foi enviada: {{reason}}",
     "send_error": "Não foi possível enviar a resposta.",
     "toast_status_updated": "Estado atualizado",
     "status_error": "Não foi possível mudar o estado.",
@@ -1049,7 +1057,13 @@
     "reply_aria": "Resposta",
     "sending": "Enviando…",
     "ticket_ride": "Ver a viagem",
-    "ticket_not_found": "Esse ticket não existe mais."
+    "ticket_not_found": "Esse ticket não existe mais.",
+    "empty_all": "Ainda não há nenhum ticket.",
+    "empty_open": "Nenhum ticket aberto. Nada pendente.",
+    "empty_in_progress": "Nenhum ticket em andamento.",
+    "empty_waiting_user": "Nenhum ticket aguardando resposta do usuário.",
+    "empty_resolved": "Nenhum ticket resolvido.",
+    "empty_closed": "Nenhum ticket fechado."
   },
   "audit": {
     "title": "Auditoria",
@@ -4321,22 +4335,10 @@
     "result_other": "{{formatted}} resultados.",
     "result_many": "{{formatted}} resultados.",
     "edit_hint": "As atualizações automáticas não alteram os locais editados pela equipe.",
-    "empty_filtered": "Nenhum local corresponde a estes filtros",
     "empty": "Não há locais ativos",
-    "reset": "Limpar filtros",
     "deactivate": "Desativar"
   },
   "poi_submissions": {
-    "description": "Motoristas e passageiros sugerem locais pelo app. Os locais aprovados aparecem no mapa.",
-    "filter_label": "Status da sugestão",
-    "filter_pending": "Pendentes",
-    "filter_approved": "Aprovadas",
-    "filter_rejected": "Rejeitadas",
-    "filter_all": "Todas",
-    "empty_pending": "Não há sugestões pendentes",
-    "empty_approved": "Não há sugestões aprovadas",
-    "empty_rejected": "Não há sugestões rejeitadas",
-    "empty_all": "Ainda não há sugestões",
     "view_all": "Ver todas as sugestões",
     "approve": "Aprovar",
     "reject": "Rejeitar",
@@ -4441,6 +4443,58 @@
     "commission_window": "De {{start}} a {{end}}, horário de Havana",
     "commission_basis": "Comissão final de viagens concluídas",
     "lifetime_scope": "Dez motoristas atualmente aprovados, classificados pelo faturamento bruto histórico. Valores em CUP."
+  },
+  "panel_phone": {
+    "back_to_tray": "Voltar à caixa de entrada"
+  },
+  "poi_suggestions_page": {
+    "eyebrow": "Lugares · sugestões",
+    "title": "Sugestões de lugares",
+    "description": "Lugares propostos por motoristas e passageiros pelo app. Aprovar adiciona o lugar ao mapa.",
+    "tab_pending": "Pendentes",
+    "tab_approved": "Aprovadas",
+    "tab_rejected": "Rejeitadas",
+    "tab_all": "Todas",
+    "empty_pending": "Não há sugestões pendentes",
+    "empty_approved": "Não há sugestões aprovadas",
+    "empty_rejected": "Não há sugestões rejeitadas",
+    "empty_all": "Ainda não há sugestões",
+    "empty_body": "Quando alguém propuser um lugar pelo app, ele aparece aqui.",
+    "col_name": "Nome",
+    "col_category": "Categoria",
+    "col_location": "Localização",
+    "col_by": "Sugerido por",
+    "col_date": "Data",
+    "col_action": "Ação",
+    "note": "Nota: {{note}}",
+    "rejection": "Motivo da rejeição: {{reason}}",
+    "approved_as": "Aprovada, lugar #{{id}}",
+    "approved": "Aprovada",
+    "rejected": "Rejeitada",
+    "toast_approved": "Aprovada: lugar #{{id}}",
+    "toast_rejected": "Sugestão rejeitada",
+    "toast_failed": "Não foi possível concluir: {{reason}}"
+  },
+  "panel_settings": {
+    "loading": "Carregando dados",
+    "refresh": "Atualizar"
+  },
+  "panel_texts": {
+    "whatsapp_invite_sent_one": "Convite enviado para {{count}} motorista.",
+    "whatsapp_invite_sent_many": "Convite enviado para {{count}} motoristas.",
+    "whatsapp_invite_sent_other": "Convite enviado para {{count}} motoristas.",
+    "fleet_drivers": "Motoristas da frota",
+    "eyebrow_ride": "Operação · viagem",
+    "eyebrow_user": "Pessoas · conta",
+    "eyebrow_business": "Crescimento · empresa",
+    "eyebrow_pois": "Mapa · lugares",
+    "promotions_type_bonus_hint": "Aplicado como um desconto em % na corrida. Não credita saldo na carteira.",
+    "cancellations_page_description": "Pares que cancelam repetidamente depois de se encontrar: pode ser conluio para fugir da comissão.",
+    "cancellations_signals_hint": "Um motivo válido (avaria ou segurança) não penaliza, mas um par que o repete muito ainda pode ser conluio. Decida a seu critério.",
+    "reactivation_push_enabled_help": "true ou false. Liga ou desliga o aviso a motoristas desconectados quando há viagens buscando motorista.",
+    "driver_offline_notice_enabled_help": "true ou false. Envia uma notificação ao motorista quando o tiramos de linha por inatividade, para que saiba que parou de receber viagens e possa reconectar.",
+    "support_alert_enabled_help": "true ou false. Avisa o suporte (push e e-mail) quando uma viagem está procurando motorista há mais tempo que o configurado abaixo. O botão «Pedir ayuda» do passageiro sempre avisa.",
+    "business_notification_email_help": "Os e-mails que recebem o aviso de «novo motorista pendente de aprovação». Separe vários endereços com vírgulas."
   },
   "test_accounts": {
     "chip": "Teste",

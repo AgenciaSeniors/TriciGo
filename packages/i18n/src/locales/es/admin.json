@@ -394,7 +394,13 @@
   "live_map": {
     "driver_no_signal": "Sin señal",
     "layer_online": "Conductores en línea",
-    "last_signal": "Última señal"
+    "last_signal": "Última señal",
+    "no_active_rides": "No hay viajes activos",
+    "no_rides_for_filter": "Ningún viaje en estado {{status}} ahora.",
+    "show_all_rides": "Ver todos los viajes",
+    "count_unavailable": "sin datos",
+    "rides_status_unavailable": "No pudimos cargar los viajes en estado {{status}}. Lo intentaremos de nuevo en unos segundos.",
+    "rides_some_unavailable": "No pudimos cargar los viajes en estado: {{statuses}}. La lista puede estar incompleta."
   },
   "dashboard": {
     "title": "Panel de control",
@@ -1030,6 +1036,8 @@
     "messages_loading": "Cargando mensajes…",
     "messages_error": "No pudimos cargar los mensajes.",
     "toast_sent": "Respuesta enviada",
+    "toast_sent_to": "Respuesta enviada a «{{subject}}»",
+    "toast_send_failed_to": "No se envió la respuesta a «{{subject}}»: {{reason}}",
     "send_error": "No pudimos enviar la respuesta.",
     "toast_status_updated": "Estado actualizado",
     "status_error": "No pudimos cambiar el estado.",
@@ -1049,7 +1057,13 @@
     "reply_aria": "Respuesta",
     "sending": "Enviando…",
     "ticket_ride": "Ver el viaje",
-    "ticket_not_found": "Ese ticket ya no existe."
+    "ticket_not_found": "Ese ticket ya no existe.",
+    "empty_all": "Todavía no hay ningún ticket.",
+    "empty_open": "No hay tickets abiertos. Nada pendiente.",
+    "empty_in_progress": "No hay tickets en progreso.",
+    "empty_waiting_user": "No hay tickets esperando respuesta del usuario.",
+    "empty_resolved": "No hay tickets resueltos.",
+    "empty_closed": "No hay tickets cerrados."
   },
   "audit": {
     "title": "Auditoría",
@@ -4321,22 +4335,10 @@
     "result_other": "{{formatted}} resultados.",
     "result_many": "{{formatted}} resultados.",
     "edit_hint": "Los lugares que edita el equipo no cambian con la actualización automática.",
-    "empty_filtered": "No hay lugares con estos filtros",
     "empty": "No hay lugares activos",
-    "reset": "Limpiar filtros",
     "deactivate": "Desactivar"
   },
   "poi_submissions": {
-    "description": "Los conductores y pasajeros proponen lugares desde la app. Los lugares aprobados se agregan al mapa.",
-    "filter_label": "Estado de la sugerencia",
-    "filter_pending": "Pendientes",
-    "filter_approved": "Aprobadas",
-    "filter_rejected": "Rechazadas",
-    "filter_all": "Todas",
-    "empty_pending": "No hay sugerencias pendientes",
-    "empty_approved": "No hay sugerencias aprobadas",
-    "empty_rejected": "No hay sugerencias rechazadas",
-    "empty_all": "Todavía no hay sugerencias",
     "view_all": "Ver todas las sugerencias",
     "approve": "Aprobar",
     "reject": "Rechazar",
@@ -4441,6 +4443,58 @@
     "commission_window": "Del {{start}} al {{end}}, hora de La Habana",
     "commission_basis": "Comisión final de viajes completados",
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
+  },
+  "panel_phone": {
+    "back_to_tray": "Volver a la bandeja"
+  },
+  "poi_suggestions_page": {
+    "eyebrow": "Lugares · sugerencias",
+    "title": "Sugerencias de lugares",
+    "description": "Lugares propuestos por conductores y pasajeros desde la app. Aprobar agrega el lugar al mapa.",
+    "tab_pending": "Pendientes",
+    "tab_approved": "Aprobadas",
+    "tab_rejected": "Rechazadas",
+    "tab_all": "Todas",
+    "empty_pending": "No hay sugerencias pendientes",
+    "empty_approved": "No hay sugerencias aprobadas",
+    "empty_rejected": "No hay sugerencias rechazadas",
+    "empty_all": "Todavía no hay sugerencias",
+    "empty_body": "Cuando alguien proponga un lugar desde la app, aparece aquí.",
+    "col_name": "Nombre",
+    "col_category": "Categoría",
+    "col_location": "Ubicación",
+    "col_by": "Sugerido por",
+    "col_date": "Fecha",
+    "col_action": "Acción",
+    "note": "Nota: {{note}}",
+    "rejection": "Motivo del rechazo: {{reason}}",
+    "approved_as": "Aprobada, lugar #{{id}}",
+    "approved": "Aprobada",
+    "rejected": "Rechazada",
+    "toast_approved": "Aprobada: lugar #{{id}}",
+    "toast_rejected": "Sugerencia rechazada",
+    "toast_failed": "No se pudo completar: {{reason}}"
+  },
+  "panel_settings": {
+    "loading": "Cargando datos",
+    "refresh": "Actualizar"
+  },
+  "panel_texts": {
+    "whatsapp_invite_sent_one": "Invitación enviada a {{count}} conductor.",
+    "whatsapp_invite_sent_many": "Invitación enviada a {{count}} conductores.",
+    "whatsapp_invite_sent_other": "Invitación enviada a {{count}} conductores.",
+    "fleet_drivers": "Conductores de la flota",
+    "eyebrow_ride": "Operación · viaje",
+    "eyebrow_user": "Gente · cuenta",
+    "eyebrow_business": "Crecimiento · empresa",
+    "eyebrow_pois": "Mapa · lugares",
+    "promotions_type_bonus_hint": "Se aplica como un descuento en % sobre el viaje. No acredita saldo a la billetera.",
+    "cancellations_page_description": "Pares que cancelan una y otra vez después de encontrarse: puede ser colusión para evadir la comisión.",
+    "cancellations_signals_hint": "Un motivo válido (avería o seguridad) no penaliza, pero un par que lo repite mucho igual puede ser colusión. Decide a criterio.",
+    "reactivation_push_enabled_help": "true o false. Prende o apaga el aviso a los conductores desconectados cuando hay viajes buscando conductor.",
+    "driver_offline_notice_enabled_help": "true o false. Envía una notificación al conductor cuando lo sacamos de línea por inactividad, para que sepa que dejó de recibir viajes y pueda volver a conectarse.",
+    "support_alert_enabled_help": "true o false. Avisa al soporte (push y correo) cuando un viaje lleva buscando conductor más del tiempo configurado abajo. El botón «Pedir ayuda» del pasajero avisa siempre.",
+    "business_notification_email_help": "Los correos que reciben el aviso de «nuevo conductor pendiente de aprobación». Separa varias direcciones con comas."
   },
   "test_accounts": {
     "chip": "Prueba",

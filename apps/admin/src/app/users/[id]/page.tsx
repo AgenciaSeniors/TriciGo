@@ -29,6 +29,7 @@ import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { Ban, Trash2 } from 'lucide-react';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
+import { PageTitle } from '@/components/panel/PageTitle';
 
 /**
  * Stored as the cancellation reason when a block also cancels the rider's search. The rider can read
@@ -251,9 +252,9 @@ function AdminUserDetailPage() {
     <div className="max-w-4xl">
       <AdminBreadcrumb items={[{ label: 'Usuarios', href: '/users' }, { label: personLabel(user.id, user) }]} />
 
-      <div className="flex items-center justify-between mb-8">
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">{personLabel(user.id, user)}</h1>
+          <PageTitle eyebrow={t('panel_texts.eyebrow_user')}>{personLabel(user.id, user)}</PageTitle>
           <DriverProfileLink userId={user.id} />
           <div className="flex items-center gap-2 mt-2">
             <span
@@ -324,7 +325,7 @@ function AdminUserDetailPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Personal Info */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('users.personal_info')}</h2>
           <dl className="space-y-3">
             <div>
@@ -351,7 +352,7 @@ function AdminUserDetailPage() {
         </div>
 
         {/* Stats & Level */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('users.stats_section')}</h2>
           <dl className="space-y-3">
             <div>
@@ -425,7 +426,7 @@ function AdminUserDetailPage() {
       </div>
 
       {/* Wallet */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+      <div className="admin-card p-6 mb-8">
         <h2 className="text-lg font-bold mb-4">{t('users.wallet_section')}</h2>
         {wallet ? (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -479,7 +480,7 @@ function AdminUserDetailPage() {
       </div>
 
       {/* Transfers */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+      <div className="admin-card p-6">
         <h2 className="text-lg font-bold mb-4">{t('users.transfers_section')}</h2>
         {transfers.length > 0 ? (
           <div className="overflow-x-auto">
@@ -530,7 +531,7 @@ function AdminUserDetailPage() {
 
       {/* Cancellation Penalties */}
       {penalties.length > 0 && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mt-8">
+        <div className="admin-card p-6 mt-8">
           <h2 className="text-lg font-bold mb-4">{t('users.penalties_section')}</h2>
           <div className="overflow-x-auto">
             <table className="w-full">

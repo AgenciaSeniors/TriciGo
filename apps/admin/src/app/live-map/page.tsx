@@ -30,6 +30,14 @@ import dynamic from 'next/dynamic';
 import { hasRecentSignal } from '@tricigo/utils';
 import { markerSizeForZoom } from './markerSize';
 import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
+import { StatusBadge } from '@/components/data/StatusBadge';
+
+// TG-155: filter chips in the panel's look. The state color is the dot (as
+// on the map); the label stays ink, and the chosen chip gets the primary
+// border and tint (the old colored label on its own tint fell under 2:1).
+const chipClass = 'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium text-ink transition-colors';
+const CHIP_OFF = 'border-line bg-surface hover:bg-surface-sunken';
+const CHIP_ON = 'border-primary-500 bg-primary-500/[0.08]';
 
 // Dynamically import Leaflet components (no SSR)
 const MapContainer = dynamic(
@@ -61,6 +69,7 @@ const MapZoomWatcherDynamic = dynamic(
 const MapFitBoundsDynamic = dynamic(() => import('@/components/maps/MapFitBounds'), { ssr: false });
 
 // ---- Rides layer ----
+// For dots and markers, never for text: on its own tint it was between 1.6:1 and 3.7:1.
 const STATUS_COLORS: Record<string, string> = {
   searching: '#EAB308',     // yellow
   accepted: '#3B82F6',      // blue
@@ -68,29 +77,6 @@ const STATUS_COLORS: Record<string, string> = {
   arrived_at_pickup: '#8B5CF6', // purple
   in_progress: '#22C55E',   // green
   arrived_at_destination: '#14B8A6', // teal — last leg, distinct from both
-};
-
-/* The text of a chip never uses the map's hex: on its own tint, in the light theme, it was between
-   1.6:1 and 3.7:1. Same hue, a readable shade: -700 in light and -400 in dark; yellow, orange and
-   green go to -800, because their -700 stays under 4.5:1 on the page (4.2:1). Measured in both
-   themes by src/browser/liveMapContrast.browser.test.ts. The dots and the markers keep the hex. */
-const CHIP = {
-  yellow: 'bg-yellow-500/10 text-yellow-800 dark:text-yellow-400',
-  orange: 'bg-orange-500/10 text-orange-800 dark:text-orange-400',
-  green: 'bg-green-500/10 text-green-800 dark:text-green-400',
-  teal: 'bg-teal-500/10 text-teal-700 dark:text-teal-400',
-  blue: 'bg-blue-500/10 text-blue-700 dark:text-blue-400',
-  violet: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
-  gray: 'bg-gray-500/10 text-gray-700 dark:text-gray-400',
-  slate: 'bg-slate-500/10 text-slate-700 dark:text-slate-400',
-};
-const STATUS_CHIPS: Record<string, string> = {
-  searching: CHIP.yellow,
-  accepted: CHIP.blue,
-  driver_en_route: CHIP.blue,
-  arrived_at_pickup: CHIP.violet,
-  in_progress: CHIP.green,
-  arrived_at_destination: CHIP.teal,
 };
 
 /* `arrived_at_destination` was missing here, and this list is what the poll
@@ -117,13 +103,6 @@ const STATE_COLORS: Record<DriverState, string> = {
   on_break: '#9CA3AF',      // gray — pausa
   idle: '#22C55E',          // green — online sin ride
   no_signal: '#64748B',     // slate — la app no da señal hace más de 3 min
-};
-const STATE_CHIPS: Record<DriverState, string> = {
-  in_progress: CHIP.orange,
-  en_route: CHIP.yellow,
-  on_break: CHIP.gray,
-  idle: CHIP.green,
-  no_signal: CHIP.slate,
 };
 
 function getDriverState(d: OnlineFleetDriver): DriverState {
@@ -162,6 +141,8 @@ export default function LiveMapPage() {
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideFilter, setRideFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  // TG-155: statuses whose last read failed. Their count is unknown, not 0, until a read succeeds.
+  const [failedStatuses, setFailedStatuses] = useState<ReadonlySet<string>>(() => new Set());
 
   // Drivers layer state
   const [drivers, setDrivers] = useState<OnlineFleetDriver[]>([]);
@@ -170,6 +151,8 @@ export default function LiveMapPage() {
   // Flips once, after the first fleet read settles (data or error), so the
   // initial framing also covers a fleet answer that arrives after the rides.
   const [fleetSettled, setFleetSettled] = useState(false);
+  // Without a fleet that was read there is no count: a failed read is not 0 drivers.
+  const fleetKnown = fleetSettled && !fleetUnavailable;
 
   // Layer toggles (both on by default)
   const [showDrivers, setShowDrivers] = useState(true);
@@ -190,13 +173,18 @@ export default function LiveMapPage() {
   const fetchRides = async () => {
     try {
       const allRides: Ride[] = [];
+      const failed = new Set<string>();
       for (const status of ACTIVE_STATUSES) {
         try {
           const statusRides = await adminService.getRides({ status }, 0, 100);
           allRides.push(...statusRides);
-        } catch { /* ignore individual status errors */ }
+        } catch {
+          // One status failing leaves the others on the map; that status is shown as unavailable.
+          failed.add(status);
+        }
       }
       setRides(allRides);
+      setFailedStatuses(failed);
     } catch {
       // Rides layer error is non-fatal; leave whatever we had.
     } finally {
@@ -294,6 +282,14 @@ export default function LiveMapPage() {
   // settles: the initial framing covers whichever layer answers last, and the
   // 30 s polls after that keep the key (and any manual pan) unchanged.
   const fitKey = `${showDrivers}:${showRides}:${driverFilter}:${rideFilter}:${fitAttempt}:${loading}:${fleetSettled}`;
+  // A ride count is known only once the first read ended and every status it covers was read.
+  const someRidesFailed = failedStatuses.size > 0;
+  const failedStatusNames = ACTIVE_STATUSES.filter((s) => failedStatuses.has(s)).map((s) => statusLabels[s] ?? s).join(', ');
+  const filterFailed = rideFilter !== 'all' && failedStatuses.has(rideFilter);
+  const shownRidesCountKnown = rideFilter === 'all' ? !someRidesFailed : !filterFailed;
+  const chipCount = (s: string) => (failedStatuses.has(s) ? '—' : String(rideStatusCounts[s] ?? 0));
+  const chipAriaCount = (s: string) =>
+    (failedStatuses.has(s) ? t('live_map.count_unavailable') : String(rideStatusCounts[s] ?? 0));
   const driverStateCounts = useMemo(() => {
     const c: Record<DriverState, number> = { idle: 0, en_route: 0, in_progress: 0, on_break: 0, no_signal: 0 };
     for (const d of drivers) c[getDriverState(d)]++;
@@ -365,7 +361,7 @@ export default function LiveMapPage() {
   );
 
   return (
-    <div className="h-[calc(100vh-80px)] flex flex-col">
+    <div className="flex h-[calc(100dvh-9.5rem)] flex-col md:h-[calc(100vh-80px)]">
       {/* Header: title + layer toggles + per-layer filter chips */}
       <div className="px-4 py-3 border-b border-line space-y-2">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -383,7 +379,7 @@ export default function LiveMapPage() {
               }`}
             >
               <span className={`w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm ${showDrivers ? '' : 'opacity-50'}`} />
-              {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })} ({onlineCount})
+              {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })}{fleetKnown ? ` (${onlineCount})` : ''}
             </button>
             {/* Rides layer toggle — hollow ring icon doubles as legend */}
             <button
@@ -394,26 +390,24 @@ export default function LiveMapPage() {
               }`}
             >
               <span className={`w-2.5 h-2.5 rounded-full border-2 border-blue-500 bg-transparent ${showRides ? '' : 'opacity-50'}`} />
-              {t('live_map.layer_rides', { defaultValue: 'Viajes' })} ({rides.length})
+              {t('live_map.layer_rides', { defaultValue: 'Viajes' })}{!loading && !someRidesFailed ? ` (${rides.length})` : ''}
             </button>
           </div>
         </div>
 
         {/* Per-layer status filter chips */}
         {(showDrivers || showRides) && (
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
             {showDrivers && DRIVER_STATES.map((s) => (
               <button
                 key={`d-${s}`}
                 onClick={() => setDriverFilter(driverFilter === s ? 'all' : s)}
                 aria-pressed={driverFilter === s}
-                aria-label={`${driverStateLabels[s]}: ${driverStateCounts[s]}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${STATE_CHIPS[s]} ${
-                  driverFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
-                }`}
+                aria-label={fleetKnown ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
+                className={`${chipClass} ${driverFilter === s ? CHIP_ON : CHIP_OFF}`}
               >
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
-                {driverStateLabels[s]}: {driverStateCounts[s]}
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: STATE_COLORS[s] }} />
+                {fleetKnown ? `${driverStateLabels[s]}: ${driverStateCounts[s]}` : driverStateLabels[s]}
               </button>
             ))}
             {showRides && ACTIVE_STATUSES.map((s) => (
@@ -421,13 +415,11 @@ export default function LiveMapPage() {
                 key={`r-${s}`}
                 onClick={() => setRideFilter(rideFilter === s ? 'all' : s)}
                 aria-pressed={rideFilter === s}
-                aria-label={`${statusLabels[s]}: ${rideStatusCounts[s] ?? 0}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${STATUS_CHIPS[s]} ${
-                  rideFilter === s ? 'ring-2 ring-offset-1 ring-neutral-400' : ''
-                }`}
+                aria-label={loading ? statusLabels[s] : `${statusLabels[s]}: ${chipAriaCount(s)}`}
+                className={`${chipClass} ${rideFilter === s ? CHIP_ON : CHIP_OFF}`}
               >
-                <span className="w-2 h-2 rounded-full border" style={{ borderColor: STATUS_COLORS[s] }} />
-                {statusLabels[s]}: {rideStatusCounts[s] ?? 0}
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2" style={{ borderColor: STATUS_COLORS[s] }} />
+                {loading ? statusLabels[s] : `${statusLabels[s]}: ${chipCount(s)}`}
               </button>
             ))}
           </div>
@@ -440,8 +432,8 @@ export default function LiveMapPage() {
         )}
       </div>
 
-      {/* Map. The floor keeps it readable on a phone, where the chips above take
-          several rows and left it 33 px tall at 320 × 640: the page scrolls. */}
+      {/* Map. The floor keeps it readable on a small phone, where the header above
+          and the panel below left it 33 px tall at 320 × 640: the page scrolls. */}
       <div className="relative min-h-64 flex-1">
         {typeof window !== 'undefined' && (
           <link
@@ -450,9 +442,7 @@ export default function LiveMapPage() {
           />
         )}
         {loading ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-ink-subtle">{t('common.loading')}</p>
-          </div>
+          <div aria-hidden="true" className="h-full w-full animate-pulse bg-line-strong/40" />
         ) : (
           <>
           <button type="button" onClick={() => setFitAttempt(value => value + 1)} className="absolute right-3 top-3 z-[1000] rounded border border-line bg-surface-elevated px-3 py-2 text-sm text-ink">{t('records.fit_points')}</button>
@@ -523,21 +513,75 @@ export default function LiveMapPage() {
       </div>
 
       {/* Bottom panel — rides table (when rides layer on) / driver count */}
-      <div className="h-48 shrink-0 border-t border-line overflow-y-auto bg-surface-elevated">
+      <div data-testid="live-rides-panel" className="h-40 shrink-0 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
+        {loading ? (
+          // TG-155: the first read is out; no count and no "no rides" until it answers.
+          <div role="status" aria-label={t('panel_settings.loading')} className="space-y-2.5 px-4 py-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-3 animate-pulse rounded bg-line-strong" style={{ width: `${80 - i * 15}%` }} />
+            ))}
+          </div>
+        ) : (
+        <>
         <div className="px-4 py-2">
           <p className="text-xs font-semibold text-ink-muted">
             {showRides
-              ? `${t('live_map.active_rides', { defaultValue: 'Viajes activos' })}: ${filteredRides.length}`
-              : `${t('live_map.layer_drivers', { defaultValue: 'Conductores' })}: ${filteredDrivers.length}`}
+              ? `${t('live_map.active_rides', { defaultValue: 'Viajes activos' })}: ${shownRidesCountKnown ? filteredRides.length : '—'}`
+              : `${t('live_map.layer_drivers', { defaultValue: 'Conductores' })}: ${fleetKnown ? filteredDrivers.length : '—'}`}
           </p>
         </div>
+        {showRides && someRidesFailed && !filterFailed && (
+          <p role="status" className="px-4 py-1 text-xs text-amber-800 dark:text-amber-600">
+            {t('live_map.rides_some_unavailable', { statuses: failedStatusNames })}
+          </p>
+        )}
         {showRides ? (
-          filteredRides.length === 0 ? (
+          filterFailed ? (
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-ink-subtle">
+              <p role="status">{t('live_map.rides_status_unavailable', { status: statusLabels[rideFilter] ?? otherLabel(t) })}</p>
+              <button
+                type="button"
+                onClick={() => setRideFilter('all')}
+                className="font-medium text-primary-700 hover:underline dark:text-primary-400"
+              >
+                {t('live_map.show_all_rides')}
+              </button>
+            </div>
+          ) : rides.length === 0 ? (
+            someRidesFailed ? null : (
             <p className="px-4 py-2 text-sm text-ink-subtle">
-              {t('live_map.no_active_rides', { defaultValue: 'No hay viajes activos' })}
+              {t('live_map.no_active_rides')}
             </p>
+            )
+          ) : filteredRides.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-ink-subtle">
+              <p>{t('live_map.no_rides_for_filter', { status: statusLabels[rideFilter] ?? otherLabel(t) })}</p>
+              <button
+                type="button"
+                onClick={() => setRideFilter('all')}
+                className="font-medium text-primary-700 hover:underline dark:text-primary-400"
+              >
+                {t('live_map.show_all_rides')}
+              </button>
+            </div>
           ) : (
-            <table className="w-full text-xs">
+            <>
+            <ul data-testid="live-rides-cards" className="divide-y divide-line md:hidden">
+              {filteredRides.map((ride) => (
+                <li key={ride.id} className="space-y-1 px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <StatusBadge domain="ride" status={ride.status} />
+                    <span className="text-xs tabular-nums text-ink-muted">
+                      {ride.estimated_fare_cup ? `${ride.estimated_fare_cup.toLocaleString('es-CU')} CUP` : '—'}
+                    </span>
+                  </div>
+                  <p className="break-words text-xs text-ink-muted">
+                    {ride.pickup_address ?? '?'} → {ride.dropoff_address ?? '?'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table data-testid="live-rides-table" className="hidden w-full text-xs md:table">
               <thead>
                 <tr className="border-b border-line">
                   <th className="text-left px-4 py-2 font-semibold text-ink-muted">{t('rides.col_status')}</th>
@@ -547,13 +591,9 @@ export default function LiveMapPage() {
               </thead>
               <tbody>
                 {filteredRides.map((ride) => (
-                  <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken">
+                  <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken/60">
                     <td className="px-4 py-2">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_CHIPS[ride.status] ?? CHIP.gray}`}
-                      >
-                        {statusLabels[ride.status] ?? otherLabel(t)}
-                      </span>
+                      <StatusBadge domain="ride" status={ride.status} />
                     </td>
                     <td className="px-4 py-2 text-ink-muted max-w-xs truncate">
                       {ride.pickup_address ?? '?'} → {ride.dropoff_address ?? '?'}
@@ -565,11 +605,14 @@ export default function LiveMapPage() {
                 ))}
               </tbody>
             </table>
+            </>
           )
         ) : (
           <p className="px-4 py-2 text-sm text-ink-subtle">
             {t('live_map.rides_layer_hidden', { defaultValue: 'Capa de viajes oculta' })}
           </p>
+        )}
+        </>
         )}
       </div>
     </div>

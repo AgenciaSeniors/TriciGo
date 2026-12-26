@@ -77,6 +77,12 @@ type Props<T> = {
   keyField: keyof T;
   loading?: boolean;
   error?: string | null;
+  /**
+   * Read the error box out (role="alert"). False when the page already
+   * announces the same failure in its own notice, so a screen reader hears it
+   * once (Eduardo, 23/12). True by default.
+   */
+  announceError?: boolean;
   onRetry?: () => void;
 
   /** What to say when the list has nothing at all. «No filters match» and «not read» are not this. */
@@ -144,6 +150,7 @@ export function DataTable<T>({
   keyField,
   loading,
   error,
+  announceError = true,
   onRetry,
   empty,
   filtered,
@@ -229,7 +236,7 @@ export function DataTable<T>({
   return (
     <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
       {error && (
-        <AdminErrorBanner title={t('common.load_error')} message={error} onRetry={onRetry} attached />
+        <AdminErrorBanner title={t('common.load_error')} message={error} onRetry={onRetry} announce={announceError} attached />
       )}
 
       {loading && (

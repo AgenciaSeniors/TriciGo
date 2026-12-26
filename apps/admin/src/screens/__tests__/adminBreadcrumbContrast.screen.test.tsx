@@ -33,14 +33,19 @@ it.each([':root', '.dark'])('keeps each breadcrumb link legible against the inhe
   const link = nav.querySelector('a')!;
   expect(link.getAttribute('href')).toBe('/incidents');
   expect(nav.lastElementChild?.textContent).toBe('Detalle del incidente');
-  const grey = shade(nav, 'text-neutral-', selector === '.dark');
   const orange = shade(link, 'hover:text-primary-', selector === '.dark');
 
   const block = css.split(selector + ' {')[1]!.split('}')[0]!;
-  const surface = block.match(/--surface-sunken:\s*([\d ]+);/)![1]!;
-  const background = luminance(surface.split(' ').map(Number));
-  for (const hex of [colors.neutral![grey]!, colors.primary![orange]!]) {
-    const text = luminance(hex.match(/[a-f\d]{2}/gi)!.map((pair) => parseInt(pair, 16)));
+  const channels = (name: string) => block.match(new RegExp(`--${name}:\\s*([\\d ]+);`))![1]!.split(' ').map(Number);
+  const background = luminance(channels('surface-sunken'));
+  // TG-155: the nav grey is the panel token text-ink-muted, which globals.css sets per theme.
+  // A neutral-* grey is read from the preset as before.
+  const greyRgb = nav.classList.contains('text-ink-muted')
+    ? channels('ink-muted')
+    : colors.neutral![shade(nav, 'text-neutral-', selector === '.dark')]!.match(/[a-f\d]{2}/gi)!.map((pair) => parseInt(pair, 16));
+  const orangeRgb = colors.primary![orange]!.match(/[a-f\d]{2}/gi)!.map((pair) => parseInt(pair, 16));
+  for (const rgb of [greyRgb, orangeRgb]) {
+    const text = luminance(rgb);
     expect.soft((Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)).toBeGreaterThanOrEqual(4.5);
   }
 });

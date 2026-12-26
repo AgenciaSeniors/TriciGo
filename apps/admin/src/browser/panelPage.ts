@@ -10,7 +10,9 @@ import { test } from 'vitest';
 import tailwindConfig from '../../tailwind.config';
 
 const ORIGIN = 'http://panel.test';
-const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+// With / on Windows too: with \ the same file came in twice, once through '@/' and once by its relative
+// path, and the page read a panel role that nobody had set.
+const at = (path: string) => fileURLToPath(new URL(path, import.meta.url)).replaceAll('\\', '/');
 const files = new Map<string, { body: string | Buffer; type: string }>();
 
 async function buildFixture() {

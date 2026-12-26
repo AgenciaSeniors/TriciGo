@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import { BackToSettings } from '@/components/settings/BackToSettings';
+import { useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
@@ -14,7 +13,8 @@ import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
-import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
+import { PANEL_PAGE_SIZES, usePanelList } from '@/hooks/usePanelList';
+import { SettingsHeader, SettingsSkeleton, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
 // the vehicle the rider picks (#419): the ride is created with that vehicle's
@@ -88,7 +88,7 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
   ];
 
   return (
-    <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-6">
+    <div className="admin-card p-4 mb-6">
       <h3 className="text-sm font-semibold text-ink mb-3">{t('pricing.pricing_matrix')}</h3>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -109,6 +109,7 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
                 {bands.map((b) => {
                   const rule = rules.find(
                     (r) =>
+                      r.is_active &&
                       r.service_type === svc &&
                       r.time_window_start &&
                       r.time_window_start.substring(0, 5) === b.start,
@@ -130,6 +131,16 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
   );
 }
 
+/** A rule kept on screen after a read that failed. Unread: it follows one that was changed since, and the server wrote it. */
+type KeptRule = PricingRule & { unread?: boolean };
+
+/**
+ * The whole table, a few bands of each service, in one read: the list, the matrix and the editor are the same answer,
+ * and none of them can keep a price another one no longer has.
+ */
+const readRules = async () => ({ rows: await adminService.getPricingRules(), hasMore: false, total: null });
+const countedHere = async () => null;
+
 export default function PricingPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -137,10 +148,9 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const { rows: rules, error, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
-    usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
-      { initialSort: { columnId: 'service_type', direction: 'asc' } });
-  const filter = filters.serviceType || 'all';
+  const { rows: readRows, error, failed, loading, refresh, dismissError } = usePanelList({}, readRules, countedHere);
+  const [filter, setFilter] = useState('all');
+  const [paging, setPaging] = useState({ page: 0, pageSize: PANEL_PAGE_SIZES[0]! });
   const [zones, setZones] = useState<ZoneRow[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -177,11 +187,23 @@ export default function PricingPage() {
     adminService.getZones().then(setZones).catch(() => {});
   }, []);
 
-  // The matrix keeps its unfiltered page independently of the service tab.
-  const { page, pageSize } = pagination;
-  const unfiltered = usePanelMetadata(useCallback(() =>
-    adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
-  const matrixRules = filter === 'all' ? rules : unfiltered ?? [];
+  const read: KeptRule[] | null = loading || failed ? null : readRows;
+  // After a failed read the list hook has no rows. The last ones read stay on screen; without them the
+  // rules are unknown, not "none". A dash in the matrix says that a service has no price in that band.
+  const [lastRead, setLastRead] = useState(read);
+  useEffect(() => { if (read) setLastRead(read); }, [read]);
+  const known = read ?? lastRead;
+  const unread = failed && !known;
+  const listed = (known ?? []).filter((r) => filter === 'all' || r.service_type === filter);
+  const { pageSize } = paging;
+  const page = Math.min(paging.page, Math.max(0, Math.ceil(listed.length / pageSize) - 1));
+  const rules = listed.slice(page * pageSize, (page + 1) * pageSize);
+
+  /** After a write: the rows that stay if the next read fails carry it, so that no edit starts from an old price. */
+  function reread(id: string, change: (rows: KeptRule[]) => KeptRule[]) {
+    setLastRead((prev) => prev && change(prev).map((r) => (r.derived_from === id ? { ...r, unread: true } : r)));
+    refresh();
+  }
 
   const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
 
@@ -219,7 +241,7 @@ export default function PricingPage() {
         if (original && updates[field] === original[field]) delete updates[field];
       }
       await adminService.updatePricingRule(editingId, updates);
-      refresh();
+      reread(editingId, (rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
     } catch (err) {
       showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
@@ -232,7 +254,7 @@ export default function PricingPage() {
   async function toggleActive(rule: PricingRule) {
     try {
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
-      refresh();
+      reread(rule.id, (rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
@@ -246,7 +268,7 @@ export default function PricingPage() {
       setConfirmModal(prev => ({...prev, open: false}));
       try {
         await adminService.deletePricingRule(rule.id);
-        refresh();
+        reread(rule.id, (rows) => rows.filter((r) => r.id !== rule.id));
       } catch (err) {
         showToast('error', t('pricing.error_deleting'));
       }
@@ -271,6 +293,8 @@ export default function PricingPage() {
         day_of_week: createForm.day_of_week.length > 0 ? createForm.day_of_week : null,
         is_active: true,
       });
+      // There is one more: if the next read fails, the rules from before leave its band without a price.
+      setLastRead(null);
       refresh();
       setShowCreate(false);
       setFormErrors({});
@@ -313,25 +337,26 @@ export default function PricingPage() {
 
   return (
     <div>
-      <BackToSettings />
+      <SettingsHeader
+        title={t('pricing.title')}
+        actions={(
+            <button
+              onClick={() => setShowCreate(!showCreate)}
+              disabled={!isSuperAdmin}
+              title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              + {t('pricing.create_rule')}
+            </button>
+        )}
+      />
       {error && (
         <AdminErrorBanner
           message={error}
           onRetry={refresh}
-          onDismiss={dismissError}
+          onDismiss={unread ? undefined : dismissError}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('pricing.title')}</h1>
-        <button
-          onClick={() => setShowCreate(!showCreate)}
-          disabled={!isSuperAdmin}
-          title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
-          className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          + {t('pricing.create_rule')}
-        </button>
-      </div>
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -351,11 +376,13 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
-      <PricingMatrix rules={matrixRules} t={t} />
+      {known
+        ? <PricingMatrix rules={known} t={t} />
+        : loading && <div className="mb-6"><SettingsSkeleton rows={3} /></div>}
 
       {/* Create form */}
       {showCreate && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-6">
+        <div className="admin-card p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">{t('pricing.new_rule_title')}</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -469,7 +496,7 @@ export default function PricingPage() {
             </button>
             <button
               onClick={() => { setShowCreate(false); setFormErrors({}); }}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
             >
               {t('common.cancel')}
             </button>
@@ -482,7 +509,7 @@ export default function PricingPage() {
         {SERVICE_TAB_KEYS.map((tab) => (
           <button
             key={tab.value}
-            onClick={() => { changeFilter({ serviceType: tab.value === 'all' ? '' : tab.value }); }}
+            onClick={() => { setFilter(tab.value); setPaging((prev) => ({ ...prev, page: 0 })); }}
             aria-pressed={filter === tab.value}
             aria-label={t(tab.labelKey)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -496,7 +523,7 @@ export default function PricingPage() {
         ))}
       </div>
 
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
+      <div className="admin-card overflow-x-auto">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
@@ -512,10 +539,16 @@ export default function PricingPage() {
             </tr>
           </thead>
           <tbody>
-            {loading || rules.length === 0 ? (
+            {loading ? (
+              <SettingsSkeletonRow colSpan={9} />
+            ) : unread ? (
+              <tr>
+                <td colSpan={9} className="text-center py-12 text-ink-muted">{t('common.load_error')}</td>
+              </tr>
+            ) : rules.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('pricing.no_rules')}
+                  {t('pricing.no_rules')}
                 </td>
               </tr>
             ) : (
@@ -527,6 +560,7 @@ export default function PricingPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">{labelFor(t, SERVICE_TYPE_LABEL, r.service_type)}</td>
+                  {r.unread ? <td colSpan={6} className="px-4 py-3 text-ink-muted">{t('common.load_error')}</td> : <>
                   <td className="px-4 py-3">
                     {editingId === r.id ? cupInput('base_fare_cup') : formatCUP(r.base_fare_cup)}
                   </td>
@@ -599,12 +633,13 @@ export default function PricingPage() {
                       disabled={!isSuperAdmin || !!r.derived_from}
                       aria-label={r.is_active ? t('pricing.deactivate_rule', { defaultValue: 'Deactivate rule' }) : t('pricing.activate_rule', { defaultValue: 'Activate rule' })}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
-                        r.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                        r.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
                       {r.is_active ? t('common.active') : t('common.inactive')}
                     </button>
                   </td>
+                  </>}
                   <td className={`${STICKY_ACTION_CELL} px-4 py-3`}>
                     {r.derived_from ? (
                       <span className="text-xs text-ink-muted">{t('pricing.follows_moto')}</span>
@@ -620,7 +655,7 @@ export default function PricingPage() {
                         <button
                           onClick={() => setEditingId(null)}
                           disabled={saving}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200 disabled:opacity-50"
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
@@ -655,10 +690,11 @@ export default function PricingPage() {
       </div>
 
       <DataTablePagination
-        state={pagination}
+        state={{ page, pageSize, total: read ? listed.length : undefined, hasMore: (page + 1) * pageSize < listed.length, rowCount: rules.length }}
         pageSizes={PANEL_PAGE_SIZES}
-        onChange={paginate}
+        onChange={(next) => setPaging((prev) => ({ pageSize: next.pageSize, page: next.pageSize === prev.pageSize ? next.page : 0 }))}
         loading={loading}
+        failed={failed}
       />
 
       <AdminConfirmModal

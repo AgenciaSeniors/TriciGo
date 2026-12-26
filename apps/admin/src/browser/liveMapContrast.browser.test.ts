@@ -74,7 +74,7 @@ function contrasts(page: Page, selector: string): Promise<{ name: string; ratio:
 
 const FILTERS = 'main button[aria-label][aria-pressed]';
 const LAYERS = 'main button[aria-pressed]:not([aria-label])';
-const LIST = 'main tbody tr td:first-child span';
+const LIST = 'main tbody tr td:first-child [data-status]';
 
 describe.concurrent.each(['light', 'dark'] as const)('the live map in the %s theme', (theme) => {
   it('every filter chip is readable, with rides or drivers and with none', async ({ open }) => {
@@ -99,7 +99,7 @@ describe.concurrent.each(['light', 'dark'] as const)('the live map in the %s the
     const rows = page.locator('main tbody tr');
     for (let i = 0; i < STATUSES.length; i++) {
       await rows.nth(i).hover();
-      chips.push(...await contrasts(page, `main tbody tr:nth-child(${i + 1}):hover td:first-child span`));
+      chips.push(...await contrasts(page, `main tbody tr:nth-child(${i + 1}):hover td:first-child [data-status]`));
     }
     expect(chips).toHaveLength(STATUSES.length * 2);
     expect(chips.filter(({ ratio }) => ratio < AA)).toEqual([]);

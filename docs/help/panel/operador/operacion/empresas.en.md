@@ -16,7 +16,7 @@
 The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. Open **Empresas** and choose **Pendientes** for account requests. Look for **Flota** next to the company name. To review drivers of an approved account, select **Aprobadas** or **Todas**.
-2. Open the company and find **Flota — conductores**. Check the city, vehicles and zones. For rows marked **Pendiente revisión**, review the license. If **doc ✓** appears, it opens the document in another tab.
+2. Open the company and find **Conductores de la flota**. Check the city, vehicles and zones. For rows marked **Pendiente revisión**, review the license. If **doc ✓** appears, it opens the document in another tab.
 3. In a driver row, use **Aprobar** to approve the invitation or **Rechazar** to reject it. For a rejection, enter a reason of at least three characters and confirm. If the invitation changed, the panel refreshes its details and discards your decision. Review the changes before deciding again.
 4. Use the buttons at the top for the separate fleet account decision. **Aprobar** submits immediately. To decline, click **Rechazar**, enter a reason of at least three characters and confirm. Check the status by the company name.
 

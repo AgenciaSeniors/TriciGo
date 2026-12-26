@@ -1,17 +1,21 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { useTranslation } from '@tricigo/i18n';
+import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatAdminClock12, formatAdminTime } from '@/lib/formatDate';
 import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { weatherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { usePanelCan } from '@/lib/usePanelCan';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 interface WeatherStatus {
   condition: string;
@@ -28,15 +32,10 @@ interface WeatherStatus {
 /** How long the "Está lloviendo" button declares rain (TG-168: it turns itself off after 2 h). */
 const MANUAL_RAIN_HOURS = 2;
 
-/** The hour in Cuba, as people there read it ("4:30 p.m."). */
-function cubaClock(at: string | Date): string {
-  return new Date(at).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(at), hour: 'numeric', minute: '2-digit' });
-}
-
 /** What new rides pay now, as get_weather_surge() computes it (00775): the higher of the two, 1 to 3. */
-function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null): number {
+function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null, manualOn: boolean): number {
   if (!enabled || !w) return 1;
-  const manual = w.manualUntil ? w.manualMultiplier : 1;
+  const manual = manualOn ? w.manualMultiplier : 1;
   return Math.min(Math.max(w.multiplier ?? 1, manual, 1), 3);
 }
 
@@ -75,18 +74,36 @@ export default function WeatherPage() {
   const closeRain = useCallback(() => setPendingRain(null), []);
   const canDeclareRain = can('weather.rain') && weather?.manualAvailable === true && !rpcMissing;
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
+  // Reads can answer in another order than they were asked, and one asked before a write brings what
+  // was there before it. Only one asked after the last that counted, and after the last write, counts.
+  const reads = useRef({ asked: 0, settled: 0 });
+  const counts = (read: number) => {
+    if (read <= reads.current.settled) return false;
+    reads.current.settled = read;
+    return true;
+  };
+  const written = () => { reads.current.settled = reads.current.asked; };
+
+  // A failed read changes nothing on screen but the notice: the values and their time are still
+  // those of the last read that worked. Without one, the page shows no state to act on.
   const refresh = useCallback(async () => {
+    const read = ++reads.current.asked;
     try {
       const [w, configs] = await Promise.all([
-        adminService.getWeatherStatus().catch(() => null),
-        adminService.getPlatformConfig().catch(() => [] as { key: string; value: string }[]),
+        adminService.getWeatherStatus(),
+        adminService.getPlatformConfig(),
       ]);
+      if (!counts(read)) return;
       setWeather(w);
       const enabledRaw = configs.find((c) => c.key === 'weather_surge_enabled')?.value;
       setEnabled(!(enabledRaw != null && /false/i.test(String(enabledRaw))));
       setLastUpdated(new Date());
+      setReadError(null);
+    } catch (err) {
+      if (counts(read)) setReadError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -105,6 +122,7 @@ export default function WeatherPage() {
     setSaving(true);
     try {
       await adminService.updatePlatformConfig('weather_surge_enabled', String(next));
+      written();
       setEnabled(next);
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
@@ -119,7 +137,10 @@ export default function WeatherPage() {
     setPendingRain(null);
     setSaving(true);
     try {
-      await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      const { until, multiplier } = await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      written();
+      // What the server answered, in case the read that follows fails.
+      setWeather((prev) => prev && { ...prev, manualUntil: until, manualMultiplier: multiplier });
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
     } catch (err) {
@@ -134,50 +155,65 @@ export default function WeatherPage() {
   }
 
   const emoji = weather ? (CONDITION_EMOJI[weather.condition] ?? '🌤️') : '🌤️';
-  const effective = effectiveMultiplier(enabled, weather);
+  // It ends by itself, also while the page cannot read: the server compares it with its own clock.
+  const manualUntil = weather?.manualUntil ?? null;
+  const [endedRain, setEndedRain] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manualUntil) return;
+    const timer = setTimeout(() => setEndedRain(manualUntil), Math.min(Math.max(0, Date.parse(manualUntil) - serverNowMs()), 2 ** 31 - 1)); // the longest a timer can wait
+    return () => clearTimeout(timer);
+  }, [manualUntil]);
+  const manualOn = manualUntil !== null && manualUntil !== endedRain;
+  const effective = effectiveMultiplier(enabled, weather, manualOn);
   const active = effective > 1;
-  const manualOn = Boolean(weather?.manualUntil);
   const manualMultiplier = weather?.manualMultiplier ?? 1.7;
 
   return (
     <div>
-      {canOpenSettings && (
-        <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-          &larr; {t('settings.back_to_settings')}
-        </Link>
-      )}
+      <SettingsHeader
+        showBack={canOpenSettings}
+        title={t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}
+        description={t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
+        actions={(
+          <>
+            <label className="flex items-center gap-2 text-sm text-ink-muted">
+              <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded" />
+              {t('weather.auto_refresh', { defaultValue: 'Auto-actualizar' })}
+            </label>
+            <button
+              onClick={refresh}
+              aria-label={t('panel_settings.refresh')}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
+            >
+              {loading ? t('weather.refreshing', { defaultValue: 'Actualizando...' }) : '↻'}
+            </button>
+          </>
+        )}
+      />
 
-      <div className="flex items-center justify-between mb-2">
-        <h1 className="text-3xl font-bold">{t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}</h1>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-ink-muted">
-            <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded" />
-            {t('weather.auto_refresh', { defaultValue: 'Auto-actualizar' })}
-          </label>
-          <button
-            onClick={refresh}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 transition-colors"
-          >
-            {loading ? t('weather.refreshing', { defaultValue: 'Actualizando...' }) : '↻'}
-          </button>
-        </div>
-      </div>
-      <p className="text-sm text-ink-muted mb-6">
-        {t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
-      </p>
+      {readError && (
+        <AdminErrorBanner
+          title={t('common.load_error')}
+          message={readError}
+          onRetry={() => { setReadError(null); setLoading(true); void refresh(); }}
+        />
+      )}
 
       {lastUpdated && (
         <p className="text-xs text-ink-subtle mb-4">
-          {t('weather.last_updated', { defaultValue: 'Última actualización' })}: {lastUpdated.toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(lastUpdated) })}
+          {t('weather.last_updated', { defaultValue: 'Última actualización' })}: {formatAdminTime(lastUpdated)}
         </p>
       )}
 
+      {/* TG-155: a skeleton on the first load only; later refreshes keep what is shown. */}
+      {loading && !lastUpdated && <SettingsSkeleton rows={3} />}
+
       {/* Weather status card */}
       {weather && (
-        <div className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-blue-50 border-blue-200' : 'bg-green-50 border-green-200'}`}>
+        <div data-testid="weather-card" className={`rounded-xl border-2 p-5 mb-6 ${active ? 'bg-surface-elevated border-sky-500/40' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <span className="text-4xl">{emoji}</span>
+              <span className="text-4xl" aria-hidden="true">{emoji}</span>
               <div>
                 <h3 className="font-semibold text-ink">{t('weather.current', { defaultValue: 'Clima actual' })}</h3>
                 <p className="text-sm text-ink-muted">{weatherLabel(t, weather.condition, weather.description)}</p>
@@ -187,25 +223,25 @@ export default function WeatherPage() {
               </div>
             </div>
             <div className="text-right">
-              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${active ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>
+              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${active ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400' : 'bg-green-100 text-green-700'}`}>
                 {effective.toFixed(2)}x
               </span>
-              <p className={`text-xs mt-1 ${active ? 'text-blue-600' : 'text-green-700 dark:text-green-600'}`}>
+              <p className={`text-xs mt-1 ${active ? 'text-sky-700 dark:text-sky-400' : 'text-green-700 dark:text-green-600'}`}>
                 {active
                   ? t('weather.surge_active', { defaultValue: 'Recargo por mal tiempo activo' })
                   : t('weather.surge_inactive', { defaultValue: 'Sin recargo (tiempo normal)' })}
               </p>
               {enabled && manualOn && weather.manualUntil && (
-                <p className="text-xs text-blue-600 mt-1">
+                <p className="text-xs text-sky-700 dark:text-sky-400 mt-1">
                   {t('weather.manual_status', {
                     defaultValue: 'Lluvia declarada a mano hasta las {{time}}',
-                    time: cubaClock(weather.manualUntil),
+                    time: formatAdminClock12(weather.manualUntil),
                   })}
                 </p>
               )}
               {weather.lastCheck && (
                 <p className="text-xs text-ink-subtle mt-1">
-                  {t('weather.last_check', { defaultValue: 'Último chequeo' })}: {new Date(weather.lastCheck).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(weather.lastCheck) })}
+                  {t('weather.last_check', { defaultValue: 'Último chequeo' })}: {formatAdminTime(weather.lastCheck)}
                 </p>
               )}
             </div>
@@ -214,8 +250,8 @@ export default function WeatherPage() {
       )}
 
       {/* Rain declared by hand (TG-168, 00775) */}
-      {canDeclareRain && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
+      {canDeclareRain && lastUpdated && (
+        <div className="admin-card p-4 mb-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h3 className="font-semibold text-ink">{t('weather.manual_title', { defaultValue: 'Lluvia a mano' })}</h3>
@@ -225,7 +261,7 @@ export default function WeatherPage() {
                   : manualOn && weather?.manualUntil
                     ? t('weather.manual_on', {
                         defaultValue: 'Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.',
-                        time: cubaClock(weather.manualUntil),
+                        time: formatAdminClock12(weather.manualUntil),
                         // What is charged now: a higher automatic surcharge wins over the manual one.
                         mult: effective,
                       })
@@ -263,7 +299,7 @@ export default function WeatherPage() {
             ? t('weather.manual_on_confirm', {
                 defaultValue: 'Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.',
                 mult: manualMultiplier,
-                time: cubaClock(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
+                time: formatAdminClock12(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
               })
             : t('weather.manual_off_confirm', {
                 defaultValue: 'Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio.',
@@ -283,7 +319,8 @@ export default function WeatherPage() {
       />
 
       {/* Enable / disable */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
+      {lastUpdated && (
+      <div className="admin-card p-4 mb-4">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-semibold text-ink">{t('weather.enabled_title', { defaultValue: 'Recargo por mal tiempo' })}</h3>
@@ -307,6 +344,7 @@ export default function WeatherPage() {
           </button>
         </div>
       </div>
+      )}
 
       <AdminConfirmModal
         open={pendingEnabled !== null}
@@ -337,7 +375,7 @@ export default function WeatherPage() {
 
       {/* Tuning note */}
       {canOpenPlatformConfig && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">
+        <div className="admin-card p-4">
           <p className="text-sm text-ink-muted">
             {t('weather.tuning_note', { defaultValue: 'El recargo de la lluvia a mano, el umbral de frío extremo y su recargo se ajustan en Configuración de plataforma. Los recargos automáticos son fijos: llovizna ×1.3, lluvia ×1.7, lluvia fuerte ×2, tormenta ×2.2.' })}
           </p>

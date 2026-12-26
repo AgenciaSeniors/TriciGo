@@ -54,12 +54,12 @@ describe.concurrent('the titles', () => {
   });
 
   /** The page of Soporte at 200 % with one ticket open, and the title of the ticket. */
-  async function openTicket(open: (options: OpenOptions) => Promise<Page>, width: number, subject: string) {
+  async function openTicket(open: (options: OpenOptions) => Promise<Page>, width: number, subject: string, more: { description?: string; messages?: unknown[] } = {}) {
     const ticket = {
-      id: 't1', user_id: 'u1', subject, description: null, category: 'payment', status: 'open', priority: 'normal', ride_id: null,
+      id: 't1', user_id: 'u1', subject, description: more.description ?? null, category: 'payment', status: 'open', priority: 'normal', ride_id: null,
       created_at: '2026-12-23T12:00:00Z', updated_at: '2026-12-23T12:00:00Z', requester: { id: 'u1', full_name: 'Ana María Pérez', phone: null },
     };
-    const page = await open({ show: 'support', width, text: 2, answers: { support_tickets: [ticket] } });
+    const page = await open({ show: 'support', width, text: 2, answers: { support_tickets: [ticket], ticket_messages: more.messages ?? [] } });
     await page.getByRole('button', { name: subject }).click();
     const title = page.locator('main h2', { hasText: subject });
     await title.waitFor();
@@ -71,6 +71,21 @@ describe.concurrent('the titles', () => {
     expect((await brokenWords(page)).filter((word) => /María|Pérez|llegó|recibo/.test(word))).toEqual([]);
     const send = (await page.getByRole('button', { name: 'Enviar', exact: true }).boundingBox())!;
     expect(send.x + send.width).toBeLessThanOrEqual(360);
+  });
+
+  it('at 360 px a long ticket does not leave its card and the whole conversation is in sight', async ({ open }) => {
+    const { page } = await openTicket(open, 360, 'No me llegó el recibo', {
+      description: 'Pagué el viaje de ayer con TriciCoin y todavía no me llegó el recibo al correo. '.repeat(3),
+      messages: ['Hola, lo revisamos.', 'Gracias. Es el del viaje al aeropuerto.', 'Ya te lo enviamos de nuevo.'].map((message, i) => (
+        { id: `m${i}`, ticket_id: 't1', sender_id: 'u1', is_admin: i !== 1, message, created_at: '2026-12-23T12:00:00Z' })),
+    });
+    await page.getByText('Ya te lo enviamos de nuevo.').waitFor();
+    const cut = await page.locator('[data-testid="ticket-messages"]').evaluate((el) => {
+      const card = el.closest('.admin-card')!;
+      return { conversation: el.scrollHeight - el.clientHeight, card: card.scrollHeight - card.clientHeight };
+    });
+    expect(cut.conversation).toBeLessThanOrEqual(1);
+    expect(cut.card).toBeLessThanOrEqual(1);
   });
 
   it.for([360, 768, 1366])('the subject of a ticket is written by a person: a word without end stays in its box, at $0 px', async (width, { open }) => {

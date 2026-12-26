@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { BackToSettings } from '@/components/settings/BackToSettings';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { SettingsHeader, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 type City = {
   id: string;
@@ -24,6 +24,7 @@ type City = {
   bounds_sw_lat: number | null;
   bounds_sw_lng: number | null;
   created_at: string;
+  /** Absent when the rides could not be counted: unknown, not 0. */
   rides_count?: number;
 };
 
@@ -38,7 +39,8 @@ function hasBounds(city: City): boolean {
 export default function CitiesPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
-  const [cities, setCities] = useState<City[]>([]);
+  // null until a read works: a failed one is not "no cities".
+  const [cities, setCities] = useState<City[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -50,6 +52,7 @@ export default function CitiesPage() {
 
   const fetchCities = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const supabase = createBrowserClient();
 
@@ -66,10 +69,6 @@ export default function CitiesPage() {
         .from('rides')
         .select('city_id');
 
-      if (ridesError) {
-        // Error handled by UI
-      }
-
       // Count rides per city
       const countMap = new Map<string, number>();
       if (rideCounts) {
@@ -82,12 +81,11 @@ export default function CitiesPage() {
 
       const enriched = (citiesData ?? []).map((c: any) => ({
         ...c,
-        rides_count: countMap.get(c.id) ?? 0,
+        rides_count: ridesError ? undefined : countMap.get(c.id) ?? 0,
       }));
 
       setCities(enriched);
     } catch (err) {
-      // Error handled by UI
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -107,7 +105,7 @@ export default function CitiesPage() {
         .eq('id', city.id);
 
       if (error) throw error;
-      setCities((prev) => prev.map((c) => c.id === city.id ? { ...c, is_active: !c.is_active } : c));
+      setCities((prev) => prev && prev.map((c) => c.id === city.id ? { ...c, is_active: !c.is_active } : c));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled
       // it. The badge stayed put and nothing was said, so a failed toggle was
@@ -132,6 +130,8 @@ export default function CitiesPage() {
         .eq('id', editingId);
 
       if (error) throw error;
+      // Saved: the row says so even if the read that follows fails.
+      setCities((prev) => prev && prev.map((c) => c.id === editingId ? { ...c, ...editForm } : c));
       await fetchCities();
       setEditingId(null);
     } catch (err) {
@@ -144,19 +144,16 @@ export default function CitiesPage() {
 
   return (
     <div>
-      <BackToSettings />
+      <SettingsHeader title={t('cities.title')} />
       {error && (
         <AdminErrorBanner
           message={error}
-          onRetry={() => { setError(null); fetchCities(); }}
-          onDismiss={() => setError(null)}
+          onRetry={fetchCities}
+          onDismiss={cities ? () => setError(null) : undefined}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('cities.title')}</h1>
-      </div>
 
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
+      <div className="admin-card overflow-x-auto">
         <table className="w-full text-sm min-w-[700px]">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
@@ -170,10 +167,16 @@ export default function CitiesPage() {
             </tr>
           </thead>
           <tbody>
-            {cities.length === 0 ? (
+            {cities === null && loading ? (
+              <SettingsSkeletonRow colSpan={7} />
+            ) : cities === null ? (
+              <tr>
+                <td colSpan={7} className="text-center py-12 text-ink-muted">{t('common.load_error')}</td>
+              </tr>
+            ) : cities.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('cities.no_cities', { defaultValue: 'No hay ciudades configuradas' })}
+                  {t('cities.no_cities', { defaultValue: 'No hay ciudades configuradas' })}
                 </td>
               </tr>
             ) : (
@@ -206,7 +209,7 @@ export default function CitiesPage() {
                       <span className="text-ink-muted text-xs">{city.timezone}</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-ink-muted">{city.rides_count ?? 0}</td>
+                  <td className="px-4 py-3 text-ink-muted">{city.rides_count ?? t('panel_view.not_available')}</td>
                   <td className="px-4 py-3 text-ink-subtle text-xs">
                     {hasBounds(city) ? t('cities.bounds_configured') : t('cities.bounds_none')}
                   </td>
@@ -215,7 +218,7 @@ export default function CitiesPage() {
                       onClick={() => setPendingToggle(city)}
                       aria-label={`${t(city.is_active ? 'cities.deactivate' : 'cities.activate')} ${city.name}`}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        city.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                        city.is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-surface-sunken text-ink-muted'
                       }`}
                     >
                       {city.is_active ? t('common.active', { defaultValue: 'Activa' }) : t('common.inactive', { defaultValue: 'Inactiva' })}
@@ -234,7 +237,7 @@ export default function CitiesPage() {
                         <button
                           onClick={() => setEditingId(null)}
                           disabled={saving}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200 disabled:opacity-50"
+                          className="px-3 py-1 rounded-lg text-xs font-medium border border-line bg-surface text-ink hover:bg-surface-sunken disabled:opacity-50"
                         >
                           {t('common.cancel')}
                         </button>
