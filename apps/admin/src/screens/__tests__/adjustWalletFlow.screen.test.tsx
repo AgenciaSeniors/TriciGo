@@ -44,7 +44,7 @@ function withToasts(Page: () => ReactNode) {
 
 let backend: FakeSupabase;
 let balance = 0;
-const adjustCalls = () => backend.requests.filter((r) => r.path.endsWith('/rpc/admin_adjust_wallet')).map((r) => r.body);
+const adjustCalls = () => backend.requests.filter((r) => r.path.endsWith('/rpc/admin_adjust_wallet_keyed')).map((r) => r.body);
 const workWallet = () => ({
   account_type: 'tricicoin', balance, held_balance: 0, is_active: true, is_frozen: false, frozen_reason: null,
 });
@@ -53,7 +53,7 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
-  backend.onPath('/rest/v1/rpc/admin_adjust_wallet', (req) => {
+  backend.onPath('/rest/v1/rpc/admin_adjust_wallet_keyed', (req) => {
     const body = req.body as { p_amount_cup: number };
     balance += body.p_amount_cup;
     return json({ transaction_id: 'tx-1', account_id: 'acc-1', amount_cup: body.p_amount_cup, new_balance: balance });
