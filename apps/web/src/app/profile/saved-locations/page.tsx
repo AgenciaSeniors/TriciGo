@@ -122,9 +122,10 @@ function SavedLocations({ userId }: { userId: string | null }) {
   const formAddressRef = useRef(formAddress);
   formAddressRef.current = formAddress;
   const [addressEditing, setAddressEditing] = useState(false);
-  // The map click whose address is on its way: the form still has the place before it.
-  const [lookupGen, setLookupGen] = useState(-1);
-  const findingAddress = lookupGen === formGenRef.current;
+  // The map click whose address is on its way: the form still has the place before it. Its pin
+  // goes with it, whatever ends the lookup.
+  const [lookup, setLookup] = useState<{ gen: number; point: GeoPoint } | null>(null);
+  const findingAddress = lookup?.gen === formGenRef.current;
   // The place of the form, when it was chosen on the map: it keeps its pin there.
   const [mapPoint, setMapPoint] = useState<GeoPoint | null>(null);
 
@@ -149,7 +150,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
   /** The form has no place: its point and pending lookup go (an edit, a clear, a cancel). */
   function dropFormPlace(keepText = false) {
     ++formGenRef.current;
-    setLookupGen(-1);
+    setLookup(null);
     setMapPoint(null);
     formLineRef.current = Promise.resolve(null);
     if (!keepText) setFormAddress('');
@@ -175,8 +176,13 @@ function SavedLocations({ userId }: { userId: string | null }) {
   useEffect(() => {
     if (!scrollTo) return;
     if (scrollTo === 'picked') {
-      pickedRef.current?.focus({ preventScroll: true });
-      (pickedRef.current ?? formRef.current)?.scrollIntoView?.({ block: 'center' });
+      // Not under somebody who already went on with another field. Asked now, with the page drawn:
+      // when the address arrives there is still time for a tap.
+      const focused = document.activeElement;
+      if (mapRef.current?.contains(focused) || focused?.contains(mapRef.current)) {
+        pickedRef.current?.focus({ preventScroll: true });
+        (pickedRef.current ?? formRef.current)?.scrollIntoView?.({ block: 'center' });
+      }
     } else {
       const target = { list: messageRef.current ?? listRef.current, form: formRef.current, map: mapRef.current }[scrollTo];
       target?.scrollIntoView?.({ block: 'start' });
@@ -225,6 +231,8 @@ function SavedLocations({ userId }: { userId: string | null }) {
     if (!profileId || saveMissing || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    // What is on its way to the server no longer changes: the map stops asking for a point.
+    setSelectMode(false);
     try {
       await saveForm(profileId);
     } finally {
@@ -365,7 +373,8 @@ function SavedLocations({ userId }: { userId: string | null }) {
    */
   function handleMapClick(lat: number, lng: number) {
     const gen = ++formGenRef.current;
-    setLookupGen(gen);
+    const point = { latitude: lat, longitude: lng };
+    setLookup({ gen, point });
     formLineRef.current = Promise.resolve(null);
     const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     let timer: ReturnType<typeof setTimeout>;
@@ -378,12 +387,10 @@ function SavedLocations({ userId }: { userId: string | null }) {
         setFormLat(lat);
         setFormLng(lng);
         setFormAddress(found || fallback);
-        setMapPoint({ latitude: lat, longitude: lng });
-        setLookupGen(-1);
+        setMapPoint(point);
+        setLookup(null);
         setSelectMode(false);
-        // Not under somebody who already went on with another field.
-        const focused = document.activeElement;
-        if (mapRef.current?.contains(focused) || focused?.contains(mapRef.current)) setScrollTo('picked');
+        setScrollTo('picked');
       });
   }
 
@@ -419,9 +426,8 @@ function SavedLocations({ userId }: { userId: string | null }) {
                 locations={locations}
                 selectedIndex={selected ? locations.indexOf(selected) : null}
                 selectMode={selectMode}
-                chosenPoint={mapPoint}
-                // What is on its way to the server no longer changes: the form closes when it is saved.
-                onMapClick={selectMode && !saving ? handleMapClick : undefined}
+                chosenPoint={findingAddress ? lookup.point : mapPoint}
+                onMapClick={selectMode ? handleMapClick : undefined}
               />
               {selectMode && (
                 <p role="status" className={styles.groupNote}>
@@ -523,7 +529,7 @@ function SavedLocations({ userId }: { userId: string | null }) {
                       <p ref={pickedRef} tabIndex={-1} className={styles.picked}><Icon name="check" size={18} /><span>{shownAddress(formAddress)}</span></p>
                     )}
                   </div>
-                  <Button wide aria-pressed={selectMode} onClick={toggleSelectMode}>
+                  <Button wide aria-pressed={selectMode} disabled={saving} onClick={toggleSelectMode}>
                     <Icon name="pin" size={18} />
                     {t(selectMode ? 'web.selecting_on_map' : 'web.pick_from_map')}
                   </Button>

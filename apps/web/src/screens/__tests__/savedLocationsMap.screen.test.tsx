@@ -112,9 +112,9 @@ describe('the saved places in the colours of the brand (TG-8)', () => {
     await renderScreen(SavedLocationsMap, { locations: PLACES.slice(0, 1), selectMode: true, onMapClick });
     await finishStyle();
     await act(async () => { theMap().getCanvas().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })); });
-    expect(onMapClick).toHaveBeenCalledOnce();
-    const [lat, lng] = onMapClick.mock.calls[0]!;
-    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[lng, lat]]);
+    const { lat, lng } = theMap().getCenter();
+    // Its pin is the page's (savedLocationsMapScroll.screen.test.tsx).
+    expect(onMapClick.mock.calls).toEqual([[lat, lng]]);
   });
 
   // The cross of .map-frame--pick is in the middle of the box. The padding the camera kept after

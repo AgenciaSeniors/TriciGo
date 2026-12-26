@@ -52,6 +52,7 @@ const lastTrip = () => trips.at(-1)!;
 let saves: unknown[] = [];
 /** What the server waits for before it answers a save. */
 let holdSave: Promise<void> | null = null;
+let saveFails = false;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -60,6 +61,7 @@ beforeEach(async () => {
   trips = [];
   saves = [];
   holdSave = null;
+  saveFails = false;
   Element.prototype.scrollIntoView = function scrollIntoView(how) { trips.push({ to: this, how }); };
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -68,6 +70,7 @@ beforeEach(async () => {
     if (req.method === 'PATCH') {
       saves.push((req.body as { saved_locations: unknown[] }).saved_locations);
       await holdSave;
+      if (saveFails) return json({ message: 'no' }, { status: 500 });
     }
     return restRowsResponse(req, [{
       id: 'cp1',
@@ -161,6 +164,8 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     await chooseOnMap();
     await key(document.activeElement!, { key: 'Enter' });
     expect(geocode.gates).toHaveLength(1);
+    const { lat, lng } = theMap().getCenter();
+    expect(markersOf('map-dropoff').map(placeOf)).toEqual([[lng, lat]]);
     await answer();
     expect(document.activeElement!.textContent).toBe(ADDRESS);
   });
@@ -182,6 +187,24 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     expect(trips).toEqual([]);
   });
 
+  // Between the answer and the page drawn with it there is time for a tap on another field.
+  it('nor when the field is taken just after the address arrives, before the page is drawn', async () => {
+    await chooseOnMap();
+    await onMap('click', { lngLat: POINT });
+    trips = [];
+    await act(async () => {
+      geocode.gates.at(-1)!(ADDRESS);
+      // The answer has gone through the page, and React has not drawn it yet.
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      expect(screenText()).not.toContain(ADDRESS);
+      nameField().focus();
+    });
+    await flush();
+    expect(screenText()).toContain(ADDRESS);
+    expect(document.activeElement).toBe(nameField());
+    expect(trips).toEqual([]);
+  });
+
   // The text was typed already: nothing else on the page changes when it is typed again.
   it('typing the address again ends the wait for the one of the point', async () => {
     await openForm();
@@ -193,8 +216,11 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     expect(status()).toBe(web('track.stop_picker_resolving'));
     await typeInto(address, 'Calle 23');
     expect(status()).toContain(common('web.tap_map_to_select'));
+    // The form no longer has that point: its pin goes too.
+    expect(markersOf('map-dropoff')).toEqual([]);
     await answer();
     expect(address.value).toBe('Calle 23');
+    expect(markersOf('map-dropoff')).toEqual([]);
   });
 
   // The pin is already at the new point and the form still has the old one: that is what was saved.
@@ -278,6 +304,29 @@ describe('choosing a saved place on the map', { timeout: 30_000 }, () => {
     expect(geocode.gates).toHaveLength(0);
     expect(markersOf('map-dropoff')).toEqual([]);
     await act(async () => { finish!(); });
+  });
+
+  it('the map is not offered while the place is being saved, and it is again when that fails', async () => {
+    await editMuseo();
+    let finish: (() => void) | undefined;
+    holdSave = new Promise((resolve) => { finish = resolve; });
+    saveFails = true;
+    await press(getButton(common('save')));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(status()).toBeNull();
+    const button = getButton(common('web.pick_from_map'));
+    expect(isDisabled(button)).toBe(true);
+    trips = [];
+    await press(button);
+    expect(status()).toBeNull();
+    expect(trips).toEqual([]);
+
+    await act(async () => { finish!(); });
+    await waitFor(() => expect(screenText()).toContain(common('web.save_location_error')));
+    await press(getButton(common('web.pick_from_map')));
+    await onMap('click', { lngLat: POINT });
+    await answer();
+    expect(screenText()).toContain(ADDRESS);
   });
 
   it('the pin goes with its point: a cancel leaves none on the map', async () => {

@@ -3,7 +3,7 @@
 // The saved places on a map (TG-8). In select mode, a tap (or Enter, from the
 // keyboard) chooses the point of the place that is being edited.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { escapeHtml, HAVANA_CENTER, heldFixedSlot, usablePosition, type GeoPoint } from '@tricigo/utils';
@@ -39,7 +39,7 @@ interface SavedLocationsMapProps {
   onMapClick?: (lat: number, lng: number) => void;
   selectedIndex?: number | null;
   selectMode?: boolean;
-  /** The point of the form, when it was chosen here: its pin, until another one is tapped. */
+  /** The point that was tapped, while its address is on its way and once the form has it: its pin. */
   chosenPoint?: GeoPoint | null;
 }
 
@@ -52,7 +52,6 @@ const PLACES_ROOM = 20;
 export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, chosenPoint }: SavedLocationsMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
-  const [picked, setPicked] = useState<GeoPoint | null>(null);
 
   const { containerRef, map, state, unavailable, retry } = useWebMap({
     name: t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
@@ -109,29 +108,21 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
   }, [map, places, chosen, containerRef]);
 
   /* ── Choosing a point ── */
-  const choose = useCallback((latitude: number, longitude: number) => {
-    setPicked({ latitude, longitude });
-    onMapClick?.(latitude, longitude);
-  }, [onMapClick]);
-  usePickPoint(map, selectMode && onMapClick ? choose : undefined);
+  usePickPoint(map, selectMode ? onMapClick : undefined);
   // The page leaves the focus on what is around the map, which may still be loading. If it
   // is still there, or nowhere, it goes to the canvas: the arrows and Enter work right away.
   useEffect(() => {
     if (!map || !selectMode || !document.activeElement?.contains(map.getContainer())) return;
     map.getCanvas().focus({ preventScroll: true });
   }, [map, selectMode]);
-  useEffect(() => {
-    if (!selectMode) setPicked(null);
-  }, [selectMode]);
-  const pin = picked ?? chosenPoint;
   const pickedName = t('map.picked_point', { defaultValue: 'Punto elegido' });
   useEffect(() => {
-    if (!map || !pin) return;
+    if (!map || !chosenPoint) return;
     const marker = new mapboxgl.Marker({ element: dropoffMarker(pickedName), anchor: 'bottom' })
-      .setLngLat([pin.longitude, pin.latitude])
+      .setLngLat([chosenPoint.longitude, chosenPoint.latitude])
       .addTo(map);
     return () => { marker.remove(); };
-  }, [map, pin, pickedName]);
+  }, [map, chosenPoint, pickedName]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 
