@@ -62,3 +62,28 @@ it.each([['en', 'Connection error. Check your network.'], ['es', 'Sin conexión 
   await renderScreen(HomeScreen);
   await waitFor(() => expect(useRideStore.getState().error).toBeNull());
 });
+
+// Review of #2128, fourth round, R3: it was recognised by the text of the language in use.
+it.each([
+  ['en', 'Connection error. Check your network.', 'pt'],
+  ['pt', 'Erro de conexão. Verifique sua rede.', 'es'],
+  ['es', 'Error de conexión. Verifica tu red.', 'en'],
+])('takes the %s notice away when the connection is back in another language', async (language, text, next) => {
+  await act(async () => { await i18n.changeLanguage(language); });
+  online.value = false;
+  useRideStore.getState().setError(text);
+  const { unmount } = await renderScreen(HomeScreen);
+  await act(async () => { await i18n.changeLanguage(next); });
+  expect(useRideStore.getState().error).toBe(text);
+  await unmount();
+  online.value = true;
+  await renderScreen(HomeScreen);
+  await waitFor(() => expect(useRideStore.getState().error).toBeNull());
+});
+
+it('leaves what the server said, in any language', async () => {
+  useRideStore.getState().setError('Este servicio no está disponible en este momento. Elige otro.');
+  await renderScreen(HomeScreen);
+  await act(async () => { await i18n.changeLanguage('en'); });
+  expect(useRideStore.getState().error).toBe('Este servicio no está disponible en este momento. Elige otro.');
+});

@@ -369,6 +369,38 @@ describe('the cost of a stop that comes late', () => {
   });
 });
 
+// Review of #2128, fourth round, R1: «Cancelar», Escape and the backdrop did nothing for up to 30 s.
+describe('while the cost of a stop is asked for again', () => {
+  const TRILLO = { address: 'Parque Trillo', latitude: 23.1267, longitude: -82.3697 };
+  let answerRetry: ((response: Response) => void) | undefined;
+  beforeEach(async () => {
+    answerRetry = undefined;
+    let asked = 0;
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => {
+      asked += 1;
+      return asked === 1 ? json({ message: 'boom' }, { status: 400 }) : new Promise<Response>((resolve) => { answerRetry = resolve; });
+    });
+    await choose(TRILLO);
+    await press(await waitFor(() => getButton('Reintentar')));
+    await waitFor(() => expect(answerRetry).toBeDefined());
+  });
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+  it.each([
+    ['Cancelar', async () => { await press([...dialog()!.querySelectorAll('button')].find((b) => b.textContent === 'Cancelar')!); }],
+    ['Escape', async () => { await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); }],
+    ['a tap outside', async () => { await act(async () => { dialog()!.parentElement!.click(); }); }],
+  ])('%s closes it, and the late cost opens nothing', async (_how, close) => {
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+    await close();
+    expect(dialog()).toBeNull();
+    await act(async () => { answerRetry!(json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1550 })); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(dialog()).toBeNull();
+    expect(screenText()).not.toContain('Calculando costo adicional');
+    expect(isDisabled(getButton('Agregar parada'))).toBe(false);
+  });
+});
+
 it('the focus stays in the dialog while the stop is sent', async () => {
   let answer!: (response: Response) => void;
   backend.onPath('/rest/v1/ride_waypoints', (req) => (req.method === 'POST' ? new Promise<Response>((resolve) => { answer = resolve; }) : json([])));

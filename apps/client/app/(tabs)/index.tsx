@@ -24,7 +24,7 @@ import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
 import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
-import { useTranslation } from '@tricigo/i18n';
+import { i18n as appI18n, supportedLanguages, useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
@@ -2406,9 +2406,13 @@ function WebHomeScreen() {
   );
 }
 
-/** The store's error says there was no connection: the text of the quote, in the rider's language, or the one of the request. */
-const saysNoConnection = (error: string | null, t: (key: string, options?: Record<string, unknown>) => string) =>
-  error === getErrorMessage({ status: 0 }) || error === getErrorMessage({ status: 0 }, t);
+/**
+ * The store's error says there was no connection. It keeps the text of when it was written: the quote's in
+ * the language the app had then, which the rider can have changed since, or the request's own.
+ */
+const saysNoConnection = (error: string | null) =>
+  error === getErrorMessage({ status: 0 })
+  || supportedLanguages.some((language) => error === getErrorMessage({ status: 0 }, appI18n.getFixedT(language)));
 
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
@@ -2419,8 +2423,8 @@ function NativeHomeScreen() {
     const { error, setError } = useRideStore.getState();
     // The store can still hold a transport error from an attempt before NetInfo
     // detected the outage. Leave server rejections visible.
-    if (saysNoConnection(error, t)) setError(null);
-  }, [online, t]);
+    if (saysNoConnection(error)) setError(null);
+  }, [online]);
   const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
@@ -6375,7 +6379,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (online || !saysNoConnection(error, t)) && (
+          {error && (online || !saysNoConnection(error)) && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>

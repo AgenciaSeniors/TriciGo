@@ -124,6 +124,39 @@ describe('web /book, the stops', () => {
     await waitFor(() => expect(screenText()).toContain(web('book.route_distance', { distance: '3.4' })), WAIT);
     expect(h.map.props!.waypoints).toEqual([]);
   });
+
+  // Review of #2128, fourth round, R2: a trip priced without its stop said to check the connection.
+  describe('a stop across the bay whose price does not come', () => {
+    const trip = { ...h.stop };
+    beforeEach(() => { Object.assign(h.stop, { place_name: 'El Morro', address: 'Habana del Este', latitude: 23.15072, longitude: -82.35621 }); });
+    afterEach(() => { Object.assign(h.stop, trip); });
+    const STOP = tr('errors.stops_price_unavailable', { ns: 'common' });
+    const NETWORK = web('book.error_estimate');
+
+    it('says so, and goes away with the price', async () => {
+      let down = true;
+      backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => (down ? json({ message: 'boom' }, { status: 400 }) : json(500)));
+      await pricedPage();
+      await press(getButton(/Agregar parada/));
+      await press(getButton('elegir Parada'));
+      await waitFor(() => expect(screenText()).toContain(STOP), WAIT);
+      expect(screenText()).not.toContain(NETWORK);
+      down = false;
+      await press(getButton('Reintentar'));
+      await waitFor(() => expect(isDisabled(getRequestButton())).toBe(false), WAIT);
+      expect(screenText()).not.toContain(STOP);
+    });
+
+    it('another failure keeps the general notice', async () => {
+      await pricedPage();
+      backend.onPath('/rest/v1/', () => json({ message: 'boom' }, { status: 400 }));
+      backend.onPath('/rest/v1/service_type_configs', () => json({ message: 'boom' }, { status: 400 }));
+      await press(getButton(/Agregar parada/));
+      await press(getButton('elegir Parada'));
+      await waitFor(() => expect(screenText()).toContain(NETWORK), WAIT);
+      expect(screenText()).not.toContain(STOP);
+    });
+  });
 });
 
 it('with a code, a stop that got dearer is confirmed again: the button had said another total', async () => {

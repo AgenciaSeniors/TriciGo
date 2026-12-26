@@ -203,6 +203,8 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const [walletBalanceKnown, setWalletBalanceKnown] = useState(false);
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
+  // Why each vehicle has no price, of the same answers as allEstimates.
+  const [fareErrors, setFareErrors] = useState<Record<string, unknown>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
   const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
@@ -1067,6 +1069,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       const tooFar = results.find((r): r is PromiseRejectedResult => r.status === 'rejected' && isRideTooFarError(r.reason));
       setTooFarRoute(tooFar ? { route, err: tooFar.reason } : null);
       setAllEstimates(estimates);
+      setFareErrors(Object.fromEntries(results.flatMap((r, i) => (r.status === 'rejected' ? [[serviceTypes[i], r.reason]] : []))));
       fareEstimatedAtRef.current = Date.now();
     } catch {
       // Silently fail — user can retry
@@ -1637,6 +1640,11 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const tooFarText = tooFarRoute && tooFarRoute.route === routeKeyRef.current
     ? getErrorMessage(tooFarRoute.err, t)
     : null;
+  // The trip has a price and only the stop's is missing: the connection is not what to look at (review of #2128).
+  const fareError = fareErrors[routeService];
+  const faresFailedText = (fareError as { code?: string } | undefined)?.code === 'STOPS_PRICE_UNAVAILABLE'
+    ? getErrorMessage(fareError, t)
+    : t('book.error_estimate');
   const noRoomText = noRoom === null ? null
     : noRoom === 'any'
       ? t('rider:ride.no_room_any', { defaultValue: 'Ningún vehículo lleva a más de 6 personas. Baja el número de pasajeros.' })
@@ -1650,7 +1658,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       {error && error !== tooFarText && <FormMessage tone="error">{error}</FormMessage>}
       {faresFailed && !tooFarText && (
         <div>
-          <FormMessage tone="error">{t('book.error_estimate')}</FormMessage>
+          <FormMessage tone="error">{faresFailedText}</FormMessage>
           <button type="button" className="book-secondary" style={{ marginTop: '0.5rem' }} onClick={() => { void handleEstimateAll(); }}>
             {t('common:retry', { defaultValue: 'Reintentar' })}
           </button>
