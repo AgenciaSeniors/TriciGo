@@ -41,15 +41,15 @@ export function usePickupFromGps(): void {
       watchFirstFix: (onFix) => {
         let subscription: Location.LocationSubscription | null = null;
         let stopped = false;
-        const question = askNow();
-        Location.watchPositionAsync(
-          // No "turn on location" dialog: the rider did not ask for this.
-          { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
-          (pos) => {
-            noteNewFix(pos, question);
-            onFix(toLatLng(pos));
-          },
-        )
+        askNow()
+          .then((question) => Location.watchPositionAsync(
+            // No "turn on location" dialog: the rider did not ask for this.
+            { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+            (pos) => {
+              noteNewFix(pos, question);
+              onFix(toLatLng(pos));
+            },
+          ))
           .then((sub) => {
             if (stopped) sub.remove();
             else subscription = sub;

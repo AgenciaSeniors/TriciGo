@@ -39,11 +39,12 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
-  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included, or it stayed from a
-   *  ride that ended. Absent when
-   *  the rider chose it (search, pin, drag, saved or recent place, or this same point confirmed on
-   *  the map). */
+  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included, or a ride was
+   *  already asked for with it (withPickupSpent). Absent when the rider chose it (search, pin, drag,
+   *  saved or recent place, or this same point confirmed on the map). */
   automatic?: true;
+  /** The ids of the rides it was asked for with: the answer can get lost, and the ride show up later. */
+  requests?: string[];
 }
 
 interface WaypointDraft {
@@ -430,6 +431,8 @@ interface RideState {
   /** A pickup the rider chose. One the app writes from a GPS reading goes through setAutomaticPickup. */
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
   setAutomaticPickup: (address: string, location: GeoPoint) => void;
+  /** A request goes out with the pickup of the draft, for the ride of this id. */
+  notePickupRequest: (rideId: string) => void;
   noteLatestPosition: (reading: PositionReading | null) => void;
   /** Its age cannot be told any more (latestPosition.ts). */
   forgetLatestPosition: () => void;
@@ -524,6 +527,26 @@ interface RideState {
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
   | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'promoEntry' | 'promoResult'>;
+
+/**
+ * A pickup the rider chose or confirmed is good for one ride (TG-355). Once that ride exists, what stays of it in
+ * the draft is a point of minutes ago, like one the app wrote: the next "Solicitar" asks about it. However the
+ * ride ends, and whether the rider was there to see it. A booking on hold (`bookingStep`, or the one "Cambiar a
+ * Moto" left for later) keeps its own, unless one of these rides was asked for with it.
+ */
+function withPickupSpent(s: RideState, rideIds: string[], onScreen: boolean): Pick<RideState, 'draft' | 'motoReplacement'> {
+  const spend = <B extends Pick<RideState, 'draft'>>(booking: B, leftover: boolean): B => {
+    const { pickup } = booking.draft;
+    if (!pickup || pickup.automatic || !(leftover || pickup.requests?.some((id) => rideIds.includes(id)))) return booking;
+    return { ...booking, draft: { ...booking.draft, pickup: { ...pickup, automatic: true } } };
+  };
+  const paused = s.motoReplacement?.pausedBooking;
+  const pausedBooking = paused && spend(paused, false);
+  return {
+    draft: spend(s, onScreen && !s.bookingStep).draft,
+    motoReplacement: pausedBooking === paused ? s.motoReplacement : { ...s.motoReplacement!, pausedBooking: pausedBooking! },
+  };
+}
 
 /** The home's code goes out of a booking once the history shows a completed ride. */
 function withoutDisprovedHomeCode(
@@ -671,7 +694,9 @@ export const useRideStore = create<RideState>((set, get) => {
     };
   }),
 
-  replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
+  replaceActiveRides: (activeRidesById) => set((s) => ({
+    activeRidesById, ...withPickupSpent(s, Object.keys(activeRidesById), false),
+  })),
 
   // A rating already given or closed stays closed: a read that started before it closed (the restart
   // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
@@ -768,6 +793,13 @@ export const useRideStore = create<RideState>((set, get) => {
   setAutomaticPickup: (address, location) =>
     set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location, automatic: true } }))),
 
+  notePickupRequest: (rideId) =>
+    set((s) => {
+      const { pickup } = s.draft;
+      if (!pickup || pickup.requests?.includes(rideId)) return s;
+      return { draft: { ...s.draft, pickup: { ...pickup, requests: [...pickup.requests ?? [], rideId] } } };
+    }),
+
   noteLatestPosition: (reading) =>
     set((s) => ({ latestPosition: newerReading(s.latestPosition, reading) })),
   forgetLatestPosition: () => set({ latestPosition: null }),
@@ -855,6 +887,10 @@ export const useRideStore = create<RideState>((set, get) => {
     if (queued && activeRide && isOlderRide(activeRide, queued)) activeRide = queued;
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
     if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
+    if (activeRide) {
+      const { id } = activeRide;
+      set((s) => withPickupSpent(s, [id], true));
+    }
     set((s) => ({
       activeRide,
       ...(activeRide && afterCompletedRide(s, activeRide)),
@@ -1015,14 +1051,11 @@ export const useRideStore = create<RideState>((set, get) => {
       // With several rides, a booking paused on its form or confirmation (bookingStep) owns the
       // draft and the prices, not the ride that completed: they stay for when the rider resumes it
       // (TG-10 review v5, B1).
-      // The pickup was chosen, or confirmed on the map, for that ride. What stays of it was written by the
-      // app: the next booking asks about it as about any other old one (TG-355).
       set((s) => (s.bookingStep ? { flowStep: 'completed' } : {
         flowStep: 'completed',
         ...NO_FARES,
         draft: {
           ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery },
-          pickup: s.draft.pickup && { ...s.draft.pickup, automatic: true },
         },
       }));
       // F009: Persist ride ID so review screen survives app restart

@@ -50,15 +50,18 @@ also run an hour ahead of the GPS, whose time a fix can carry.
   this is the most that either gives: so an answer counts for 115 s after the question. Android makes sure
   by its own uptime that it is at most 3 s, with the two accuracies that `newFix` takes;
   `latestPosition.test.ts` reads the installed expo-location and fails if that changes.
-- **On an iPhone, the first position of a visit proves nothing, whatever its date** (Codex, ninth review).
-  iOS can answer with the one it had stored, and only a date tells its age: with the hour set back by that
-  very age before the app opened, one of an hour ago is dated now. So before each question the app reads what
-  the iPhone has stored, and an answer counts only when it is another one, newer than that and than any other
-  of the visit, dated from 5 s before the question to its answer. The same one again asks to confirm, and
-  "Centrar en mi ubicación" does not take the pin to it. An iPhone that measures is not asked: its answer is
-  newer than the stored one from the first question. If it gives nothing stored, the first answer is only
-  that, and the next one counts. To look at on an iPhone: how often it answers with the stored one a rider
-  who comes back to the app and taps "Solicitar" at once.
+- **On an iPhone, an answer counts only against what the phone had at that same question** (Codex, ninth and
+  tenth reviews). iOS can answer with the one it had stored, and only a date tells its age: with the hour set
+  back by that very age, one of an hour ago is dated now. So `askNow` reads what the iPhone has stored, for each
+  question, and an answer counts only when it is newer than that and dated from 5 s before the question to its
+  answer. When the phone does not say what it has, nothing it answers counts, and the map opens: one known
+  from an earlier question does not do, because another app can have measured one in between. An iPhone that
+  measures is not asked: its answer is newer than the stored one from the first question.
+- **"Centrar en mi ubicación" does not need that proof** (Codex, tenth review): it only moves a map. It takes what
+  the phone answers unless its own date says that it is old. With one stored from the future, after the hour
+  went back, it had said for up to an hour that there was no position.
+- To look at on an iPhone: how often it answers with the stored one a rider who comes back to the app and
+  taps "Solicitar" at once.
 - On an iPhone, a measurement the app already knew (it remembers its date) keeps the age of the first time,
   by the uptime: the hour going back does not make it young, and one from before the app left the front is
   not new. One that was not new when it was first seen is old for good, also if the hour changes seconds
@@ -113,8 +116,12 @@ without a map.
    screen can change meanwhile: `isOnScreen` looks again right before sending, for every use of the picker. An address
    is kept with the point it is of (Codex, seventh review). The camera has to be at rest on it too: one on its way
    somewhere else can pass over the same point (Codex, eighth review).
-7. **A pickup is chosen for one ride.** When the ride ends, what stays of it in the form counts as written by the
-   app, and the next booking asks about it again (Codex, eighth review).
+7. **A pickup is chosen for one ride.** Once that ride exists, what stays of it in the form counts as written by
+   the app, and the next booking asks about it again (Codex, eighth and tenth reviews). It is spent when the
+   request works, not when the ride ends: there are many ways for a ride to end (`withPickupSpent`, in the
+   store). When the answer to the request got lost, it is spent when the ride shows up, by the id it was sent
+   with. A booking on hold keeps its own, and "Cambiar a Moto" knows by the ride whether its pickup was chosen
+   (`chosenPickupRides.ts`).
 8. **A municipality is not an address.** Without a street or a place, «Confirmar» waits for the streets of the map.
 6. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. A pickup the rider chose is
    noted on the phone when the ride is asked for (`chosenPickupRides.ts`): canceling the ride empties the store, and the

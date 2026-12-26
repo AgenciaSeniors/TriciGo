@@ -29,7 +29,7 @@ vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platfo
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
 const HAVANA = { latitude: 23.1136, longitude: -82.3666 };
-const fix = (coords = HAVANA) => ({ coords, timestamp: Date.now() });
+const fix = (coords = HAVANA, ahead = 0) => ({ coords, timestamp: Date.now() + ahead });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -85,12 +85,29 @@ describe('getFreshPosition', () => {
   });
 
   // The pin went to a point of an hour ago, and confirming it there made it the rider's choice.
-  it('on an iPhone that answers with the one it had stored, there is no position', async () => {
+  it('on an iPhone that answers with one that says it is of an hour ago, there is no position', async () => {
     mockPlatform.OS = 'ios';
     mockGetCurrent.mockResolvedValue({ coords: HAVANA, timestamp: Date.now() - 3_600_000 });
     await expect(getFreshPosition()).resolves.toBeNull();
     expect(mockSetItem).not.toHaveBeenCalled();
     mockGetCurrent.mockResolvedValue(fix());
+    await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+  });
+
+  // Codex, tenth review: its hour had gone back, and for an hour "Centrar" said there was no position. The map
+  // goes there; it is "Solicitar" that needs to know that it is new.
+  it.each([['an hour ahead', async () => fix(HAVANA, 3_600_000)], ['nothing', async () => null], ['an error', () => Promise.reject(new Error('no'))]])(
+    'on an iPhone that has %s stored, the one it measures is taken, and says nothing to "Solicitar"', async (_what, stored) => {
+      mockPlatform.OS = 'ios';
+      mockGetLastKnown.mockImplementation(stored);
+      mockGetCurrent.mockImplementation(async () => fix());
+      await expect(getFreshPosition()).resolves.toEqual(HAVANA);
+      expect(mockNote).not.toHaveBeenCalled();
+    });
+
+  // Its date can be the GPS's, with the phone an hour ahead of it.
+  it('on Android, whatever its date', async () => {
+    mockGetCurrent.mockResolvedValue(fix(HAVANA, -3_600_000));
     await expect(getFreshPosition()).resolves.toEqual(HAVANA);
   });
 

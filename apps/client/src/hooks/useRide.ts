@@ -947,6 +947,8 @@ export function useRideActions() {
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
         stillConfirmed: () => !bookingChanged(),
+        // Its answer can get lost, and the ride show up later: the pickup was for it (TG-355).
+        onSend: (rideId) => useRideStore.getState().notePickupRequest(rideId),
         onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
       if (!d.pickup.automatic) noteChosenPickupRide(ride.id);
@@ -989,15 +991,16 @@ export function useRideActions() {
         return;
       }
 
-      setActiveRide(ride);
       const store = useRideStore.getState();
-      // The submitted form is done. A replacement may still have a separate booking to resume.
+      // The submitted form is done before its ride is on screen: what stays in the draft is of that ride
+      // (withPickupSpent). A replacement may still have a separate booking to resume.
       if (motoReplacement && motoReplacement.id === store.motoReplacement?.id) {
         store.finishMotoReplacement();
       } else if (!motoReplacement && (dual || store.trackingRideSlots)) {
         useRideStore.setState({ bookingStep: null });
         if (dual) store.setGuestContact(null);
       }
+      setActiveRide(ride);
       if ((dual || guestRequired) && ride.status !== 'searching') {
         store.updateRideFromRealtime(ride);
         return;

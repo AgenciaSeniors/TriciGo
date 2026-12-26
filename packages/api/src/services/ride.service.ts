@@ -1323,6 +1323,11 @@ export const rideService = {
      */
     stillConfirmed?: () => boolean;
     /**
+     * Told right before each write, with the id the ride will have. When the answer gets lost, that is how
+     * the caller knows the ride when it shows up (TG-355).
+     */
+    onSend?: (rideId: string) => void;
+    /**
      * An earlier request of this same scheduled ride was saved, with another promotion than the one
      * sent now: the ride returned is that one, as it was confirmed the first time (TG-84).
      */
@@ -1533,6 +1538,7 @@ export const rideService = {
         if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
       }
+      options?.onSend?.(bookingId);
     };
     // A ride that is already saved is followed, whatever changed meanwhile: forgetting it here booked
     // it a second time on the next tap.

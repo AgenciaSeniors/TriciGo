@@ -29,8 +29,8 @@ const HOUR = 3_600_000;
 /** No two with the same date, which is how the app knows them on an iPhone: there it has fractions of a millisecond. */
 let measured = 0;
 const fix = (ageMs = 0) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp: Date.now() - ageMs + (measured += 1) / 1_000 }) as never;
-/** The app has seen what the phone had stored, of yesterday: the next one can be new. */
-const seeTheStoredOne = async () => { phone.lastKnown.mockResolvedValueOnce(fix(25 * HOUR)); await lastKnownFix(); };
+/** What the iPhone says it has whenever it is asked, of yesterday: another one can be new. */
+const hasOneStored = () => { phone.lastKnown.mockImplementation(async () => fix(25 * HOUR)); };
 const noted = () => store.noteLatestPosition.mock.calls.map(([reading]) => reading);
 const app = (state: string) => phone.appState[0]!(state);
 const leaveAndComeBack = () => { app('background'); app('active'); };
@@ -46,28 +46,28 @@ beforeEach(() => {
 
 describe('a position the phone was asked to measure', () => {
   it('counts from the question, not from the answer', async () => {
-    const question = askNow();
+    const question = await askNow();
     await new Promise((resolve) => setTimeout(resolve, 20));
     noteNewFix(fix(), question);
     expect(noted()).toEqual([{ ...CAPITOLIO, askedAt: question.askedAt }]);
   });
 
   // The date can be the GPS's, with the phone an hour ahead of it, as many are in Cuba.
-  it.each([HOUR, -HOUR])('on Android it is new whatever its date (%d ms)', (age) => {
-    noteNewFix(fix(age), askNow());
+  it.each([HOUR, -HOUR])('on Android it is new whatever its date (%d ms)', async (age) => {
+    noteNewFix(fix(age), await askNow());
     expect(noted()).toHaveLength(1);
   });
 
   it.each([[0, 1], [4_000, 1], [6_000, 0], [30_000, 0], [HOUR, 0], [-HOUR, 0]])(
     'iOS can answer with one it had stored: dated %d ms before the question, %d noted', async (age, times) => {
       phone.os = 'ios';
-      await seeTheStoredOne();
-      noteNewFix(fix(age), askNow());
+      hasOneStored();
+      noteNewFix(fix(age), await askNow());
       expect(noted()).toHaveLength(times);
     });
 
-  it('does not count when the app was away between the question and the answer', () => {
-    const question = askNow();
+  it('does not count when the app was away between the question and the answer', async () => {
+    const question = await askNow();
     app('inactive');
     noteNewFix(fix(), question);
     expect(noted()).toHaveLength(1);
@@ -75,16 +75,16 @@ describe('a position the phone was asked to measure', () => {
     app('active');
     noteNewFix(fix(), question);
     expect(noted()).toHaveLength(1);
-    noteNewFix(fix(), askNow());
+    noteNewFix(fix(), await askNow());
     expect(noted()).toHaveLength(2);
   });
 });
 
 // The permission was being read when the phone was locked, and the question went out after that. An
 // Android phone asleep does not count the hour that follows.
-it('a question asked while the app is away does not count when it is back', () => {
+it('a question asked while the app is away does not count when it is back', async () => {
   app('background');
-  const question = askNow();
+  const question = await askNow();
   noteNewFix(fix(), question);
   store.forgetLatestPosition.mockClear();
   app('active');
@@ -138,8 +138,8 @@ describe('a position measured before the question', () => {
 
   it.each([['ios', 4_900], ['ios', 4_000], ['android', 3_000]])('on %s, %d ms before: never recent past two minutes of its age', async (os, before) => {
     phone.os = os;
-    await seeTheStoredOne();
-    const question = askNow();
+    hasOneStored();
+    const question = await askNow();
     noteNewFix(fix(before), question);
     const last = countsFor(question);
     expect(last).toBeGreaterThan(100_000);
@@ -150,8 +150,8 @@ describe('a position measured before the question', () => {
   // 40 minutes ahead. Then it is put right while the phone answers, and that date is in the past again.
   it('on iOS, the hour moved while it answers: a date after the question by more than the wait is not new', async () => {
     phone.os = 'ios';
-    await seeTheStoredOne();
-    const question = askNow();
+    hasOneStored();
+    const question = await askNow();
     const waited = vi.spyOn(performance, 'now').mockReturnValue(question.askedAt + 4_000);
     const hour = vi.spyOn(Date, 'now').mockReturnValue(question.date + HOUR + 4_000);
     const dated = (after: number) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp: question.date + after }) as never;
@@ -175,15 +175,15 @@ describe('a position measured before the question', () => {
         phone.lastKnown.mockResolvedValue(dated(date));
         await lastKnownFix();
       } else {
-        await seeTheStoredOne();
-        noteNewFix(dated(date), askNow());
+        hasOneStored();
+        noteNewFix(dated(date), await askNow());
         expect(noted()).toHaveLength(1);
       }
       store.noteLatestPosition.mockClear();
       now.mockReturnValue(uptime + HOUR); // the hour is the one of before
-      noteNewFix(dated(date), askNow());
+      noteNewFix(dated(date), await askNow());
       expect(noted()).toEqual([]);
-      noteNewFix(dated(date + 300), askNow()); // a new one
+      noteNewFix(dated(date + 300), await askNow()); // a new one
       expect(noted()).toEqual([{ ...CAPITOLIO, askedAt: uptime + HOUR }]);
       now.mockRestore();
       hour.mockRestore();
@@ -205,7 +205,7 @@ describe('a position measured before the question', () => {
       phone.current.mockResolvedValue(dated(date + change));
       await newFix({ accuracy: Accuracy.High });
       expect(noted()).toEqual([]);
-      noteNewFix(dated(date + change + 1_900), askNow()); // a new one
+      noteNewFix(dated(date + change + 1_900), await askNow()); // a new one
       expect(noted()).toEqual([{ ...CAPITOLIO, askedAt: uptime + 2_000 }]);
       now.mockRestore();
       hour.mockRestore();
@@ -213,8 +213,8 @@ describe('a position measured before the question', () => {
 
   it('on iOS, the same one again in a few seconds counts from the first time', async () => {
     phone.os = 'ios';
-    await seeTheStoredOne();
-    const first = askNow();
+    hasOneStored();
+    const first = await askNow();
     const same = fix();
     noteNewFix(same, first);
     noteNewFix(same, { ...first, askedAt: first.askedAt + 3_000, date: first.date + 3_000 });
@@ -223,24 +223,24 @@ describe('a position measured before the question', () => {
 
   it('on iOS, one seen before the app left the front is not new when it is back', async () => {
     phone.os = 'ios';
-    await seeTheStoredOne();
+    hasOneStored();
     const same = fix();
-    noteNewFix(same, askNow());
+    noteNewFix(same, await askNow());
     expect(noted()).toHaveLength(1);
     leaveAndComeBack();
-    await seeTheStoredOne();
+    hasOneStored();
     store.noteLatestPosition.mockClear();
-    noteNewFix(same, askNow());
+    noteNewFix(same, await askNow());
     expect(noted()).toEqual([]);
   });
 
   it('on iOS, without a date nobody knows how old it is', async () => {
     phone.os = 'ios';
-    noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 } } as never, askNow());
-    noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp: NaN } as never, askNow());
+    noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 } } as never, await askNow());
+    noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp: NaN } as never, await askNow());
     expect(noted()).toEqual([]);
-    await seeTheStoredOne();
-    noteNewFix(fix(), askNow()); // and it does not spoil the next one
+    hasOneStored();
+    noteNewFix(fix(), await askNow()); // and it does not spoil the next one
     expect(noted()).toHaveLength(1);
   });
 
@@ -288,14 +288,35 @@ describe('on iOS, what the phone had stored when it was asked', () => {
     expect(asks()).toBe(true);
   });
 
-  it('nor when the phone does not say what it had: the first one it answers proves nothing', async () => {
-    phone.lastKnown.mockRejectedValue(new Error('no'));
+  // Codex, tenth review: the app knew one of two hours ago. Another app measured one an hour ago, and the hour
+  // went back one: newer than the one known, and dated now. Only what the phone has at this question tells.
+  it.each<[string, () => Promise<null>]>([['nothing', async () => null], ['an error', () => Promise.reject(new Error('no'))]])(
+    'nor when it answers %s about what it had for this question, whatever was known before', async (_what, stored) => {
+      phone.lastKnown.mockResolvedValue(fix(2 * HOUR));
+      phone.current.mockRejectedValue(new Error('no signal'));
+      await refreshLatestPosition();
+      const hourOld = fix(HOUR);
+      const now = Date.now();
+      const wentBack = vi.spyOn(Date, 'now').mockReturnValue(now - HOUR);
+      phone.lastKnown.mockImplementation(stored);
+      phone.current.mockResolvedValue(hourOld);
+      await measure();
+      await refreshLatestPosition();
+      expect(noted()).toEqual([]);
+      expect(asks()).toBe(true);
+      // The next time it says what it has, and it measures.
+      phone.lastKnown.mockResolvedValue(hourOld);
+      phone.current.mockResolvedValue(dated(100));
+      await measure();
+      expect(asks()).toBe(false);
+      wentBack.mockRestore();
+    });
+
+  it('nor when the app left and came back before the phone was asked', async () => {
+    phone.lastKnown.mockImplementation(async () => { leaveAndComeBack(); return fix(HOUR); });
     phone.current.mockResolvedValue(dated(0));
     await measure();
     expect(asks()).toBe(true);
-    phone.current.mockResolvedValue(dated(50));
-    await measure();
-    expect(asks()).toBe(false);
   });
 
   it('nor one that is older than it', async () => {

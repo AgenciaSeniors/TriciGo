@@ -14,6 +14,7 @@ import { act } from 'react';
 import { AccessibilityInfo, Animated, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
@@ -24,6 +25,7 @@ import { finishStyle, mapStandIn, moveCamera, resetMapStandIn } from './mapStand
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import { promoResultOf, useRideStore } from '@/stores/ride.store';
+import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useRideActions } from '@/hooks/useRide';
 import HomeScreen from '../../../app/(tabs)/index';
 
@@ -873,6 +875,36 @@ describe('the clock of the phone changes', { timeout: 30_000 }, () => {
     });
   });
 
+  // Codex, tenth review: the app knew an older one, and at this question the phone did not say what it had.
+  it.each<[string, () => Promise<null>]>([['nothing', async () => null], ['an error', () => Promise.reject(new Error('no'))]])(
+    'on an iPhone whose hour went back, that answers %s about what it had: it asks; when it says it and measures, it does not', async (_what, stored) => {
+      const os = Platform.OS;
+      Object.assign(Platform, { OS: 'ios' });
+      onTestFinished(() => { Object.assign(Platform, { OS: os }); });
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      const answers = vi.mocked(Location.getLastKnownPositionAsync).getMockImplementation()!;
+      phone.last = fix(CAPITOLIO, 2 * HOUR);
+      await book();
+      const hourOld = fix(CAPITOLIO, HOUR);
+      vi.setSystemTime(Date.now() - HOUR);
+      vi.mocked(Location.getLastKnownPositionAsync).mockImplementation(stored as never);
+      phone.now = async () => hourOld;
+      await locate();
+      await waitFor(() => expect(isDisabled(getButton('Centrar en mi ubicación'))).toBe(false));
+      await request();
+      await expectQuestion();
+
+      await closeMap();
+      vi.mocked(Location.getLastKnownPositionAsync).mockImplementation(answers);
+      phone.last = hourOld;
+      phone.now = async () => fix(ACROSS_THE_STREET);
+      await waitFor(() => getButton(REQUEST));
+      await locate();
+      await waitFor(() => expect(useRideStore.getState().latestPosition).not.toBeNull());
+      await request();
+      await expectRequested();
+    });
+
   it('back in front, a new position counts', async () => {
     await bookAndLoseSignal();
     await appIs('hidden');
@@ -905,6 +937,26 @@ describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30
     await locate();
     await waitFor(() => expect(mapStandIn.setCamera).toHaveLength(1));
     await waitFor(() => expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual(approximate ? [tr('ride.location_approximate', { ns: 'rider' })] : []));
+  });
+
+  // Codex, tenth review: with one stored from the future, no other was known to be new until the hour caught up.
+  it('on an iPhone whose hour went back, it works at once, and "Solicitar" still asks', async () => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: 'ios' });
+    onTestFinished(() => { Object.assign(Platform, { OS: os }); });
+    phone.last = fix(CAPITOLIO, -HOUR);
+    await book();
+    await openMapOfPickup();
+    await drawMap();
+    vi.mocked(Toast.show).mockClear();
+    phone.now = async () => fix(ACROSS_THE_STREET);
+    await locate();
+    await waitFor(() => expect(mapStandIn.setCamera).toHaveLength(1));
+    expect(mapStandIn.setCamera[0]).toMatchObject({ centerCoordinate: [ACROSS_THE_STREET.longitude, ACROSS_THE_STREET.latitude] });
+    expect(Toast.show).not.toHaveBeenCalled();
+    await closeMap();
+    await request();
+    await expectQuestion();
   });
 
   it('on the question it says the rider is still there: closed, the next tap requests', async () => {
@@ -1030,6 +1082,119 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await act(async () => { answer(); });
     await waitFor(() => getButton('Solicitar viaje Triciclo · 450 CUP'));
     expect(screenText()).toMatch(/50 CUP/);
+  });
+});
+
+// Codex, tenth review: the pickup confirmed for one ride passed for the one chosen for the next when the ride was
+// canceled, or closed from its rating. It is good for one request, whatever happens to the ride.
+describe('with several rides, a pickup confirmed on the map is good for one', { timeout: 60_000 }, () => {
+  const rider = { ns: 'rider' };
+  const DRIVER = '55555555-5555-4555-8555-555555555555';
+  const OTHER_ID = '66666666-6666-4666-8666-666666666666';
+  const ride = () => useRideStore.getState().activeRide!;
+  /** What the server says of the ride later. */
+  const later = (change: object) => ({ ...ride(), ...change, updated_at: new Date(Date.now() + 1_000).toISOString() });
+  function App() {
+    useNotificationSetup(RIDER.id);
+    return <HomeScreen />;
+  }
+  beforeEach(() => { useRideStore.setState({ guestRidesEnabled: true }); });
+
+  /** The old pickup is confirmed on the map and the ride is asked for. From then on the phone says nothing. */
+  async function confirmedRide() {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await renderScreen(App);
+    await book({ render: false });
+    await request();
+    await expectQuestion();
+    await confirmOnMap();
+    await request();
+    await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
+    expect(inserts()).toHaveLength(1);
+    phone.last = null;
+  }
+  async function bookAgain() {
+    await waitFor(() => getByText('¿A dónde vamos hoy?'), 10_000);
+    // The trip stays in the draft.
+    expect(pickup()?.location).toEqual(CAPITOLIO);
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await request(/^Solicitar viaje/);
+  }
+
+  it.each<[string, () => Promise<void>]>([
+    ['the server says it was canceled', async () => {
+      await act(async () => { useRideStore.getState().updateRideFromRealtime(later({ status: 'canceled' }) as never); });
+    }],
+    ['the rider cancels it', async () => {
+      backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true, status: 'canceled' }));
+      await press(await waitFor(() => getButton(tr('ride.cancel_ride', rider))));
+      await press(await waitFor(() => getButton(tr('ride.cancel_search_confirm', rider))));
+      await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
+    }],
+    ['it is finished, and rated from its notification', async () => {
+      const finished = later({ status: 'completed', driver_id: DRIVER, customer_id: RIDER.id }) as never;
+      const other = later({ id: OTHER_ID, status: 'accepted', driver_id: DRIVER, customer_id: RIDER.id, requester_rides_along: false }) as never;
+      // The rider looks at the other ride of the two. The watcher sees that this one ended (startGuestRideWatcher).
+      const { replaceActiveRides, selectRide, queueRideReview } = useRideStore.getState();
+      await act(async () => { replaceActiveRides({ [RIDE_ID]: ride(), [OTHER_ID]: other }); selectRide(OTHER_ID); });
+      await act(async () => { queueRideReview(finished); replaceActiveRides({ [OTHER_ID]: other }); });
+      backend.onPath('/rest/v1/rides', (req) => (req.path.includes('id=eq.' + RIDE_ID) ? restRowsResponse(req, [finished]) : emptyRestResponse(req)));
+      const tap = vi.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall![0];
+      await act(async () => { tap({ notification: { request: { content: { data: { type: 'ride', ride_id: RIDE_ID } } } } } as never); });
+      await waitFor(() => expect(useRideStore.getState().flowStep).toBe('completed'));
+      await press(await waitFor(() => getButton('Listo')));
+      await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(OTHER_ID));
+      await act(async () => { useRideStore.getState().dismissRide(OTHER_ID); });
+    }],
+  ])('%s: the next booking asks', async (_how, end) => {
+    await confirmedRide();
+    await end();
+    await bookAgain();
+    await waitFor(() => expect(screenText()).toContain(QUESTION));
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('nobody answered the request, and the ride shows up beside the form: the next one asks', async () => {
+    backend.onPath('/rest/v1/rides', () => { throw new TypeError('Network request failed'); });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    await confirmOnMap();
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false));
+    const sent = inserts()[0]!.body as { id: string };
+    const { id } = sent;
+    const saved = { ...sent, status: 'searching', pickup_location: CAPITOLIO, dropoff_location: draft().dropoff!.location, created_at: new Date().toISOString() };
+    const { replaceActiveRides, selectRide, dismissRide, resumeBooking } = useRideStore.getState();
+    await act(async () => { replaceActiveRides({ [id]: saved as never }); });
+    expect(useRideStore.getState().bookingStep).toBe('selecting');
+    await act(async () => { selectRide(id); });
+    await act(async () => { dismissRide(id); });
+    await act(async () => { resumeBooking(); });
+    await request(/^Solicitar viaje/);
+    await waitFor(() => expect(screenText()).toContain(QUESTION));
+    expect(inserts()).toHaveLength(1);
+  });
+
+  it('a booking on hold keeps the one the rider chose for it', async () => {
+    await confirmedRide();
+    phone.last = fix(CAPITOLIO, HOUR);
+    await press(await waitFor(() => getButton(tr('guest_ride.book_another', rider))));
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => getButton(REQUEST));
+    await typeInto(getField(tr('guest_ride.name', rider)), 'Mara Prueba');
+    await typeInto(getField(tr('guest_ride.phone', rider)), '5 000 0100');
+    await typePickup();
+    await act(async () => { useRideStore.getState().selectRide(RIDE_ID); });
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(later({ status: 'canceled' }) as never); });
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('selecting'));
+    expect(pickup()).toMatchObject({ location: { latitude: 23.1390, longitude: -82.36 } });
+    await request(/^Solicitar viaje/);
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    expect(screenText()).not.toContain(QUESTION);
   });
 });
 

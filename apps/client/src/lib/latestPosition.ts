@@ -12,7 +12,9 @@ import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { useFocusEffect } from 'expo-router';
 import { useRideStore } from '@/stores/ride.store';
-import { isRecentReading, MEASURED_BEFORE_MS, positionReading, POSITION_REFRESH_MS, type PositionReading } from './positionReading';
+import {
+  isRecentReading, MEASURED_BEFORE_MS, positionReading, POSITION_RECENT_MS, POSITION_REFRESH_MS, type PositionReading,
+} from './positionReading';
 
 /**
  * Changes when the app leaves the front, and when it is back. The uptime of an Android phone
@@ -35,9 +37,24 @@ export interface PositionQuestion {
   askedAt: number;
   date: number;
   visit: number;
+  /** An iPhone: the date of the position it had, read for this question. NaN when it did not say. */
+  had: number;
 }
 
-export const askNow = (): PositionQuestion => ({ askedAt: performance.now(), date: Date.now(), visit });
+const rightNow = (): PositionQuestion => ({ askedAt: performance.now(), date: Date.now(), visit, had: NaN });
+
+/**
+ * Before asking where the phone is. An iPhone can answer with the position it has, so that one is read first,
+ * for each question: another, newer, is the only proof that it measured. A reading of before does not do: what
+ * the phone got meanwhile is newer than that too, and can be of an hour ago. When it does not say what it has,
+ * nothing it answers is known to be new, and "Solicitar" opens the map.
+ */
+export async function askNow(): Promise<PositionQuestion> {
+  const question = rightNow();
+  if (Platform.OS !== 'ios') return question;
+  const stored = await lastKnownFix().catch(() => null);
+  return { ...question, had: stored?.timestamp ?? NaN };
+}
 
 /** The first time the app saw a measurement: for which question, and whether it was made while the app asked. */
 interface Sighting {
@@ -60,24 +77,17 @@ const firstSeen = new Map<number, Sighting>();
 const FIXES_REMEMBERED = 50;
 
 /**
- * The newest date an iPhone gave in this visit. A date that agrees with the hour proves nothing on its own: the
- * hour can have gone back by the very age of the position, before the app opened. What does is that another one,
- * newer, comes after it: the phone did not have it when it was asked for what it had. The first one of a visit
- * is only that, what the phone had.
+ * A date that agrees with the hour proves nothing on its own: the hour can have gone back by the very age of the
+ * position. On an iPhone it also has to come after the one it had (`had`).
  */
-let newest: { visit: number; timestamp: number } | null = null;
-
-/** `stored`: it is what the phone had, not what it answered. */
-function firstTime(fix: Location.LocationObject, question: PositionQuestion, stored = false): Sighting {
+function firstTime(fix: Location.LocationObject, question: PositionQuestion): Sighting {
   if (Platform.OS === 'android') return { question, madeNow: true };
   const { timestamp } = fix;
   if (!Number.isFinite(timestamp)) return { question, madeNow: false };
-  const had = newest?.visit === visit ? newest.timestamp : null;
-  if (had === null || timestamp > had) newest = { visit, timestamp };
   const before = firstSeen.get(timestamp);
   if (before) return before;
   // A browser has nothing stored to compare with, and "Solicitar" does not ask there: its date is enough.
-  const afterIt = Platform.OS !== 'ios' || (!stored && had !== null && timestamp > had);
+  const afterIt = Platform.OS !== 'ios' || timestamp > question.had;
   const sighting = { question, madeNow: afterIt && isDatedNow(fix, question) };
   firstSeen.set(timestamp, sighting);
   if (firstSeen.size > FIXES_REMEMBERED) firstSeen.delete(firstSeen.keys().next().value!);
@@ -89,9 +99,9 @@ function firstTime(fix: Location.LocationObject, question: PositionQuestion, sto
  * nothing about where the rider is now: it can be hours old, and it brings only a date to tell.
  */
 export async function lastKnownFix(): Promise<Location.LocationObject | null> {
-  const question = askNow();
+  const question = rightNow();
   const fix = await Location.getLastKnownPositionAsync();
-  if (fix) firstTime(fix, question, true);
+  if (fix) firstTime(fix, question);
   return fix;
 }
 
@@ -100,9 +110,7 @@ export type FixAccuracy = Location.Accuracy.Balanced | Location.Accuracy.High;
 
 /** A position measured now. It counts when it arrives, also for who stopped waiting for it. */
 export async function newFix(options: { accuracy: FixAccuracy; mayShowUserSettingsDialog?: boolean }): Promise<Location.LocationObject> {
-  // An iPhone can answer with the one it has: read first, each time, it is known not to be the answer.
-  if (Platform.OS === 'ios') await lastKnownFix().catch(() => null);
-  const question = askNow();
+  const question = await askNow();
   const fix = await Location.getCurrentPositionAsync(options);
   noteNewFix(fix, question);
   return fix;
@@ -111,11 +119,11 @@ export async function newFix(options: { accuracy: FixAccuracy; mayShowUserSettin
 /**
  * Whether the phone measured this for the question, or at most MEASURED_BEFORE_MS before. Android makes
  * sure of it, by its own uptime, and its date can be the GPS's: it is not read. iOS can answer with one
- * it had stored, dated on its own clock: it is new when it comes after that one (`newest`) with a date of
+ * it had stored, dated on its own clock: it is new when it comes after that one (`had`) with a date of
  * this moment. What it took to answer is counted by the uptime: the hour can move meanwhile. One the app saw
  * earlier than that, or before it left the front, is not new whatever its date says now.
  */
-export function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
+function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
   const seen = firstTime(fix, question);
   if (question.visit !== visit) return false;
   if (Platform.OS === 'android') return true;
@@ -126,6 +134,15 @@ export function isNewFix(fix: Location.LocationObject, question: PositionQuestio
 /** Tells "Solicitar" what the phone answered. */
 export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
   if (fix && isNewFix(fix, question)) useRideStore.getState().noteLatestPosition(positionReading(fix, firstTime(fix, question).question.askedAt));
+}
+
+/**
+ * Old by its own date, for who only takes a map there: nothing is requested with it, so it does not have to be
+ * known to be new (an iPhone with one stored from the future, after its hour went back, could not prove another
+ * for an hour). On Android the date can be the GPS's, and what it answers is of seconds ago.
+ */
+export function isDatedLongAgo(fix: Location.LocationObject, askedOn: number): boolean {
+  return Platform.OS !== 'android' && fix.timestamp < askedOn - POSITION_RECENT_MS;
 }
 
 /** Where the phone was in the last two minutes, if the app knows. */

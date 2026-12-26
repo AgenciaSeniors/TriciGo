@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { askNow, isNewFix, newFix, recentPosition, type FixAccuracy } from './latestPosition';
+import { isDatedLongAgo, newFix, recentPosition, type FixAccuracy } from './latestPosition';
 import { isPrecise } from './positionReading';
 
 export const LAST_KNOWN_LOCATION_KEY = 'last_known_location';
@@ -55,9 +55,10 @@ export async function cacheLocation(loc: LatLng): Promise<void> {
  * Resolve a fresh position: the one the app asked for in the last two minutes (instant), then
  * an actual fix. The position the phone has stored can be hours old and only its date tells,
  * which a change of the hour makes lie: "Centrar en mi ubicación" would take the pin there
- * (TG-355). There is a time limit: a phone that never answered left that button off for good
- * (TG-8). The result is written to the cache. `approximate`: the rider can be somewhere else, too far for
- * it to say that they are at a pickup.
+ * (TG-355). What the phone answers is taken unless its own date says it is old: it only moves a
+ * map, and "Solicitar" has its own proof (noteNewFix). There is a time limit: a phone that never
+ * answered left that button off for good (TG-8). The result is written to the cache. `approximate`:
+ * the rider can be somewhere else, too far for it to say that they are at a pickup.
  *
  * Does NOT prompt for permission — callers that need the prompt request it
  * themselves so they control the UX around a denial.
@@ -68,10 +69,9 @@ export async function getFreshPosition(
   try {
     let known: LatLng & { accuracy?: number | null } | null = recentPosition();
     if (!known) {
-      const question = askNow();
+      const askedOn = Date.now();
       const fix = await withTimeLimit(newFix({ accuracy }));
-      // An iPhone can answer with the one it had stored: that is not where the rider is.
-      known = fix && isNewFix(fix, question) ? fix.coords : null;
+      known = fix && !isDatedLongAgo(fix, askedOn) ? fix.coords : null;
     }
     if (!known) return null;
     const { latitude, longitude } = known;
