@@ -111,7 +111,7 @@ function WalletView({ userId }: { userId?: string }) {
     rows: DriverMovement[];
   }>({ accountId: null, rows: [] });
   const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
   // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
   // with a protected dollar value. Null until the anchor is set. unbacked_cup
   // (00446) is the rest of the balance: promos, bonuses, admin credits (TG-97).
@@ -662,6 +662,12 @@ function WalletView({ userId }: { userId?: string }) {
                       {balanceUsdLine}
                     </Text>
                   </View>}
+                  {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
+                  {balanceUsdLine && rateFromElToque && (
+                    <Text style={{ fontSize: 12, color: palette.ink.secondary, marginTop: 4, marginLeft: 14 }}>
+                      {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                    </Text>
+                  )}
                   {tripsCovered != null && (
                     <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
                       {tripsCovered === 0
