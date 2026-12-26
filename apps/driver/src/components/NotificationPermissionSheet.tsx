@@ -13,6 +13,7 @@ import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { readPushPermission } from '@/lib/pushPermission';
 import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 // Driver copy of the rider soft-ask. Push matters most for the driver: ride
 // offers arrive as pushes when the app is backgrounded. While notifications
@@ -50,6 +51,8 @@ export function NotificationPermissionSheet({
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // TG-110 m3 B5: a Modal over the home: the auto-navigation countdown waits under it.
+  useCoverHome('notification-permission', visible);
   // A Modal is its own window: it would come up over the opening of the app.
   const openingCovers = useOpeningCovers();
   const [denied, setDenied] = useState(false);
@@ -232,7 +235,7 @@ export function NotificationPermissionSheet({
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth
