@@ -2139,6 +2139,27 @@ Ensayo: `supabase/tests/00675/run.sh` (RED: 29 fallos con la recursión; GREEN 5
 
 **Estado: aplicada en prod el 2026-11-05** por MCP (`20261105122829`). Verificado por objeto: cuerpo `61ee78d1…/693` sin retornos de carro, las dos políticas nuevas y el trigger activo. Probado después en un bloque revertido: el segundo admin quita y vuelve a agregar a un empleado, y se le rechaza quitar a quien creó la empresa. La app del pasajero necesita un OTA: hasta entonces, en la app quitar funciona, pero volver a agregar a alguien responde "ya es empleada" y la ✕ sigue en la fila de quien creó la empresa.
 
+### Personas de un negocio del piloto: entran con una invitación (00842, TG-444)
+
+En una empresa del piloto de Negocios (00840) nadie agrega a una persona directamente: el administrador invita un número desde `/profile/corporate` y la persona dice que sí. Una empresa común sigue agregando como siempre. Ensayo: `supabase/tests/00842/run.sh`.
+
+- **`business_invitations` es una tabla-candado.** Se escribe solo con `create_business_invitation`, `revoke_business_invitation` y `answer_business_invitation`, y se lee con `get_business_invitations` (administradores de la empresa) y `get_my_business_invitations` (quien puede responder). El servicio es `businessService` (`@tricigo/api`).
+- **La invitación es de quien confirmó ese número con un código** en el momento de responder (`_user_id_by_verified_phone`, 00598), nunca de `users.phone`. El administrador recibe la misma respuesta haya o no una cuenta con ese número.
+- **Lo que vale lo dice `_business_invitation_state()`, no la columna `status`:** una `pending` ya no vale a los 7 días, ni cuando quien la mandó dejó de ser administrador, fue bloqueado o borró su cuenta.
+- **`invited_by` y `answered_by` son `ON DELETE CASCADE` a propósito.** Al borrar una cuenta, `anonymize_user_references` pasa su fila de `corporate_employees` a `…0099`, que queda como administrador activo: una invitación que pasara con ella seguiría abierta. **Una tabla nueva que dependa de que alguien siga siendo administrador tiene el mismo problema.**
+- **Límites:** 50 invitaciones por empresa y día, 3 por número y empresa en 30 días. Las filas se borran a los 31 días (tarea `prune-business-invitations`).
+- **No sale ningún SMS:** el administrador le escribe a la persona por WhatsApp con el texto que arma la página. Quien ya tiene cuenta recibe además un push (etiqueta `business-invitation`), que no lleva nada escrito por la empresa.
+- **Aceptar solo suma a la persona.** No le da permiso para pedir envíos ni forma de cobrarle al negocio.
+
+### Locales y permiso para pedir de un negocio del piloto (00843, TG-444)
+
+- **`business_pickups` son los locales donde recoge el conductor.** Un local es una sucursal con su punto: dos puertas son dos locales. Los escribe por RLS un administrador del negocio, solo en las columnas que tiene otorgadas, y los lee quien trabaja ahí. Un local nunca se borra: sale de uso con `is_active = false`, porque un envío puede apuntar a él. No tiene relación con los lugares aliados (`partner_places`).
+- **`corporate_employees.can_book` dice quién puede pedir envíos.** Empieza en no para todos, también para quien creó la empresa. No sale del rol: lo marca un administrador, y puede marcarse a sí mismo. `trg_corporate_employees_booking_permission` lo apaga cuando la persona entra, sale o vuelve, y rechaza a cualquier otro que lo quiera encender (el equipo de TriciGo incluido) o a una empresa fuera del piloto.
+- **`is_corp_admin()` pide una cuenta activa desde la 00843,** en todas las empresas: un administrador bloqueado conserva su sesión hasta una hora y todavía podía dar permisos o nombrar administradores. Cuerpo `0ea8240d…`; una migración que la redefina parte de ese.
+- **Un empleado del piloto ya no lee su fila de `corporate_employees` ni la de la empresa,** donde están el presupuesto y lo gastado. Lo que puede saber sale de `get_my_businesses()`: nombre, estado, rol y si puede pedir. Una app instalada simplemente no le lista ese negocio. Un administrador y las empresas comunes leen como siempre.
+- **Quien cobre un envío (S7, 00846) lee la membresía (`is_active` y `can_book`) y el local (`corporate_account_id` e `is_active`) con `FOR SHARE`, antes del dinero.**
+- En la web, `PlaceForm` no guarda un texto sin punto. Un toque en el mapa a 150 m o menos de la dirección mueve solo la puerta; más lejos es otra dirección. Ensayo: `supabase/tests/00843/run.sh`.
+
 ### Flotas: cómo queda vinculada una invitación (00598, verificado 2026-09-25)
 
 **Estado:** aplicada en prod el 2026-09-27, después de la 00599, la 00600 y la 00601, y ninguna de ellas redefine nada de la 00598. Los cuatro cuerpos de prod coinciden byte a byte con git. La prueba combinada de `supabase/tests/00600/run.sh` pasa en los dos órdenes.
