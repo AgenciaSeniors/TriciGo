@@ -261,6 +261,7 @@ export default function LoginScreen() {
               onPress={handleSendCode}
               loading={loading}
               disabled={phone.length < 7 || loading || blocked !== null}
+              forceDark
               fullWidth
               size="lg"
               className="mt-3"
@@ -298,7 +299,7 @@ export default function LoginScreen() {
                 disabled={social.working !== null || loading}
                 onPress={() => { void social.start('google'); }}
                 accessibilityRole="button"
-                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.sign_in_google', { defaultValue: 'Iniciar sesión con Google' })}
+                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'google' }}
               >
                 <Ionicons name="logo-google" size={20} color="#4285F4" />
@@ -347,7 +348,7 @@ export default function LoginScreen() {
                 disabled={social.working !== null || loading}
                 onPress={() => { void social.start('apple'); }}
                 accessibilityRole="button"
-                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.sign_in_apple', { defaultValue: 'Iniciar sesión con Apple' })}
+                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'apple' }}
               >
                 <Ionicons name="logo-apple" size={20} color="#000" />

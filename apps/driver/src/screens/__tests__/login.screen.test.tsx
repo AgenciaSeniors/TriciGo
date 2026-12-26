@@ -31,6 +31,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 import LoginScreen from '../../../app/(auth)/login';
 
 const PHONE_FIELD = 'Número de teléfono';
@@ -310,6 +311,15 @@ describe('driver login: the photo of the header', () => {
     await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
     await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
     expect(document.activeElement).toBe(document.body);
+  });
+
+  // The page is always dark, whatever the phone's theme: the button that waits for a number was a light grey.
+  it('the button that waits for a number is dark like the page', async () => {
+    await renderScreen(LoginScreen);
+    const send = getButton(tr('auth.send_code'));
+    expect(isDisabled(send)).toBe(true);
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(buttonDisabledColors.dark.fill.slice(at, at + 2), 16));
+    expect(getComputedStyle(send).backgroundColor).toBe(`rgb(${r}, ${g}, ${b})`);
   });
 
   it('gives the status bar the colour of the sky only after scrolling', async () => {

@@ -137,6 +137,7 @@ export default function EmailLoginScreen() {
                 onPress={handleSend}
                 loading={loading}
                 disabled={!email.trim() || loading}
+                forceDark
                 fullWidth
                 size="lg"
                 className="mt-4"
