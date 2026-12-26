@@ -52,10 +52,10 @@ async function readCachedUser(): Promise<User | null> {
  */
 type HydrateReason = 'session_missing' | 'transient_error';
 
-/** Whether a user of this id may be shown for the session now known (any, while none is). */
+/** Whether a user of this id may be shown: the session's, or any while no session is known. Signed out (null), nobody. */
 function fitsSession(userId: string): boolean {
   const { sessionUserId } = useAuthStore.getState();
-  return typeof sessionUserId !== 'string' || sessionUserId === userId;
+  return sessionUserId === undefined || sessionUserId === userId;
 }
 
 /**
@@ -70,6 +70,14 @@ async function hydrateFromCacheOrReset(
   reason: HydrateReason,
 ): Promise<void> {
   if (!isMounted()) return;
+  // While the phone's storage answers, somebody can sign in or out, or a load can end: what this
+  // one was going to do is old then, also when that load is of the same account.
+  const start = useAuthStore.getState();
+  const superseded = () => {
+    const { user, sessionUserId } = useAuthStore.getState();
+    return !isMounted() || sessionUserId !== start.sessionUserId
+      || (user !== null && user !== start.user && fitsSession(user.id));
+  };
   // A null session is only "keep the cached UI" when the store could not be
   // READ (locked keychain, keystore failure). When it answered "nothing here"
   // the session is genuinely gone, and rendering the cached passenger would run
@@ -79,22 +87,22 @@ async function hydrateFromCacheOrReset(
   if (reason === 'session_missing' && !didAuthStorageReadFail()) {
     logger.warn('[Auth] no session in storage and the read succeeded: signing out the cached UI');
     await clearAuthCache();
-    if (isMounted()) reset();
+    if (!superseded()) reset();
     return;
   }
   // Already showing a signed-in user → stay put.
   // One of another account than the session's is not kept, here or from the cache: a failed load of
   // the new account must not leave the previous one's data on screen (as in the driver app, TG-481).
-  const shown = useAuthStore.getState().user;
-  if (shown && fitsSession(shown.id)) return;
+  if (start.user && fitsSession(start.user.id)) return;
   const cached = await readCachedUser();
-  if (isMounted() && cached && fitsSession(cached.id)) {
+  if (superseded()) return;
+  if (cached && fitsSession(cached.id)) {
     setUser(cached);
     identifyUser(cached.id, { email: realEmail(cached.email) ?? undefined });
     customerService.ensureProfile(cached.id).catch(() => { /* offline — best effort */ });
     return;
   }
-  if (isMounted()) reset();
+  reset();
 }
 
 // Use SecureStore on native, localStorage on web
@@ -259,6 +267,8 @@ export function useAuthInit() {
           const user = userId
             ? await withTimeout(authService.getUserById(userId), 8000, 'getUserById')
             : await withTimeout(authService.getCurrentUser(), 8000, 'getCurrentUser');
+          // Somebody signed out, or in with another account, while the row was read.
+          if (userId && !fitsSession(userId)) return;
           if (mounted) setUser(user);
           if (user) {
             identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
@@ -351,14 +361,16 @@ export function useAuthInit() {
           // waits for _notifyAllSubscribers → circular deadlock.
           setTimeout(async () => {
             if (!mounted) return;
+            const userId = (session as any).user?.id;
+            // An answer, or a failure, about an account that is no longer the session's is dropped.
+            const isOld = () => !!userId && !fitsSession(userId);
+            if (isOld()) return;
             try {
               setAuthProvider(providerOf((session as any).user));
-              const userId = (session as any).user?.id;
               const user = userId
                 ? await authService.getUserById(userId)
                 : await authService.getCurrentUser();
-              // The answer about an account that is no longer the session's is dropped.
-              if (user && !fitsSession(user.id)) return;
+              if (isOld()) return;
               if (mounted) setUser(user);
               if (user) {
                 identifyUser(user.id, { email: realEmail(user.email) ?? undefined });
@@ -368,6 +380,7 @@ export function useAuthInit() {
               // Network/transient failure — never eject on a blip. Keep the
               // passenger in the app via the cache (a real invalidation arrives
               // as a separate SIGNED_OUT event).
+              if (isOld()) return;
               await hydrateFromCacheOrReset(setUser, reset, () => mounted, 'transient_error');
             }
           }, 0);

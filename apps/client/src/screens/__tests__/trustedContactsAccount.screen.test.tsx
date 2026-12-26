@@ -7,13 +7,15 @@
 // ============================================================
 
 import { act } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform, type AlertButton } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { useAuthStore } from '@/stores/auth.store';
+import { getSupabaseClient } from '@tricigo/api';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
 
 // On a phone the module asks for expo-secure-store with a require, which no stub reaches.
@@ -224,14 +226,14 @@ describe('while the row of the account that just signed in is still on its way',
   function App() { useAuthInit(); return <TrustedContactsScreen />; }
   /** The reads of this account's row wait here, then answer or fail. */
   let rows: ((ok: boolean) => void)[];
-  let slow: string;
+  let slow: string[];
 
   beforeEach(async () => {
-    rows = []; slow = B;
+    rows = []; slow = [B];
     const row = (id: string) => ({ id, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true });
     backend.onPath('/rest/v1/users', (req) => {
       const who = caller(req);
-      if (who !== slow) return restRowsResponse(req, [row(who)]);
+      if (!slow.includes(who)) return restRowsResponse(req, [row(who)]);
       return new Promise<Response>((resolve) => rows.push((ok) =>
         resolve(ok ? restRowsResponse(req, [row(who)]) : json({ code: 'XX000', message: 'boom', details: null, hint: null }, { status: 500 }))));
     });
@@ -295,7 +297,7 @@ describe('while the row of the account that just signed in is still on its way',
   });
 
   it('the row of the account before, answered after the new one, does not bring it back', async () => {
-    slow = A;
+    slow = [A];
     await act(async () => { await backend.signIn({ id: A }); });
     await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
     await act(async () => { await backend.signIn({ id: B }); });
@@ -306,4 +308,87 @@ describe('while the row of the account that just signed in is still on its way',
     expect(screenText()).toContain('Luz');
     expectNothingOfA();
   });
+
+  it('signing out with that row on its way leaves nobody signed in when it arrives', async () => {
+    await bSignsIn();
+    await act(async () => { await getSupabaseClient().auth.signOut({ scope: 'local' }); });
+    await answerRows(true);
+    await flush();
+    expect(useAuthStore.getState()).toMatchObject({ user: null, isAuthenticated: false });
+  });
+
+  it('that row failing after a third account signed in does not send it to the login', async () => {
+    const C = '33333333-3333-4333-8333-333333333333';
+    slow = [B, C];
+    await bSignsIn();
+    const [ofB] = rows.splice(0);
+    await act(async () => { await backend.signIn({ id: C }); });
+    await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+    await act(async () => { ofB!(false); });
+    await flush();
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expectNothingOfA();
+    await answerRows(true);
+    await waitFor(() => expect(useAuthStore.getState().user?.id).toBe(C), 3000);
+  });
+
+  // The restore from the phone's own copy reads it, and what happens meanwhile is newer (TG-481).
+  describe('and that read failed, with the copy of the phone still to answer', () => {
+    /** Reads of the saved account wait here; it is A's, written when A signed in. */
+    let copy: (() => void)[];
+    beforeEach(async () => {
+      copy = [];
+      const saved = JSON.stringify({ id: A, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true });
+      vi.spyOn(AsyncStorage, 'getItem').mockImplementation((key: string) =>
+        key === 'tricigo_client_user_cache_v1' ? new Promise((resolve) => copy.push(() => resolve(saved))) : Promise.resolve(null));
+      await bSignsIn();
+      await answerRows(false);
+      await waitFor(() => expect(copy.length).toBeGreaterThan(0), 3000);
+    });
+    afterEach(() => { vi.mocked(AsyncStorage.getItem).mockRestore(); });
+    const answerCopy = async () => { await act(async () => { for (const go of copy.splice(0)) go(); }); await flush(); };
+
+    it('the same account that loads meanwhile stays signed in', async () => {
+      await act(async () => { await backend.signIn({ id: B }); });
+      await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+      await answerRows(true);
+      await waitFor(() => expect(screenText()).toContain('Luz'), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: { id: B }, isAuthenticated: true });
+      expect(screenText()).toContain('Luz');
+    });
+
+    it('a third account that signs in meanwhile stays signed in', async () => {
+      const C = '33333333-3333-4333-8333-333333333333';
+      await act(async () => { await backend.signIn({ id: C }); });
+      await waitFor(() => expect(useAuthStore.getState().user?.id).toBe(C), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: { id: C }, isAuthenticated: true });
+    });
+
+    it('signing out meanwhile leaves nobody signed in', async () => {
+      await act(async () => { await getSupabaseClient().auth.signOut({ scope: 'local' }); });
+      await waitFor(() => expect(useAuthStore.getState().user).toBeNull(), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: null, sessionUserId: null, isAuthenticated: false });
+      // And between the sign-out and that, the account that was on screen is already nobody's.
+      expect(signedInUserId({ user: { id: A } as never, sessionUserId: null })).toBeUndefined();
+      expectNothingOfA();
+    });
+  });
+});
+
+it('signing out while the app starts leaves nobody signed in when the account arrives', async () => {
+  function App() { useAuthInit(); return null; }
+  useAuthStore.getState().reset();
+  let arrive: (() => void) | undefined;
+  backend.onPath('/rest/v1/users', (req) => new Promise<Response>((resolve) => {
+    arrive = () => resolve(restRowsResponse(req, [{ id: A, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true }]));
+  }));
+  await renderScreen(App);
+  await waitFor(() => expect(arrive).toBeDefined(), 3000);
+  await act(async () => { await getSupabaseClient().auth.signOut({ scope: 'local' }); });
+  await act(async () => { arrive!(); });
+  await flush();
+  expect(useAuthStore.getState()).toMatchObject({ user: null, isAuthenticated: false });
 });

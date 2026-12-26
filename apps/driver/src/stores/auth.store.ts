@@ -36,8 +36,8 @@ export const useAuthStore = create<AuthState>((set) => ({
 /**
  * The account signed in, for what belongs to one account (its contacts, what it is writing). `user`
  * can still be the previous account while the new one's row loads, or if that read fails: then this
- * is undefined, and nothing of either is shown (TG-481).
+ * is undefined, and nothing of either is shown (TG-481). Signed out, too.
  */
 export function signedInUserId({ user, sessionUserId }: Pick<AuthState, 'user' | 'sessionUserId'>): string | undefined {
-  return typeof sessionUserId === 'string' && sessionUserId !== user?.id ? undefined : user?.id;
+  return sessionUserId === undefined || sessionUserId === user?.id ? user?.id : undefined;
 }

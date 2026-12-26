@@ -8,15 +8,18 @@
 // ============================================================
 
 import { act } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, type AlertButton } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthInit } from '@/hooks/useAuth';
-import { useAuthStore } from '@/stores/auth.store';
+import { getSupabaseClient } from '@tricigo/api';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
 
 vi.mock('@/lib/authStorage', () => ({}));
@@ -309,5 +312,67 @@ describe('while the row of the account that just signed in is still on its way',
     await flush();
     expectNothingOfA();
     expect(useAuthStore.getState().user?.id).not.toBe(A);
+  });
+
+  // The restore from the phone's own copy reads it, and what happens meanwhile is newer (TG-481).
+  describe('and that read failed, with the copy of the phone still to answer', () => {
+    /** Reads of the saved account wait here; it is A's, written when A signed in. */
+    let copy: (() => void)[];
+    let saved: string;
+    beforeEach(async () => {
+      copy = [];
+      saved = JSON.stringify({ id: A, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true });
+      vi.spyOn(AsyncStorage, 'getItem').mockImplementation((key: string) =>
+        key === 'tricigo_driver_user_cache_v1' ? new Promise((resolve) => copy.push(() => resolve(saved))) : Promise.resolve(null));
+      await bSignsIn();
+      await answerRows(false);
+      await waitFor(() => expect(copy.length).toBeGreaterThan(0), 3000);
+    });
+    afterEach(() => { vi.mocked(AsyncStorage.getItem).mockRestore(); });
+    const answerCopy = async () => { await act(async () => { for (const go of copy.splice(0)) go(); }); await flush(); };
+
+    it('the same account that loads meanwhile stays signed in', async () => {
+      await act(async () => { await backend.signIn({ id: B }); });
+      await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+      await answerRows(true);
+      await waitFor(() => expect(screenText()).toContain('Luz'), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: { id: B }, isAuthenticated: true });
+      expect(screenText()).toContain('Luz');
+    });
+
+    it('the profile that loads meanwhile is not marked as failed by the copy, which has none', async () => {
+      const copies = vi.mocked(AsyncStorage.getItem);
+      let profileCopy: (() => void) | undefined;
+      copies.mockImplementation((key: string) => (key === 'tricigo_driver_profile_cache_v1' ? new Promise((resolve) => { profileCopy = () => resolve(null); }) : Promise.resolve(null)));
+      saved = JSON.stringify({ id: B, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true });
+      await answerCopy();
+      await waitFor(() => expect(profileCopy).toBeDefined(), 3000);
+      await act(async () => { await backend.signIn({ id: B }); });
+      await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+      await answerRows(true);
+      await waitFor(() => expect(useDriverStore.getState()).toMatchObject({ isProfileLoaded: true, profileLoadError: false }), 3000);
+      await act(async () => { profileCopy!(); });
+      await flush();
+      expect(useDriverStore.getState()).toMatchObject({ isProfileLoaded: true, profileLoadError: false });
+    });
+
+    it('a third account that signs in meanwhile stays signed in', async () => {
+      const C = '33333333-3333-4333-8333-333333333333';
+      await act(async () => { await backend.signIn({ id: C }); });
+      await waitFor(() => expect(useAuthStore.getState().user?.id).toBe(C), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: { id: C }, isAuthenticated: true });
+    });
+
+    it('signing out meanwhile leaves nobody signed in', async () => {
+      await act(async () => { await getSupabaseClient().auth.signOut({ scope: 'local' }); });
+      await waitFor(() => expect(useAuthStore.getState().user).toBeNull(), 3000);
+      await answerCopy();
+      expect(useAuthStore.getState()).toMatchObject({ user: null, sessionUserId: null, isAuthenticated: false });
+      // And between the sign-out and that, the account that was on screen is already nobody's.
+      expect(signedInUserId({ user: { id: A } as never, sessionUserId: null })).toBeUndefined();
+      expectNothingOfA();
+    });
   });
 });

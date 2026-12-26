@@ -96,10 +96,10 @@ function guardNow(mounted: { current: boolean }): { readonly current: boolean } 
   return loadGuard(mounted, authGeneration());
 }
 
-/** Whether a user of this id may be shown for the session now known (any, while none is). */
+/** Whether a user of this id may be shown: the session's, or any while no session is known. Signed out (null), nobody. */
 function fitsSession(userId: string): boolean {
   const { sessionUserId } = useAuthStore.getState();
-  return typeof sessionUserId !== 'string' || sessionUserId === userId;
+  return sessionUserId === undefined || sessionUserId === userId;
 }
 
 /**
@@ -239,11 +239,15 @@ async function hydrateFromCacheOrReset(
   // session from the last cached snapshot so the profile/home stays available.
   const cachedUser = await readCachedUser();
   if (!mounted.current) return;
+  // A load of this same session ended while the phone's storage answered: it wins.
+  const loadedUser = useAuthStore.getState().user;
+  if (loadedUser && fitsSession(loadedUser.id)) return;
   if (cachedUser && fitsSession(cachedUser.id)) {
     setUser(cachedUser);
     identifyUser(cachedUser.id, { email: realEmail(cachedUser.email) ?? undefined, role: 'driver' });
     const cachedProfile = await readCachedProfile();
-    if (mounted.current) {
+    // Only while what is on screen is still that cached user: a load that ended meanwhile wins.
+    if (mounted.current && useAuthStore.getState().user === cachedUser) {
       if (cachedProfile) {
         setProfile(cachedProfile);
       } else {
