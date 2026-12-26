@@ -106,6 +106,11 @@ without a map.
    Both belong to the point under the pin (20 m) and to this load of the map: moved further, neither counts, the
    address of the new point is asked for when the map stops, and "Confirmar" looks again at where it stopped
    (Codex, fifth review).
+   Each load of the map has its own number (`MapStyle.load`), also when a theme comes back: an answer or an event of
+   the map before says nothing of the one on screen (Codex, sixth review).
+5. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. Who wrote the ride's pickup
+   is noted on the phone when it is asked for (`automaticPickupRides.ts`): canceling the ride empties the store, and
+   the booking on screen can be another one.
 4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
    the previous price was lost each time it was built again. The promo result now carries the fare it
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the

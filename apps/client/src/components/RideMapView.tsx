@@ -669,7 +669,7 @@ function RideMapViewInner({
         )}
       </MapboxGL.MapView>
 
-      <MapVeil key={`${map.styleURL}#${map.attempt}`} map={map} />
+      <MapVeil key={map.load} map={map} />
 
       {/* Only while the rider paused the follow (after touching the map during the search or a ride). */}
       {following && paused && <Recentre onPress={resume} bottom={14 + bottomOverlay} theme={theme} ink={tokens.base.labelStrong} />}

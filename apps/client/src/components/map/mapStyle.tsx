@@ -33,6 +33,8 @@ export interface MapStyle {
   failed: boolean;
   /** Changes when the map has to be built again. */
   attempt: number;
+  /** One number per load of the map, never repeated: a theme that comes back is another load. */
+  load: number;
   onLoaded: () => void;
   retry: () => void;
 }
@@ -52,8 +54,8 @@ export function useMapStyle(): MapStyle {
   // Without signal, the theme of the pack that is on the phone: the other one would be a blank map.
   const { mapTheme: theme, onStyleLoaded } = useDrawableMapTheme(wanted);
   const styleURL = mapStyleFor(theme);
-  const [gate, setGate] = useState({ styleURL, ready: false, failed: false, attempt: 0 });
-  if (gate.styleURL !== styleURL) setGate({ ...gate, styleURL, ready: false, failed: false });
+  const [gate, setGate] = useState({ styleURL, ready: false, failed: false, attempt: 0, load: 0 });
+  if (gate.styleURL !== styleURL) setGate({ ...gate, styleURL, ready: false, failed: false, load: gate.load + 1 });
 
   const { ready, attempt } = gate;
   useEffect(() => {
@@ -67,9 +69,9 @@ export function useMapStyle(): MapStyle {
     setGate((g) => (g.ready ? g : { ...g, ready: true, failed: false }));
     onStyleLoaded();
   }, [onStyleLoaded]);
-  const retry = useCallback(() => setGate((g) => ({ ...g, ready: false, failed: false, attempt: g.attempt + 1 })), []);
+  const retry = useCallback(() => setGate((g) => ({ ...g, ready: false, failed: false, attempt: g.attempt + 1, load: g.load + 1 })), []);
 
-  return { theme, tokens: MAP_THEME[theme], styleURL, ready, failed: gate.failed, attempt, onLoaded, retry };
+  return { theme, tokens: MAP_THEME[theme], styleURL, ready, failed: gate.failed, attempt, load: gate.load, onLoaded, retry };
 }
 
 const LAYER_OF = { background: 'BackgroundLayer', fill: 'FillLayer', line: 'LineLayer', symbol: 'SymbolLayer' } as const;
@@ -133,7 +135,7 @@ const SPINNER_AFTER_MS = 1_200;
 
 /**
  * Covers the map with the colour of its land until the style and the brand's paint are on it.
- * Give it `key={`${map.styleURL}#${map.attempt}`}`: each load is a new veil.
+ * Give it `key={map.load}`: each load is a new veil.
  * `onGone`: nothing covers the map any more.
  */
 export function MapVeil({ map, onGone }: { map: MapStyle; onGone?: () => void }) {

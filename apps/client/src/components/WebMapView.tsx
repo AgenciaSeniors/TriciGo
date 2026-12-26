@@ -272,7 +272,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
         ref={mapContainerRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
-      <MapVeil key={`${styleURL}#${attempt}`} map={look} />
+      <MapVeil key={look.load} map={look} />
       {showCenterPin && (
         <div
           data-testid="web-center-pin"

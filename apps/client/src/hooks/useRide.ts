@@ -10,6 +10,7 @@ import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { noteAutomaticPickupRide } from '@/lib/automaticPickupRides';
 import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
@@ -838,6 +839,7 @@ export function useRideActions() {
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
         stillConfirmed: () => !scheduleChanged(),
       });
+      if (d.pickup.automatic) noteAutomaticPickupRide(ride.id);
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});

@@ -54,6 +54,7 @@ import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
+import { hadAutomaticPickup } from '@/lib/automaticPickupRides';
 import { lastKnownFix, newFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { SearchPanelList } from '@/components/SearchPanelList';
@@ -5981,6 +5982,7 @@ function SearchingView() {
     } catch {
       return;
     }
+    const automaticPickup = await hadAutomaticPickup(ride.id);
     const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
     if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
@@ -5988,7 +5990,7 @@ function SearchingView() {
     if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
     state.startMotoReplacement(ride, [...stops]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((stop) => ({ address: stop.address, location: stop.location })));
+      .map((stop) => ({ address: stop.address, location: stop.location })), automaticPickup);
   }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land

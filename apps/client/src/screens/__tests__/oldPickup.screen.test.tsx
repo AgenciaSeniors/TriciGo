@@ -21,6 +21,7 @@ import { cleanupScreens, getButton, getByText, getField, isDisabled, press, rend
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { finishStyle, mapStandIn, moveCamera, resetMapStandIn } from './mapStandIn';
 import { useAuthStore } from '@/stores/auth.store';
+import { themeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -581,6 +582,63 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     });
   });
 
+  // Codex, sixth review: a theme that changes loads the map again, and nothing of the map before answers for it.
+  describe('the theme changes with the question on screen', () => {
+    const theme = (resolvedScheme: 'light' | 'dark') => act(async () => { themeStore.setState({ resolvedScheme } as never); });
+    const veil = () => document.querySelector('[data-testid="map-veil"]');
+    const idle = () => act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    afterEach(() => { themeStore.setState({ resolvedScheme: 'light' } as never); });
+    /** The address of this point never comes: only the streets of the map can be judged. */
+    const askWithoutAddress = async (location: Point) => {
+      await ask();
+      await closeMap();
+      await waitFor(() => getButton(REQUEST));
+      backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => never());
+      act(() => { useRideStore.setState((s) => ({ draft: { ...s.draft, pickup: { ...s.draft.pickup!, location } } })); });
+      await waitFor(() => expect(isDisabled(getButton(REQUEST))).toBe(false));
+      await request();
+      await drawMap();
+    };
+
+    it('the map before says where it stopped, late: "Confirmar" waits for the streets of this one', async () => {
+      await askWithoutAddress({ latitude: 23.1270, longitude: -82.3500 });
+      let say!: (center: [number, number]) => void;
+      mapStandIn.answerCenter = () => new Promise((resolve) => { say = resolve; });
+      await idle();
+      await theme('dark');
+      await act(async () => { say([-82.3500, 23.1270]); });
+      mapStandIn.answerCenter = null;
+      // Nor an event of the map before that comes now.
+      await idle();
+      await drawMap();
+      await sleep(400);
+      expect(isDisabled(confirmButton())).toBe(true);
+      await act(async () => { confirmButton().click(); });
+      await sleep(50);
+      expect(mapIsOpen()).toBe(true);
+      expect(pickup()?.automatic).toBe(true);
+      await idle();
+      expect(isDisabled(confirmButton())).toBe(false);
+    });
+
+    it('to dark and back to light before the dark one came: it is off while the map is covered', async () => {
+      await ask();
+      await drawMap();
+      await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+      await theme('dark');
+      await theme('light');
+      await finishStyle();
+      expect(veil(), 'the map is still covered').not.toBeNull();
+      expect(isDisabled(confirmButton())).toBe(true);
+      await act(async () => { confirmButton().click(); });
+      expect(pickup()?.automatic).toBe(true);
+      await waitFor(() => expect(veil()).toBeNull());
+      await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+      await press(confirmButton());
+      await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+    });
+  });
+
   it('a map that does not load says the other way to choose the pickup, and that way requests', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -615,6 +673,80 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
 });
 
 // Codex, second review of TG-355: what is known of the rider and of the price while the map is open.
+// Codex, sixth review: canceling the ride empties the store, and the booking that asked for it went with it.
+describe('"Cambiar a Moto" after minutes without a driver', { timeout: 30_000 }, () => {
+  const MOTO = 'Solicitar viaje Moto · 1,250 CUP';
+  /** Each ride has its own: the app remembers whose pickup it wrote. */
+  let rideId = '';
+  let rides = 0;
+  beforeEach(() => {
+    rideId = `99999999-9999-4999-8999-${String(++rides).padStart(12, '0')}`;
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+  });
+  /** A ride asked for with the phone still there, that has been searching for 200 seconds. Then the phone answers nothing. */
+  async function searchingFor(choosePickup?: () => Promise<void>) {
+    backend.onPath('/rest/v1/rides', (req) => (req.method === 'POST'
+      ? json({
+        ...(req.body as object), id: rideId, customer_id: RIDER.id, status: 'searching', driver_id: null, service_type: 'moto_deportiva', requester_rides_along: true,
+        pickup_location: pickup()!.location, dropoff_location: draft().dropoff!.location, created_at: new Date(Date.now() - 200_000).toISOString(),
+      }, { status: 201 })
+      : emptyRestResponse(req)));
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    await choosePickup?.();
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(1), 10_000);
+    phone.now = never;
+    // 200 seconds later nobody knows where the phone is.
+    act(() => useRideStore.getState().forgetLatestPosition());
+  }
+  const changeToMoto = async () => {
+    await press(await waitFor(() => getButton('Cambiar a Moto'), 10_000));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('selecting'), 10_000);
+    await waitFor(() => expect(useRideStore.getState()).toMatchObject({ pendingFares: [], isLoading: false }), 10_000);
+    // Its price can be on screen before the button takes a tap.
+    await sleep(300);
+    await waitFor(() => expect(isDisabled(getButton(MOTO))).toBe(false), 10_000);
+    await press(getButton(MOTO));
+  };
+
+  describe.each([['one ride at a time', false], ['a ride for someone else too', true]])('%s', (_, trackingRideSlots) => {
+    beforeEach(() => { useRideStore.setState({ trackingRideSlots }); });
+    afterEach(() => { useRideStore.setState({ trackingRideSlots: false }); });
+
+    it('the pickup the app wrote is old by now: it asks', async () => {
+      await searchingFor();
+      await changeToMoto();
+      await waitFor(() => expect(screenText()).toContain(QUESTION), 10_000);
+      expect(inserts()).toHaveLength(1);
+    });
+
+    it('the one the rider typed goes', async () => {
+      await searchingFor(typePickup);
+      await changeToMoto();
+      await waitFor(() => expect(inserts()).toHaveLength(2), 10_000);
+      expect(screenText()).not.toContain(QUESTION);
+    });
+  });
+
+  it('also when the app was closed and opened again meanwhile', async () => {
+    await AsyncStorage.setItem('@tricigo/automatic_pickup_rides', JSON.stringify([rideId]));
+    useRideStore.setState({
+      activeRide: {
+        id: rideId, customer_id: RIDER.id, status: 'searching', driver_id: null, service_type: 'moto_deportiva', payment_method: 'cash',
+        requester_rides_along: true, created_at: new Date(Date.now() - 200_000).toISOString(), scheduled_at: null, estimated_fare_cup: 1250,
+        pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: { latitude: 23.1375, longitude: -82.3964 }, dropoff_address: 'Hotel Nacional',
+      } as never,
+      flowStep: 'searching',
+    });
+    await renderScreen(HomeScreen);
+    await changeToMoto();
+    await waitFor(() => expect(screenText()).toContain(QUESTION), 10_000);
+    expect(inserts()).toHaveLength(0);
+  });
+});
+
 describe('the clock of the phone changes', { timeout: 30_000 }, () => {
   /** The rider books and stays on the sheet; afterwards the phone does not say where it is. */
   async function bookAndLoseSignal() {

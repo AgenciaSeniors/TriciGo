@@ -173,9 +173,17 @@ export function ConfirmLocationScreen({
   const confirmingRef = useRef(false);
   // Same gate as RideMapView: a layer mounted before the style is loaded loses its paint.
   const map = useMapStyle();
-  /** One per load of the map: its veil. */
-  const load = `${map.styleURL}#${map.attempt}`;
-  const [unveiledLoad, setUnveiledLoad] = useState<string | null>(null);
+  /** What the map says is of one load of it: an answer or an event of the one before says nothing of what is on screen. */
+  const { load } = map;
+  const shownRef = useRef({ load, ready: false });
+  shownRef.current = { load, ready: map.ready };
+  /** The view did not change since: neither the load of the map nor where the camera is. */
+  const viewNow = useCallback(() => {
+    const seenLoad = shownRef.current.load;
+    const move = cameraMoveRef.current;
+    return () => seenLoad === shownRef.current.load && move === cameraMoveRef.current;
+  }, []);
+  const [unveiledLoad, setUnveiledLoad] = useState<number | null>(null);
   /** The map said it was idle where the pin is now: whatever streets it has are drawn. */
   const [hasSettled, setHasSettled] = useState(false);
   /** Where that was, and the point whose address or place is known. "Confirmar" of an old pickup needs one of the two there. */
@@ -322,23 +330,23 @@ export function ConfirmLocationScreen({
 
   /**
    * The point under the pin, asked to the map. If it does not say, the last one it said since the camera
-   * last moved, or null. An answer asked before a camera move is about another point, and is dropped
-   * (cross-review of #2074, rider-map-v5 B2).
+   * last moved, or null. An answer asked before a camera move, or to a map that is not the one on screen,
+   * is about another point, and is dropped (cross-review of #2074, rider-map-v5 B2).
    */
   const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
-    const move = cameraMoveRef.current;
+    const sameView = viewNow();
     try {
       const point = mapPoint(await Promise.race([
         mapRef.current?.getCenter?.(),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), MAP_ANSWER_MS)),
       ]));
-      if (point && move === cameraMoveRef.current) {
+      if (point && sameView()) {
         centerRef.current = point;
         placedRef.current = true;
       }
     } catch { /* the last one it said */ }
     return placedRef.current ? centerRef.current : null;
-  }, []);
+  }, [viewNow]);
 
   /**
    * The pin of an old pickup goes somewhere else: the streets that were drawn and the address that is written are of
@@ -363,13 +371,15 @@ export function ConfirmLocationScreen({
   // Geocode when map stops moving — get center from MapView ref
   const handleMapIdle = useCallback(async (state?: { properties?: { center?: unknown } }) => {
     setLifted(false);
-    const move = cameraMoveRef.current;
+    const sameView = viewNow();
+    // Before its style is here, the streets it speaks of are the ones of the map before (Codex, sixth review).
+    const { ready } = shownRef.current;
     const idleAt = mapPoint(state?.properties?.center);
     const previous = stoppedAtRef.current;
     const { latitude, longitude } = await askCenter() ?? centerRef.current;
     stoppedAtRef.current = { latitude, longitude };
-    // One that comes when the pin has left is of the place before: the next one says it.
-    if (move === cameraMoveRef.current && (!idleAt || isSamePlace(idleAt, stoppedAtRef.current))) {
+    // One that comes when the pin has left, or when the map was loaded again, is of what was there: the next one says it.
+    if (ready && sameView() && (!idleAt || isSamePlace(idleAt, stoppedAtRef.current))) {
       streetsAtRef.current = stoppedAtRef.current;
       setHasSettled(true);
     }
@@ -377,7 +387,7 @@ export function ConfirmLocationScreen({
     // settles a metre after the finger lifts should stay silent.
     if (haversineDistance(previous, { latitude, longitude }) > 15) void triggerSelection();
     geocodeCenter(latitude, longitude);
-  }, [askCenter, geocodeCenter, setLifted]);
+  }, [askCenter, geocodeCenter, setLifted, viewNow]);
 
   // "Center on my location" FAB. Flies the camera to the user's current
   // position; the existing onMapIdle → getCenter() → geocode path then moves

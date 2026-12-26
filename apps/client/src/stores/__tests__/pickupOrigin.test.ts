@@ -34,17 +34,17 @@ describe('where the pickup comes from', () => {
     expect(pickup()).toEqual({ address: 'Prado', location: CAPITOLIO });
   });
 
-  it('"Cambiar a Moto" keeps the mark of the booking the ride came from', () => {
+  it('"Cambiar a Moto" marks it when the app wrote the one of the ride, whatever the booking on screen says', () => {
     const ride = {
       id: 'r1', status: 'canceled', payment_method: 'cash', requester_rides_along: true,
       pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: HOTEL_NACIONAL, dropoff_address: 'Hotel Nacional',
     } as unknown as Parameters<ReturnType<typeof store>['startMotoReplacement']>[0];
-    store().setAutomaticPickup('Prado', CAPITOLIO);
-    store().startMotoReplacement(ride);
+    store().startMotoReplacement(ride, [], true);
     expect(pickup()?.automatic).toBe(true);
 
+    // Another booking, of the same point, is not the one the ride came from.
     store().resetAll();
-    store().setPickup('Prado', CAPITOLIO);
+    store().setAutomaticPickup('Prado', CAPITOLIO);
     store().startMotoReplacement(ride);
     expect(pickup()).toMatchObject({ address: 'Prado', location: CAPITOLIO });
     expect(pickup()?.automatic).toBeUndefined();

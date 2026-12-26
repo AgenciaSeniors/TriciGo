@@ -19,7 +19,7 @@ import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/rideDetail';
-import { coordsEqual, logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
+import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { newerReading, type PositionReading } from '@/lib/positionReading';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
@@ -279,7 +279,7 @@ interface RideState {
   bookingStep: 'selecting' | null;
   motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
-  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
+  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints'], automaticPickup?: boolean) => void;
   finishMotoReplacement: () => void;
   setGuestContact: (guest: GuestRideContact | null) => void;
   replaceActiveRides: (rides: Record<string, Ride>) => void;
@@ -457,7 +457,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
 
-  startMotoReplacement: (ride, stops = []) => {
+  startMotoReplacement: (ride, stops = [], automaticPickup = false) => {
     const s = get();
     const guestRequired = ride.requester_rides_along === false;
     // A second fallback while this form is paused still owes the rider their original booking.
@@ -482,8 +482,8 @@ export const useRideStore = create<RideState>((set, get) => {
         ridePreferences: s.draft.ridePreferences,
         pickup: ride.pickup_location ? {
           address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
-          // The ride does not say who wrote its pickup. The booking it came from does (TG-355).
-          ...(s.draft.pickup?.automatic && coordsEqual(s.draft.pickup.location, ride.pickup_location) && { automatic: true as const }),
+          // Where the phone was minutes ago: "Solicitar" asks about it (TG-355).
+          ...(automaticPickup && { automatic: true as const }),
         } : null,
         dropoff: ride.dropoff_location ? {
           address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
