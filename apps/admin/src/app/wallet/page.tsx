@@ -12,6 +12,7 @@ import type { LedgerTransaction } from '@tricigo/types';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { movementText } from '@/lib/movementText';
 import { exportToCsv } from '@/lib/exportCsv';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
@@ -45,7 +46,7 @@ export default function WalletPage() {
       {
         id: 'description',
         header: t('wallet_admin.col_description', { defaultValue: 'Descripción' }),
-        cell: (tx) => <span className="font-medium text-ink">{tx.description || '—'}</span>,
+        cell: (tx) => <span className="font-medium text-ink">{movementText(tx.description) ?? '—'}</span>,
         primary: true,
       },
       {
@@ -106,6 +107,7 @@ export default function WalletPage() {
       ledger.rows.map((row) => ({
         ...row,
         type: ledgerTypeLabel(row.type, row.type),
+        description: movementText(row.description),
       })),
       [
         { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },

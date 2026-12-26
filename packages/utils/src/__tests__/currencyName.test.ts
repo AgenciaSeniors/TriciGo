@@ -135,11 +135,11 @@ const PLURAL_NAME = /(?<![\p{L}_])TriciCoins(?![\p{L}_])/iu;
  * TG-470: the wallet called "Créditos" («Finanzas / Créditos», «Recarga de créditos», "Credit recharge").
  * In es and pt the plural noun is enough: the accounting entry is "Crédito", and a verb is "acredita" or
  * "credita". English spells the noun like the verb ("what each top-up credits"), so there only a title
- * ("Credits") and the two compounds count.
+ * ("Credits", also "Finance / credits") and the two compounds count.
  */
 const WALLET_AS_CREDITS: Record<string, RegExp> = {
   es: /\bcr[eé]ditos\b/i,
-  en: /\bCredits\b|\b[Cc]redit (?:[Rr]edemption|[Rr]echarge)s?\b/,
+  en: /\bCredits\b|(?:^|\/)\s*credits\s*(?:$|\/)|\b[Cc]redit (?:[Rr]edemption|[Rr]echarge)s?\b/,
   pt: /\bcr[eé]ditos\b/i,
 };
 
@@ -239,7 +239,7 @@ describe('TG-81: one name for the currency', () => {
   it('the credits guard sees the wallet and not the accounting word (TG-470)', () => {
     for (const [lang, text] of [
       ['es', 'Finanzas / Créditos'], ['es', 'Canje de créditos'], ['en', 'Finance / Credits'],
-      ['en', 'Credit recharge'], ['en', 'Credit Recharge'], ['en', 'Credit Redemption'], ['pt', 'Resgate de créditos'], ['pt', 'a seção de Créditos / Finanças'],
+      ['en', 'Credit recharge'], ['en', 'Credit Recharge'], ['en', 'Credit Redemption'], ['en', 'Finance / credits'], ['en', 'credits'], ['en', 'credits / finance'], ['pt', 'Resgate de créditos'], ['pt', 'a seção de Créditos / Finanças'],
     ] as const) {
       expect(creditsIn(lang, text), text).toBe(true);
     }

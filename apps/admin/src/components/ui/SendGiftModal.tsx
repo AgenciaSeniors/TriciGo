@@ -168,7 +168,7 @@ export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftMo
       </div>
 
       <label className="mt-4 flex flex-col gap-1">
-        <span className={label}>{t('gifts.amount_label', { defaultValue: 'Monto (TriciCoin)' })}</span>
+        <span className={label}>{t('admin_ops.amount_label', { defaultValue: 'Monto (TriciCoin)' })}</span>
         <input
           type="number"
           inputMode="numeric"

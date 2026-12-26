@@ -8,6 +8,7 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { usePanelRole } from '@/lib/panelRole';
 import { useRecordSection } from '@/hooks/useRecordSection';
 import { formatAdminDate } from '@/lib/formatDate';
+import { movementText } from '@/lib/movementText';
 import { RecordSectionState } from './RecordSectionState';
 import { RecordPagination } from './RecordRides';
 
@@ -32,7 +33,7 @@ function WalletHistory({ userId, driver, driverRecord, refreshKey }: { userId: s
       {state.loading || state.unavailable ? <RecordSectionState loading={state.loading} retry={state.retry} /> : !state.data?.account ?
         <p>{t('records.no_wallet')}</p> : !state.data.entries.length ? <p>{t(page === 0 ? 'records.no_entries' : 'records.history_end')}</p> :
         <ul className="divide-y divide-line">{state.data.entries.map(entry => <li key={entry.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
-          <div><p>{formatAdminDate(entry.created_at)}</p><p>{entry.transaction?.description || (entry.transaction ? t('records.entry') : t('panel_view.not_available'))}</p>
+          <div><p>{formatAdminDate(entry.created_at)}</p><p>{movementText(entry.transaction?.description) ?? (entry.transaction ? t('records.entry') : t('panel_view.not_available'))}</p>
             {entry.transaction && <span className="font-mono text-xs text-ink-muted">{entry.transaction.id.slice(0, 8)}</span>}</div>
           <div className="text-right tabular-nums"><p>{entry.amount > 0 ? '+' : ''}{formatTRC(entry.amount)}</p><p className="text-xs text-ink-muted">{t('records.balance_after')}: {formatTRC(entry.balance_after)}</p></div>
         </li>)}</ul>}
