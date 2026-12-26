@@ -28,6 +28,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -368,6 +369,21 @@ function WalletView({ userId }: { userId: string }) {
   // (00778). It is not what the person spent: a shared or company ride counts whole.
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
+  // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
+  // shows none, and then they are the ones of the month or of the movements. The movements of a wallet
+  // that moved to dollars take the rate of that day, and nobody kept where it came from.
+  const movementsRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
+  /** The dollars said of a movement, or 0: an FX row says none, and "≈ $0.00" says nothing. */
+  const movementUsd = (movement: WalletMovement): number => {
+    if (movement.kind === 'fx' || !isUsableUsdCupRate(movementsRate)) return 0;
+    const usd = Math.abs(movement.net_amount) / movementsRate;
+    return usd >= 0.005 ? usd : 0;
+  };
+  const rateSourceAt = !exchangeRateService.isRateFromElToque(exchangeRate) ? null
+    : balanceUsdLine ? 'balance'
+    : monthRides > 0 && monthValue != null ? 'month'
+    : !isUsableUsdCupRate(balance?.migrationRate) && history.items.some((movement) => movementUsd(movement) > 0) ? 'movements'
+    : null;
 
   const movementsFailed = (
     <WebEmptyState
@@ -457,6 +473,7 @@ function WalletView({ userId }: { userId: string }) {
                   {balanceUsdLine}
                 </p>
               )}
+              {rateSourceAt === 'balance' && <RateSource style={{ color: 'inherit', opacity: 0.85 }} />}
               {wallet.failed && (
                 <p role="status" style={{ fontSize: '0.8rem', margin: '0.5rem 0 0' }}>{t('rider:home.balance_last_known')}</p>
               )}
@@ -775,6 +792,7 @@ function WalletView({ userId }: { userId: string }) {
                 </div>
               ))}
             </div>
+            {rateSourceAt === 'month' && <RateSource style={{ marginTop: '0.4rem' }} />}
           </div>
         )}
 
@@ -869,6 +887,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
+          {rateSourceAt === 'movements' && <RateSource style={{ marginBottom: '0.5rem' }} />}
           {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {
@@ -885,11 +904,10 @@ function WalletView({ userId }: { userId: string }) {
                 // FX rows preserve USD value by design: never show a USD gain/loss. The rest
                 // take the rate of the migration if there is one, otherwise today's (parity
                 // with the mobile wallet), and say nothing of a value that rounds to $0.00.
-                const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
+                const usdValue = movementUsd(movement);
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
-                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                  : usdValue > 0 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
                 const small: CSSProperties = { fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' };
                 const details = (
                   <>

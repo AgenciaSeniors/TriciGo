@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -317,6 +317,17 @@ describe('asking NETOPIA before paying again', () => {
 });
 
 describe('/recargar', () => {
+  // TG-489: elTOQUE's terms ask to be named as the source of its rate.
+  it.each([['eltoque_api', true], ['manual', false]])('a rate from %s names elTOQUE: %s', async (source, named) => {
+    openAt('/recargar');
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString(), source }]));
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain('600 CUP / USD'));
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('600 CUP / USD');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+
   const phone = () => getField('Teléfono del usuario a recargar');
   const amount = () => getField('Monto a recargar (USD)');
   async function open() {

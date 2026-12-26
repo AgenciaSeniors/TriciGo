@@ -12,11 +12,18 @@ let pending: Array<(answer: Answer) => void>;
 let queries: string[];
 let clock: number;
 let configRate: number | null = null;
+/** What the row in force at a date answers, and the date that was asked. */
+let inForce: Answer;
+let askedAt: string[];
 
 function from(table: string) {
   const builder = {
     select: () => builder,
     eq: () => builder,
+    lte: (column: string, at: string) => { askedAt.push(`${table}.${column} <= ${at}`); return builder; },
+    order: (column: string, { ascending }: { ascending: boolean }) => { askedAt.push(`${column} ${ascending ? 'asc' : 'desc'}`); return builder; },
+    limit: () => builder,
+    maybeSingle: async () => inForce,
     single: (): Promise<Answer> => {
       queries.push(table);
       if (table !== 'exchange_rates') {
@@ -39,7 +46,7 @@ vi.mock('../../client', () => ({
 import { DEFAULT_EXCHANGE_RATE } from '@tricigo/utils';
 import { exchangeRateService } from '../exchange-rate.service';
 
-const answer = (index: number, rate: number) => pending[index]!({ data: { usd_cup_rate: rate }, error: null });
+const answer = (index: number, rate: number, source?: string) => pending[index]!({ data: { usd_cup_rate: rate, source }, error: null });
 // The exchange_rates read fails; the fallback setting has no row either, so the
 // read answers with a local stand-in.
 const fail = (index: number) => pending[index]!({ data: null, error: { code: '08006', message: 'network down' } });
@@ -49,6 +56,8 @@ beforeEach(() => {
   pending = [];
   configRate = null;
   queries = [];
+  askedAt = [];
+  inForce = { data: null, error: null };
   clock = 1_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
   rpc.mockClear();
@@ -57,6 +66,107 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate, so a screen has to know
+// whether the rate it shows is theirs or one an admin typed.
+describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
+  async function read(rate: number, source?: string) {
+    exchangeRateService.invalidateCache();
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    answer(pending.length - 1, rate, source);
+    await expect(reading).resolves.toBe(rate);
+  }
+
+  it.each([
+    ['eltoque_api', true],
+    ['eltoque_scraping', true],
+    ['manual', false],
+    [undefined, false],
+  ])('a rate whose source is %s: %s', async (source, expected) => {
+    await read(970, source);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(expected);
+  });
+
+  it('is false before any read, after a rate typed by an admin, and for the fallback setting', async () => {
+    expect(exchangeRateService.isRateFromElToque(null)).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(1234)).toBe(false);
+
+    await read(970, 'eltoque_api');
+    await exchangeRateService.setManualRate(900);
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
+
+    exchangeRateService.invalidateCache();
+    configRate = 650;
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    fail(pending.length - 1);
+    await expect(reading).resolves.toBe(650);
+    expect(exchangeRateService.isRateFromElToque(650)).toBe(false);
+  });
+
+  it('the last rate read keeps its source while nothing newer can be read', async () => {
+    await read(970, 'eltoque_api');
+    clock += 60_000;
+    const reading = exchangeRateService.getConfirmedUsdCupRate();
+    fail(pending.length - 1);
+    await expect(reading).resolves.toBe(970);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(true);
+  });
+
+  // Two screens read at once: the wallet keeps its answer, and the cache the one of the other.
+  it('each rate keeps its own source when two reads cross', async () => {
+    const wallet = exchangeRateService.getConfirmedUsdCupRate();
+    const trips = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 970, 'eltoque_api');
+    await trips;
+    answer(0, 900, 'manual');
+    await expect(wallet).resolves.toBe(900);
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(true);
+  });
+
+  it('the same number takes the source of its newest read, whichever answers last', async () => {
+    const older = exchangeRateService.getConfirmedUsdCupRate();
+    const newer = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 970, 'manual');
+    await newer;
+    answer(0, 970, 'eltoque_api');
+    await older;
+    expect(exchangeRateService.isRateFromElToque(970)).toBe(false);
+  });
+
+  it('an older read that answers last does not change whose rate it is', async () => {
+    const older = exchangeRateService.getConfirmedUsdCupRate();
+    const newer = exchangeRateService.getConfirmedUsdCupRate();
+    answer(1, 900, 'manual');
+    await newer;
+    answer(0, 970, 'eltoque_api');
+    await older;
+    expect(exchangeRateService.isRateFromElToque(900)).toBe(false);
+  });
+});
+
+// A ride keeps the number and not where it came from: the row in force when it was made says it.
+describe('exchangeRateService.wasRateFromElToque (TG-489)', () => {
+  const at = '2026-12-20T15:00:00Z';
+
+  it.each([
+    ['elTOQUE, by its API', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
+    ['elTOQUE, as text', { usd_cup_rate: '520.00', source: 'eltoque_scraping' }, true],
+    ['typed by an admin', { usd_cup_rate: 520, source: 'manual' }, false],
+    ['no source', { usd_cup_rate: 520 }, false],
+    ['elTOQUE, with another number', { usd_cup_rate: 521, source: 'eltoque_api' }, false],
+    ['none', null, false],
+  ])('the row in force is of %s', async (_whose, row, expected) => {
+    inForce = { data: row, error: null };
+    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(expected);
+    expect(askedAt).toEqual([`exchange_rates.created_at <= ${at}`, 'created_at desc']);
+  });
+
+  it('is not theirs when it cannot be read', async () => {
+    inForce = { data: null, error: { code: '08006', message: 'network down' } };
+    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(false);
+  });
 });
 
 describe('exchangeRateService cache order (TG-111)', () => {
