@@ -1,51 +1,17 @@
 # Guía de Screenshots — TriciGo Conductor
 
-## Requisitos de Google Play Store
-- Mínimo 2, máximo 8 screenshots
-- Resolución: 1080 x 1920 px (portrait) o 1920 x 1080 (landscape)
-- Formato: PNG o JPEG (sin alpha)
-- NO incluir contenido de dispositivo (bezels, marcos)
+Las seis láminas de cada tienda están en `screenshots/app-store/` y `screenshots/google-play/`, numeradas en el orden en que se suben. Muestran la 2.0.0 y las aprobó Eduardo el 25/12/2026, textos incluidos.
 
-## Screenshots Recomendados (en orden)
+- 1 inicio en línea, 2 oferta, 3 navegación, 4 ganancias, 5 viajes, 6 perfil.
 
-### 1. Pantalla de bienvenida / Login
-- Inicio de sesión con branding "TriciGo Conductor"
-- Texto sugerido para overlay: "Tu app para conducir en La Habana"
+## Requisitos
+- App Store, iPhone de 6,5 pulgadas: 1284 x 2778 px, de 1 a 10.
+- Google Play: 1080 x 1920 px, de 2 a 8, y nunca más altas que el doble de su ancho.
+- PNG o JPEG, sin transparencia.
+- Un iPhone en las de App Store y un Android en las de Google Play.
 
-### 2. Modo disponible (mapa)
-- Mapa con toggle de disponibilidad activado
-- Texto sugerido: "Actívate y recibe viajes"
-
-### 3. Nueva solicitud de viaje
-- Notificación/modal de un viaje entrante con distancia y precio
-- Texto sugerido: "Recibe solicitudes cerca de ti"
-
-### 4. Navegación hacia el pasajero
-- Mapa con ruta trazada hacia el punto de recogida
-- Texto sugerido: "Navega con rutas optimizadas"
-
-### 5. Viaje en curso
-- Pantalla de viaje activo con info del pasajero y destino
-- Texto sugerido: "Viaje en progreso"
-
-### 6. Panel de ganancias
-- Resumen de ganancias del día/semana
-- Texto sugerido: "Controla tus ganancias"
-
-### 7. Historial de viajes
-- Lista de viajes completados con detalles
-- Texto sugerido: "Registro completo de viajes"
-
-### 8. Perfil del conductor
-- Perfil con foto, calificación y datos del vehículo
-- Texto sugerido: "Tu perfil profesional"
-
-## Cómo capturar
-1. Corre la app en un emulador Pixel 7 (1080x2400) o dispositivo real
-2. Navega a cada pantalla
-3. Toma screenshot con `adb shell screencap -p /sdcard/screenshot.png`
-4. O usa el botón de screenshot del emulador de Android Studio
-5. Guarda en `apps/driver/store-metadata/screenshots/`
+## Cómo repetirlas
+Con `scripts/store-screenshots` (los pasos están en su `README.md`). No hace falta un teléfono ni datos de producción. Un cambio de texto se le muestra a Eduardo antes de subirlo.
 
 ## Tip: Feature Graphic (banner)
 - Dimensión: 1024 x 500 px

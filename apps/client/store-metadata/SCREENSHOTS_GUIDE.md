@@ -1,51 +1,17 @@
 # Guía de Screenshots — TriciGo (Pasajero)
 
-## Requisitos de Google Play Store
-- Mínimo 2, máximo 8 screenshots
-- Resolución: 1080 x 1920 px (portrait) o 1920 x 1080 (landscape)
-- Formato: PNG o JPEG (sin alpha)
-- NO incluir contenido de dispositivo (bezels, marcos)
+Las seis láminas de cada tienda están en `screenshots/app-store/` y `screenshots/google-play/`, numeradas en el orden en que se suben. Muestran la 2.0.0 y las aprobó Eduardo el 25/12/2026, textos incluidos.
 
-## Screenshots Recomendados (en orden)
+- 1 inicio, 2 elegir vehículo con precio, 3 conductor en camino, 4 envío con su código, 5 billetera TriciCoin, 6 historial.
 
-### 1. Pantalla de bienvenida / Login
-- Muestra la pantalla de inicio de sesión con el logo de TriciGo
-- Texto sugerido para overlay: "Muévete por La Habana"
+## Requisitos
+- App Store, iPhone de 6,5 pulgadas: 1284 x 2778 px, de 1 a 10.
+- Google Play: 1080 x 1920 px, de 2 a 8, y nunca más altas que el doble de su ancho.
+- PNG o JPEG, sin transparencia.
+- Un iPhone en las de App Store y un Android en las de Google Play.
 
-### 2. Mapa principal con ubicación
-- La pantalla principal con el mapa abierto mostrando La Habana
-- Texto sugerido: "Pide un triciclo al instante"
-
-### 3. Selección de destino
-- El usuario ingresando un destino o seleccionando de favoritos
-- Texto sugerido: "Elige tu destino"
-
-### 4. Confirmación de viaje con precio
-- Pantalla mostrando el precio estimado y botón de confirmar
-- Texto sugerido: "Precio transparente, sin sorpresas"
-
-### 5. Seguimiento del conductor en mapa
-- Mapa mostrando el conductor acercándose al pasajero
-- Texto sugerido: "Sigue tu triciclo en tiempo real"
-
-### 6. Viaje en curso
-- Pantalla de viaje activo con ruta y tiempo estimado
-- Texto sugerido: "Viaja seguro y cómodo"
-
-### 7. Historial de viajes
-- Lista de viajes anteriores con detalles
-- Texto sugerido: "Tu historial siempre disponible"
-
-### 8. Perfil / Configuración
-- Pantalla de perfil del usuario
-- Texto sugerido: "Tu cuenta, tu control"
-
-## Cómo capturar
-1. Corre la app en un emulador Pixel 7 (1080x2400) o dispositivo real
-2. Navega a cada pantalla
-3. Toma screenshot con `adb shell screencap -p /sdcard/screenshot.png`
-4. O usa el botón de screenshot del emulador de Android Studio
-5. Guarda en `apps/client/store-metadata/screenshots/`
+## Cómo repetirlas
+Con `scripts/store-screenshots` (los pasos están en su `README.md`). No hace falta un teléfono ni datos de producción. Un cambio de texto se le muestra a Eduardo antes de subirlo.
 
 ## Tip: Feature Graphic (banner)
 - Dimensión: 1024 x 500 px

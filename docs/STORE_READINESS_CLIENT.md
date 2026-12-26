@@ -31,7 +31,7 @@
 | Privacy + Terms screens in-app + URLs públicas en `apps/web/` | ✅ |
 | Data Safety form pre-rellenado | ✅ `store-metadata/data-safety.md` |
 | Review notes con wallet defense | ✅ `store-metadata/app-store-review-notes.md` |
-| Screenshots producidos (5 por plataforma) | ✅ `store-metadata/screenshots/*.png` |
+| Screenshots producidos (6 por tienda) | ✅ `store-metadata/screenshots/{app-store,google-play}/*.png` |
 | Target SDK Android 35 (Android 15) | ✅ |
 | iOS deployment target 15.1 | ✅ |
 | 64-bit (ARM64) automático en Expo SDK 55 | ✅ |
@@ -583,7 +583,7 @@ Stack actual TriciGo:
 ### Submission metadata
 - [ ] `apps/client/store-metadata/es/listing.md` revisado (descripción ES, keywords)
 - [ ] `apps/client/store-metadata/en/listing.md` revisado (inglés para AS internacional)
-- [ ] Screenshots `apps/client/store-metadata/screenshots/*.png` aprobados visualmente
+- [x] Screenshots `apps/client/store-metadata/screenshots/{app-store,google-play}/*.png` aprobados visualmente
 - [ ] Icon 1024×1024 PNG sin alpha en `apps/client/assets/icon.png`
 - [ ] Feature graphic Play Store 1024×500 (verificar si existe)
 - [ ] App Privacy en App Store Connect rellenado (basado en `data-safety.md`)
