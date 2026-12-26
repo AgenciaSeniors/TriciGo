@@ -90,7 +90,21 @@ if [ "$MIG" != none ]; then
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "BEGIN" -c "SET LOCAL statement_timeout = '8s'" -c "SELECT stub.paid('new held')" -c "SELECT 1" -c "COMMIT" >/dev/null 2>"$TMP/payer" || { echo "FAIL C3 the payment failed: $(cat "$TMP/payer")"; FAILED=1; }
   wait "$holder" || { echo "FAIL C3 the other session failed: $(cat "$TMP/holder")"; FAILED=1; }
   check "C3 what is owed is locked by another session: credited whole, still owed, and written down" "$(value "SELECT stub.balance('held') || ' ' || public._recharge_shortfall(stub.id('held')) || ' ' || (SELECT string_agg(metadata ->> 'sqlstate', ' ') FROM public.rpc_attempt_log)")" "30000 20000 55P03"
-  db -c "DELETE FROM stub.http_calls" >/dev/null
+
+  # A recharge is returned while the night is running: both lock the reserve of the exchange rate before the wallet, so
+  # the refund waits for the night and neither is undone.
+  db -c "SELECT stub.wallet('dawn'), stub.recharge('one dawn', 'dawn', 40), stub.paid('one dawn'), stub.recharge('two dawn', 'dawn', 40), stub.paid('two dawn')" >/dev/null || exit 2
+  PGAPPNAME=night db -c "SET app.test_rate = 1010" -c "BEGIN; SELECT 1 FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve' FOR UPDATE;
+    DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'refund' AND wait_event_type = 'Lock');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; SELECT public.revalue_anchored_wallets(); COMMIT;" >/dev/null 2>"$TMP/night" & night=$!
+  PGAPPNAME=refund db -c "SET app.test_rate = 1010" -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'night' AND state = 'active' AND wait_event = 'PgSleep');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT stub.returned('one dawn')" >/dev/null 2>"$TMP/refund" & refund=$!
+  wait "$night" && wait "$refund" || { echo "FAIL C4 a session failed: $(cat "$TMP/night" "$TMP/refund")"; FAILED=1; }
+  check "C4 a refund and the night at once" "$(value "SELECT stub.balance('dawn') || ' ' || (SELECT count(*) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id JOIN public.wallet_accounts w ON w.id = e.account_id WHERE t.type = 'fx_revaluation' AND w.user_id = stub.id('dawn'))")" "40400 1"
+  db -c "DELETE FROM stub.http_calls; DELETE FROM public.ledger_entries e USING public.ledger_transactions t WHERE t.id = e.transaction_id AND t.type = 'fx_revaluation'; UPDATE public.wallet_accounts SET balance = ROUND(anchor_usd_cents / 100 * 1000)::int + unbacked_cup WHERE account_type = 'customer_cash';
+         UPDATE public.wallet_accounts SET balance = 0 WHERE account_type = 'platform_fx_reserve'; UPDATE public.ledger_transactions SET idempotency_key = gen_random_uuid()::text WHERE type = 'fx_revaluation'" >/dev/null || exit 2
 fi
 
 # psql exits 3 when a statement of tests.sql raised an error: that is a result. Any other failure

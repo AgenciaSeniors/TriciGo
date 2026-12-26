@@ -153,7 +153,7 @@ CREATE FUNCTION stub.returned(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELEC
 CREATE FUNCTION stub.spend(p_user text, p_cup integer) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v_txn uuid; v_wallet record;
 BEGIN
-  SELECT id, balance INTO STRICT v_wallet FROM public.wallet_accounts WHERE user_id = stub.id(p_user) AND account_type = 'customer_cash';
+  SELECT id, balance INTO STRICT v_wallet FROM public.wallet_accounts WHERE user_id = stub.id(p_user);
   INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'ride_payment', 'posted') RETURNING id INTO v_txn;
   INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_wallet.id, -p_cup, v_wallet.balance - p_cup);
   UPDATE public.wallet_accounts SET balance = balance - p_cup WHERE id = v_wallet.id;
