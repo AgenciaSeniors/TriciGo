@@ -200,10 +200,11 @@ Deno.serve(async (req) => {
     // TG-499: the same request can arrive twice (Android sends it again when the connection drops), and
     // a person whose answer was lost taps again. The first one used the code up, so the second one said
     // it was wrong with the phone already linked. The same rule as verify-otp: the code that was right
-    // less than 3 minutes ago still is. What follows does nothing the second time, and somebody
-    // else's number still ends in PHONE_TAKEN.
+    // less than 3 minutes ago still is, whatever the check said (an older code of the number can still be
+    // active, and the check then compares with that one). What follows does nothing the second time, and
+    // somebody else's number still ends in PHONE_TAKEN.
     let repeated = false;
-    if (!result?.ok && result?.error === 'no_active_code') {
+    if (!result?.ok) {
       const { data: recent } = await admin
         .from('otp_codes')
         .select('id')

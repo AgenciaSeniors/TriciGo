@@ -179,7 +179,9 @@ describe('a link that arrives twice', () => {
     db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
   });
 
-  it('is linked, and gives the failed check back', async () => {
+  // An older code of the number that is still active makes the check answer the other two.
+  it.each(['no_active_code', 'invalid_code', 'too_many_attempts'])('is linked, and gives the failed check back (%s)', async (reason) => {
+    db.verify = { data: { ok: false, error: reason }, error: null };
     db.codes = [{ phone: PHONE, code: '123456', verified_at: ago(2_000) }];
     const res = await link();
     expect(res.status).toBe(200);
@@ -204,7 +206,7 @@ describe('a link that arrives twice', () => {
 
   it('a wrong code is wrong, whatever was used before', async () => {
     db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 2 }, error: null };
-    db.codes = [{ phone: PHONE, code: '123456', verified_at: ago(2_000) }];
+    db.codes = [{ phone: PHONE, code: '654321', verified_at: ago(2_000) }];
     expect((await link()).status).toBe(400);
     expect(db.linked).toEqual([]);
   });

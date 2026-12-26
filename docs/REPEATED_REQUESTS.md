@@ -52,11 +52,12 @@ answer to the first one, not an error.
 | Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times; the driver has to mark each one | One stop, with its id. The fare and the distance stay the same (checked with the recalc of 00795) |
 | Lost item | Several reports, and a push to the driver for each one | One report, one push |
 | Safety report, SOS | Several cases for the team | One case. An SOS is never refused |
-| `broadcast-emergency` (SMS of an SOS) | The copy got a 429 and the app said that no contact was told, with the SMS already out | It answers with the contacts that were texted (Edge Function) |
+| `broadcast-emergency` (SMS of an SOS) | The copy got a 429 and the app said that no contact was told, with the SMS already out | It waits for the first one, up to 35 s, and answers with the contacts that were texted (Edge Function). The call to 106 opens before, without waiting |
 | Ticket, message on a ticket | Several | One |
 | Dispute | The copy failed (one per ride), so the app showed an error and never marked the ride as disputed | The copy answers with the dispute |
 | Company from the fleet form, and from the company form of the 1.8.1 (`register_corporate_account`) | Two companies waiting, with the drivers in one of them | The account that is already waiting |
-| `link-phone` | "Wrong code", with the phone already linked | Linked: the code that was right less than 3 minutes ago, as in `verify-otp` (Edge Function) |
+| `link-phone` | "Wrong code", with the phone already linked | Linked: the code that was right less than 3 minutes ago still is (Edge Function) |
+| Login (`verify-otp`), with an older code of the number still active | "Wrong code": the check compared with the older one. Without an older code it was already safe | The same rule, whatever the check said (Edge Function) |
 
 ### It was already safe
 
@@ -73,7 +74,7 @@ answer to the first one, not an error.
 - **Ask for help, answer the driver, "my vehicle", report a review, block:** one row, or they check first.
 - **Company form of the 2.0.0:** it has a key (00793). **Chat, ticket, vehicle and documents of the
   2.0.0:** they send their id.
-- **Login code:** one SMS per minute and number, and `verify-otp` accepts the code it just accepted.
+- **Login code:** one SMS per minute and number.
 
 ### Double or wrong, and left as it is
 
@@ -84,6 +85,7 @@ answer to the first one, not an error.
 | Card top-up (`create-netopia-payment-intent`, `create-stripe-payment-intent`) | One or two unpaid attempts more, that count for the limit of attempts | Nothing is charged until somebody pays, and each payment is credited once |
 | Driver cancels before the pickup (since 00753 the ride goes back to the search) | "Could not cancel", and the trip leaves the screen seconds later | One cancellation, one strike. The right answer needs `cancel_ride` to know who left; not worth touching it for a message |
 | Code of a delivery, when it is wrong | One typing error counts up to 3 of the 5 tries | They come back in 10 minutes |
+| SOS whose copy arrives in the next minute | The contacts get the SMS twice | It is the limit of one a minute, as before. Better two than none |
 | Confirmation mail, receipt by mail, new device | A mail may arrive twice | It has a limit, and it is a mail |
 | `validation_events`, `app_opens` | A metric counts more | It is a count of taps, not of money |
 | Recurring rides | Two equal rules | The function is off. **Give the table the trigger of 00863 before turning it on** |
