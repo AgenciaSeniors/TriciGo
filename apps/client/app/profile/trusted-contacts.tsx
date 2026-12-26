@@ -16,7 +16,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
 import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
-import { useAuthStore } from '@/stores/auth.store';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
@@ -27,7 +27,7 @@ import type { TrustedContact } from '@tricigo/types';
 const MAX_CONTACTS = 5;
 
 export default function TrustedContactsScreen() {
-  const userId = useAuthStore((s) => s.user?.id);
+  const userId = useAuthStore(signedInUserId);
   return <ContactList key={userId} userId={userId} />;
 }
 
@@ -37,6 +37,7 @@ function ContactList({ userId }: { userId?: string }) {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const latest = useRef(0);
+  const lastRead = useRef<'pending' | 'ok' | 'failed'>('pending');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,15 +45,19 @@ function ContactList({ userId }: { userId?: string }) {
   const [addSheetVisible, setAddSheetVisible] = useState(false);
 
   const loadContacts = useCallback(async () => {
-    if (!userId) { setLoading(false); return; }
+    if (!userId) return;
     const read = ++latest.current;
+    lastRead.current = 'pending';
     try {
       const data = await trustedContactService.getContacts(userId);
       if (read !== latest.current) return;
+      lastRead.current = 'ok';
       setContacts(data);
       setError(null);
     } catch (err) {
-      if (read === latest.current) setError(readErrorKey(err, 'rider.trusted_contacts'));
+      if (read !== latest.current) return;
+      lastRead.current = 'failed';
+      setError(readErrorKey(err, 'rider.trusted_contacts'));
     } finally {
       if (read === latest.current) {
         setLoading(false);
@@ -70,27 +75,35 @@ function ContactList({ userId }: { userId?: string }) {
   useRefreshOnFocus(loadContacts);
 
   const handleRefresh = useCallback(() => {
+    if (!userId) return;
     setRefreshing(true);
     void loadContacts();
-  }, [loadContacts]);
+  }, [userId, loadContacts]);
 
-  // A read started before a confirmed edit cannot undo it or restore a deleted row.
-  const invalidateRead = () => {
-    latest.current++;
-    setRefreshing(false);
+  // TG-481: a write waits for the server, and its question for a tap. By then another account can be
+  // signed in: nothing of this one is sent, shown or said.
+  const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
+
+  // A change the server confirmed. A read that started before it holds the old list: it is dropped,
+  // and asked again, because it can also bring what this change does not (TG-171, TG-481).
+  const applyWrite = (change: (now: TrustedContact[]) => TrustedContact[]) => {
+    if (!signedIn()) return;
+    setContacts(change);
+    if (lastRead.current !== 'ok') void loadContacts();
   };
+
+  // The order of getContacts: the emergency ones first, then the oldest.
+  const handleAdded = (added: TrustedContact) => applyWrite((now) =>
+    [...now.filter((c) => c.id !== added.id), added].sort((a, b) => Number(b.is_emergency) - Number(a.is_emergency)));
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
-      invalidateRead();
-      setContacts((prev) =>
-        prev.map((c) => (c.id === contact.id ? updated : c)),
-      );
+      applyWrite((now) => now.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+      if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
     }
   };
 
@@ -104,12 +117,12 @@ function ContactList({ userId }: { userId?: string }) {
           text: t('delete'),
           style: 'destructive',
           onPress: async () => {
+            if (!signedIn()) return;
             try {
               await trustedContactService.deleteContact(contact.id);
-              invalidateRead();
-              setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+              applyWrite((now) => now.filter((c) => c.id !== contact.id));
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+              if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
             }
           },
         },
@@ -180,7 +193,7 @@ function ContactList({ userId }: { userId?: string }) {
                 ) : null}
 
                 {/* Auto-share toggle with description */}
-                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-cuban-dark-border">
                   <View className="flex-1 mr-3">
                     <Text variant="caption" color="secondary">
                       {t('trusted_contacts.auto_share')}
@@ -222,7 +235,7 @@ function ContactList({ userId }: { userId?: string }) {
         )}
 
         {/* Add button */}
-        {contacts.length < MAX_CONTACTS && (
+        {userId && contacts.length < MAX_CONTACTS && (
           <Button
             // Bugfix: ButtonProps doesn't accept `icon` — the prop was
             // silently dropped at runtime. Prepended a glyph to the
@@ -250,7 +263,7 @@ function ContactList({ userId }: { userId?: string }) {
           visible={addSheetVisible}
           onClose={() => setAddSheetVisible(false)}
           userId={userId}
-          onAdded={loadContacts}
+          onAdded={handleAdded}
         />
       )}
     </Screen>

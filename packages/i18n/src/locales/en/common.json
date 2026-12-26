@@ -232,6 +232,8 @@
     "or_with_phone": "or with phone",
     "continue_with_google": "Continue with Google",
     "continue_with_apple": "Continue with Apple",
+    "entering_with_google": "Signing in with Google…",
+    "entering_with_apple": "Signing in with Apple…",
     "google": "Google",
     "apple": "Apple",
     "driver_tagline": "Your app to drive in Cuba",
@@ -343,6 +345,7 @@
     "recharge_shortfall_summary": "{{covers}} are taken and you receive {{arrives}} TriciCoin.",
     "recharge_shortfall_rest": "{{rest}} TriciCoin are left for the next one.",
     "recharge_shortfall_again": "If you agree, continue to the payment.",
+    "rate_source": "Informal rate from elTOQUE",
     "recharge_min_warning": "Minimum ${{min}} USD per top-up.",
     "recharge_max_warning": "Maximum ${{max}} USD per top-up.",
     "recharge_inapp_hint": "You pay securely by card without leaving the app.",
@@ -1459,5 +1462,9 @@
       "a11y": "{{temp}} degrees",
       "a11y_city": "{{temp}} degrees, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "We couldn't load your account",
+    "body": "You're still signed in. Check your connection: we keep trying."
   }
 }

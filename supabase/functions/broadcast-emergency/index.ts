@@ -22,14 +22,16 @@
 // nunca debería tenerlo. Esta función actúa de proxy con auth checks.
 //
 // Rate-limited por user_id: 1 broadcast cada 60s y 10 por día. Evita
-// doble-tap o scripts vaciando el budget de SMS (D7 Networks).
+// doble-tap o scripts vaciando el budget de SMS (D7 Networks). El pedido que
+// llega dentro del minuto no manda nada: responde con los avisos que ya salieron
+// (TG-499), y con 429 solo si no salió ninguno.
 //
 // 2026-10-06: el texto del SMS ya no toma nada del request. Antes la app
 // mandaba rider_name / driver_name / vehicle_plate y se pegaban tal cual, así
 // que cualquier cuenta podía mandar SMS con texto propio, firmados "TriciGo",
 // a los números que pusiera en sus contactos de confianza.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit, rateLimitResponse, refundRateLimit } from '../_shared/rate-limiter.ts';
 import { rideVehiclePlate } from '../_shared/ride-vehicle.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
@@ -69,6 +71,51 @@ interface RideContext {
   requester_rides_along?: boolean;
 }
 
+const MINUTE_MS = 60 * 1000;
+/** How long a repeated SOS waits for the first one to finish texting: what one SMS can take in
+ *  send-sms (the routes 1.5 s, Digits 20, D7 10), which writes its line at the end. */
+const FIRST_SOS_WAIT_MS = 35 * 1000;
+const FIRST_SOS_POLL_MS = 2000;
+
+/**
+ * How many contacts there are, and how many the SOS sent since then already texted (TG-499). One tap
+ * can arrive twice (Android sends the request again when the connection drops), and the app hears the
+ * second answer: the limit's 429 told the person that nobody was reached, with the SMS already out.
+ * send-sms writes one line per contact, so this waits, for a while, for the line of each one.
+ */
+async function contactsAlreadyTold(admin: SupabaseClient, userId: string, since: string) {
+  const until = Date.now() + FIRST_SOS_WAIT_MS;
+  const { data: contacts, error } = await admin
+    .from('trusted_contacts').select('id').eq('user_id', userId).or('auto_share.eq.true,is_emergency.eq.true');
+  if (error) console.error('[broadcast-emergency] repeated SOS, contacts not read:', error.message);
+  // Not read: the first line is enough to say that somebody was told.
+  const expected = contacts ? contacts.length : 1;
+  let written = 0;
+  let told = 0;
+  while (written < expected) {
+    const { data: lines, error: linesError } = await admin
+      .from('sms_log').select('phone, status')
+      .eq('user_id', userId).eq('event_type', 'emergency_broadcast').gte('created_at', since);
+    if (linesError) console.error('[broadcast-emergency] repeated SOS, SMS not read:', linesError.message);
+    // A failed read does not take back what an earlier one saw.
+    if (lines) {
+      written = new Set(lines.map((l) => l.phone)).size;
+      told = new Set(lines.filter((l) => l.status === 'sent').map((l) => l.phone)).size;
+    }
+    if (Date.now() >= until) break;
+    if (written < expected) await new Promise((resolve) => setTimeout(resolve, FIRST_SOS_POLL_MS));
+  }
+  return { contacts: expected, told };
+}
+
+function nobodyToTell(req: Request): Response {
+  return new Response(JSON.stringify({
+    success: true,
+    contacts_notified: 0,
+    message: 'No trusted contacts to alert',
+  }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req) => {
@@ -101,8 +148,17 @@ Deno.serve(async (req) => {
 
     // ─── Rate limit (per user, 1/min; 10/day counted below, once there are
     // contacts to text) ───
-    const rl = await rateLimit(`broadcast-emergency:${user.id}`, 1, 60 * 1000);
-    if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const rl = await rateLimit(`broadcast-emergency:${user.id}`, 1, MINUTE_MS);
+    if (!rl.allowed) {
+      // When the minute that refused this one began: the SMS of an SOS before it do not count.
+      const since = new Date(Date.now() + rl.retryAfterMs - MINUTE_MS).toISOString();
+      const { contacts, told } = await contactsAlreadyTold(admin, user.id, since);
+      if (contacts === 0) return nobodyToTell(req);
+      if (told === 0) return rateLimitResponse(rl.retryAfterMs);
+      return new Response(JSON.stringify({ success: true, contacts_notified: told, repeated: true }),
+        { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+    }
 
     // ─── Body ───
     // A missing position used to refuse the SOS (400), and installed apps that fell back
@@ -113,7 +169,6 @@ Deno.serve(async (req) => {
     const locale = (body.locale === 'en' || body.locale === 'pt') ? body.locale : 'es';
 
     // ─── Get trusted contacts (auto_share or is_emergency) ───
-    const admin = createClient(supabaseUrl, serviceRoleKey);
     let ride: RideContext | null = null;
     if (typeof body.ride_id === 'string' && UUID_RE.test(body.ride_id)) {
       let lookup = await admin.from('rides').select('id, customer_id, driver_id, requester_rides_along')
@@ -138,17 +193,11 @@ Deno.serve(async (req) => {
       .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
       // Nobody was texted, so the next tap must not wait out the minute.
-      await refundRateLimit(`broadcast-emergency:${user.id}`, 60 * 1000, rl.source);
+      await refundRateLimit(`broadcast-emergency:${user.id}`, MINUTE_MS, rl.source);
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }
-    if (!contacts || contacts.length === 0) {
-      return new Response(JSON.stringify({
-        success: true,
-        contacts_notified: 0,
-        message: 'No trusted contacts to alert',
-      }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
-    }
+    if (!contacts || contacts.length === 0) return nobodyToTell(req);
 
     // ─── Daily cap: bounds what one account can spend on SMS (each SOS texts
     // up to 5 contacts). A real emergency is also covered by the incident

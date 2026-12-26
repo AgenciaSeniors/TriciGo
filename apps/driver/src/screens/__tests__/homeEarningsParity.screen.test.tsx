@@ -134,6 +134,8 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
           ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 225 }],
         }])
       : emptyRestResponse(req)));
+    // The home also shows the TriciCoin balance (TG-110): one that is not 0, so «0 CUP» can only be the day's.
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 7350, held_balance: 0 }]));
     let fails = true;
     const asked = vi.fn();
     backend.onPath('/rest/v1/ledger_transactions', () => {
