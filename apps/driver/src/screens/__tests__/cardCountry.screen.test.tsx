@@ -2,9 +2,8 @@
 // "País de la tarjeta" before paying in the driver app (TG-491): NETOPIA was told "București, Romania"
 // for everybody.
 // ============================================================
-import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keyboard } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { fakeKeyboard, KEYBOARD_HEIGHT } from '@tricigo/screen-test/android-keyboard';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
@@ -17,7 +16,6 @@ import { useAuthStore } from '@/stores/auth.store';
 import RechargeScreen from '../../../app/wallet/recharge';
 
 const USER = '22222222-2222-4222-8222-222222222222';
-const keyboard = new Map<string, Set<(event: unknown) => void>>();
 let backend: FakeSupabase;
 const payments = () => backend.calls('create-netopia-payment-intent');
 const field = (name: string) => getButton(`País de la tarjeta: ${name}`);
@@ -35,12 +33,6 @@ async function open(phone: string | null) {
 describe('the recharge of the driver', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    keyboard.clear();
-    vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, heard: (event: unknown) => void) => {
-      const all = keyboard.get(name) ?? new Set();
-      keyboard.set(name, all.add(heard));
-      return { remove: () => all.delete(heard) };
-    }) as never);
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
@@ -84,6 +76,8 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
 
   // The country pushed it below the edge of a phone 800 high.
   it('keeps "Pagar con tarjeta" in view: under the form, above the keyboard and not at the end', async () => {
+    const keyboard = fakeKeyboard();
+    onTestFinished(keyboard.restore);
     await open('+5350000002');
     const footer = getButton('Pagar con tarjeta').closest<HTMLElement>('[data-testid="recharge-footer"]')!;
     const form = document.querySelector<HTMLElement>('[data-testid="recharge-form"]')!;
@@ -91,7 +85,7 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
     expect(form.contains(footer)).toBe(false);
     // One after the other in the view that the keyboard makes shorter.
     expect(footer.parentElement).toBe(form.parentElement);
-    await act(async () => keyboard.get('keyboardDidShow')?.forEach((shown) => shown({ endCoordinates: { height: 280 } })));
-    expect(footer.parentElement!.style.paddingBottom).toBe('280px');
+    await keyboard.open(getField('Monto personalizado (USD)'));
+    expect(footer.parentElement!.style.paddingBottom).toBe(`${KEYBOARD_HEIGHT}px`);
   });
 });

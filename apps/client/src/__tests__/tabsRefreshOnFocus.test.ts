@@ -16,7 +16,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, createElement, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { cleanupScreens, inAct } from '@tricigo/screen-test/dom';
+import { SCREEN_TEST_TIMEOUT_MS } from '@tricigo/screen-test/native';
 import { formatTriciCoin } from '@tricigo/utils';
+
+// It mounts whole screens: with the machine loaded one passed vitest's 5 s.
+vi.setConfig({ testTimeout: SCREEN_TEST_TIMEOUT_MS });
 
 vi.hoisted(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -141,7 +146,7 @@ let host: HTMLElement;
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) {
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await inAct(async () => { await new Promise((r) => setTimeout(r, 0)); });
   }
 }
 
@@ -149,7 +154,7 @@ async function mount(screen: ComponentType): Promise<void> {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => { root!.render(createElement(screen)); });
+  await inAct(async () => { root!.render(createElement(screen)); });
   await settle();
 }
 
@@ -178,7 +183,9 @@ beforeEach(() => {
   resetScreenStubs();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A test that ran out of time goes on: its act() would hold back the screen of the next one.
+  await cleanupScreens();
   act(() => { root?.unmount(); });
   root = null;
   host?.remove();
@@ -217,7 +224,7 @@ describe('Mis viajes (native) on focus', () => {
     await mount(RidesScreen);
     expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(1);
 
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(2);
     expect(screenText()).not.toContain('VIAJES PROGRAMADOS');
@@ -241,7 +248,7 @@ describe('Mis viajes (native) on focus', () => {
     rideApi.getScheduledRides.mockResolvedValueOnce([
       ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
     ]);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(screenText()).toContain('VIAJES PROGRAMADOS');
 
@@ -259,7 +266,7 @@ describe('Mis viajes (native) on focus', () => {
 
     if (change === 'page') {
       rideApi.getScheduledRides.mockReturnValueOnce(scheduled.promise);
-      await act(async () => { focusScreen(); });
+      await inAct(async () => { focusScreen(); });
       await settle();
       rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 20));
       click('rides_history.load_more');
@@ -290,7 +297,7 @@ describe('Mis viajes (native) on focus', () => {
     expect(rideApi.getScheduledRides).toHaveBeenCalledTimes(1);
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('n', 'Viaje nuevo')]);
-    await act(async () => { returnToScreen(); });
+    await inAct(async () => { returnToScreen(); });
     await settle();
     expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(2);
     expect(screenText()).toContain('Viaje nuevo');
@@ -314,7 +321,7 @@ describe('Mis viajes (native) on focus', () => {
     rideApi.getScheduledRides.mockResolvedValueOnce([
       ride('s', 'Coppelia', { status: 'searching', is_scheduled: true, scheduled_at: '2026-12-01T15:00:00Z' }),
     ]);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
 
     expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(2);
     expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(
@@ -336,7 +343,7 @@ describe('Mis viajes (native) on focus', () => {
     await mount(RidesScreen);
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('c', 'Malecón'), ride('a', 'Capitolio')]);
-    await act(async () => { appComesToForeground(); });
+    await inAct(async () => { appComesToForeground(); });
     await settle();
 
     expect(rideApi.getRideHistoryFiltered).toHaveBeenCalledTimes(2);
@@ -352,7 +359,7 @@ describe('Mis viajes (native) on focus', () => {
     expect(screenText()).toContain('Recogida 24');
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(25));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
 
     expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(
@@ -368,7 +375,7 @@ describe('Mis viajes (native) on focus', () => {
 
     const stale = deferred<unknown[]>();
     rideApi.getRideHistoryFiltered.mockReturnValueOnce(stale.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('x', 'Viaje cancelado', { status: 'canceled' })]);
     click('filter-canceled');
@@ -395,7 +402,7 @@ describe('Mis viajes (native) pull-to-refresh', () => {
 
     const focusRead = deferred<unknown[]>();
     rideApi.getRideHistoryFiltered.mockReturnValueOnce(focusRead.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
     click('pull-to-refresh');
     await settle();
@@ -425,7 +432,7 @@ describe('Mis viajes (native) pull-to-refresh', () => {
 
     const late = deferred<unknown[]>();
     rideApi.getRideHistoryFiltered.mockReturnValueOnce(late.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce([ride('n', 'Viaje nuevo'), ride('a', 'Capitolio')]);
     click('pull-to-refresh');
@@ -484,7 +491,7 @@ describe('TriciCoin (native) on focus', () => {
     expect(walletApi.getBalance).toHaveBeenCalledTimes(1);
 
     walletApi.getBalance.mockResolvedValueOnce(balance(5594));
-    await act(async () => { returnToScreen(); });
+    await inAct(async () => { returnToScreen(); });
     await settle();
     expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
 
@@ -502,7 +509,7 @@ describe('TriciCoin (native) on focus', () => {
 
     const focusRead = deferred<unknown[]>();
     walletApi.historyPage.mockReturnValueOnce(focusRead.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(walletApi.historyPage).toHaveBeenLastCalledWith('acc-1', 0, 20);
 
@@ -518,7 +525,7 @@ describe('TriciCoin (native) on focus', () => {
     expect(screenText()).toContain('Movimiento 39');
 
     walletApi.historyPage.mockResolvedValueOnce(movements(40));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(walletApi.historyPage).toHaveBeenLastCalledWith('acc-1', 0, 40);
     expect(screenText()).toContain('Movimiento 39');
@@ -537,7 +544,7 @@ describe('TriciCoin (native) on focus', () => {
 
     const focusRead = deferred<unknown[]>();
     walletApi.historyPage.mockReturnValueOnce(focusRead.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(walletApi.historyPage).toHaveBeenLastCalledWith('acc-1', 0, 20);
 
@@ -570,7 +577,7 @@ describe('TriciCoin (native) on focus', () => {
     // A gift of 200 sent from another screen.
     const reload = deferred<ReturnType<typeof balance>>();
     walletApi.getBalance.mockReturnValueOnce(reload.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
 
     expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
     // Not the full-screen placeholder: the title and the old figure stay.
@@ -592,7 +599,7 @@ describe('TriciCoin (native) on focus', () => {
 
     // The gift came back while the app was in the background.
     walletApi.getBalance.mockResolvedValueOnce(balance(5594));
-    await act(async () => { appComesToForeground(); });
+    await inAct(async () => { appComesToForeground(); });
     await settle();
 
     expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
@@ -622,7 +629,7 @@ describe('TriciCoin (native) on focus', () => {
     click('end-reached');
     await settle();
 
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
 
     expect(walletApi.historyPage).toHaveBeenLastCalledWith('acc-1', 0, 40);
@@ -636,7 +643,7 @@ describe('TriciCoin (native) on focus', () => {
 
     const late = deferred<ReturnType<typeof balance>>();
     walletApi.getBalance.mockReturnValueOnce(late.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     walletApi.getBalance.mockResolvedValueOnce(balance(5594));
     click('pull-to-refresh');
     await settle();
@@ -654,7 +661,7 @@ describe('TriciCoin (native) on focus', () => {
 
     const focusRead = deferred<ReturnType<typeof balance>>();
     walletApi.getBalance.mockReturnValueOnce(focusRead.promise);
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     walletApi.getBalance.mockRejectedValueOnce(new Error('Network request failed'));
     click('pull-to-refresh');
     await settle();
@@ -737,7 +744,7 @@ describe('Mis viajes (native) load errors and paging', () => {
     expect(hasButton('Reintentar')).toBe(true);
 
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(25));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(rideApi.getRideHistoryFiltered).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, pageSize: 40 }));
     expect(countRows()).toBe(25);
@@ -827,12 +834,12 @@ describe('TriciCoin (native) receipt after a recharge', () => {
 
     // The rider comes back to the tab while the PDF is still being made: this
     // read finds no receipt yet and answers late.
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(walletApi.getReceipts).toHaveBeenCalledTimes(3);
 
     // The poller's first try, 2 s after the recharge.
-    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); });
+    await inAct(async () => { await new Promise((r) => setTimeout(r, 2100)); });
     await settle();
     expect(walletApi.getReceipts).toHaveBeenLastCalledWith(USER_ID, 5);
     expect(screenText()).toContain('Comprobante R-0001');
@@ -935,7 +942,7 @@ describe('Mis viajes (native) paging next to a reload', () => {
     tapLoadMore();
     await settle();
     rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
-    if (how === 'focus') await act(async () => { focusScreen(); });
+    if (how === 'focus') await inAct(async () => { focusScreen(); });
     else click(how);
     await settle();
     tapLoadMore();
@@ -961,7 +968,7 @@ describe('Mis viajes (native) paging next to a reload', () => {
     tapLoadMore();
     await settle();
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(40));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     rideApi.getRideHistoryFiltered.mockResolvedValueOnce(rides(5, 40));
     tapLoadMore();
@@ -988,7 +995,7 @@ describe('Mis viajes (native) paging next to a reload', () => {
     rideApi.getRideHistoryFiltered.mockReturnValueOnce(first.promise);
     await mount(RidesScreen);
     rideApi.getRideHistoryFiltered.mockRejectedValueOnce(new Error('Network request failed'));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     expect(screenText()).not.toContain('Aún no has hecho viajes');
     expect(host.querySelector('[data-testid="skeleton"]')).not.toBeNull();
@@ -1019,7 +1026,7 @@ describe('TriciCoin (native) paging next to a reload', () => {
     click('end-reached');
     await settle();
     walletApi.historyPage.mockRejectedValueOnce(new Error('Network request failed'));
-    await act(async () => { focusScreen(); });
+    await inAct(async () => { focusScreen(); });
     await settle();
     click('end-reached');
     await settle();
