@@ -108,6 +108,7 @@ Esta lista la escribe `pnpm --filter @tricigo/utils exec vitest run helpGuides -
 ### Ayuda
 
 - [Pedir ayuda desde la app del conductor](conductor/ayuda/contacto.es.md) · [en](conductor/ayuda/contacto.en.md) · [pt](conductor/ayuda/contacto.pt.md)
+- [Preguntarle a La Piquera, el asistente automático](conductor/ayuda/asistente.es.md) · [en](conductor/ayuda/asistente.en.md) · [pt](conductor/ayuda/asistente.pt.md)
 - [Responder a un reporte de objeto perdido](conductor/ayuda/objetos-perdidos.es.md) · [en](conductor/ayuda/objetos-perdidos.en.md) · [pt](conductor/ayuda/objetos-perdidos.pt.md)
 - [Responder a una disputa de un pasajero](conductor/ayuda/reclamos.es.md) · [en](conductor/ayuda/reclamos.en.md) · [pt](conductor/ayuda/reclamos.pt.md)
 
@@ -177,12 +178,14 @@ Esta lista la escribe `pnpm --filter @tricigo/utils exec vitest run helpGuides -
 - [Revisar un lugar y decidir sobre una sugerencia](panel/admin/operacion/lugares.es.md) · [en](panel/admin/operacion/lugares.en.md) · [pt](panel/admin/operacion/lugares.pt.md)
 - [Revisar un vehículo y comprobar una chapa repetida](panel/admin/operacion/vehiculos.es.md) · [en](panel/admin/operacion/vehiculos.en.md) · [pt](panel/admin/operacion/vehiculos.pt.md)
 - [Revisar una empresa y distinguir la cuenta de sus conductores](panel/admin/operacion/empresas.es.md) · [en](panel/admin/operacion/empresas.en.md) · [pt](panel/admin/operacion/empresas.pt.md)
+- [Revisar y ajustar el asistente de los conductores](panel/admin/operacion/asistente.es.md) · [en](panel/admin/operacion/asistente.en.md) · [pt](panel/admin/operacion/asistente.pt.md)
 - [Validar una alerta de fraude y comprobar su cierre](panel/admin/operacion/fraude.es.md) · [en](panel/admin/operacion/fraude.en.md) · [pt](panel/admin/operacion/fraude.pt.md)
 
 ### Comunicación
 
 - [Comparar viajes completados por fecha de solicitud y de aceptación](panel/admin/difusion/estadisticas.es.md) · [en](panel/admin/difusion/estadisticas.en.md) · [pt](panel/admin/difusion/estadisticas.pt.md)
 - [Comprobar cuándo empieza una misión y qué recompensa ofrece](panel/admin/difusion/misiones.es.md) · [en](panel/admin/difusion/misiones.en.md) · [pt](panel/admin/difusion/misiones.pt.md)
+- [Corregir una pregunta de la Ayuda del conductor](panel/admin/difusion/preguntas-ayuda.es.md) · [en](panel/admin/difusion/preguntas-ayuda.en.md) · [pt](panel/admin/difusion/preguntas-ayuda.pt.md)
 - [Publicar una noticia o mostrar un anuncio en el inicio](panel/admin/difusion/publicaciones.es.md) · [en](panel/admin/difusion/publicaciones.en.md) · [pt](panel/admin/difusion/publicaciones.pt.md)
 - [Revisar a quién llegará una campaña y cuándo puedes cancelarla](panel/admin/difusion/campanas.es.md) · [en](panel/admin/difusion/campanas.en.md) · [pt](panel/admin/difusion/campanas.pt.md)
 - [Revisar la audiencia de un aviso y comprobar el envío](panel/admin/difusion/avisos.es.md) · [en](panel/admin/difusion/avisos.en.md) · [pt](panel/admin/difusion/avisos.pt.md)
@@ -233,11 +236,13 @@ Esta lista la escribe `pnpm --filter @tricigo/utils exec vitest run helpGuides -
 - [Revisar solicitudes de flota e invitaciones de conductores](panel/operador/operacion/empresas.es.md) · [en](panel/operador/operacion/empresas.en.md) · [pt](panel/operador/operacion/empresas.pt.md)
 - [Revisar un viaje antes de intervenir en la búsqueda o el recorrido](panel/operador/operacion/viajes.es.md) · [en](panel/operador/operacion/viajes.en.md) · [pt](panel/operador/operacion/viajes.pt.md)
 - [Revisar una alerta pendiente y dejar constancia del resultado](panel/operador/operacion/fraude.es.md) · [en](panel/operador/operacion/fraude.en.md) · [pt](panel/operador/operacion/fraude.pt.md)
+- [Seguir lo que los conductores le preguntan al asistente](panel/operador/operacion/asistente.es.md) · [en](panel/operador/operacion/asistente.en.md) · [pt](panel/operador/operacion/asistente.pt.md)
 
 ### Comunicación
 
 - [Comprobar el destinatario de un aviso individual](panel/operador/difusion/avisos.es.md) · [en](panel/operador/difusion/avisos.en.md) · [pt](panel/operador/difusion/avisos.pt.md)
 - [Consultar el uso de un código y el estado de un referido](panel/operador/difusion/promociones.es.md) · [en](panel/operador/difusion/promociones.en.md) · [pt](panel/operador/difusion/promociones.pt.md)
+- [Corregir una pregunta de la Ayuda del conductor](panel/operador/difusion/preguntas-ayuda.es.md) · [en](panel/operador/difusion/preguntas-ayuda.en.md) · [pt](panel/operador/difusion/preguntas-ayuda.pt.md)
 
 ### Ajustes
 
@@ -270,10 +275,12 @@ Esta lista la escribe `pnpm --filter @tricigo/utils exec vitest run helpGuides -
 - [Consultar viajes sin mezclar pruebas, estimaciones y cobros](panel/marketing/operacion/viajes.es.md) · [en](panel/marketing/operacion/viajes.en.md) · [pt](panel/marketing/operacion/viajes.pt.md)
 - [Distinguir altas, conexiones y primeros viajes de conductores](panel/marketing/operacion/conductores.es.md) · [en](panel/marketing/operacion/conductores.en.md) · [pt](panel/marketing/operacion/conductores.pt.md)
 - [Distinguir registros de pasajeros y viajes completados](panel/marketing/operacion/pasajeros.es.md) · [en](panel/marketing/operacion/pasajeros.en.md) · [pt](panel/marketing/operacion/pasajeros.pt.md)
+- [Ver qué dudas tienen los conductores en el asistente](panel/marketing/operacion/asistente.es.md) · [en](panel/marketing/operacion/asistente.en.md) · [pt](panel/marketing/operacion/asistente.pt.md)
 
 ### Comunicación
 
 - [Configurar una promoción y revisar los bonos por invitación](panel/marketing/difusion/promociones.es.md) · [en](panel/marketing/difusion/promociones.en.md) · [pt](panel/marketing/difusion/promociones.pt.md)
+- [Corregir una pregunta de la Ayuda del conductor](panel/marketing/difusion/preguntas-ayuda.es.md) · [en](panel/marketing/difusion/preguntas-ayuda.en.md) · [pt](panel/marketing/difusion/preguntas-ayuda.pt.md)
 - [Elegir el segmento y revisar una campaña antes de programarla](panel/marketing/difusion/campanas.es.md) · [en](panel/marketing/difusion/campanas.en.md) · [pt](panel/marketing/difusion/campanas.pt.md)
 - [Medir cuántas personas hicieron su primer viaje con cada código de origen](panel/marketing/difusion/estadisticas.es.md) · [en](panel/marketing/difusion/estadisticas.en.md) · [pt](panel/marketing/difusion/estadisticas.pt.md)
 - [Publicar una noticia o mostrar un anuncio en el inicio](panel/marketing/difusion/publicaciones.es.md) · [en](panel/marketing/difusion/publicaciones.en.md) · [pt](panel/marketing/difusion/publicaciones.pt.md)

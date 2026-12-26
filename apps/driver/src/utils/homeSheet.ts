@@ -173,6 +173,28 @@ export function homeMapInsets({
   return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
 }
 
+/** The assistant's button (AssistantPill), and the row of Mapbox's logo and "i", which goes at the recenter button's height (TG-8). */
+export const HOME_ASSISTANT_H = 52;
+const ATTRIBUTION_H = 24;
+
+/**
+ * Where the assistant's button goes on the left edge (TG-38): over the row of the map's attribution, or over the
+ * recenter button when it moved to this side. `ceiling` is the window y where what is above on that edge ends: the
+ * header, or the banner of the zones with demand. null: it does not fit between the two and is not drawn, because Help
+ * and the wallet have it too.
+ *
+ * It is a `bottom` of the home's container, which ends where the tab bar starts. The map and `recenterBottom` go to
+ * the end of the window, under that bar.
+ */
+export function homeAssistantBottom({
+  windowH, containerH, recenterBottom, recenterSide, ceiling,
+}: { windowH: number; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left'; ceiling: number }): number | null {
+  const fromWindow = recenterBottom + (recenterSide === 'left' ? RECENTER_H : ATTRIBUTION_H) + RECENTER_GAP;
+  // While the window's height is not known (0) there is nothing to fit it against.
+  if (windowH > 0 && windowH - fromWindow - HOME_ASSISTANT_H < ceiling + RECENTER_GAP) return null;
+  return fromWindow - Math.max(0, windowH - containerH);
+}
+
 /**
  * TG-110 m3 B4: from the sheet's top edge to the summary's top: the handle, the content's padding
  * (4) and the content block's own padding (4).

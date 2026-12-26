@@ -22,6 +22,8 @@ import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { isVehicleDocument, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
@@ -53,6 +55,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
+  const assistant = useAssistantEntry();
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -295,7 +298,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {listed.map((doc) => {
+            {listed.flatMap((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
               const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
               // With the vehicles not read, the document can still be sent again:
@@ -309,7 +312,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
               const isPdf = doc.mime_type === 'application/pdf' || doc.file_name?.toLowerCase().endsWith('.pdf');
 
-              return (
+              return [
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
@@ -388,8 +391,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       </Text>
                     </View>
                   )}
-                </View>
-              );
+                </View>,
+                // Next to the first one that was rejected, which is where the doubt is.
+                assistant && doc === listed.find((one) => !one.is_verified && !!one.rejection_reason) ? (
+                  <AssistantCard key="assistant" title={t('assistant.entry_documents')} character={assistant.character} style={{ marginBottom: 12 }} />
+                ) : null,
+              ];
             })}
 
             {selfieChecks.length > 0 && (

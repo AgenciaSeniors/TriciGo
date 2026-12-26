@@ -15,6 +15,7 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resour
  * own has to be listed here.
  */
 const KEY_MODULES: Record<string, string> = {
+  'src/components/assistant/looks.ts': 'driver', // *Key, shown by the assistant's screen with the driver t
   'src/hooks/finishRidePhase.ts': 'driver', // key, shown by useFinishRide's screens with the driver t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the home and profile screens
   'src/utils/offerVehicle.ts': 'driver', // labelKey, read by the offer card's picture

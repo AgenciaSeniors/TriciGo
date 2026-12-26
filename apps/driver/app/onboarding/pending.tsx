@@ -14,6 +14,8 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLogout } from '@/hooks/useLogout';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { hasSubmittedApplication, missingOnboardingStep } from '@/utils/onboardingProgress';
@@ -77,6 +79,9 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // BUG-299: shared logout hook — same logic now used by SwitchAccountFooter
   // in personal-info / vehicle-info / documents / review.
   const doLogout = useLogout();
+  const assistant = useAssistantEntry();
+  // These screens scroll: with the card, a long reason or big letters, the buttons do not fit in a small phone.
+  const assistantCard = assistant ? <AssistantCard dark registering title={t(driverStatus === 'suspended' ? 'assistant.entry_account' : 'assistant.entry_register')} character={assistant.character} /> : null;
 
   const left = useRef(false);
   const stopWatching = useRef<(() => void) | null>(null);
@@ -185,8 +190,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // ── Rejected screen ──
   if (driverStatus === 'rejected') {
     return (
-      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-        <View className="flex-1 justify-center items-center px-8">
+      <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+        <View className="flex-1 justify-center items-center px-8 py-6">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
             style={{ backgroundColor: `${midnightEmber.state.danger}33` }}
@@ -218,6 +223,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
                "contact support" but had no button to do so, and no way
                to resubmit. Both paths now live here. */}
           <View className="w-full mt-8 gap-3">
+            {assistantCard}
             <Button
               title={t('onboarding.resubmit_docs', { defaultValue: 'Volver a subir documentos' })}
               size="lg"
@@ -241,8 +247,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
   // ── Suspended screen ──
   if (driverStatus === 'suspended') {
     return (
-      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-        <View className="flex-1 justify-center items-center px-8">
+      <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+        <View className="flex-1 justify-center items-center px-8 py-6">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
             style={{ backgroundColor: `${midnightEmber.state.warning}33` }}
@@ -269,7 +275,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
               </Text>
             </View>
           )}
-          <View className="w-full mt-8">
+          <View className="w-full mt-8 gap-3">
+            {assistantCard}
             <Button
               title={t('onboarding.contact_support', { defaultValue: 'Contactar soporte' })}
               size="lg"
@@ -284,8 +291,8 @@ function ApplicationStatus({ userId }: { userId?: string }) {
 
   // ── Under review screen (default) ──
   return (
-    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
-      <View className="flex-1 justify-center items-center px-8">
+    <Screen scroll edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
+      <View className="flex-1 justify-center items-center px-8 py-6">
         <Ionicons name="time-outline" size={80} color={midnightEmber.accent[500]} />
         <Text variant="h3" color="inverse" className="mt-6 text-center">
           {t('onboarding.pending_review')}
@@ -315,6 +322,7 @@ function ApplicationStatus({ userId }: { userId?: string }) {
              contact support, couldn't log out to try a different email,
              nothing. */}
         <View className="w-full mt-10 gap-3">
+          {assistantCard}
           {whatsappGroupUrl && (
             <Button
               title={t('onboarding.whatsapp_group_join', { defaultValue: 'Unirme al grupo de WhatsApp' })}

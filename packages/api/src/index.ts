@@ -126,7 +126,7 @@ export {
   onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendCardTicketOrQueue, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
@@ -246,6 +246,9 @@ export type {
   DriverStatusResult,
 } from './services/onboarding.service';
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
+export { assistantService, ASSISTANT_UNAVAILABLE } from './services/assistant.service';
+export type { ReviewRequestRefusal } from './services/assistant.service';
+export { supportFaqService, SUPPORT_FAQS_UNAVAILABLE } from './services/support-faq.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
 export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';

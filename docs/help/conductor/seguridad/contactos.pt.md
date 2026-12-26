@@ -24,7 +24,7 @@ Tentamos enviar um SMS aos contatos de emergência e a quem estiver com **Compar
 
 ## Avisos das suas viagens
 
-Seus contatos não recebem avisos das viagens que você faz como motorista. **Compartilhar viagens automaticamente** vale quando você viaja como passageiro com esta conta: eles recebem o link de acompanhamento e um aviso ao terminar, por e-mail se você o informou ou por SMS se deixou o campo vazio.
+Seus contatos não recebem avisos das viagens que você faz como motorista. **Compartilhar viagens automaticamente** vale quando você viaja como passageiro com esta conta. Eles recebem o link de acompanhamento e um aviso ao terminar, por e-mail se você o informou ou por SMS se deixou o campo vazio.
 
 ## Mudar ou remover um contato
 

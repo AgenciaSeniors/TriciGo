@@ -239,6 +239,62 @@ describe('a connection that drops', () => {
   });
 });
 
+// The driver's assistant (TG-38). The server knows the words of a card too, not only its id (00801).
+describe('the ticket of a card', () => {
+  const CARD = { id: '55555555-5555-4555-8555-555555555555', user_id: ANA, category: 'payment_issue' as const, subject: 'Un cobro', description: 'Me quitaron 450' };
+  const ANOTHER = '66666666-6666-4666-8666-666666666666';
+  const cards: typeof answer = ({ table, body }) => {
+    if (table !== 'send_assistant_ticket') return reject();
+    const there = tickets.find((ticket) => ticket.p_id === body.p_id || ticket.p_text === body.p_text);
+    if (!there) tickets.push(body);
+    return json((there ?? body).p_id);
+  };
+
+  it('goes to its own function, and what comes back is the ticket that the server has', async () => {
+    answer = cards;
+    const app = await start();
+    expect(await app.sendCardTicketOrQueue(CARD)).toEqual({ delivery: 'sent', id: CARD.id });
+    expect(await app.sendCardTicketOrQueue({ ...CARD, id: ANOTHER })).toEqual({ delivery: 'sent', id: CARD.id });
+    expect(tickets).toEqual([{ p_id: CARD.id, p_category: 'payment_issue', p_subject: 'Un cobro', p_text: 'Me quitaron 450' }]);
+    expect(app.getPendingCount()).toBe(0);
+  });
+
+  it('waits on the phone when its answer is lost, also after a restart, and is one', async () => {
+    const storage = phone();
+    answer = (request) => { cards(request); return noNetwork(); };
+    expect(await (await start(storage)).sendCardTicketOrQueue(CARD)).toEqual({ delivery: 'queued', id: null });
+    answer = cards;
+    const app = await start(storage);
+    const heard = vi.fn();
+    app.onQueuedWorkSent('support.createTicket', heard);
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect(app.getPendingCount()).toBe(0);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(tickets).toHaveLength(1);
+    expect(posts('support_tickets')).toBe(0);
+  });
+
+  it.each([
+    ['a session that had expired', () => json({ code: 'PGRST303', message: 'JWT expired' }, 401)],
+    ['a database that ran out of time', () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500)],
+    ['a gateway with no answer', () => new Response('<html></html>', { status: 503 })],
+  ])('%s is not a no', async (_what, reply) => {
+    answer = reply;
+    const app = await start();
+    expect(await app.sendCardTicketOrQueue(CARD)).toEqual({ delivery: 'queued', id: null });
+    expect(app.getPendingCount()).toBe(1);
+  });
+
+  it('a no reaches the card, which still has the words, and nothing waits', async () => {
+    answer = reject;
+    const app = await start();
+    await expect(app.sendCardTicketOrQueue(CARD)).rejects.toMatchObject({ code: 'P0001' });
+    await expect(app.sendCardTicketOrQueue({ ...CARD, id: 'x' })).rejects.toThrow();
+    expect(app.getPendingCount()).toBe(0);
+    expect(posts('send_assistant_ticket')).toBe(1);
+  });
+});
+
 describe('an answer that is lost', () => {
   it('opens one ticket when the first request was saved and only its answer got lost', async () => {
     const app = await start();

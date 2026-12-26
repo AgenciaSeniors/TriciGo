@@ -19,6 +19,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantStreetCard } from '@/components/assistant/AssistantEntry';
+import { HelpFaqs } from '@/components/HelpFaqs';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
 import { cubaTimeZone, formatPhoneForDisplay, orderSupportPhones, readErrorKey, supportWhatsAppUrl } from '@tricigo/utils';
@@ -29,8 +32,6 @@ const SUPPORT_EMAIL = 'soporte@tricigo.com';
 
 /** A contact row: 44 points in a plain style. From a style function, iOS dropped them (19 points tall). */
 const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
-
-const FAQ_KEYS = ['faq_q1', 'faq_q2', 'faq_q3'] as const;
 
 const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
   { value: 'ride_issue', key: 'profile.help_category_ride_issue' },
@@ -59,7 +60,7 @@ export default function DriverHelpScreen() {
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const assistant = useAssistantEntry();
 
   // Tickets state
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -196,38 +197,8 @@ export default function DriverHelpScreen() {
           renderItem={renderTicket}
           ListHeaderComponent={
             <View>
-              {/* FAQ Section */}
-              {FAQ_KEYS.map((key, idx) => {
-                const answerKey = key.replace('_q', '_a') as `faq_a${1 | 2 | 3}`;
-                const isExpanded = expandedIdx === idx;
-                return (
-                  // The card follows the theme like its text. It is not one element for a screen
-                  // reader: the question is a button that says if it is open, and then the answer.
-                  <Card key={key} variant="outlined" padding="md" className="mb-3">
-                    <Pressable
-                      onPress={() => setExpandedIdx(isExpanded ? null : idx)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isExpanded }}
-                      className="flex-row items-center justify-between"
-                      style={{ minHeight: 44 }}
-                    >
-                      <Text variant="body" color="primary" className="flex-1 mr-2">
-                        {t(`profile.${key}`)}
-                      </Text>
-                      <Ionicons
-                        name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={20}
-                        color={palette.ink.secondary}
-                      />
-                    </Pressable>
-                    {isExpanded && (
-                      <Text variant="bodySmall" color="primary" className="mt-2 opacity-60">
-                        {t(`profile.${answerKey}`)}
-                      </Text>
-                    )}
-                  </Card>
-                );
-              })}
+              {assistant ? <AssistantStreetCard style={{ marginBottom: 20 }} /> : null}
+              <HelpFaqs />
 
               {/* Contact info */}
               <Card variant="outlined" padding="md" className="mt-1 mb-6">

@@ -45,7 +45,7 @@ import { HomeHeader } from '@/components/HomeHeader';
 import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { lastRideSeq, useLastRideStore } from '@/stores/lastRide.store';
 import { homeLastRideNet, reliableRideNet } from '@/utils/lastRideEarning';
-import { homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/homeSheet';
+import { homeAssistantBottom, homeMapControlsLayout, homeMapInsets, homeTabBarHeight } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { latestRead } from '@/utils/latestRead';
 import { useCoverHome, useHomeCovered } from '@/stores/homeCover.store';
@@ -65,6 +65,8 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
 import { MapStatusBar } from '@/components/map/MapStatusBar';
+import { AssistantPill } from '@/components/assistant/AssistantEntry';
+import { useAssistantEntry } from '@/hooks/useAssistant';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -728,6 +730,7 @@ function NativeDriverHomeScreen() {
   // Drives the top banner; re-checks on foreground so it clears itself when the
   // driver comes back from system Settings.
   const notificationsBlocked = useNotificationsBlocked();
+  const assistant = useAssistantEntry();
 
   const { acceptRide } = useDriverRideActions();
 
@@ -922,6 +925,11 @@ function NativeDriverHomeScreen() {
     // m2 B6: the round buttons of the right column, so the recenter button never sits on them.
     columnBottom: mapControls.bottom,
   });
+  // La Piquera (TG-38), on the left edge: under the header, or under the banner of the zones with demand.
+  const hotZones = isOnline && !simpleMapMode && demandHotspots.length > 0;
+  const hotZonesTop = insets.top + 64;
+  const [hotZonesH, setHotZonesH] = useState(56);
+  const assistantBottom = homeAssistantBottom({ windowH: SCREEN_HEIGHT, containerH: homeContainerH, ...homeMap, ceiling: hotZones ? hotZonesTop + hotZonesH : sheetTopInset });
   const [vehiclePreview, setVehiclePreview] = useState(false);
   useEffect(() => {
     if (!vehiclePreviewAvailable) return;
@@ -1562,14 +1570,15 @@ function NativeDriverHomeScreen() {
            to move. Still non-interactive (map gestures).
            V4 — hidden in simple map mode (the underlying layer is also
            suppressed, so the banner would be lying about what's on screen). */}
-      {isOnline && !simpleMapMode && demandHotspots.length > 0 && (
+      {hotZones && (
         <View
+          onLayout={(e) => setHotZonesH(Math.round(e.nativeEvent.layout.height))}
           style={{
             position: 'absolute',
             left: 16,
             // The round buttons keep their column: it covered the first one.
             right: 68,
-            top: insets.top + 64,
+            top: hotZonesTop,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 10,
@@ -1599,6 +1608,9 @@ function NativeDriverHomeScreen() {
           </View>
         </View>
       )}
+
+      {/* La Piquera (TG-38): never over an offer; with a trip this whole branch is not drawn. */}
+      {assistant && !firstRide && assistantBottom !== null && <AssistantPill character={assistant.character} theme={mapTheme} bottom={assistantBottom} />}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
