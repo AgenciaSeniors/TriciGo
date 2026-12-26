@@ -68,12 +68,13 @@ Those fixes came to this branch afterwards, so **this version has not been asked
 ## Before turning it on
 
 1. **Provider.** The account at Scaleway, in Eduardo's name, with a card: without one its limits are
-   zero and every question is a 423. He verifies its identity too: with only a card the limit is 200,000
-   tokens a minute, some 40 questions, and with it 2,000,000. On 2026-12-24 he decided not to ask them
+   zero and every question is a 423. His identity is verified there since 2026-12-26: with only a card the limit
+   is 200,000 tokens a minute, some 40 questions, and with it 2,000,000. On 2026-12-24 he decided not to ask them
    about drivers in Cuba, and takes that risk: if they close the account, no screen offers the assistant and
    the rest of the app goes on.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
-   of the Edge Functions. It is never pasted in a chat, a ticket or a file.
+   of the Edge Functions. It is never pasted in a chat, a ticket or a file. One is there since 2026-12-26 and
+   nobody has tried it: ten minutes after step 8, `SELECT * FROM assistant_provider` says whether it works.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
 4. **Function.** `npx supabase@2.122.0 functions deploy driver-assistant --project-ref lqaufszburqvlslpcuac --use-api`
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
