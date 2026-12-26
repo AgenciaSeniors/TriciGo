@@ -119,8 +119,7 @@ export default function SupportScreen() {
               <View key={idx}>
                 <Pressable
                   onPress={() => setExpandedIdx(expandedIdx === idx ? null : idx)}
-                  className="flex-row items-center justify-between px-4 py-3.5"
-                  style={idx > 0 ? { borderTopWidth: 1, borderTopColor: '#f3f4f6' } : undefined}
+                  className={`flex-row items-center justify-between px-4 py-3.5 ${idx > 0 ? 'border-t border-neutral-100 dark:border-cuban-dark-border' : ''}`}
                 >
                   <Text variant="bodySmall" className="flex-1 pr-2 font-medium">
                     {t(item.qKey, { defaultValue: item.defaultQ })}

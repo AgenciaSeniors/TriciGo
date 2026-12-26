@@ -30,6 +30,8 @@ import NotificationsScreen from '../../../app/notifications/index';
 import RecurringRidesScreen from '../../../app/profile/recurring-rides';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 import RideDetailScreen from '../../../app/ride/[id]';
+import GiftScreen from '../../../app/wallet/gift';
+import SupportScreen from '../../../app/support';
 import DisputeScreen from '../../../app/ride/dispute/[rideId]';
 import LostItemScreen from '../../../app/ride/lost-item/[rideId]';
 import {
@@ -224,6 +226,27 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     if (!box) throw new Error(`no ${name} around "${el.textContent}"`);
     return box;
   };
+
+  it('gift: the half of «Código / Teléfono» that is not chosen, and the ink of the one that is', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ id: 'w', balance: 5000, held_balance: 0 }]));
+    backend.onPath('/rest/v1/rpc/get_wallet_summary', () => json([{ available_balance: 5000, held_balance: 0, total_earned: 0, total_spent: 0, currency: 'TRC' }]));
+    await renderScreen(GiftScreen);
+    const phone = await waitFor(() => getByText('Teléfono'));
+    const see = await painted();
+    see.text(phone, elev2, colors.neutral[100]);
+    see.text(getByText('Código'), colors.primary[500], colors.primary[500]);
+  });
+
+  it('support: the line between two questions', async () => {
+    await renderScreen(SupportScreen);
+    const second = await waitFor(() => {
+      const rows = Array.from(document.querySelectorAll('[data-nw~="border-t"]'));
+      expect(rows.length).toBeGreaterThan(1);
+      return rows[0]!;
+    });
+    const see = await painted();
+    see.border(second, cubanDark.border, colors.neutral[100]);
+  });
 
   it('login: the Google button and the line above it', async () => {
     await renderScreen(LoginScreen);
