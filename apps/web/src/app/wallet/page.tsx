@@ -224,17 +224,25 @@ function WalletView({ userId }: { userId: string }) {
   // useRechargeResult asks the server and keeps asking after a decline, because
   // the paid notice can come later. The id stays in the URL until the payment is
   // credited or refunded, so a reload asks again. A payment of another account
-  // (its link, or somebody else signing in here) is forgotten.
-  const [returnIntent, setReturnIntent] = useState('');
-  const recharge = useRechargeResult(returnIntent, userId);
-  const returnResult = recharge.result;
-  useEffect(() => {
+  // (its link, or somebody else signing in here) is forgotten. While whose it is
+  // is not known, or cannot be read, the page says only that: no result, no
+  // reference and no other payment, as /profile/corporate.
+  // Read before the first draw, so that the form to pay is not drawn meanwhile. This view is
+  // mounted only with the session read, in the browser; without one, the login comes back here.
+  const [returnIntent, setReturnIntent] = useState(() => {
     const intentId = new URLSearchParams(window.location.search).get('intent');
     // Legacy success/cancel params from previous integrations: ignore.
-    if (!intentId || intentId === 'success' || intentId === 'cancel') return;
-    // Without a session this is not mounted: the login comes back here with the id.
-    setReturnIntent(intentId);
-  }, []);
+    return !intentId || intentId === 'success' || intentId === 'cancel' ? '' : intentId;
+  });
+  const recharge = useRechargeResult(returnIntent, userId);
+  const returnResult = recharge.result;
+  const ownerUnknown = !!returnIntent && recharge.owned !== 'yes';
+  const [askingOwner, setAskingOwner] = useState(false);
+  async function askOwner() {
+    setAskingOwner(true);
+    await recharge.askOwner();
+    setAskingOwner(false);
+  }
 
   useEffect(() => {
     if (!returnIntent) return;
@@ -279,7 +287,8 @@ function WalletView({ userId }: { userId: string }) {
         .then((intent) => { if (!cancelled && intent?.error_message) setRechargeError(translateNetopiaError(intent.error_message)); })
         .catch(() => {});
     } else {
-      // processing, confirming or unconfirmed: not a result yet, whatever the reason.
+      // processing, confirming or unconfirmed: not a result yet, whatever the reason. Set also
+      // before knowing whose it is, so that the form to pay is not drawn in between.
       setRechargeStep('success');
     }
     return () => { cancelled = true; };
@@ -525,13 +534,41 @@ function WalletView({ userId }: { userId: string }) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="9 18 15 12 9 6" /></svg>
         </Link>
 
-        {/* ═══ Recharge section ═══ */}
-        <div id="wallet-recharge" className="wallet-section-card" style={{ marginBottom: '1rem', paddingInline: 'min(1rem, 4.5vw)' }}>
+        {/* ═══ Recharge section. The focus moves here with "Reintentar": its button goes away. ═══ */}
+        <div id="wallet-recharge" className="wallet-section-card" tabIndex={-1} style={{ marginBottom: '1rem', paddingInline: 'min(1rem, 4.5vw)', outline: 'none' }}>
           <p style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.75rem' }}>
             {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
           </p>
 
-          {rechargeStep === 'amount' && (
+          {ownerUnknown && (recharge.owned === 'unread' && !askingOwner ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '0.5rem 0' }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: '0 0 0.85rem', lineHeight: 1.5 }}>
+                {t('account.company_payment_unread')}
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+                  void askOwner();
+                }}
+                className="btn-base btn-secondary-outline"
+                style={{ minHeight: 48, cursor: 'pointer' }}
+              >
+                {t('common:retry')}
+              </button>
+              <p style={{ margin: '0.85rem 0 0', fontSize: '0.875rem' }}>
+                <Link href="/support" style={{ display: 'inline-block', padding: '0.75rem 0.5rem', color: 'var(--primary-text)', fontWeight: 600 }}>
+                  {t('recharge_check.support')}
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <p role="status" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', textAlign: 'center', margin: 0, padding: '1rem 0', lineHeight: 1.5 }}>
+              {t('account.company_payment_asking')}
+            </p>
+          ))}
+
+          {!ownerUnknown && rechargeStep === 'amount' && (
             <>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>
                 {t('wallet.recharge_desc', { defaultValue: 'Compra TriciCoin con tarjeta de crédito o débito. Te vamos a llevar al sitio seguro del procesador para que completes el pago.' })}
@@ -664,7 +701,7 @@ function WalletView({ userId }: { userId: string }) {
             </>
           )}
 
-          {rechargeStep === 'redirecting' && (
+          {!ownerUnknown && rechargeStep === 'redirecting' && (
             <div style={{ textAlign: 'center', padding: '1.5rem 0' }}>
               {/* Visual: brand-tinted circle with external-link SVG (no emoji). */}
               <div
@@ -690,7 +727,7 @@ function WalletView({ userId }: { userId: string }) {
             </div>
           )}
 
-          {rechargeStep === 'success' && (
+          {!ownerUnknown && rechargeStep === 'success' && (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               {/* Visual: checkmark when the credit is confirmed, clock while it
                   is still settling. The badge is the first thing read, so it
@@ -762,7 +799,7 @@ function WalletView({ userId }: { userId: string }) {
             </div>
           )}
 
-          {rechargeStep === 'failed' && (
+          {!ownerUnknown && rechargeStep === 'failed' && (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               {/* Visual: error badge with alert-triangle SVG (no emoji).
                   Note: the P2P Transfer section that lived here in master was
