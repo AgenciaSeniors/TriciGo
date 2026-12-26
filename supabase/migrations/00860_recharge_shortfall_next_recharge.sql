@@ -15,8 +15,8 @@
 --     how the exchange rate moved nor on whether the balance was already revalued that night;
 --   * a recharge paid by somebody else (tricigo.com/recargar) carries no recovers_cup, so it arrives whole.
 --
--- Only riders: the wallets of drivers and companies go below zero (00639). What does change for them is how many dollars
--- a returned recharge takes: the ones it put in, and not the ones of the card.
+-- Only riders. The wallets of drivers and companies go below zero (00639), and what a returned recharge takes from them is
+-- 00862 (TG-498). Here their recharges only write down how many dollars they put in, which 00862 reads.
 --
 -- If taking the part fails, the recharge is credited all the same: the card was already charged. It stays in
 -- rpc_attempt_log and is owed for the next one.
@@ -131,8 +131,11 @@ DECLARE
   v_covered jsonb := '[]'::jsonb;
   v_txn_id  uuid;
 BEGIN
-  SELECT id, user_id, amount_cup, recovers_cup INTO STRICT v_intent
-    FROM payment_intents WHERE id = p_payment_intent_id;
+  SELECT pi.id, pi.user_id, pi.amount_cup, pi.recovers_cup,
+         (credit.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric AS usd_cents
+    INTO STRICT v_intent
+    FROM payment_intents pi LEFT JOIN ledger_transactions credit ON credit.id = pi.transaction_id
+   WHERE pi.id = p_payment_intent_id;
   -- Two recharges of one person are credited one after the other: the second one reads what the first covered.
   -- process_recharge_payment has just written this wallet, so its row is already locked; this does not rely on it.
   SELECT id, balance INTO STRICT v_wallet
@@ -159,11 +162,12 @@ BEGIN
   INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by, created_at)
   VALUES ('recharge_shortfall_' || p_payment_intent_id, 'refund', 'posted', 'recharge_shortfall', p_payment_intent_id,
     'Descuento por una recarga devuelta: -' || v_taken || ' CUP',
-    -- The wallet's dollars go down by what this recharge put in, at the same rate, and never the unbacked
-    -- part of the balance (gifts and promotions), which a plain debit spends first.
+    -- The dollars that this part of the recharge put in, read from its credit: the rate can change in between, and at
+    -- another one some dollars stayed behind a balance of 0. Never the unbacked part of the balance (gifts and
+    -- promotions), which a plain debit spends first.
     jsonb_build_object('covers', v_covered, 'anchor_directives', jsonb_build_array(jsonb_build_object(
       'account_id', v_wallet.id,
-      'anchor_usd_cents_delta', COALESCE(-v_taken / NULLIF(public.get_current_exchange_rate(), 0) * 100, 0)))),
+      'anchor_usd_cents_delta', COALESCE(-v_taken * v_intent.usd_cents / v_intent.amount_cup, 0)))),
     v_intent.user_id, clock_timestamp())  -- after the recharge in the history: now() is the same for both
   RETURNING id INTO v_txn_id;
   INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
@@ -230,6 +234,8 @@ $p$]);
 -- in the dollars behind the wallet, which are always up to date:
 --   * the refund takes the dollars that the recharge put in. Its own credit says how many; one credited before 00860,
 --     its TriciCoin at the rate there was then (exchange_rates keeps all of them since March);
+--   * the part of it that covered an earlier one counts as the same TriciCoin at any rate, because what was owed was
+--     fixed in them;
 --   * if they are not all there, the rest comes out of the promotions and gifts of the balance (unbacked_cup), and what
 --     is still missing is owed;
 --   * the balance gives back the part of it that those dollars were. It is at the rate of the last night, and not at the
@@ -237,7 +243,7 @@ $p$]);
 --     a promotion, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'd5051799c782e72ce0af493f1645a7ce', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '247fdc555ed28f1c1d389b2c39bbe175', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -245,15 +251,16 @@ $p$  v_shortfall integer := 0;
   v_anchor numeric;      -- 00860
   v_unbacked integer;    -- 00860
   v_missing_cup integer; -- 00860
+  v_covered integer;     -- 00860
 BEGIN
 $p$,
 $p$  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,$p$,
 $p$  v_orig_usd_cents := COALESCE(
-                               -- 00860: what this recharge put behind the wallet.
+                               -- 00860: what this recharge put behind the wallet of a rider.
                                (SELECT COALESCE((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric,
                                                 v_intent.amount_cup / NULLIF((SELECT er.usd_cup_rate FROM exchange_rates er
                                                   WHERE er.created_at <= lt.created_at ORDER BY er.created_at DESC LIMIT 1), 0) * 100)
-                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id),
+                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id AND v_account_type = 'customer_cash'),
                                v_intent.amount_usd * 100,$p$,
 $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
@@ -270,6 +277,11 @@ $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_befo
     -- 00860: a recharge that kept no dollars counts as the ones its TriciCoin are worth now.
     v_rate_today := COALESCE(v_rate_today, public.get_current_exchange_rate());
     v_orig_usd_cents := COALESCE(NULLIF(v_orig_usd_cents, 0), v_debit_cup / v_rate_today * 100);
+    -- The part that covered an earlier one is the same TriciCoin at any rate; the other one, the dollars it left here.
+    v_covered := COALESCE(v_intent.recovers_cup, 0);
+    IF v_covered > 0 THEN
+      v_orig_usd_cents := v_orig_usd_cents * (1 - v_covered / v_intent.amount_cup::numeric) + v_covered / v_rate_today * 100;
+    END IF;
     -- What this recharge put in and is not behind the wallet any more, at the rate of now.
     v_missing_cup := ROUND(GREATEST(v_orig_usd_cents - v_anchor, 0) / 100.0 * v_rate_today)::int;
     v_shortfall := GREATEST(v_missing_cup - v_unbacked, 0);
@@ -280,8 +292,8 @@ $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_befo
       + ROUND(GREATEST(v_bal_before - v_unbacked, 0) * CASE WHEN v_orig_usd_cents < v_anchor THEN v_orig_usd_cents / v_anchor ELSE 1 END)::int);
     v_anchor := GREATEST(v_anchor - v_orig_usd_cents, 0);
     v_unbacked := GREATEST(v_unbacked - v_missing_cup, 0);
-    v_metadata := jsonb_set(v_metadata || jsonb_build_object('refund_debited_cup', v_debit_cup),
-      '{anchor_directives,0,unbacked_cup_delta}', to_jsonb(-v_missing_cup));
+    v_metadata := v_metadata || jsonb_build_object('refund_debited_cup', v_debit_cup, 'anchor_directives', jsonb_build_array(
+      jsonb_build_object('account_id', v_account_id, 'anchor_usd_cents_delta', -v_orig_usd_cents, 'unbacked_cup_delta', -v_missing_cup)));
     IF v_shortfall > 0 THEN v_metadata := v_metadata || jsonb_build_object('refund_shortfall_cup', v_shortfall); END IF;
   END IF;
 $p$,

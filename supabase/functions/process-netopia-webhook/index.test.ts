@@ -41,8 +41,9 @@ const db = vi.hoisted(() => ({
   rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   rpcError: null as { message: string } | null,
   rpcCommitsThenFails: false,
-  /** What process_recharge_payment / _refund leave in the row (00860). */
+  /** What process_recharge_payment / _refund leave in the row (00860), and the error of reading it. */
   rpcWrites: {} as Record<string, unknown>,
+  leftError: null as { code: string; message: string } | null,
 }));
 
 type Row = Record<string, unknown>;
@@ -62,6 +63,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function intentsQuery() {
     const preds: Pred[] = [];
     let patch: Row | null = null;
+    let columns = '';
     const rows = () => [...db.intents.values()].filter((r) => preds.every((p) => p(r)));
     const run = () => {
       const hit = rows();
@@ -69,7 +71,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       return hit.map((r) => ({ ...r }));
     };
     const q: Record<string, unknown> = {
-      select: () => q,
+      select: (wanted = '') => {
+        columns = wanted;
+        return q;
+      },
       update: (values: Row) => {
         patch = values;
         return q;
@@ -95,7 +100,8 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         const hit = run();
         return hit.length === 1 ? { data: hit[0], error: null } : { data: null, error: { message: 'not found' } };
       },
-      maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+      maybeSingle: async () => (db.leftError && /recovers_cup/.test(columns)
+        ? { data: null, error: db.leftError } : { data: run()[0] ?? null, error: null }),
       then: (ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) =>
         Promise.resolve({ data: run(), error: null }).then(ok, ko),
     };
@@ -299,7 +305,10 @@ describe('process-netopia-webhook paid path', () => {
 
   // TG-493: a recharge that covers an earlier one says so, and one that was returned says what is left.
   describe('the notice to the person', () => {
-    afterEach(() => { net.mockImplementation(answers); });
+    afterEach(() => { net.mockImplementation(answers); db.leftError = null; });
+    // Before 00860 the columns do not exist, and there is nothing to say. Any other error is not "nothing was taken".
+    const NO_COLUMN = { code: '42703', message: 'column payment_intents.recovers_cup does not exist' };
+    const TIMEOUT = { code: '57014', message: 'canceling statement due to statement timeout' };
     const body = () => {
       const push = (net.mock.calls as unknown as [unknown, RequestInit | undefined][]).find(([url]) => String(url).includes('/send-push'));
       return JSON.parse(String(push?.[1]?.body)).body as string;
@@ -314,6 +323,31 @@ describe('process-netopia-webhook paid path', () => {
       db.rpcWrites = writes;
       expect((await handler(paidIpn())).status).toBe(200);
       expect(body()).toBe(text);
+    });
+
+    it.each([
+      [NO_COLUMN, 'Tu recarga de 15,400 CUP ha sido acreditada a tu wallet.', 0],
+      [TIMEOUT, 'Tu recarga de 15,400 CUP ha sido acreditada a tu wallet. Si se descontó algo por una recarga anterior que se devolvió, lo ves en tu historial.', 1],
+    ])('of a credit whose discount cannot be read: %j', async (error, text, logged) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      seed('pending');
+      db.rpcWrites = { recovers_cup: 3000 };
+      db.leftError = error;
+      expect((await handler(paidIpn())).status).toBe(200);
+      expect(body()).toBe(text);
+      expect(log.mock.calls.filter(([message]) => String(message).includes('what is left of an earlier recharge'))).toHaveLength(logged);
+      log.mockRestore();
+    });
+
+    it('of a refund whose rest cannot be read', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      seed('completed');
+      db.leftError = TIMEOUT;
+      net.mockImplementation(async (input: unknown) => new Response(
+        String(input).includes('/operation/status') ? JSON.stringify({ payment: { status: 8 } }) : '{}', { status: 200 }));
+      expect((await handler(paidIpn({ status: 8 }))).status).toBe(200);
+      expect(body()).toBe('Tu recarga de 15,400 CUP fue reembolsada. Si ya habías usado parte, se descuenta de tu próxima recarga. Si tienes dudas, escríbenos a soporte@tricigo.com.');
+      log.mockRestore();
     });
 
     it.each([

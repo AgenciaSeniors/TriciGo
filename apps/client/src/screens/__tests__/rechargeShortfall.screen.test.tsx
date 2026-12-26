@@ -3,9 +3,10 @@
 // returned after its balance was spent, and what arrives (TG-493). The server opens the payment only
 // when those numbers, at the exchange rate of the payment, were on screen.
 // ============================================================
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Toast from 'react-native-toast-message';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
@@ -137,6 +138,68 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(payments()).toHaveLength(2));
     expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 25000, covers_cup: 9800, arrives_cup: 0 } });
+  });
+
+  // The tab stays mounted when somebody else signs in on this phone.
+  describe('another account signs in with the wallet open', () => {
+    const OTHER = '99999999-9999-4999-8999-999999999999';
+    const signIn = (id: string) => act(async () => useAuthStore.getState().setUser({ id, phone: '+5350000002', full_name: 'Eva', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never));
+    const theirs = () => backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, user_id: OTHER, balance: 734 }]));
+    const saidNothing = () => {
+      expect(screenText()).toMatch(/734 TriciCoin/);
+      expect(screenText()).not.toMatch(/3,000|[Ss]e descuentan|Faltan/);
+    };
+    const reopens = async () => {
+      owed = () => json(0);
+      await press(getButton('Recargar'));
+      await waitFor(() => getButton('Pagar con tarjeta'));
+      await flush();
+      saidNothing();
+      await press(getButton('Pagar con tarjeta'));
+      await waitFor(() => expect(payments().length).toBeGreaterThan(0));
+      expect(payments().at(-1)!.body).not.toHaveProperty('shortfall');
+    };
+
+    it('the form closes, and what the first one owed is neither shown nor sent', async () => {
+      owed = () => json(3000);
+      await open();
+      await waitFor(() => expect(screenText()).toMatch(OWED));
+      theirs();
+      await signIn(OTHER);
+      await waitFor(saidNothing);
+      expect(queryAllButtons('Pagar con tarjeta')).toHaveLength(0);
+      await reopens();
+    });
+
+    it('nor when it is answered after the change', async () => {
+      let answer!: (response: Response) => void;
+      backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => new Promise<Response>((resolve) => { answer = resolve; }));
+      await open();
+      await waitFor(() => expect(answer).toBeTypeOf('function'));
+      theirs();
+      await signIn(OTHER);
+      await waitFor(saidNothing);
+      await act(async () => answer(json(3000)));
+      await flush();
+      backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => owed());
+      saidNothing();
+      await reopens();
+    });
+
+    it('nor when the server refuses the payment of the first one after the change', async () => {
+      let refuse!: (response: Response) => void;
+      backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => { refuse = resolve; }));
+      await open();
+      await press(getButton('Pagar con tarjeta'));
+      await waitFor(() => expect(refuse).toBeTypeOf('function'));
+      theirs();
+      await signIn(OTHER);
+      await waitFor(saidNothing);
+      await act(async () => refuse(json({ ok: false, error: 'recharge_shortfall', shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 }, exchange_rate: 500, detail: 'x' }, { status: 409 })));
+      await act(async () => { await new Promise((done) => setTimeout(done, 500)); });
+      expect(queryAllButtons('Pagar con tarjeta')).toHaveLength(0);
+      saidNothing();
+    });
   });
 
   it('says nothing when nothing is owed', async () => {

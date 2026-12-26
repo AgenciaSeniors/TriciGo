@@ -895,6 +895,11 @@ function NativeWalletScreen() {
     setLoadingMore(false);
     setReceiptByPiId(new Map());
     setLoadFailed(false);
+    // Nor the form that was open, with what the previous one owed (TG-493).
+    setRechargeSheetVisible(false);
+    setShortfall(0);
+    setShortfallAsked(false);
+    setQuotedRate(null);
     return () => { queryGenerationRef.current++; };
   }, [userId]);
 
@@ -1139,7 +1144,10 @@ function NativeWalletScreen() {
     setRechargeFormLeftAt(0);
     setShortfallAsked(false);
     setQuotedRate(null);
-    void paymentService.getRechargeShortfall().then((cup) => { if (cup !== null) setShortfall(cup); });
+    const generation = queryGenerationRef.current;
+    void paymentService.getRechargeShortfall().then((cup) => {
+      if (cup !== null && generation === queryGenerationRef.current) setShortfall(cup);
+    });
     setRechargeSheetVisible(true);
   };
 
@@ -1204,6 +1212,8 @@ function NativeWalletScreen() {
     setPreparingPayment(true);
     setIsProcessing(true);
     setRechargeSubmitting(true);
+    // Somebody else can sign in while the server answers: this payment is not theirs.
+    const generation = queryGenerationRef.current;
     try {
       // RECARGA V2: pass the NET USD amount. The edge function computes
       // the additive fee (3% min $0.50) and tells NETOPIA the full
@@ -1221,6 +1231,7 @@ function NativeWalletScreen() {
         }),
         prewarmNetopiaProxy(),
       ]);
+      if (generation !== queryGenerationRef.current) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }));
       }
@@ -1330,6 +1341,7 @@ function NativeWalletScreen() {
         });
       }
     } catch (err) {
+      if (generation !== queryGenerationRef.current) return;
       // Something is owed that the sheet had not said (TG-493): it says it now, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
         setShortfall(err.owedCup);
@@ -1337,7 +1349,7 @@ function NativeWalletScreen() {
         setShortfallAsked(true);
         setRechargeFormLeftAt(0);
         // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
-        setTimeout(() => setRechargeSheetVisible(true), 350);
+        setTimeout(() => { if (generation === queryGenerationRef.current) setRechargeSheetVisible(true); }, 350);
         return;
       }
       logger.error('netopia_recharge_failed', { error: String(err) });

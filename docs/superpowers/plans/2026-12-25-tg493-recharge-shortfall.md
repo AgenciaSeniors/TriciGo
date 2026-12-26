@@ -33,14 +33,16 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 2. **The amount is fixed in TriciCoin.** The refund is computed at the rate of that day (00639); what is owed does not
    grow afterwards.
 3. **Only what the recharge brought.** Never more than its amount, so a gift or any balance that was there stays. The
-   wallet's USD anchor goes down by what this recharge put in, not by the unbacked part (gifts and promotions).
+   wallet's USD anchor goes down by what this recharge put in, not by the unbacked part (gifts and promotions): that share
+   of the dollars its credit wrote down, so the rate can change in between and nothing stays behind a balance of 0.
 4. **A failure never holds the credit.** The card was already charged: the recharge is credited whole, the failure stays
    in `rpc_attempt_log`, and it is owed for the next one. That includes running out of time: `query_canceled` is caught
    by its name (`WHEN OTHERS` leaves it out), and it waits 2 s for a lock, not the whole call.
 5. **One at a time.** `_recover_recharge_shortfall` locks the wallet before reading what is owed. Two recharges
    credited at once cover it once.
 6. **If the covering recharge is returned too,** its own refund takes its whole amount back, so what it had covered is
-   owed again, on that one, and not twice.
+   owed again, on that one, and not twice. It is the same TriciCoin at any rate, by rule 2; only what the recharge left
+   in the wallet is counted in dollars. It comes out of the wallet first, if there is something in it.
 7. **Somebody who spent nothing owes nothing.** What is owed is counted in the dollars behind the wallet, never in its
    balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
    dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
@@ -64,13 +66,11 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 
 ## Out
 
-- **Drivers and companies.** Their wallets go below zero (00639), and nothing is taken from their next recharge. Only one
-  thing changes for them: a returned recharge takes the dollars it put in, as in rule 7, so one that nobody spent leaves
-  the wallet as it was. Found while doing this, and fixed in 00862 (TG-498, #2165): the
-  revaluation of the night (`revalue_anchored_wallets`) sets a wallet to what is behind it, so it would put such a
-  wallet back at 0 and forgive the debt. It has never happened: there were no refunds and no wallet below zero on
-  2026-12-25. Nor had any driver or company paid a recharge on
-  2026-12-26.
+- **Drivers and companies.** Their wallets go below zero (00639), nothing is taken from their next recharge, and their
+  refunds do not change here. What a returned recharge takes from them, and what they owe afterwards, is 00862 (TG-498,
+  #2165), which goes after this one: the revaluation of the night (`revalue_anchored_wallets`) sets a wallet to what is
+  behind it, so it would put such a wallet back at 0 and forgive the debt. It has never happened: there were no refunds and
+  no wallet below zero on 2026-12-25, and no driver or company had paid a recharge on 2026-12-26.
 - **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
   not change. What arrives afterwards is not touched.
 - **A recharge somebody else pays** (tricigo.com/recargar, or an admin). It arrives whole. Taking part of it would mean
@@ -101,8 +101,10 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
 - `supabase/tests/00860/run.sh none` fails; with the migration it passes, applied twice, pasted with CRLF, on an unknown
   body (it stops), with a race of two credits and with what is owed held by another session. The cases of the first
   round of Codex are there: another rate between the request and the payment, before and after the night, a refund that
-  takes 0 from the balance, and the time of the call running out.
-- 1,151 refunds in 700 random histories (recharges, rides, gifts, rates up and down, nights): the wallet and what is
+  takes 0 from the balance, and the time of the call running out. And the ones of the second cycle: the rate that changes
+  between the credit and what is taken from it, and a covering recharge returned at another rate.
+- 1,154 refunds in 700 random histories (recharges, rides, gifts, rates up and down, also in the middle of a credit, nights): the wallet and what is
   owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and no
   balance stays without something behind it.
-- Tests of the four functions, the service, the shared helpers and the two screens.
+- Tests of the four functions, the service, the shared helpers and the two screens. In the app, also with another account
+  that signs in while the form is open, while what is owed is being read and while the payment is being created.
