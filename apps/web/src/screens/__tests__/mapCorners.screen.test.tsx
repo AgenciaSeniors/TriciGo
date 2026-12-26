@@ -138,7 +138,7 @@ describe('the buttons and the "i", on the same side', () => {
 
   it('the page moves them', () => {
     expect(mapCss).toMatch(/\.map-canvas\[data-recenter-beside\] \.map-recenter \{\s*position: absolute;\s*top: 0;\s*right: 54px;/);
-    expect(mapCss).toMatch(/\.map-canvas\[data-no-zoom\] \.mapboxgl-ctrl-top-right \.mapboxgl-ctrl-group:not\(\.map-recenter\),\s*\.map-canvas\[data-no-recenter\] \.map-recenter \{\s*visibility: hidden;/);
+    expect(mapCss).toMatch(/\.map-canvas\[data-no-zoom\] \.mapboxgl-ctrl-top-right > :not\(\.map-recenter\),\s*\.map-canvas\[data-no-recenter\] \.map-recenter \{\s*visibility: hidden;/);
     expect(mapCss).toMatch(/\.map-canvas\[data-credits-by-logo\] \.mapboxgl-ctrl-bottom-right \{\s*right: auto;\s*left: 100px;/);
   });
 });

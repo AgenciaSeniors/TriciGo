@@ -37,7 +37,7 @@
   top: 0;
   right: 54px;
 }
-.map-canvas[data-no-zoom] .mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:not(.map-recenter),
+.map-canvas[data-no-zoom] .mapboxgl-ctrl-top-right > :not(.map-recenter),
 .map-canvas[data-no-recenter] .map-recenter {
   visibility: hidden;
 }
