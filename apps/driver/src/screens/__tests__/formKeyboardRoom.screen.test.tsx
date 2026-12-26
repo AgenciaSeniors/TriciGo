@@ -3,7 +3,8 @@
 //
 // Seen on the emulator at 360 dp: in the sign-up, "Código de invitación" was covered whole while the
 // driver typed it, with no way to bring it up, and "Siguiente" stayed under the keyboard in the two
-// steps. In "Recargar" the amount was cut on tapping it, and "Pagar con tarjeta" was under it.
+// steps. In "Recargar" the amount was cut on tapping it, and "Pagar con tarjeta" was under it: there
+// the button is under the list and not at its end (TG-491), so the list gets shorter instead of longer.
 //
 // The sign-up is also where an influencer's code is typed.
 // ============================================================
@@ -94,14 +95,16 @@ const gift = async () => {
 const PAGES = [
   { page: 'the personal data of the sign-up', file: 'app/onboarding/personal-info.tsx', open: personalInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: APPLY },
   { page: 'the vehicle of the sign-up', file: 'app/onboarding/vehicle-info.tsx', open: vehicleInfo, button: 'Siguiente', start: 0, end: 40 + NAVIGATION_BAR, under: AIR },
-  { page: '"Recargar"', file: 'app/wallet/recharge.tsx', open: recharge, button: tr('wallet.pay_with_card', { ns: 'driver' }), start: STATUS_BAR + 8, end: 16 + NAVIGATION_BAR, under: AIR },
   { page: '"Enviar regalo"', file: 'app/wallet/gift.tsx', open: gift, button: tr('gift.send'), start: 0, end: NAVIGATION_BAR, under: AIR },
 ];
+
+/** "Recargar" keeps its button in view under the list, and has its own checks below. */
+const RECHARGE = 'app/wallet/recharge.tsx';
 
 // A page not in the list above is not looked at with its own padding.
 it('every page of the app with a list of its own is here', () => {
   keyboard = fakeKeyboard();
-  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual(PAGES.map(({ file }) => file).sort());
+  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual([RECHARGE, ...PAGES.map(({ file }) => file)].sort());
 });
 
 describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
@@ -138,6 +141,52 @@ describe('Android, with the keyboard open', { timeout: 30_000 }, () => {
     await act(async () => { field.focus(); });
     await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
     expect(scrollTo.mock.calls).toEqual([[{ y: start + 640 + 48 + under - FREE, animated: true }]]);
+  });
+});
+
+describe('"Recargar", with "Pagar con tarjeta" under the list (TG-491)', { timeout: 30_000 }, () => {
+  /** The list ends over the button, and the view of both ends over the keyboard: nothing of it is covered. */
+  const SHORT_LIST = { listTop: 80, listHeight: 300 };
+  const START = STATUS_BAR + 8;
+  const pay = () => getButton(tr('wallet.pay_with_card', { ns: 'driver' }));
+  const frameOf = (list: Element) => list.parentElement as HTMLElement;
+
+  it('on Android the button and the end of the list stay over the keyboard, and go back', async () => {
+    keyboard = fakeKeyboard();
+    const field = await recharge();
+    const list = listOf(field);
+    expect(list.contains(pay())).toBe(false);
+    expect(frameOf(list).contains(pay())).toBe(true);
+    expect(frameOf(list).style.paddingBottom).toBe('');
+    await keyboard.open(field);
+    expect(frameOf(list).style.paddingBottom).toBe(`${KEYBOARD_HEIGHT}px`);
+    // One piece makes the room. With the other one too, the form ended in an empty stretch.
+    expect(roomAtTheEnd(list)).toBe(16);
+    await keyboard.close();
+    expect(frameOf(list).style.paddingBottom).toBe('');
+  });
+
+  it.each(['android', 'ios'] as const)('the amount comes up over the button on %s', async (os) => {
+    keyboard = fakeKeyboard(os);
+    const field = await recharge();
+    const scrollTo = layOutField(field, { ...SHORT_LIST, top: 600, height: 48 });
+    await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(scrollTo.mock.calls).toEqual([[{ y: START + 600 + 48 + AIR - SHORT_LIST.listHeight, animated: true }]]);
+  });
+
+  it('on Android an amount in view does not move the page, and coming back to it once it is not does', async () => {
+    keyboard = fakeKeyboard();
+    const field = await recharge();
+    const before = layOutField(field, { ...SHORT_LIST, top: 100, height: 48 });
+    await keyboard.open(field);
+    await new Promise((r) => { setTimeout(r, 150); });
+    expect(before).not.toHaveBeenCalled();
+
+    const scrollTo = layOutField(field, { ...SHORT_LIST, top: 640, height: 48 });
+    await act(async () => { field.focus(); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(scrollTo.mock.calls).toEqual([[{ y: START + 640 + 48 + AIR - SHORT_LIST.listHeight, animated: true }]]);
   });
 });
 

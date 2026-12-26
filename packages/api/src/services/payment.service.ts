@@ -255,6 +255,7 @@ export const paymentService = {
           // RECARGA V2: send the NET USD the user picked; the edge function
           // computes the additive fee and tells NETOPIA the total charge.
           amount_usd: req.amountUsd,
+          billing_country: req.billingCountry,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
           device_fingerprint: req.deviceFingerprint,

@@ -30,6 +30,8 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
+import { CardCountrySelect, useAccountCardCountry } from '@/components/CardCountrySelect';
+import { FormField } from '@/components/FormField';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useSessionUserId } from '@/lib/useSessionUserId';
@@ -190,6 +192,8 @@ function WalletView({ userId }: { userId: string }) {
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [rechargeStep, setRechargeStep] = useState<'amount' | 'redirecting' | 'success' | 'failed'>('amount');
   const [rechargeError, setRechargeError] = useState<string | null>(null);
+  const card = useAccountCardCountry(userId);
+  const [countryMissing, setCountryMissing] = useState(false);
   const [rechargeLoading, setRechargeLoading] = useState(false);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
@@ -327,6 +331,12 @@ function WalletView({ userId }: { userId: string }) {
       showAmountProblem();
       return;
     }
+    // TG-491: NETOPIA is told the country of the card, and nobody makes it up.
+    if (!card.country) {
+      setCountryMissing(true);
+      document.getElementById('wallet-card-country')?.focus();
+      return;
+    }
 
     setRechargeLoading(true);
     setRechargeError(null);
@@ -336,6 +346,7 @@ function WalletView({ userId }: { userId: string }) {
         provider: providerConfig.provider,
         userId,
         amountUsd,
+        billingCountry: card.country,
         deviceFingerprint,
       });
       if (!result.redirectUrl) {
@@ -616,6 +627,24 @@ function WalletView({ userId }: { userId: string }) {
                   {t('recharge.amount_range', { ...RECHARGE_LIMITS.customer, pct: RECHARGE_FEE_PCT * 100, feeMin: RECHARGE_FEE_MIN_USD.toFixed(2) })}
                 </p>
               </div>
+
+              <FormField
+                id="wallet-card-country"
+                label={t('common:wallet.card_country')}
+                hint={t('common:wallet.card_country_hint')}
+                error={countryMissing ? t('common:wallet.card_country_required') : null}
+                style={{ margin: '0.75rem 0' }}
+              >
+                {(control) => (
+                  <CardCountrySelect
+                    {...control}
+                    value={card.country}
+                    onChange={(code) => { card.choose(code); setCountryMissing(false); }}
+                    className="input-base"
+                    style={{ width: '100%', minHeight: 48, paddingInline: 'min(1rem, 5vw)' }}
+                  />
+                )}
+              </FormField>
 
               {/* Charge breakdown (additive fee). The translated string carries
                   the <strong> markup around the total; content is fully

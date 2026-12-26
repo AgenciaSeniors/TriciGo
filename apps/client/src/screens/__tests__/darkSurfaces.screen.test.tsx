@@ -295,7 +295,7 @@ describe.each(['dark', 'light'] as const)('the rider in %s', (mode) => {
     const summary = await waitFor(() => getByText(/^Pagas \$/));
     const see = await painted();
     see.text(summary, elev1, colors.neutral[50]);
-    const amounts = Array.from(document.querySelectorAll('[data-nw~="mx-1"][data-nw~="rounded-full"]:not([data-nw~="bg-primary-500"])'));
+    const amounts = Array.from(document.querySelectorAll('[data-testid="recharge-form"] [data-nw~="rounded-full"]:not([data-nw~="bg-primary-500"])'));
     expect(amounts.length).toBeGreaterThan(1);
     for (const amount of amounts) see.text(amount.querySelector('[data-nw]')!, elev1, colors.neutral[100]);
   });

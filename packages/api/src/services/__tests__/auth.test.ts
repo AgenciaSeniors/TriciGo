@@ -194,6 +194,25 @@ describe('authService', () => {
     });
   });
 
+  // ==================== getConfirmedPhone ====================
+  describe('getConfirmedPhone', () => {
+    const PROVED = '2026-10-01T00:00:00Z';
+    it.each([
+      ['proved with a code', { id: 'u-1', phone: '12025550140', phone_confirmed_at: PROVED }, '+12025550140'],
+      ['nobody proved', { id: 'u-1', phone: '12025550140', phone_confirmed_at: null }, null],
+      ['without the mark', { id: 'u-1', phone: '12025550140' }, null],
+      ['that is empty', { id: 'u-1', phone: '', phone_confirmed_at: PROVED }, null],
+      ['of another account', { id: 'u-2', phone: '12025550140', phone_confirmed_at: PROVED }, null],
+    ])('of a phone %s', async (_label, user, phone) => {
+      mockAuth.getSession.mockResolvedValue({ data: { session: { access_token: 'tok', user } }, error: null });
+      expect(await authService.getConfirmedPhone('u-1')).toBe(phone);
+    });
+    it('is null with no session', async () => {
+      mockAuth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+      expect(await authService.getConfirmedPhone('u-1')).toBeNull();
+    });
+  });
+
   // ==================== getCurrentUser ====================
   describe('getCurrentUser', () => {
     it('returns user profile from users table when authenticated', async () => {

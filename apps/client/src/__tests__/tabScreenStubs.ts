@@ -136,7 +136,7 @@ export function ButtonStub(props: Props) {
 
 /** A BottomSheet that renders its content only while it is open. */
 export function BottomSheetStub(props: Props) {
-  return props.visible ? createElement('div', null, props.children as ReactNode) : null;
+  return props.visible ? createElement('div', null, props.children as ReactNode, props.footer as ReactNode) : null;
 }
 
 /** EmptyState: its title, and its button when it has one. */
@@ -172,7 +172,8 @@ export function tStub(key: string, options?: { defaultValue?: string }): string 
 export const i18nStub = { useTranslation: () => ({ t: tStub, i18n: { language: 'es' } }) };
 
 export const USER_ID = 'rider-1';
-const authState = { user: { id: USER_ID } };
+// With a phone, as every rider who got past the login.
+const authState = { user: { id: USER_ID, phone: '+5350000001' } };
 export const authStoreStub = {
   useAuthStore: Object.assign(<T,>(select: (state: typeof authState) => T): T => select(authState), {
     getState: () => authState,

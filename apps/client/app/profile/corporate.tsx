@@ -6,6 +6,8 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone, formatPhoneForDisplay, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
@@ -15,7 +17,7 @@ import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCompanyBilling } from '@/hooks/useCompanyBilling';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { AppError, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, authService, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
@@ -184,6 +186,10 @@ export default function CorporateProfileScreen() {
   // Recharge state
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [recharging, setRecharging] = useState(false);
+  // TG-491: the card of whoever pays for the company. Starts with the country of the phone they confirmed.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
 
   // Invoice state
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
@@ -403,6 +409,10 @@ export default function CorporateProfileScreen() {
       );
       return;
     }
+    if (!cardCountry) {
+      setCountryMissing(true);
+      return;
+    }
     setRecharging(true);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
@@ -412,6 +422,7 @@ export default function CorporateProfileScreen() {
           provider: 'netopia',
           userId,
           amountUsd,
+          billingCountry: cardCountry,
           corporateAccountId: accountId,
           returnUrl: RETURN_URL_BASE,
         }),
@@ -1118,6 +1129,14 @@ export default function CorporateProfileScreen() {
                         <Text variant="caption" color="secondary" className="mt-1">
                           {t('corporate.recharge_range_hint', { defaultValue: 'Rango: $100 – $10,000 USD' })}
                         </Text>
+                        <View className="mt-3">
+                          <CardCountryField
+                            value={cardCountry}
+                            onPress={() => setChoosingCountry(true)}
+                            disabled={recharging}
+                            error={countryMissing ? t('common:wallet.card_country_required') : null}
+                          />
+                        </View>
                         <View className="mt-2">
                           <Button
                             title={recharging
@@ -1307,6 +1326,15 @@ export default function CorporateProfileScreen() {
         </Card>
         );
       })}
+
+      {/* The country of the card (TG-491) */}
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)}>
+        <CardCountryPicker
+          value={cardCountry}
+          onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+          onCancel={() => setChoosingCountry(false)}
+        />
+      </BottomSheet>
 
       {/* Add employee bottom sheet */}
       <BottomSheet avoidKeyboard visible={addSheetVisible} onClose={() => setAddSheetVisible(false)}>
