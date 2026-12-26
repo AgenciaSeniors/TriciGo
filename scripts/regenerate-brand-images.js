@@ -24,10 +24,7 @@
 //     notification) plus 4 stray 1-2px specks inside the glyph's negative
 //     space. Keep only the pin component. (The driver icon is clean.)
 //
-//  3. login-hero.png (client + driver) — leftover background-removal
-//     specks: isolated alpha islands floating in the transparent gaps
-//     between the vehicles (12 islands client / 29 driver). Drop every
-//     connected component under 50px; the vehicles are thousands of px.
+//  3. (login-hero.png is gone: the logins show a photo since TG-483.)
 //
 //  4. markers/dropoff-pin.png (client/driver/web, identical) — 2 stray
 //     single-pixel specks. Same component filter.
@@ -160,10 +157,7 @@ function components(img) {
 // Zero-out stray-speck components: everything smaller than minSize, plus
 // "ghost clouds" — components whose peak alpha never exceeds 16 (≤6% opacity,
 // imperceptible key-out residue), size-capped so a large legitimate soft
-// shadow could never match. Solid detached details are ALWAYS preserved:
-// the driver login-hero's tricycle + scooter mirror heads float disconnected
-// (their thin stalks went semi-transparent in the original cutout) and must
-// survive any cleanup — they are real artwork (verified visually 2026-07-01).
+// shadow could never match. Solid detached details are ALWAYS preserved.
 function dropSmallComponents(img, minSize) {
   const { data, width } = img;
   const { labels, comps } = components(img);
@@ -365,20 +359,9 @@ async function fixNotificationIcon() {
   await writeRawAsIs(img, file);
 }
 
-// ---------- 3+4) stray-speck cleanup ----------
+// ---------- 4) stray-speck cleanup ----------
 
 async function cleanStrays() {
-  console.log('3) login-hero.png: remove stray islands + defringe dark edges');
-  for (const rel of ['apps/client/assets/login-hero.png', 'apps/driver/assets/login-hero.png']) {
-    const img = await loadRaw(P(rel));
-    const r = dropSmallComponents(img, 50);
-    // The vehicles were cut out from a white background — dark silhouette
-    // edges (canopy, seats, boxes) still carry a 1px bright matte fringe.
-    const d = defringe(img);
-    console.log(`  ${rel}: removed ${r.islands} islands (${r.pixels}px), defringed ${d.fixed} edge px`);
-    await writeRawAsIs(img, P(rel));
-  }
-
   console.log('4) dropoff-pin.png: remove stray pixels (clean once, write 3 copies)');
   const pin = await loadRaw(P('apps/client/assets/markers/dropoff-pin.png'));
   const r = dropSmallComponents(pin, 50);
