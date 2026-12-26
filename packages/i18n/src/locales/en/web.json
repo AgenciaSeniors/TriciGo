@@ -832,7 +832,7 @@
     "finish_no": "No, not yet",
     "finish_error": "Your answer couldn't be sent. Try again.",
     "confirm_stop_note": "This amount is added to the ride's fare.",
-    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. If you add it, its cost is added to the ride's fare.",
+    "stop_estimate_unavailable": "We couldn't work out what the stop costs right now. Try again to add it.",
     "step_at_destination": "At destination",
     "pickup_point": "Pickup point",
     "dropoff_point": "Destination point",
