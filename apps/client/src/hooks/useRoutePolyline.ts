@@ -1,7 +1,8 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchCarRoute, routeForVehicle } from '@tricigo/api';
 import { plausibleRoute, routeVehicle } from '@tricigo/utils';
 import type { GeoPoint, RouteResult } from '@tricigo/utils';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 
 export interface RoutePolylineResult {
   coordinates: GeoPoint[] | null;
@@ -16,13 +17,19 @@ export interface RoutePolylineResult {
   goesAround: boolean;
 }
 
-const NO_STOPS: GeoPoint[] = [];
+const NO_ROUTE: RoutePolylineResult = { coordinates: null, distanceM: null, durationS: null, stops: [], goesAround: false };
 
 /**
  * Hook that fetches an OSRM route polyline between pickup and dropoff,
  * optionally passing through intermediate waypoints.
  * Returns coordinates + distance + duration from the route result.
- * `service` is the ride's: some vehicles may not use all of the car's route (TG-89).
+ *
+ * A route that could not be read is asked again until it answers (askUntilAnswered): it was asked
+ * for once, and a cut of the signal left the booking, the search and the ride without their line.
+ * The route of other ends is nobody's: it is never returned for these ones (TG-8).
+ *
+ * `service` is the ride's: some vehicles may not use all of the car's route (TG-89). Another vehicle on
+ * the same trip starts from the car's route it already has, and keeps the line it had until its own comes.
  */
 export function useRoutePolyline(
   pickup: GeoPoint | null | undefined,
@@ -30,78 +37,57 @@ export function useRoutePolyline(
   waypoints?: GeoPoint[],
   service?: string | null,
 ): RoutePolylineResult {
+  const [answer, setAnswer] = useState<{ ends: string; trip: string; route: RoutePolylineResult } | null>(null);
+  /** The car's route of a trip, for another vehicle. */
+  const carRoute = useRef<{ trip: string; came: boolean; route: Promise<RouteResult | null> } | null>(null);
   const vehicle = routeVehicle(service);
-  const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
-  const [distanceM, setDistanceM] = useState<number | null>(null);
-  const [durationS, setDurationS] = useState<number | null>(null);
-  const [stops, setStops] = useState<GeoPoint[]>(NO_STOPS);
-  /** The trip whose route goes round; another trip is not until its own route says so. */
-  const [aroundTrip, setAroundTrip] = useState<string | null>(null);
+  // BUG-071: the points by value, so a new reference to the same ones asks for nothing.
   const trip = JSON.stringify([pickup, ...(waypoints ?? []), dropoff].map((p) => p && [p.latitude, p.longitude]));
-  const goesAround = aroundTrip === trip;
-  const drawnTripRef = useRef<string | null>(null);
-  /** The car's route of this trip: another vehicle starts from it instead of asking again. */
-  const carRouteRef = useRef<{ trip: string; route: Promise<RouteResult | null> } | null>(null);
-  const cacheKeyRef = useRef<string>('');
+  const ends = pickup && dropoff ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}` : null;
 
   useEffect(() => {
-    if (!pickup || !dropoff) {
-      setCoordinates(null);
-      setDistanceM(null);
-      setDurationS(null);
-      setStops(NO_STOPS);
-      setAroundTrip(null);
-      drawnTripRef.current = null;
-      cacheKeyRef.current = '';
-      return;
-    }
-
-    const key = `${trip}-${vehicle}`;
-    if (key === cacheKeyRef.current) return;
-
-    let cancelled = false;
-
-    (async () => {
-      const points = [pickup, ...(waypoints ?? []), dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-      const asked = carRouteRef.current?.trip === trip ? carRouteRef.current : { trip, route: fetchCarRoute(points).catch(() => null) };
-      carRouteRef.current = asked;
-      const carRoute = await asked.route;
-      if (!carRoute && carRouteRef.current === asked) carRouteRef.current = null; // a failure is asked again
-      if (cancelled) return;
-      const result = await routeForVehicle(carRoute, points, service);
-
-      if (cancelled) return;
-
-      if (result) {
-        cacheKeyRef.current = key;
-        drawnTripRef.current = trip;
-        setCoordinates(
-          result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
-        );
+    if (!pickup || !dropoff || ends === null) return;
+    const stops = waypoints ?? [];
+    const points = [pickup, ...stops, dropoff];
+    const asked = points.map((p) => ({ lat: p.latitude, lng: p.longitude }));
+    let first = true;
+    return askUntilAnswered(
+      async () => {
+        // One that came is good for every vehicle. The first ask also shares one that is on its way; a
+        // later one does not: it may be the request of before the cut, which never ends.
+        const known = carRoute.current?.trip === trip && carRoute.current;
+        const mine = known && (first || known.came) ? known : { trip, came: false, route: fetchCarRoute(asked).catch(() => null) };
+        first = false;
+        carRoute.current = mine;
+        const base = await mine.route;
+        mine.came = base !== null;
+        if (!base && carRoute.current === mine) carRoute.current = null;
+        return routeForVehicle(base, asked, service);
+      },
+      (result) => {
         // TG-106: the same rule as the fare (rideService.getLocalFareEstimate):
         // a route shorter than the straight line through its points is lifted,
         // so the sheet never reads "0.0 km" next to the quote's distance.
-        const shown = plausibleRoute(result, [pickup, ...(waypoints ?? []), dropoff]);
-        setDistanceM(shown.distance_m);
-        setDurationS(shown.duration_s);
-        setStops(waypoints ?? NO_STOPS);
-        setAroundTrip(result.vehicle_route?.status === 'avoided' ? trip : null);
-      } else if (drawnTripRef.current !== trip) {
-        // Another vehicle on the same trip keeps the line it had.
-        setCoordinates(null);
-        setDistanceM(null);
-        setDurationS(null);
-        setStops(NO_STOPS);
-        setAroundTrip(null);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  // BUG-071: the points by value (`trip`), so a new reference to the same ones asks for nothing
+        const shown = plausibleRoute(result, points);
+        setAnswer({
+          ends,
+          trip,
+          route: {
+            coordinates: result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
+            distanceM: shown.distance_m,
+            durationS: shown.duration_s,
+            stops,
+            goesAround: result.vehicle_route?.status === 'avoided',
+          },
+        });
+      },
+      // The route through the stops of before is not drawn as if it were the one of these.
+      () => setAnswer(null),
+    );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trip, vehicle]);
+  }, [ends, trip, vehicle]);
 
-  return useMemo(() => ({ coordinates, distanceM, durationS, stops, goesAround }), [coordinates, distanceM, durationS, stops, goesAround]);
+  if (answer === null || answer.ends !== ends) return NO_ROUTE;
+  // The line of other stops says nothing of whether this trip goes round.
+  return answer.trip === trip ? answer.route : { ...answer.route, goesAround: false };
 }

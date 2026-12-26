@@ -5,12 +5,14 @@ import { expect, it, vi } from 'vitest';
 import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
 
 const router = vi.hoisted(() => ({ route: null as unknown, requests: 0 }));
+const reconnected = vi.hoisted(() => new Set<() => void>());
 vi.mock('@tricigo/utils', async (original) => ({
   ...(await original<object>()),
   fetchMultiStopRoute: async () => { router.requests += 1; return router.route; },
 }));
 vi.mock('@tricigo/api', async (original) => ({
   ...(await original<object>()),
+  onDeviceReconnect: (tell: () => void) => { reconnected.add(tell); return () => reconnected.delete(tell); },
   routeForVehicle: async (base: object | null) => base && { ...base, vehicle_route: { status: 'avoided', place: 'x' } },
 }));
 
@@ -60,4 +62,23 @@ it('another vehicle chosen while the first route is on its way does not ask for 
   await act(async () => answer(round));
   await waitFor(() => expect(shown.distanceM).toBe(19412));
   expect(router.requests).toBe(1);
+});
+
+it('a request that never ends is left behind when the signal is back, also after changing the vehicle', async () => {
+  let shown!: ReturnType<typeof useRoutePolyline>;
+  let set!: (service: string) => void;
+  router.route = new Promise(() => {}); // the cut
+  router.requests = 0;
+  await renderScreen(() => {
+    const [service, setService] = useState('auto_standard');
+    set = setService;
+    shown = useRoutePolyline(HOME, MORRO, STOPS, service);
+    return null;
+  });
+  await act(async () => set('moto_standard'));
+  expect(router.requests).toBe(1);
+  router.route = round;
+  await act(async () => reconnected.forEach((tell) => tell()));
+  await waitFor(() => expect(shown).toMatchObject({ distanceM: 19412, goesAround: true }));
+  expect(router.requests).toBe(2);
 });

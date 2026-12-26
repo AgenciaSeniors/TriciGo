@@ -203,9 +203,9 @@ describe('/track/[id], before and after a driver accepts', () => {
   ])('with the driver on the map (%s), the minutes say to where', async (status, key) => {
     row = ride({ status });
     backend.onPath('/rest/v1/rpc/get_driver_position', () =>
-      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, recorded_at: new Date().toISOString() }]));
+      json([{ latitude: 23.12, longitude: -82.37, heading: 0, speed: 5, age_s: 2, recorded_at: new Date().toISOString() }]));
     await renderScreen(TrackRidePage);
-    await waitFor(() => getByText(web(key, { min: 9 })));
+    await waitFor(() => expect(screenText()).toContain(web(key, { min: 9 })));
   });
 
   it('offers the split once there is a driver', async () => {
@@ -442,7 +442,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('recovers the persistent notice on reload, keeps the price and offers cancel', async () => {
     row = returnedSearch();
     await renderScreen(TrackRidePage);
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(screenText()).toContain('1,500');
     expect(getButton(rider('ride.cancel_ride'))).toBeTruthy();
     expect(screenText()).not.toContain('Carlos Pérez');
@@ -463,13 +463,13 @@ describe('TG-65 redispatch on tracking', () => {
       return json({ success: true, rating_penalized: false, fee_cup: 0 });
     });
     await press(getButton(rider('ride.cancel_confirm')));
-    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    await waitFor(() => expect(screenText()).toContain(rider('ride.driver_redispatch_notice')));
     expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
       p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
     expect(events.trackRideCanceled).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
     expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
-    await press(getButton(rider('ride.cancel_ride')));
+    await press(getButton(web('track.cancel_ask_again')));
     await press(getButton(rider('ride.cancel_search_confirm')));
     expect(calls('/rest/v1/rpc/cancel_ride')[1]?.body).toMatchObject({
       p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: newAt });
@@ -478,7 +478,7 @@ describe('TG-65 redispatch on tracking', () => {
   it('does not label an ordinary search as a driver cancellation', async () => {
     row = ride({ status: 'searching', driver_id: null }); await renderScreen(TrackRidePage);
     await waitFor(() => getButton(rider('ride.cancel_ride')));
-    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).not.toContain(rider('ride.driver_redispatch_notice'));
   });
 });
 
@@ -498,10 +498,12 @@ it('TG-65 polling ignores a late old assignment after the new unassigned search'
   row = ride({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z',
     driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
   await advance(3100);
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
+  // The question was about the driver of before: it stays, and says that nothing was canceled.
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain(web('track.cancel_moved_on'));
+  expect(queryAllByText(rider('ride.cancel_confirm'))).toHaveLength(0);
   give(); await flush();
-  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain(rider('ride.driver_redispatch_notice'));
   expect(screenText()).toContain('1,500');
   expect(screenText()).not.toContain('Carlos Pérez');
   expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);
@@ -530,21 +532,21 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, 'accepted', newAt);
     expect(screenText()).toContain('Replacement driver');
     expect(screenText()).not.toContain('Original driver');
-    expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web('track.step_accepted'));
+    expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_accepted'));
   });
   describe.each(['driver_en_route', 'arrived_at_pickup'])('replacement from %s', (status) => {
     it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', async (updated_at) => {
       await pollReplacement(status, 'accepted', updated_at);
       expect(screenText()).toContain('Original driver');
       expect(screenText()).not.toContain('Replacement driver');
-      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(
+      expect(document.querySelector('.track-status-title')?.textContent).toBe(web(
         status === 'driver_en_route' ? 'track.step_en_route' : 'track.step_arrived'));
     });
   });
   it.each([
     ['arrived_at_pickup', 'accepted', DRIVER_PROFILE_ID, 'track.step_arrived', false],
     ['in_progress', 'accepted', driverB, 'track.step_in_progress', false],
-    ['arrived_at_destination', 'in_progress', driverB, 'track.step_arrived_destination', false],
+    ['arrived_at_destination', 'in_progress', driverB, 'track.step_at_destination', false],
     ['completed', 'accepted', driverB, 'track.step_completed', false],
     ['canceled', 'accepted', driverB, null, false],
     ['disputed', 'accepted', driverB, null, false],
@@ -555,11 +557,7 @@ describe('TG-65 tracking a replacement without observing searching', () => {
     await pollReplacement(status, next, newAt, driver_id);
     expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
     expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
-    if (step) {
-      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
-      // The badge names the same step: it said "Viaje en curso" from the moment of the accept.
-      expect(document.querySelector('.track-status-badge')?.textContent).toBe(web(step));
-    }
+    if (step) expect(document.querySelector('.track-status-title')?.textContent).toBe(web(step));
   });
 });
 

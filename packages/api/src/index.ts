@@ -35,8 +35,9 @@ export { uploadFileFromUri, isDocumentLockedError, isUploadFailedError, UploadFa
 export type { UploadFailureKind } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
+export { onAccountDeleted } from './accountDeletion';
 export { createChatQueue } from './chatQueue';
-export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, QueuedChatMessage } from './chatQueue';
+export type { ChatQueue, ChatQueueObserver, ChatQueueStorage, ChatQueueWatcher, QueuedChatMessage } from './chatQueue';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason, type PanelInboxNotification, type PanelInboxStats } from './services/notification.service';
 export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
@@ -115,14 +116,20 @@ export {
   getPendingCount,
   getPendingMutations,
   getProcessingStatus,
+  getFailedMutations,
+  retryFailedMutation,
+  discardFailedMutation,
+  setOfflineQueueAccount,
   onQueueChange,
+  onQueuedWorkSent,
 } from './lib/offlineQueue';
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
-export { registerAllOfflineMutations } from './lib/offlineMutations';
+export { registerAllOfflineMutations, sendReviewOrQueue, sendTicketOrQueue } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
 export { getGuestRidesEnabled, useGuestRidesEnabled, useRideGuestLabel } from './hooks/useGuestRidesEnabled';
 export { useIncidentHistory } from './hooks/useIncidentHistory';
 export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export { useKeptReview } from './hooks/useKeptReview';
 export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';

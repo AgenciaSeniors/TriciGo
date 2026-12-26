@@ -63,6 +63,7 @@ beforeEach(async () => {
   });
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Camilo Cienfuegos', address: 'Habana del Este', latitude: 23.15941, longitude: -82.32786 },
     dropoff: { label: 'Coppelia', address: 'Calle 23 y L', latitude: 23.13933, longitude: -82.38238 },
   }));

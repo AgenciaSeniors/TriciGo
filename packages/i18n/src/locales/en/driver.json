@@ -289,6 +289,7 @@
     "tip_received": "You received a tip of {{amount}}!",
     "surge_active": "Bad weather surcharge {{multiplier}}x",
     "not_found": "Trip not found",
+    "not_found_body": "It may belong to another account. Your trips are in My trips.",
     "distance": "Distance",
     "duration": "Duration",
     "payment": "Payment",
@@ -528,6 +529,7 @@
     "skip_rating": "Skip",
     "submit_review": "Submit rating",
     "rating_tags_title": "What stood out?",
+    "rating_tags_title_low": "What went wrong?",
     "tag_respectful": "Respectful",
     "tag_good_conversation": "Good conversation",
     "tag_on_time_pickup": "On time at pickup",
@@ -951,6 +953,12 @@
   },
 
   "chat": {
+    "not_sent": "This may not have been sent: “{{message}}”",
+    "not_sent_count_one": "{{count}} message may not have been sent",
+    "not_sent_count_many": "{{count}} messages may not have been sent",
+    "not_sent_count_other": "{{count}} messages may not have been sent",
+    "not_sent_closed": "The chat is closed. Tap to see it.",
+    "not_sent_open": "Tap to open the chat.",
     "title": "Chat",
     "in_chat": "In the chat",
     "rider": "Passenger",
@@ -987,7 +995,6 @@
     "no_messages_hint": "Tap a quick reply or type below",
     "queued": "Message queued",
     "queued_hint": "It will be sent when you're back online",
-    "audio_message_a11y": "Audio message",
     "send_message_a11y": "Send message"
   },
 
