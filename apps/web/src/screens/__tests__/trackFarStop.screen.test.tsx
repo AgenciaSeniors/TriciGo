@@ -34,6 +34,14 @@ vi.mock('@/components/AddressAutocomplete', () => ({
     <button type="button" onClick={() => props.onSelect(chosen.stop as Stop)}>Elegir la parada</button>
   ),
 }));
+vi.mock('@/app/track/[id]/StopPickerMap', () => ({
+  StopPickerMap: (props: { onConfirm: (stop: Stop) => void; onClose: () => void }) => (
+    <div>
+      <button type="button" onClick={() => props.onConfirm(chosen.stop as Stop)}>Usar este punto</button>
+      <button type="button" onClick={props.onClose}>Cerrar el mapa</button>
+    </div>
+  ),
+}));
 
 import TrackRidePage from '@/app/track/[id]/page';
 
@@ -335,6 +343,30 @@ describe('the cost of a stop that comes late', () => {
     await press(getButton('Cancelar'));
     await late(COST());
   });
+
+  // Review of #2128, third round, R1: the search was left for the map, and the cost of the stop left behind closed it.
+  it('leaves the map open when it was opened meanwhile, and asks nothing when it is closed', async () => {
+    await choose(TRILLO);
+    await waitFor(() => expect(screenText()).toContain('Calculando costo adicional'));
+    await press(getButton('Marcar en el mapa'));
+    await late(COST());
+    await press(getButton('Cerrar el mapa'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(screenText()).not.toContain('Calculando costo adicional');
+  });
+
+  it.each([
+    ['the field', async () => { await press(getButton('Elegir la parada')); await press(getButton('Marcar en el mapa')); }],
+    ['the map', async () => { await press(getButton('Marcar en el mapa')); await press(getButton('Usar este punto')); }],
+  ])('opens nothing after the map is canceled, for a stop chosen in %s', async (_where, leave) => {
+    chosen.stop = TRILLO;
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton('Agregar parada')));
+    await leave();
+    await press(getButton('Cerrar el mapa'));
+    expect(screenText()).not.toContain('Calculando costo adicional');
+    await late(COST());
+  });
 });
 
 it('the focus stays in the dialog while the stop is sent', async () => {
@@ -405,6 +437,7 @@ describe('a stop across the bay whose cost the server does not answer', () => {
     await choose(CASABLANCA);
     await waitFor(() => expect(dialog()).toContain(NO_COST));
     expect(dialog()).not.toContain('CUP');
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
 
     backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
     await press(getButton('Reintentar'));
@@ -412,4 +445,27 @@ describe('a stop across the bay whose cost the server does not answer', () => {
     expect(dialog()).not.toContain(NO_COST);
     expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
   });
+});
+
+// Third round, B1: the page made its own sum with the stops it knew. While the one at El Morro was
+// loading, it said 163 CUP for a stop at the Cathedral that adds 3,085.
+it('has no price while neither the stops nor the cost come, and the server\'s when it answers', async () => {
+  Object.assign(ride, { service_type: 'triciclo_basico', pickup_lat: 23.14555, pickup_lng: -82.35868, dropoff_lat: 23.115, dropoff_lng: -82.35 });
+  const dialog = () => document.querySelector('[role="dialog"]')?.textContent ?? '';
+  const inserts = () => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_waypoints'));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => new Promise<Response>(() => {}));
+  backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 295 }]));
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'down' }, { status: 503 }));
+  await choose({ address: 'Catedral', latitude: 23.14118, longitude: -82.35193 });
+  await waitFor(() => expect(dialog()).toContain('Catedral'));
+  expect(dialog()).toContain('No pudimos calcular ahora cuánto cuesta la parada.');
+  expect(dialog()).not.toContain('CUP');
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+  await press(getButton('Confirmar parada'));
+  expect(inserts()).toHaveLength(0);
+
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 5.2, extra_fare_cup: 3085, new_total_cup: 19000 }));
+  await press(getButton('Reintentar'));
+  await waitFor(() => expect(dialog()).toContain('3,085 CUP'));
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
 });

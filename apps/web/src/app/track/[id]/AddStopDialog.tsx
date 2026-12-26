@@ -9,7 +9,7 @@ import { useDialog } from './useDialog';
 
 interface AddStopDialogProps {
   address: string;
-  /** Null when the cost could not be read: the server still charges the real detour. */
+  /** Null when the cost could not be read: then the stop is not added. */
   extra: { distanceKm: number; durationMin: number; fare: string } | null;
   busy: boolean;
   /** Its cost is being asked for again. */
@@ -47,13 +47,13 @@ export function AddStopDialog({ address, extra, busy, estimating, failure, onCon
         ) : (
           <>
             <p className="track-dialog-note">
-              {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.' })}
+              {t('track.stop_estimate_unavailable', { defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Vuelve a intentarlo para agregarla.' })}
             </p>
             <button type="button" className="track-dialog-btn" onClick={onRetry} disabled={waiting}>{t('common:retry')}</button>
           </>
         )}
         {failure && <p role="alert" className="track-dialog-error">{failure}</p>}
-        <button type="button" className="track-dialog-btn track-dialog-btn--primary" onClick={onConfirm} disabled={waiting}>
+        <button type="button" className="track-dialog-btn track-dialog-btn--primary" onClick={onConfirm} disabled={waiting || !extra}>
           {busy ? t('track.adding_stop', { defaultValue: 'Agregando...' }) : t('track.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
         </button>
         <button type="button" className="track-dialog-btn" onClick={onClose} disabled={waiting}>

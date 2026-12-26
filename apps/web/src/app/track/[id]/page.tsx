@@ -500,10 +500,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
         chooseAnother = true;
         return;
       }
-      // Fall back to adding without preview rather than blocking the feature —
-      // but flag it so the modal says "estimate unavailable" instead of
-      // rendering misleading "+$0 / +0.0 km" as if it were real data (the
-      // server still charges the actual detour).
+      // Without the server's amount the dialog says so, never "+0", and does not add the stop.
       setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
     } finally {
       if (!dropped()) {
@@ -1307,7 +1304,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   </p>
                   {stopTooFar && <p role="alert" className="track-error" style={{ marginTop: '0.5rem' }}>{stopTooFar}</p>}
                   <div className="track-buttons">
-                    <button type="button" className="track-btn" onClick={() => setShowStopMap(true)}>
+                    <button type="button" className="track-btn" onClick={() => { dropStopQuote(); setShowStopMap(true); }}>
                       <PinIcon size={18} /> {t('track.pick_on_map', { defaultValue: 'Marcar en el mapa' })}
                     </button>
                     <button type="button" className="track-btn" onClick={() => { dropStopQuote(); setAddStopOpen(false); }}>
@@ -1502,7 +1499,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           center={driverLocation ? { latitude: driverLocation.lat, longitude: driverLocation.lng } : { latitude: pickupLat, longitude: pickupLng }}
           number={waypoints.length + 1}
           onConfirm={handleSelectStop}
-          onClose={() => setShowStopMap(false)}
+          onClose={() => { dropStopQuote(); setShowStopMap(false); }}
         />
       )}
     </main>

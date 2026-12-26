@@ -503,16 +503,7 @@ export function RideActiveView() {
         return;
       }
       logger.error('Failed to estimate waypoint addition', { error: String(err) });
-      // Fall back to adding without a fare preview rather than blocking the
-      // feature, but tell the user the preview is missing.
-      Toast.show({
-        type: 'info',
-        text1: t('ride.estimate_stop_failed', {
-          defaultValue: 'No pudimos calcular el costo extra. Puedes confirmar de todas formas.',
-        }),
-      });
-      // Without an estimate the sheet says so instead of showing "+0" next to
-      // a note that the amount is added (QA R8-09 review).
+      // Without the server's amount the sheet says so, never "+0" (QA R8-09 review), and does not add it.
       setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
       // Another stop may be on its way by now: its button stays off until its own answer.
@@ -750,7 +741,7 @@ export function RideActiveView() {
           setMapPickerVisible(false);
           handleAddStop(address, location);
         }}
-        onClose={() => setMapPickerVisible(false)}
+        onClose={() => { dropStopQuote(); setMapPickerVisible(false); }}
       />
     );
   }
@@ -1790,7 +1781,7 @@ export function RideActiveView() {
               <View className="bg-surface-elev rounded-2xl p-4 mb-4">
                 <Text variant="caption" color="secondary" className="text-center">
                   {t('ride.stop_estimate_unavailable', {
-                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Si la agregas, su costo se suma a la tarifa del viaje.',
+                    defaultValue: 'No pudimos calcular ahora cuánto cuesta la parada. Vuelve a intentarlo para agregarla.',
                   })}
                 </Text>
                 <View style={{ marginTop: 12 }}>
@@ -1862,7 +1853,7 @@ export function RideActiveView() {
                   size="md"
                   onPress={confirmAddStop}
                   loading={addingStop}
-                  disabled={estimatingStop}
+                  disabled={estimatingStop || pendingStop.estimateFailed}
                   fullWidth
                 />
               </View>
@@ -1878,7 +1869,7 @@ export function RideActiveView() {
               autoFocus
               placeholder={t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
               onSelect={handleAddStop}
-              onPickOnMap={() => { setAddStopVisible(false); setMapPickerVisible(true); }}
+              onPickOnMap={() => { dropStopQuote(); setAddStopVisible(false); setMapPickerVisible(true); }}
             />
             {estimatingStop && (
               <View className="flex-row items-center justify-center mt-3">
