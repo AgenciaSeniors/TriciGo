@@ -16,7 +16,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { isVehicleDocument, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
@@ -264,8 +264,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('profile.documents', { defaultValue: 'Documentos' })}
             onBack={() => router.back()}
@@ -278,8 +278,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   }
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.documents', { defaultValue: 'Documentos' })}

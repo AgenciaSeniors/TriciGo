@@ -694,7 +694,7 @@ export default function DisputesPage() {
                       {isNumericResolution && (
                         <label className="flex flex-col gap-1">
                           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-                            {t('disputes.refund_amount_label', { defaultValue: 'Monto de reembolso (TRC)' })}
+                            {t('disputes.refund_amount_label', { defaultValue: 'Monto de reembolso (TriciCoin)' })}
                           </span>
                           <input
                             type="number"

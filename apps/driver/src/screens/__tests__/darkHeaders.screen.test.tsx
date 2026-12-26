@@ -185,7 +185,9 @@ describe.each(Object.entries(SCREENS))('%s', (_name, header) => {
       expect(schemes()).toEqual({ reactNative: 'light', nativewind: 'light' });
       const m = titleOnPage(title, nw, 'light');
       expect(hex(m.page)).toBe(hex(parseColor(cubanLight.bg.paper)!));
-      expect(hex(m.ink), m.why).toBe(hex(parseColor(colors.neutral[950])!));
+      // TG-104: the title is the brand title (ScreenTitle), in the cream page's own ink.
+      expect(hex(m.ink), m.why).toBe(hex(parseColor(cubanLight.ink.primary)!));
+      expect(m.ratio, m.why).toBeGreaterThanOrEqual(4.5);
       expect(hex(backButtonFace(nw, 'light').face)).toBe(hex(parseColor(colors.neutral[100])!));
     });
 
