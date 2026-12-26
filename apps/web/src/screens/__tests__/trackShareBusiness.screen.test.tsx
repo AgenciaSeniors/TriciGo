@@ -25,10 +25,13 @@ import SharedTrackingPage from '@/app/track/share/[token]/page';
 const web = (key: string) => tr(key, { ns: 'web' });
 const map = () => document.querySelector('[data-testid="map"]');
 const asked = () => backend.requests.filter((r) => r.path.endsWith('/get_delivery_business_by_token')).length;
+const packages = () => backend.requests.filter((r) => r.path.endsWith('/get_public_delivery_by_token')).length;
 const polls = () => backend.requests.filter((r) => r.path.endsWith('/get_shared_trip_state')).length;
 let backend: FakeSupabase;
 /** While true the link opens; false is what the server answers once it is revoked. */
 let open: boolean;
+/** What the server says of the ride. */
+let status: string;
 
 const PARCEL = {
   customer_first_name: null, recipient_first_name: 'Yanet', package_description: 'Una pizza', package_category: null,
@@ -36,7 +39,8 @@ const PARCEL = {
 };
 const timeout = () => json({ code: '57014', message: 'timeout' }, { status: 500 });
 
-function serve(status: string, delivery: boolean, business: () => Response) {
+function serve(first: string, delivery: boolean, business: () => Response) {
+  status = first;
   backend.onPath('/rest/v1/rpc/get_shared_ride_by_token', () => json(open ? [{
     id: '33333333-3333-4333-8333-333333333333', status, service_type: 'moto_standard',
     pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1437, dropoff_lng: -82.3816,
@@ -91,6 +95,58 @@ describe('/track/share/<token> of a business shipment', () => {
     const before = polls();
     await waitFor(() => expect(polls()).toBeGreaterThan(before), 8000);
     expect(reads).toBe(3);
+  });
+
+  it('reads the name again when the person comes back to the page: corrected, and taken out', async () => {
+    let name: string | null = 'La Caza';
+    serve('in_progress', true, () => shop(name)());
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('La Caza'));
+    name = 'La Casa';
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}La Casa`));
+    name = null;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}${web('track.sent_by_business')}`));
+    expect(screenText()).not.toContain('La Casa');
+  });
+
+  it('and when the delivery moves on, also after a read that fails, which leaves the name there', async () => {
+    let name = 'La Caza';
+    let down = false;
+    serve('in_progress', true, () => (down ? timeout() : shop(name)()));
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('La Caza'));
+    name = 'La Casa';
+    down = true;
+    const before = asked();
+    status = 'arrived_at_destination';
+    await waitFor(() => expect(asked()).toBeGreaterThan(before), 8000);
+    expect(screenText()).toContain('La Caza');
+    down = false;
+    await waitFor(() => expect(screenText()).toContain('La Casa'), 8000);
+  });
+
+  it('asks no more for the package once it was read at the end, whatever failed before', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      serve('in_progress', true, shop('La Casa'));
+      // Only one read ever answers: the first with the end on screen, which is the one of the end.
+      let answers = 1;
+      backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => (
+        screenText().includes(web('track.trip_ended')) && answers-- > 0 ? json([PARCEL]) : timeout()));
+      await renderScreen(SharedTrackingPage);
+      await waitFor(() => expect(screenText()).toContain('Raúl'));
+      await advance(3_000);
+      status = 'completed';
+      await advance(3_000);
+      await waitFor(() => expect(screenText()).toContain('La Casa'));
+      const total = packages();
+      for (let i = 0; i < 10; i += 1) await advance(3_000);
+      expect(packages()).toBe(total);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forgets the shop of a finished delivery without a photo when the link is revoked', async () => {

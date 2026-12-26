@@ -309,6 +309,7 @@ BEGIN
     RETURN NEW;
   END IF;
   IF NEW.share_token IS NULL THEN  -- revoked, or the ride is anonymized
+    PERFORM pg_advisory_xact_lock(hashtextextended('share_token:' || OLD.share_token, 0));  -- tg_rides_retired_token
     INSERT INTO public.retired_share_tokens (token) VALUES (OLD.share_token) ON CONFLICT DO NOTHING;
     RETURN NEW;
   END IF;
@@ -337,7 +338,13 @@ CREATE OR REPLACE TRIGGER trg_share_token_rule
              OR NEW.share_token_expires_at IS DISTINCT FROM OLD.share_token_expires_at))
   EXECUTE FUNCTION public.tg_rides_business_link();
 
--- Any ride: a retired link is never used again.
+-- Any ride: a retired link is never used again. Whoever retires a link and whoever takes it go one after the
+-- other, by the link and not by the ride: each locks it before looking at, or writing, retired_share_tokens.
+-- The unique index is not enough: the ride that takes the link waits there for the one that lets it go, but
+-- it has already looked. Each has its own ride locked first, and with the link in hand it waits for nobody, so
+-- they cannot block each other. anonymize_old_rides goes on to more rides, of two years ago: whoever took a
+-- link of those already waited for it at the index. Only a write that brings another link locks: not the
+-- accept, whose link is a new random one, nor the charge, which leaves the one it has.
 CREATE OR REPLACE FUNCTION public.tg_rides_retired_token()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -345,6 +352,12 @@ CREATE OR REPLACE FUNCTION public.tg_rides_retired_token()
  SET search_path TO ''
 AS $function$
 BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.share_token IS NOT DISTINCT FROM OLD.share_token THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('share_token:' || NEW.share_token, 0));
   IF EXISTS (SELECT 1 FROM public.retired_share_tokens t WHERE t.token = NEW.share_token) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
       MESSAGE = 'Ese enlace ya no se puede usar. Vuelve a compartir el viaje.', DETAIL = 'share_token_retired';

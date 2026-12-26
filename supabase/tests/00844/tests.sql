@@ -40,6 +40,7 @@ DECLARE
   pilot  boolean := to_regclass('public.business_holds') IS NOT NULL;  -- run.sh also runs this without 00847
   usual  text := 'TriciGo: Cora te envía un paquete. Síguelo: https://tricigo.com/track/share/<token> Código para recibirlo: 4821';
   accept text := 'SELECT public.accept(%L)';
+  locks  text := 'SELECT count(*) FROM pg_locks WHERE locktype = ''advisory'' AND pid = pg_backend_pid()';
   texts  text := 'SELECT rehearsal.texts(%L)';
   -- What a later change of the table of 00847 could do to the lookup.
   no_read text := 'ALTER TABLE public.business_holds RENAME COLUMN corporate_account_id TO account_id';
@@ -60,6 +61,11 @@ BEGIN
     PERFORM rehearsal.t('A5 and shares it again, ' || right(v_ride, 1), cora, 'authenticated',
       format(accept || ' ;; UPDATE public.rides SET share_token = NULL WHERE id = %L ;; UPDATE public.rides SET share_token = repeat(''ab'', 12) WHERE id = %L RETURNING share_token', v_ride, v_ride, v_ride), repeat('ab', 12));
   END LOOP;
+  -- Nobody else waits for a link: accepting, finishing and stopping to share lock none, and sharing only its own.
+  PERFORM rehearsal.t('A9 an ordinary ride locks no link', cora, 'authenticated',
+    format(accept || ' ;; SELECT public.complete(%1$L) ;; UPDATE public.rides SET share_token = share_token WHERE id = %1$L ;; UPDATE public.rides SET share_token = NULL WHERE id = %1$L ;; ' || locks, p), '0');
+  PERFORM rehearsal.t('A10 and one when it is shared again', cora, 'authenticated',
+    format(accept || ' ;; UPDATE public.rides SET share_token = repeat(''ab'', 12) WHERE id = %1$L ;; ' || locks, p), '1');
   PERFORM rehearsal.t('A6 a passenger ride texts nobody', raul, NULL, format(accept || ' ;; ' || texts, r, r), '(nothing)');
   PERFORM rehearsal.t('A7 and its link is its rider''s', cora, 'authenticated',
     format(accept || ' ;; UPDATE public.rides SET share_token = NULL WHERE id = %L RETURNING ''revoked''', r, r), 'revoked');

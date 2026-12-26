@@ -88,8 +88,8 @@ function SharedTrip({ token }: { token: string }) {
   // The delivery as read AFTER this page knew the ride was completed, the only read that
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
-  // The shop that sends it, when the delivery is a shipment of a business (00844). undefined: not read yet.
-  const [business, setBusiness] = useState<DeliveryBusiness | null | undefined>(undefined);
+  // The shop that sends it, when the delivery is a shipment of a business (00844).
+  const [business, setBusiness] = useState<DeliveryBusiness | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   // The server said that this link leads nowhere: it was revoked, or it expired. A token never
@@ -290,57 +290,67 @@ function SharedTrip({ token }: { token: string }) {
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be
   // from before the photo even when its ride is already completed. So the photo comes
-  // only from a read that starts once the ride is known to be completed, repeated
-  // every 3s while it fails.
-  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined && !linkDead;
+  // only from a read that starts once the ride is known to be completed. That one, and the package
+  // that fetchRide could not read, are asked for every 3s until they answer, and then no more.
+  const completed = ride?.status === 'completed';
+  const needsPackage = !linkDead && (completed ? finalDelivery === undefined : packageFailed);
   useEffect(() => {
-    if (!needsFinalDelivery) return;
+    if (!needsPackage) return;
     let cancelled = false;
     const read = async () => {
       try {
         const data = await deliveryService.getPublicDeliveryByToken(token);
-        if (!cancelled) setFinalDelivery(data);
-      } catch {
-        /* best-effort: the next tick tries again */
-      }
-    };
-    read();
-    const interval = setInterval(read, 3000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [needsFinalDelivery, token]);
-
-  // Without the package nothing says that this is a delivery, nor whose it is.
-  const retryPackage = packageFailed && !linkDead;
-  useEffect(() => {
-    if (!retryPackage) return;
-    let cancelled = false;
-    const interval = setInterval(() => {
-      deliveryService.getPublicDeliveryByToken(token).then((data) => {
         if (cancelled) return;
         setDelivery(data);
         setPackageFailed(false);
-      }, () => { /* the next tick tries again */ });
-    }, POLL_MS);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [retryPackage, token]);
-
-  // Only a delivery can be of a business, so a passenger ride never asks. Tried again while it fails.
-  const needsBusiness = !!(finalDelivery ?? delivery) && business === undefined && !linkDead;
-  useEffect(() => {
-    if (!needsBusiness) return;
-    let cancelled = false;
-    const read = async () => {
-      try {
-        const found = await deliveryService.getDeliveryBusinessByToken(token);
-        if (!cancelled) setBusiness(found);
+        if (completed) setFinalDelivery(data);
       } catch {
         /* best-effort: the next tick tries again */
       }
     };
-    read();
+    if (completed) read();
     const interval = setInterval(read, POLL_MS);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [needsBusiness, token]);
+  }, [needsPackage, completed, token]);
+
+  // Only a delivery can be of a business, so a passenger ride never asks. TriciGo staff can correct the
+  // name of the shop, or take it out, with the page open: it is read again when the delivery moves on and
+  // when the person comes back to the page. A read that fails is tried again, and leaves the name there.
+  const asksShop = !!(finalDelivery ?? delivery) && !linkDead;
+  const rideStatus = ride?.status;
+  useEffect(() => {
+    if (!asksShop) return;
+    let cancelled = false;
+    let started = 0;
+    let answered = 0;
+    let wanted = 1;
+    const read = async () => {
+      const mine = ++started;
+      try {
+        const found = await deliveryService.getDeliveryBusinessByToken(token);
+        if (cancelled || mine < answered) return;
+        answered = mine;
+        setBusiness(found);
+      } catch {
+        /* best-effort: the next tick tries again */
+      }
+    };
+    const readAgain = () => {
+      wanted = started + 1;
+      read();
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') readAgain(); };
+    read();
+    const interval = setInterval(() => { if (answered < wanted) read(); }, POLL_MS);
+    window.addEventListener('focus', readAgain);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', readAgain);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [asksShop, rideStatus, token]);
   const shopName = business && (business.name ?? t('track.sent_by_business'));
 
   if (loading && !linkDead) return <TrackLoading>{t('track.loading', { defaultValue: 'Cargando viaje...' })}</TrackLoading>;

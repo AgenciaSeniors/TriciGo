@@ -12,7 +12,7 @@ TG-5 (`2026-12-21-tg5-business-deliveries.md`).
 - **S9 opens the link to people:** it checks who asks, and calls `_business_link_revoke`,
   `_business_link_renew` and `_business_link_send` (three times a day per shipment). None of them can be
   called by a client. A direct write of `rides.share_token` on a shipment is refused, and a link that stopped
-  working cannot be used on any other ride (`retired_share_tokens`).
+  working cannot be used on any other ride (`retired_share_tokens`), not even one that takes it at that moment.
 - **S9 also closes the read:** until then whoever asked for the shipment reads `rides.share_token` straight
   from their own ride, also after leaving the company, and so gets the renewed link too.
 - **A page that is open** closes within seconds when the link is revoked while the parcel is on its way.

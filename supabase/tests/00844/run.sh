@@ -4,7 +4,8 @@
 #   supabase/tests/00844/run.sh none                                                             -> must FAIL (exit 1)
 #   supabase/tests/00844/run.sh supabase/migrations/00844_business_recipient_message_and_link.sql -> must PASS:
 #     scaffold + migration twice + tests, then a CRLF copy, the same without the table of 00847, broken
-#     copies the tests must catch, and a shipment from the booking to the charge with the real functions.
+#     copies the tests must catch, a shipment from the booking to the charge with the real functions, and a
+#     link that is retired in one session while another takes it, in both orders.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 # Needs PostGIS, for the charge. The migration is applied as tricigo_owner, the scaffold's owner, which is not a
@@ -107,6 +108,38 @@ broken "the characters of the name"              "N6"  "s/ &''-\]\{0,28\}/ \&.@:
 broken "the caller's own rights in the guard"    "must run as its caller" '/^CREATE OR REPLACE FUNCTION public.tg_rides_business_link/,/LANGUAGE/ s/^ RETURNS trigger$/ RETURNS trigger SECURITY DEFINER/'
 broken "the REVOKE of the inner functions"       "a client can call" 's/, public._business_link_send\(uuid\) TO service_role;/, public._business_link_send(uuid) TO service_role, authenticated;/; s/^  public._business_link_revoke\(uuid\), public._business_link_renew\(uuid\), public._business_link_send\(uuid\),$/  public._business_link_revoke(uuid), public._business_link_renew(uuid),/'
 broken "the trigger of the link"                 "missing or off" 's/^CREATE OR REPLACE TRIGGER trg_share_token_rule/CREATE OR REPLACE TRIGGER trg_other/'
+
+# Two sessions of their own, on the migrated database: the shop revokes the link of a shipment while another ride
+# takes it. Whoever gets there first, no ride has a retired link. RACE says what the late one got, how many rides
+# have the link and how many times it is retired.
+s_() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v VERBOSITY=sqlstate "$@" 2>&1 | tr -d '\r'; }
+SHIP=99999999-0000-4000-8000-000000000001; OTHER=99999999-0000-4000-8000-000000000003
+race() { local take link; fresh; apply "$1" || { cat "$TMP/apply.err"; exit 1; }
+  db -c "SELECT public.accept('$SHIP')" >/dev/null || exit 2
+  link="$(db -c "SELECT public.token('$SHIP')")"
+  take="UPDATE public.rides SET share_token = '$link' WHERE id = '$OTHER' RETURNING 'taken'"
+  if [ "$2" = revoke_first ]; then
+    s_ -c BEGIN -c "SELECT public._business_link_revoke('$SHIP')" -c "SELECT pg_sleep(0.6)" -c COMMIT > "$TMP/revoke" & sleep 0.2
+    s_ -c "$take" > "$TMP/take"; wait $!
+  else  # the ride that takes it has already looked, and is about to write
+    db -c "CREATE FUNCTION public.slow() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN PERFORM pg_sleep(0.6); RETURN NEW; END \$\$;
+           CREATE TRIGGER zz_slow BEFORE UPDATE ON public.rides FOR EACH ROW WHEN (NEW.id = '$OTHER') EXECUTE FUNCTION public.slow();" >/dev/null || exit 2
+    s_ -c "$take" > "$TMP/take" & sleep 0.2
+    s_ -c "SELECT public._business_link_revoke('$SHIP')" > "$TMP/revoke"; wait $!
+  fi
+  RACE="$(grep -oE 'taken|P0001|23505' "$TMP/take") $(grep -c revoked "$TMP/revoke") $(db -c "SELECT (SELECT count(*) FROM public.rides WHERE share_token = '$link') || ' ' || (SELECT count(*) FROM public.retired_share_tokens WHERE token = '$link')")"
+}
+race "$MIG" revoke_first
+[ "$RACE" = "P0001 1 0 1" ] && echo "PASS a link taken while the shop revokes it is refused" || { echo "FAIL a link taken while the shop revokes it: $RACE"; bad=1; }
+race "$MIG" take_first
+[ "$RACE" = "23505 1 0 1" ] && echo "PASS a link revoked while another ride takes it stays retired" || { echo "FAIL a link revoked while another ride takes it: $RACE"; bad=1; }
+for side in OLD NEW; do
+  sed -E "s/^ *PERFORM pg_advisory_xact_lock\(hashtextextended\('share_token:' \|\| $side\.share_token.*$//" "$MIG" > "$TMP/broken.sql"
+  cmp -s "$MIG" "$TMP/broken.sql" && { echo "could not take out the lock on $side" >&2; exit 2; }
+  for order in revoke_first take_first; do race "$TMP/broken.sql" "$order"
+    [ "$RACE" = "taken 1 1 1" ] && echo "PASS without the lock on $side, $order gives a retired link to another ride" || { echo "FAIL without the lock on $side, $order: $RACE"; bad=1; }
+  done
+done
 
 # The charge of production answers with the link of the ride (00831). With the body before, K1 and K2 see it.
 charge() {
