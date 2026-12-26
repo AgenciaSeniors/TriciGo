@@ -1327,7 +1327,8 @@ function SheetStateAction({
           style={{
             fontSize: 14,
             fontWeight: '600',
-            color: STATE_DANGER,
+            // The red was 3.3:1 on this button: it stays in the icon, like on a break.
+            color: palette.ink.primary,
             marginLeft: 6,
           }}
         >
@@ -1711,11 +1712,11 @@ interface StatusPillProps {
 
 function StatusPill({ variant, label, pulseAnim, palette }: StatusPillProps) {
   const dotColor = variant === 'online' ? STATE_SUCCESS : variant === 'offline' ? STATE_OFFLINE : STATE_WARNING;
-  // Amber on its own tint was 1.89:1 on the light sheet (TG-406). The grey is for the dot only.
+  // On its own tint, on the light sheet, amber was 1.89:1 (TG-406) and green 2.0:1. The grey is for the dot only.
   const labelColor =
     variant === 'offline' ? palette.ink.secondary
-      : variant === 'break' && palette === cubanLight ? colors.warning.dark
-        : dotColor;
+      : palette === cubanDark ? dotColor
+        : variant === 'break' ? colors.warning.dark : colors.success.dark;
   return (
     <View
       style={{
