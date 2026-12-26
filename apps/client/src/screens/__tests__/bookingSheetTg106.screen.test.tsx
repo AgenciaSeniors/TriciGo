@@ -1029,7 +1029,7 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     // A home code that waits for a tap: the sheet does not check it by itself.
     await act(async () => {
       useRideStore.setState({
-        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, checkFailed: false },
+        promoEntry: { id: -1, origin: 'home', autoCheck: false, tapped: false, taps: 0, beforeMap: 0, checkFailed: false },
         promoCode: ' review25 ',
       });
     });
