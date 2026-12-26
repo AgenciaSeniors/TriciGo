@@ -1441,5 +1441,9 @@
       "a11y": "{{temp}} degrees",
       "a11y_city": "{{temp}} degrees, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "We couldn't load your account",
+    "body": "You're still signed in. Check your connection: we keep trying."
   }
 }

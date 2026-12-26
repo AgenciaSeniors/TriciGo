@@ -21,9 +21,13 @@ interface AuthState {
    * one's row loads. Kept in step with the driver app.
    */
   sessionUserId: string | null | undefined;
+  /** There is a session, and its account could not be read: the app waits and asks again (TG-501). */
+  accountUnread: boolean;
   setUser: (user: User | null) => void;
   setAuthProvider: (provider: string | null) => void;
   setLoading: (loading: boolean) => void;
+  /** Nobody is shown while the account of the session is read again. Never the login: they are signed in. */
+  waitForAccount: () => void;
   reset: () => void;
 }
 
@@ -34,6 +38,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
   isInitialized: false,
   sessionUserId: undefined,
+  accountUnread: false,
   setUser: (user) =>
     set((state) => ({
       // A blank full_name arriving for the user we already hold is always a
@@ -49,9 +54,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       isAuthenticated: !!user,
       isLoading: false,
       isInitialized: true,
+      accountUnread: false,
     })),
   setAuthProvider: (authProvider) => set({ authProvider }),
   setLoading: (isLoading) => set({ isLoading }),
+  waitForAccount: () => set({ user: null, isAuthenticated: false, isLoading: true, accountUnread: true }),
   reset: () =>
     set({
       user: null,
@@ -59,6 +66,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       isAuthenticated: false,
       isLoading: false,
       isInitialized: true,
+      accountUnread: false,
     }),
 }));
 

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authService, didAuthStorageReadFail, driverService, getSupabaseClient, realtimeStatusLogger, rideService } from '@tricigo/api';
+import { authService, storedSessionUserId, driverService, getSupabaseClient, realtimeStatusLogger, rideService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { identifyUser, resetAnalytics, realEmail } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -216,11 +216,22 @@ async function hydrateFromCacheOrReset(
 ) {
   if (!mounted.current) return;
 
-  if (reason === 'session_missing' && !didAuthStorageReadFail()) {
-    logger.warn('[Auth] no session in storage and the read succeeded: signing out the cached UI');
-    await clearAuthCache();
-    if (mounted.current) reset();
-    return;
+  // GoTrue also answers "no session" for one that expired and could not be renewed: the app opened
+  // without internet an hour later. That one is still on the phone, and says whose it is (TG-501).
+  if (reason === 'session_missing' || useAuthStore.getState().sessionUserId === undefined) {
+    const stored = await storedSessionUserId();
+    if (!mounted.current) return;
+    if (reason === 'session_missing' && stored === null) {
+      logger.warn('[Auth] no session in storage and the read succeeded: signing out the cached UI');
+      await clearAuthCache();
+      if (mounted.current) reset();
+      return;
+    }
+    // The same generation: it is the session this work started for, now with its name.
+    if (stored && useAuthStore.getState().sessionUserId === undefined) {
+      useAuthStore.setState({ sessionUserId: stored });
+      useNotificationStore.getState().bindOwner(stored);
+    }
   }
 
   // Already showing a signed-in user → a prior load already resolved the profile
@@ -265,8 +276,31 @@ async function hydrateFromCacheOrReset(
     return;
   }
 
-  // No session in memory and nothing cached → nothing to render. Surface login.
-  if (mounted.current) reset();
+  // Signed in, and nothing of the account on this phone: never the login. It waits, and
+  // AccountUnread asks again (TG-501). The login is for when nobody is signed in.
+  if (!mounted.current) return;
+  if (useAuthStore.getState().sessionUserId) useAuthStore.getState().waitForAccount();
+  else reset();
+}
+
+/**
+ * Reads the account again while it could not be read. Without a limit of our own, unlike the first
+ * read: on a line that takes 14 seconds, a limit of 8 would never let anybody in.
+ */
+export async function retryAccount(): Promise<void> {
+  const { accountUnread, sessionUserId } = useAuthStore.getState();
+  if (!accountUnread || !sessionUserId) return;
+  const guard = guardNow({ current: true });
+  try {
+    const user = await authService.getUserById(sessionUserId);
+    if (!user || !guard.current || !useAuthStore.getState().accountUnread) return;
+    useAuthStore.getState().setUser(user);
+    identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
+    const { setProfile, setProfileError } = useDriverStore.getState();
+    await applyDriverProfile(user, setProfile, setProfileError, guard);
+  } catch {
+    // Still no answer: it is asked again. A session that ended arrives as SIGNED_OUT.
+  }
 }
 
 /** Helper: load user + driver profile and update stores */

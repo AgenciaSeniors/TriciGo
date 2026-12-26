@@ -90,7 +90,7 @@ function ContactList({ userId }: { userId?: string }) {
   const applyWrite = (change: (now: TrustedContact[]) => TrustedContact[]) => {
     if (!signedIn()) return;
     setContacts(change);
-    if (lastRead.current !== 'ok') void loadContacts();
+    if (lastRead.current !== 'ok') void loadContacts(true);
   };
 
   // The order of getContacts: the emergency ones first, then the oldest.

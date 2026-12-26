@@ -88,6 +88,23 @@ export function didAuthStorageReadFail(): boolean {
   return storageAdapter?.lastReadFailed?.(AUTH_STORAGE_KEY) ?? false;
 }
 
+/**
+ * The account of the session kept on this phone: null when there is none, undefined when it could
+ * not be read. GoTrue also says "no session" when the one it keeps expired and could not be renewed
+ * (the app opened without internet an hour later, after it gives up trying): the session is still
+ * there, and taking it for a sign-out sent people to the login (TG-501).
+ */
+export async function storedSessionUserId(): Promise<string | null | undefined> {
+  const raw = (await storageAdapter?.getItem(AUTH_STORAGE_KEY)) ?? null;
+  if (raw === null) return didAuthStorageReadFail() ? undefined : null;
+  try {
+    const id = (JSON.parse(raw) as { user?: { id?: unknown } } | null)?.user?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 // Static env references using dot notation so bundlers (webpack/metro)
 // can resolve them at compile time. Computed access like
 // process.env[`PREFIX_${name}`] is NOT replaced by webpack.

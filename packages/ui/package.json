@@ -30,6 +30,7 @@
     "./fleet/useFleetScreen": "./src/fleet/useFleetScreen.ts",
     "./gift/GiftLoadError": "./src/gift/GiftLoadError.tsx",
     "./gift/useGiftWallet": "./src/gift/useGiftWallet.ts",
+    "./AccountUnread": "./src/AccountUnread.tsx",
     "./HistoryFilters": "./src/HistoryFilters.tsx",
     "./IconButton": "./src/IconButton.tsx",
     "./Input": "./src/Input.tsx",

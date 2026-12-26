@@ -15,6 +15,9 @@ import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
 import { colors } from '@tricigo/theme';
 import { getSupabaseClient, driverService } from '@tricigo/api';
+import { retryAccount } from '@/hooks/useAuth';
+import { useLogout } from '@/hooks/useLogout';
+import { AccountUnread } from '@tricigo/ui/AccountUnread';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { initSentry, Sentry } from '@/lib/sentry';
 import Toast from 'react-native-toast-message';
@@ -106,6 +109,8 @@ if (Platform.OS !== 'web') {
 function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const accountUnread = useAuthStore((s) => s.accountUnread);
+  const logout = useLogout();
   const driverProfile = useDriverStore((s) => s.profile);
   const isProfileLoaded = useDriverStore((s) => s.isProfileLoaded);
   const profileLoadError = useDriverStore((s) => s.profileLoadError);
@@ -304,7 +309,9 @@ function RootNavigator() {
   if (isLoading || (isAuthenticated && !isProfileLoaded)) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.neutral[900] }}>
-        <ActivityIndicator size="large" color={colors.brand.orange} />
+        {accountUnread
+          ? <AccountUnread onRetry={retryAccount} onSignOut={logout} forceDark />
+          : <ActivityIndicator size="large" color={colors.brand.orange} />}
       </View>
     );
   }

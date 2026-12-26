@@ -204,6 +204,20 @@ it('coming back with no server keeps the list', async () => {
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
 });
 
+it('a contact deleted while nothing can be read leaves the rest on screen', async () => {
+  await open();
+  failing = 'GET';
+  await act(async () => { refocusScreens(); });
+  await flush();
+  const reads = sent('GET').length;
+  await (await askToDelete('Beto'))();
+  await waitFor(() => expect(sent('GET')).toHaveLength(reads + 1));
+  await flush();
+  expect(screenText()).toContain('Ana');
+  expect(screenText()).not.toContain('Beto');
+  expect(queryAllButtons(tr('retry'))).toHaveLength(0);
+});
+
 describe('two changes in a row', () => {
   it.each(['delete', 'switch'])('a %s right after a contact is added keeps the new contact', async (change) => {
     await open();

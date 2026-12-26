@@ -1441,5 +1441,9 @@
       "a11y": "{{temp}} grados",
       "a11y_city": "{{temp}} grados, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "No pudimos cargar tu cuenta",
+    "body": "Tu sesión sigue abierta. Revisa tu conexión: lo seguimos intentando."
   }
 }
