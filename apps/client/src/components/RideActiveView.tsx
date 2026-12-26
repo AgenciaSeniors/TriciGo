@@ -20,7 +20,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
+import { incidentService, isRideRefusedByCompany, isRideTooFarError, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
 import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -553,6 +553,10 @@ export function RideActiveView() {
         // too long. The stop stays here: Cancelar goes back to the search for a closer one.
         Alert.alert(t('ride.too_far_cta'), getErrorMessage(err, t));
         refetchStops();
+      } else if (isRideRefusedByCompany(err)) {
+        // 00834: the company does not pay the ride with this stop, which was not saved. A closer one
+        // may fit: the stop stays here, and Cancelar goes back to the search.
+        Alert.alert(t('ride.stop_company_refused_title'), getErrorMessage(err, t));
       } else {
         // Surface every other failure (RLS rejection, bad coords, network
         // timeout) instead of swallowing it — the button used to re-enable
