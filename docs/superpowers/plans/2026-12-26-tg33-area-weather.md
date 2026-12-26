@@ -72,3 +72,7 @@ node --test scripts/review-areas.test.mjs
 Codex, round 1 (`tg33-area-weather-plan`): BLOCKED. B1, the rounded key shared a surcharge between a point inside and one outside: the key is no longer rounded. R1, the business quote does not receive the pickup: its signature, caller and grants are now in the plan. R2, `count_online_drivers` still gives an exact number: the acceptance says so. R3, a composite key broke the published forecast writer: the other areas go in their own table.
 
 Round 2 (`tg33-area-weather-plan-v2`): APPROVED with two notes, both taken: the price observatory asks for the weather of each route, and the reason to leave `complete_ride_and_pay` alone is the order it reads the surcharge in, not a cap.
+
+## Code review
+
+`tg33-area-v1` (Claude, code by Codex): APPROVED with three notes. R2 and R3, old hashes in the rehearsal's README and old sentences in `CLAUDE.md`: corrected. R1, accepted: an app from before 2.0.0 declares the rain of Havana, so a ride scheduled there with a pickup in another area could be repriced with that rain in its base (3400 instead of 2000, or 5780 instead of 3400). It ends when those apps update. The booking screen of 1.8.1 on a phone has no picker for the time; only its browser build had one.

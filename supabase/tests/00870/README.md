@@ -31,7 +31,7 @@ Every JavaScript replacement which could contain SQL dollar quotes uses a callba
 | --- | --- | --- |
 | `_business_quote_fare` (new signature includes pickup before `p_at`) | `6cc37c7564022a01db0a30bd9145d336` | `f19ef60a1d0bcf134a9ea5af00868114` |
 | `issue_business_quote` | `b4517fda223850d03160e34d0855fb77` | `06e9b4846c9f3dc277e309f1f0d152a0` |
-| `_reprice_scheduled_ride` | `15e95833819299d0e416a40e510cea99` | `d37eb08360941dc871f010dc2095d36e` |
+| `_reprice_scheduled_ride` | `94ddf5af83434b0bfb9c5621729b428f` | `fd24a752f7274345ea8c2d26cbe1d846` |
 | `tg_rides_scheduled_quote` | `2d0fb1de949f32c03c823e8d94d39f9a` | `aaa272784e9dfeb7c5a751ac5c6f9dcc` |
 
 `get_weather_surge()` stays `f34b488d5a039c39c77c12aaefb212ed`. No new body is generated for `complete_ride_and_pay` or `tg_rides_validate_estimated_fare`: the former honors the estimate snapshot or the ride's declared multiplier first; the latter mentions weather only in a comment.
