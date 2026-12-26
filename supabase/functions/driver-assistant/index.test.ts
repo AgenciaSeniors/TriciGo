@@ -177,7 +177,7 @@ describe('when it does not answer', () => {
     expect(names()).toEqual(['assistant_set_provider']);
     expect(db.calls[0]).toMatchObject({ as: 'service', args: { p_problem: 'no_key' } });
   });
-  it.each([[401, ['bad_key']], [403, ['bad_key']], [400, []], [500, []]])('a key that is refused in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
+  it.each([[401, ['bad_key']], [403, ['bad_key']], [423, ['locked']], [400, []], [500, []]])('a key that is refused or an account that is locked in the middle (%i) closes the doors at once, and nothing else does', async (status, reported) => {
     model.mockReset().mockImplementation(async () => new Response('{}', { status }));
     expect((await ask()).body).toEqual({ status: 'unavailable' });
     expect(db.calls.filter((call) => call.name === 'assistant_set_provider').map((call) => call.args.p_problem)).toEqual(reported);
@@ -238,6 +238,16 @@ describe('whether a question would be answered', () => {
     expect(await check()).toMatchObject({ status: 200, body: { provider: 'ready' } });
     expect(report()).toEqual([['service', 'assistant_set_provider', null]]);
     expect(model.mock.calls.map(([url]) => url)).toEqual(['https://api.scaleway.ai/v1/models']);
+  });
+  it('with the doors closed it opens them after a real answer, and not before', async () => {
+    let status = 423;                                       // no card: their list answers, and nothing else does
+    model.mockReset().mockImplementation(async (url) => (url.endsWith('/models')
+      ? new Response(JSON.stringify({ data: [{ id: MODEL }] })) : status === 200 ? completion('hola', {}) : new Response('{}', { status })));
+    expect(await check({ model: MODEL, ask: true })).toMatchObject({ status: 503, body: { provider: 'locked' } });
+    status = 200;
+    expect(await check({ model: MODEL, ask: true })).toMatchObject({ status: 200, body: { provider: 'ready' } });
+    expect(report().map((call) => call[2])).toEqual(['locked', null]);
+    expect(model).toHaveBeenCalledTimes(4);
   });
   it('no is an HTTP error, so that the team hears about it', async () => {
     listed(() => new Response('{}', { status: 401 }));

@@ -10,7 +10,8 @@ They differ in how they speak and look, not in what they know. The design and it
 Only when `get_my_assistant` answers `available`: `platform_config.driver_assistant_mode` is `on`, or
 `test` and the account is a test account; the caller is a driver (or registering as one) and is not
 blocked; the month's spending cap is not reached; and the function said in the last half hour that its
-provider would answer (it is asked every ten minutes). Otherwise no screen offers it.
+provider would answer (it is asked every ten minutes, and to open it has to answer one small question).
+Otherwise no screen offers it.
 
 It is offered in Help, on the home screen while there is no trip or offer, in the wallet, in Documents
 when one was rejected, and in the registration. Never during a trip. Inside the registration tickets

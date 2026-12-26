@@ -64,9 +64,9 @@ describe('the answer', () => {
 
 describe('when it fails', () => {
   const failure = (fetchImpl: unknown, changes: object = {}) => ask(fetchImpl as typeof fetch, changes).then(() => null, (error: ProviderError) => error);
-  it.each([[429, true], [500, true], [503, true], [400, false], [401, false], [402, false]])('HTTP %i, worth another try: %s', async (status, retryable) => {
+  it.each([[429, true], [500, true], [503, true], [400, false], [401, false], [403, false], [423, false]])('HTTP %i, worth another try: %s', async (status, retryable) => {
     const error = (await failure(async () => new Response(`{"error":"${KEY} Hola"}`, { status })))!;
-    expect(error).toMatchObject({ code: 'http', status, retryable, refusesKey: status === 401, message: `provider http ${status}` });
+    expect(error).toMatchObject({ code: 'http', status, retryable, problem: status === 423 ? 'locked' : status === 401 || status === 403 ? 'bad_key' : null, message: `provider http ${status}` });
     expect(JSON.stringify(error)).not.toContain(KEY);
   });
   it('a network that is down can pass; an answer that is not one cannot', async () => {
@@ -107,10 +107,10 @@ describe('the cost', () => {
   });
 });
 
-describe('whether a question would be answered, without asking one', () => {
+describe('whether a question would be answered', () => {
   const MODEL = 'mistral-small-3.2-24b-instruct-2506';
   const listed = (body: unknown, status = 200) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
-  const check = (fetchImpl: unknown, key = KEY, model = MODEL) => readiness(key, model, 1_000, fetchImpl as typeof fetch);
+  const check = (fetchImpl: unknown, key = KEY, model = MODEL, question = false) => readiness(key, model, 1_000, question, fetchImpl as typeof fetch);
 
   it('asks for their list of models, which costs nothing', async () => {
     const fetchImpl = listed({ object: 'list', data: [{ id: 'other' }, { id: MODEL }] });
@@ -130,5 +130,28 @@ describe('whether a question would be answered, without asking one', () => {
   it('does not know when their server does not say', async () => {
     const down = async () => { throw new TypeError(`fetch failed ${KEY}`); };
     expect(await Promise.all([check(listed({}, 500)), check(listed({ data: 'x' })), check(async () => new Response('<html>')), check(down)])).toEqual([null, null, null, null]);
+  });
+  // Seen on 2026-12-24: an account without a card reads the list, and every question is a 423.
+  describe('with a question, before the doors open', () => {
+    const server = (answer: () => Response) => vi.fn(async (url: unknown, _init?: RequestInit) =>
+      url === MODELS_URL ? new Response(JSON.stringify({ data: [{ id: MODEL }] })) : answer());
+    const answered = () => new Response(JSON.stringify({ choices: [{ message: { content: 'Hola' } }] }));
+
+    it('asks a small one, as the assistant does, and only after the list said yes', async () => {
+      const fetchImpl = server(answered);
+      expect(await check(fetchImpl, KEY, MODEL, true)).toBe('ready');
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([MODELS_URL, API_URL]);
+      const sent = String(fetchImpl.mock.calls[1][1]!.body);
+      expect(JSON.parse(sent)).toMatchObject({ model: MODEL, max_tokens: MAX_OUTPUT_TOKENS, tool_choice: { type: 'function' } });
+      expect(sent.length).toBeLessThan(500);
+      const never = server(() => { throw new Error('asked'); });
+      expect([await check(never), await check(listed({}, 401), KEY, MODEL, true), await check(never, '', MODEL, true)]).toEqual(['ready', 'bad_key', 'no_key']);
+    });
+    it.each([[423, 'locked'], [401, 'bad_key'], [403, 'bad_key'], [400, null], [429, null], [500, null]])('HTTP %i is not a yes: %s', async (status, state) => {
+      expect(await check(server(() => new Response('{}', { status })), KEY, MODEL, true)).toBe(state);
+    });
+    it('nor is an answer that is not one', async () => {
+      expect(await check(server(() => new Response('{}')), KEY, MODEL, true)).toBeNull();
+    });
   });
 });

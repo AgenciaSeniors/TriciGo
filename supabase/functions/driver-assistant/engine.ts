@@ -6,7 +6,7 @@ import { readAccount, type Reading } from './facts.ts';
 import { GUIDES, type Guide } from './guides.ts';
 import { GREETINGS, LIGHT, type Needs, numbered, OPENINGS, PHRASES } from './phrases.ts';
 import { published, systemPrompt, TOOLS } from './prompt.ts';
-import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
+import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, weight, type AccountProblem, type ChatMessage, type Complete, type Completion, type ToolCall } from './provider.ts';
 import { ACCOUNT_TOOLS, type AccountTool, type Action, type Answer, type Character, type Fact, type Locale, type Mood, type PastTurn, type PublishedQuestion, type Source } from './types.ts';
 
 /** The opening is one of them. */
@@ -44,8 +44,8 @@ export interface TurnResult {
   answer: Answer | null;
   /** ok, fallback (it said that it does not know, chosen by the model or as the last resort) or why it failed. */
   outcome: string;
-  /** The provider turned the key away: it will do the same with everybody. */
-  keyRefused: boolean;
+  /** The provider turned our account away: it will do the same with everybody. */
+  problem: AccountProblem | null;
   usedTools: AccountTool[];
   calls: number;
   inputTokens: number;
@@ -106,7 +106,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   const guides = new Map<string, Guide>();
   const danger = DANGER.test(input.question) || (ROBBED.test(input.question) && !A_CHARGE.test(input.question));
   const used = { calls: 0, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
-  const result = (answer: Answer | null, outcome: string, keyRefused = false): TurnResult => ({ answer, outcome, keyRefused, usedTools: [...readings.keys()], ...used });
+  const result = (answer: Answer | null, outcome: string, problem: AccountProblem | null = null): TurnResult => ({ answer, outcome, problem, usedTools: [...readings.keys()], ...used });
   if (!model) return result(null, 'unknown_model');
 
   // Everything that can be said in this turn. It grows with what the model reads.
@@ -143,7 +143,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   }
 
   /** Nobody in danger is told that the assistant is out of order. */
-  const failed = (why: string, keyRefused = false): TurnResult => (danger ? result(fallback(), 'fallback', keyRefused) : result(null, why, keyRefused));
+  const failed = (why: string, problem: AccountProblem | null = null): TurnResult => (danger ? result(fallback(), 'fallback', problem) : result(null, why, problem));
   let refused = 0;
   let failures = 0;
   while (used.calls < MAX_CALLS) {
@@ -164,7 +164,7 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
         failures += 1;
         continue;
       }
-      return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
+      return error instanceof ProviderError ? failed(`provider_${error.code}`, error.problem) : failed('provider_error');
     }
     spend(completion.inputTokens, completion.outputTokens);
 

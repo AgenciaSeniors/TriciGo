@@ -36,8 +36,9 @@ in their page, or write to them on WhatsApp.
 
 ## Before turning it on
 
-1. **Provider.** Account of the Romanian company at Scaleway, and their written confirmation that the
-   service can be used for drivers in Cuba. Without it the assistant stays off.
+1. **Provider.** The account at Scaleway, in Eduardo's name, with a card: without one its limits are
+   zero and every question is a 423. On 2026-12-24 he decided not to ask them about drivers in Cuba,
+   and takes that risk.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
    of the Edge Functions. It is never pasted in a chat, a ticket or a file.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
@@ -48,7 +49,8 @@ in their page, or write to them on WhatsApp.
 6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
    lawyer and published in the privacy policy (panel: Contenido).
 7. **Evaluation.** The 90 questions with the real model (`docs/qa/driver-assistant.md`), with an
-   approved amount. A person grades them.
+   approved amount. A person grades them. Before choosing a model, read its licence: one that excludes
+   users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
@@ -71,7 +73,7 @@ When the cap is reached the team gets one mail that month (`business_notificatio
 | What is seen | What to look at |
 | --- | --- |
 | Nobody sees it | `driver_assistant_mode`; the provider (below); month cap reached; the driver is not a driver or is blocked |
-| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission) or `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list). Empty `problem` and an old `ready_at`: their server does not answer |
+| The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission), `locked` (their limits for us are zero: no card, a card that stopped working, or a limit set to zero in their console) or `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list). Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
 | A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
@@ -84,7 +86,8 @@ SELECT state, outcome, count(*), round(sum(cost_micro_usd) / 1e6, 4) AS usd
 FROM assistant_turns WHERE started_at > now() - interval '1 day' GROUP BY 1, 2 ORDER BY 3 DESC;
 -- this month against the cap
 SELECT month, micro_usd / 1e6 AS usd FROM assistant_spend ORDER BY month DESC LIMIT 3;
--- whether a question would be answered; checked every 10 minutes while it is on or in test
+-- whether a question would be answered; checked every 10 minutes while it is on or in test. While it is
+-- closed, the check also asks the model one small question (under 0.001 USD) and opens with its answer
 SELECT ready_at, problem FROM assistant_provider;
 ```
 

@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS public.assistant_review_requests (
 CREATE TABLE IF NOT EXISTS public.assistant_provider (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   ready_at timestamptz,       -- the last time it was ready; NULL when it is not
-  problem  text               -- no_key, bad_key or no_model
+  problem  text               -- no_key, bad_key, locked or no_model
 );
 
 ALTER TABLE public.assistant_conversations ENABLE ROW LEVEL SECURITY;
@@ -686,9 +686,10 @@ AS $function$
   RETURNING true
 $function$;
 
--- Every ten minutes while it is on. It asks nothing of a model and costs nothing: the function looks at
--- its key and at the provider's list, and answers through assistant_set_provider. A bad answer is an
--- HTTP error, so check_cron_http_failures tells the team.
+-- Every ten minutes while it is on. The function looks at its key and at the provider's list, which costs
+-- nothing, and answers through assistant_set_provider. While the doors are closed it also puts a small
+-- question of its own: an account without a card reads the list and gets no answer. A bad answer is an HTTP
+-- error, so check_cron_http_failures tells the team.
 CREATE OR REPLACE FUNCTION public.check_assistant_provider()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog'
 AS $function$
@@ -705,7 +706,7 @@ BEGIN
   PERFORM public.cron_http_post('assistant-provider',
     url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/driver-assistant',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key, 'apikey', v_key),
-    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model')));
+    body    := jsonb_build_object('model', public.get_platform_config_text('driver_assistant_model'), 'ask', NOT public._assistant_provider_ready()));
 END
 $function$;
 SELECT cron.schedule('check-assistant-provider', '4-59/10 * * * *', 'SELECT public.check_assistant_provider()');

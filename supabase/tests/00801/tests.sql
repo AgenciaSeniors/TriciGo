@@ -94,9 +94,13 @@ SELECT public.check_assistant_provider();
 SELECT rehearsal.fail('P5 switched off, nothing is asked', count(*) = 0) FROM net.sent;
 SELECT rehearsal.mode('"on"');
 SELECT public.check_assistant_provider();
-SELECT rehearsal.fail('P6 on, the function looks at its key: no question, no cost', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
-    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506"}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
+SELECT rehearsal.fail('P6 on and closed, the function looks at its key and asks one question', count(*) = 1 AND bool_and(url LIKE '%/functions/v1/driver-assistant'
+    AND headers ->> 'Authorization' = 'Bearer sb_secret_test' AND body = '{"model": "mistral-small-3.2-24b-instruct-2506", "ask": true}') AND rehearsal.spent() = 0, max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P6 and a bad answer reaches the team', count(*) = 1) FROM public.cron_http_calls WHERE jobname = 'assistant-provider';
+DELETE FROM net.sent;
+SELECT public.assistant_set_provider(NULL);
+SELECT public.check_assistant_provider();
+SELECT rehearsal.fail('P6 with the doors open it asks nothing: it costs nothing', count(*) = 1 AND bool_and(body = '{"model": "mistral-small-3.2-24b-instruct-2506", "ask": false}'), max(body::text)) FROM net.sent;
 SELECT rehearsal.fail('P7 every ten minutes', count(*) = 1 AND bool_and(schedule = '4-59/10 * * * *' AND command LIKE '%check_assistant_provider()%')) FROM cron.job WHERE jobname = 'check-assistant-provider';
 DO $t$
 BEGIN

@@ -59,6 +59,9 @@ export interface CompletionRequest {
 }
 export type Complete = (request: CompletionRequest) => Promise<Completion>;
 
+/** What is wrong with our account there: no question will be answered until somebody of the team looks at it. */
+export type AccountProblem = 'bad_key' | 'locked';
+
 export class ProviderError extends Error {
   readonly code: 'timeout' | 'network' | 'http' | 'invalid';
   readonly status: number;
@@ -67,9 +70,12 @@ export class ProviderError extends Error {
     this.code = code;
     this.status = status;
   }
-  /** The key is wrong, ran out or was taken away: no question will be answered until somebody looks at it. */
-  get refusesKey(): boolean {
-    return this.code === 'http' && (this.status === 401 || this.status === 403);
+  get problem(): AccountProblem | null {
+    if (this.code !== 'http') return null;
+    // The key is wrong, ran out or was taken away.
+    if (this.status === 401 || this.status === 403) return 'bad_key';
+    // Our limits there are zero: no card that works, or a limit that somebody set.
+    return this.status === 423 ? 'locked' : null;
   }
   /** Worth one more try: nothing was generated and it may pass. */
   get retryable(): boolean {
@@ -154,21 +160,26 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
   };
 }
 
+/** Forced, as the last call of a turn is: the least that a question needs from the model. */
+const HELLO = { type: 'function', function: { name: 'hola', description: 'Saluda.', parameters: { type: 'object', properties: {} } } };
+
 /**
- * Whether a question would be answered, without asking one: the key is there, it works and the model is
- * in their list. null when their server did not say: nothing changes until it does.
+ * Whether a question would be answered: the key is there, it works and the model is in their list, which
+ * is free to read. An account that is locked reads the list too, so `ask` also puts one small question
+ * (under a thousandth of a dollar). null when their server did not say: nothing changes until it does.
  */
-export async function readiness(key: string, modelId: string, timeoutMs: number, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'no_key' | 'bad_key' | 'no_model' | null> {
+export async function readiness(key: string, modelId: string, timeoutMs: number, ask: boolean, fetchImpl: typeof fetch = fetch): Promise<'ready' | 'no_key' | 'no_model' | AccountProblem | null> {
   if (!key) return 'no_key';
   if (!MODELS[modelId]) return 'no_model';
   try {
     const response = await fetchImpl(MODELS_URL, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
-    if (response.status === 401 || response.status === 403) return 'bad_key';
-    if (!response.ok) return null;
+    if (!response.ok) throw new ProviderError('http', response.status);
     const list: unknown = (await response.json())?.data;
     if (!Array.isArray(list)) return null;
-    return list.some((model: { id?: unknown }) => model?.id === modelId) ? 'ready' : 'no_model';
-  } catch {
-    return null;
+    if (!list.some((model: { id?: unknown }) => model?.id === modelId)) return 'no_model';
+    if (ask) await scaleway(key, modelId, fetchImpl)({ messages: [{ role: 'user', content: 'Hola' }], tools: [HELLO], force: HELLO.function.name, timeoutMs: 2 * timeoutMs });
+    return 'ready';
+  } catch (error) {
+    return error instanceof ProviderError ? error.problem : null;
   }
 }

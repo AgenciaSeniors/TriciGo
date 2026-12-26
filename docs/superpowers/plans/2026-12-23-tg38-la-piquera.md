@@ -24,10 +24,11 @@ evaluation tools (#1825, #1968). Those four branches land with this one.
 
 Anthropic, Google, Mistral, DeepSeek, Moonshot, Z.ai and OVHcloud do not serve people in Cuba
 under their own terms. Scaleway (Paris) hosts open weight models, keeps no prompts, trains on
-nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account
-belongs to the Romanian company and **needs their written confirmation** before the switch is
-turned on. The code does not depend on the provider: `provider.ts` holds an allowlist of base
-URL, models and prices, and the model is one row of `platform_config`.
+nothing and its terms carve out sanctions that conflict with Regulation (EC) 2271/96. The account is
+in Eduardo's name. On 2026-12-24 he decided not to ask them about drivers in Cuba, and takes that
+risk; the first plan was the Romanian company and a written confirmation. The code does not depend on
+the provider: `provider.ts` holds an allowlist of base URL, models and prices, and the model is one
+row of `platform_config`.
 
 ## Scope
 
@@ -230,6 +231,11 @@ provider's list, which is free. `get_my_assistant()` says `provider` until it an
 half an hour after the last yes. A key that is refused in the middle of a question closes every door at
 once. A no is an HTTP 503, so `check_cron_http_failures` tells the team.
 
+The list is not enough to open the doors. The first try with a real key (2026-12-24) read it, and every
+question was a 423, `model_locked`: the account had no card. It is the same with a card that expires. So
+a 423 closes the doors as a refused key does, and while they are closed the check also puts one small
+question of its own (under 0.001 USD, outside the cap): they open with an answer.
+
 Any failure closes the turn as `failed` and answers `unavailable`: the app says so in one sentence
 and offers the ticket. With the switch off the provider is never called. Nothing that the driver or
 the model wrote goes to the logs.
@@ -321,8 +327,8 @@ checked against production. `fareFaq.test.ts` ties the two.
 ## 8. Order to release
 
 1. 00800 and 00801 (each with Eduardo's approval). 2. Merge: panel and web. 3. Deploy
-`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Written
-confirmation of Scaleway, key loaded by Eduardo as a secret, `test` mode, evaluation. 7. `on`.
+`driver-assistant`. 4. The app travels with 2.0.0. 5. Privacy text published. 6. Card in the account
+of Scaleway, evaluation, key loaded by Eduardo as a secret, `test` mode. 7. `on`.
 
 To go back: `driver_assistant_mode = off` turns it off at once; a question is withdrawn from the
 panel.
@@ -339,7 +345,7 @@ panel.
 | It costs too much | 20 a day, month cap with one admission for everybody, prices in code |
 | A turn dies halfway | lease of 60 seconds, closed by the next question, reservation kept |
 | It does not know too often | the panel lists those questions: each one is a published question that is missing |
-| The provider closes the door | written confirmation first, switch, no screen offers it while the key does not work, change of provider in one file |
+| The provider closes the door | switch, no screen offers it while the provider does not answer, change of provider in one file |
 | It sounds serious things as jokes | neutral tone rule, mood by code, evaluation of the 10 serious cases |
 
 ## Verification commands for the reviewer

@@ -343,9 +343,10 @@ describe('the mood is decided by the facts', () => {
     expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });
   it('nor is told that the assistant is out of order', async () => {
-    for (const failure of [new ProviderError('timeout'), new ProviderError('http', 401), new Error('boom')]) {
+    for (const [failure, problem] of [[new ProviderError('timeout'), null], [new ProviderError('http', 423), 'locked'], [new Error('boom'), null]] as const) {
       const { result } = await run([failure], {}, danger);
-      expect(result).toMatchObject({ outcome: 'fallback', answer: { text: safety, mood: 'serious', action: { type: 'ticket' }, source: { id: 'guia/seguridad/ayuda' } } });
+      // The team is: the doors close for the rest.
+      expect(result).toMatchObject({ outcome: 'fallback', problem, answer: { text: safety, mood: 'serious', action: { type: 'ticket' }, source: { id: 'guia/seguridad/ayuda' } } });
     }
   });
 });
@@ -376,8 +377,8 @@ describe('limits', () => {
   it('tries once more after an error that passes, and never after one that does not', async () => {
     expect((await run([new ProviderError('http', 503), answer()])).result.outcome).toBe('ok');
     expect((await run([new ProviderError('http', 503), new ProviderError('http', 503)])).result).toMatchObject({ outcome: 'provider_http', calls: 2, answer: null });
-    for (const [status, keyRefused] of [[401, true], [403, true], [400, false]] as const) {
-      expect((await run([new ProviderError('http', status)])).result).toMatchObject({ outcome: 'provider_http', calls: 1, keyRefused });
+    for (const [status, problem] of [[401, 'bad_key'], [403, 'bad_key'], [423, 'locked'], [400, null]] as const) {
+      expect((await run([new ProviderError('http', status)])).result).toMatchObject({ outcome: 'provider_http', calls: 1, problem });
     }
     expect((await run([new ProviderError('timeout')])).result.outcome).toBe('provider_timeout');
     expect((await run([new Error('boom')])).result.outcome).toBe('provider_error');

@@ -12,7 +12,8 @@
 //
 // With the service key instead of a session it answers one thing: whether a question would be answered.
 // The database asks it every ten minutes (check_assistant_provider), and no screen offers the assistant
-// until it says yes. A no is a 503, so check_cron_http_failures tells the team.
+// until it says yes: before that first yes it asks the model a small question of its own. A no is a 503,
+// so check_cron_http_failures tells the team.
 //
 // Answers 200 with a `status` the app knows how to draw: ok, busy, daily_limit, off, unavailable.
 // 400, 401 and 403 are for a caller that is not the app of a driver.
@@ -115,8 +116,8 @@ Deno.serve(async (req: Request) => {
   const report = (problem: string | null) => rpc<boolean>(service, 'assistant_set_provider', { p_problem: problem });
 
   if (isServiceKeyToken(token)) {
-    const asked: { model?: unknown } | null = await req.json().catch(() => null);
-    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS);
+    const asked: { model?: unknown; ask?: unknown } | null = await req.json().catch(() => null);
+    const state = await readiness(key, String(asked?.model ?? ''), DATABASE_MS, asked?.ask === true);
     if (state === null) return json({ provider: 'unknown' }, 503);
     const stored = await report(state === 'ready' ? null : state);
     if (state !== 'ready') console.error(`[driver-assistant] the provider would not answer: ${state}`);
@@ -167,7 +168,7 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
       console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
     }
-    if (result?.keyRefused) await report('bad_key');
+    if (result?.problem) await report(result.problem);
   } else {
     console.error('[driver-assistant] driver_assistant_model is not in the list of models');
     await report('no_model');
