@@ -31,6 +31,9 @@ export default function OnboardingLayout() {
       {language}
     </View>
   ) : language;
+  // iOS 26 puts what goes in the header inside a glass capsule of its own, around ours. Only iOS reads this, and
+  // there it goes before headerRight: a screen that changes one changes both.
+  const withoutCapsule = (element: React.ReactElement) => () => [{ type: 'custom' as const, element, hidesSharedBackground: true }];
 
   return (
     <Stack
@@ -41,8 +44,7 @@ export default function OnboardingLayout() {
         headerTitleStyle: { fontWeight: 'bold' },
         animation: 'slide_from_right',
         headerRight: () => right,
-        // iOS 26 puts what goes in the header inside a glass capsule of its own, around ours. Only iOS reads this.
-        unstable_headerRightItems: () => [{ type: 'custom', element: right, hidesSharedBackground: true }],
+        unstable_headerRightItems: withoutCapsule(right),
       }}
     >
       <Stack.Screen name="personal-info" options={{ title: t('onboarding.step_personal') }} />
@@ -50,7 +52,10 @@ export default function OnboardingLayout() {
       <Stack.Screen name="documents" options={{ title: t('onboarding.step_documents') }} />
       <Stack.Screen name="review" options={{ title: t('onboarding.step_review') }} />
       {/* It has its own card to the assistant. */}
-      <Stack.Screen name="pending" options={{ title: '', headerBackVisible: false, headerLeft: () => null, headerRight: () => <LanguageSwitcher variant="compact" /> }} />
+      <Stack.Screen
+        name="pending"
+        options={{ title: '', headerBackVisible: false, headerLeft: () => null, headerRight: () => language, unstable_headerRightItems: withoutCapsule(language) }}
+      />
       <Stack.Screen name="assistant" options={{ headerShown: false }} />
     </Stack>
   );

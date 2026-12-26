@@ -2,14 +2,19 @@
 // draws a glass capsule around what goes in the header, and the language button already has its own. The
 // capsule itself is the system's: here is only what the app asks for.
 
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
 type Item = { type: string; element: ReactNode; hidesSharedBackground?: boolean };
-const header = vi.hoisted(() => ({ options: null as null | { headerRight: () => ReactNode; unstable_headerRightItems: () => unknown[] } }));
+type Options = { headerRight: () => ReactNode; unstable_headerRightItems: () => unknown[] };
+const header = vi.hoisted(() => ({ options: null as null | Options, screens: {} as Record<string, Options> }));
 vi.mock('expo-router', async (importOriginal) => {
-  const Stack = ({ screenOptions }: { screenOptions: typeof header.options }) => { header.options = screenOptions; return null; };
+  const Stack = ({ screenOptions, children }: { screenOptions: Options; children: ReactNode }) => {
+    header.options = screenOptions;
+    for (const screen of Children.toArray(children) as ReactElement<{ name: string; options: Options }>[]) header.screens[screen.props.name] = screen.props.options;
+    return null;
+  };
   Stack.Screen = () => null;
   return { ...(await importOriginal<object>()), Stack };
 });
@@ -39,4 +44,12 @@ it('with La Piquera open its button is beside the language, on iOS too (TG-38)',
     const { children } = (element as ReactElement<{ children: ReactElement[] }>).props;
     expect(children.map((child) => child.type)).toEqual([AssistantHeaderButton, LanguageSwitcher]);
   }
+});
+
+it('the waiting screen has its own card to La Piquera, so its header only has the language, on iOS too', async () => {
+  assistant.entry = { character: 'rafa' };
+  await renderScreen(OnboardingLayout);
+  const { headerRight, unstable_headerRightItems: items } = header.screens.pending!;
+  expect(items()).toMatchObject([{ type: 'custom', hidesSharedBackground: true }]);
+  for (const button of [(items()[0] as Item).element, headerRight()]) expect(isValidElement(button) && button.type).toBe(LanguageSwitcher);
 });
