@@ -635,7 +635,8 @@ Hasta TG-491, las dos funciones que abren un pago le mandaban a NETOPIA «Bucure
 
 - **En `billing` va el dato real o vacío, nunca un relleno** (`_shared/netopia-billing.ts`). Sin país el pago no empieza (422 `billing_country_required`).
 - **El país es el que la persona eligió en «País de la tarjeta».** Las apps instaladas no lo mandan: ahí sale del teléfono **confirmado** de quien paga. En `/recargar` se pregunta siempre, porque el único teléfono de la página es el de quien recibe.
-- **Una pantalla nueva que cobre con tarjeta** usa `CardCountryField` (`@tricigo/ui/CardCountry`) o `CardCountrySelect` (web), con `useCardCountry`. `billingCountry` es obligatorio en `createRechargeIntent`.
+- **Una pantalla nueva que cobre con tarjeta** usa `CardCountryField` (`@tricigo/ui/CardCountry`) o `CardCountrySelect` (web), con `useCardCountry(cuenta, authService.getConfirmedPhone)`. La lista empieza en el país del teléfono **confirmado** de la sesión, nunca en el de `users.phone`: lo que muestra se manda como elegido por la persona. `billingCountry` es obligatorio en `createRechargeIntent`.
+- **El país de un admin que recarga la cuenta de otra persona no queda en la fila** (`payment_intents.metadata`), que el titular puede leer: solo en el registro de la función.
 - **La lista de países está dos veces:** `packages/utils/src/billingCountry.ts` y `supabase/functions/_shared/billing-country.ts`, iguales después de su primer comentario (`billing-country.test.ts`).
 - **La regla de región (`cf-ipcountry`) no se cambia sin la decisión de Eduardo.** Supabase documenta esa cabecera para los registros de su gateway, no para una función: la línea `[netopia] payer` de los registros dice qué llega.
 

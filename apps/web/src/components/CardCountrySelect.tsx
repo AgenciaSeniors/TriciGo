@@ -1,7 +1,7 @@
 'use client';
 
-import { type Ref, type SelectHTMLAttributes, useEffect, useState } from 'react';
-import { getSupabaseClient } from '@tricigo/api';
+import type { Ref, SelectHTMLAttributes } from 'react';
+import { authService } from '@tricigo/api';
 import { useTranslation, useWebLanguage } from '@tricigo/i18n/web';
 import { cardCountries, commonCardCountries, useCardCountry } from '@tricigo/utils/cardCountry';
 
@@ -37,20 +37,7 @@ export function CardCountrySelect({ value, onChange, style, ref, ...select }: {
   );
 }
 
-/**
- * The country of the card of the account signed in. It starts with the one of the phone in its
- * session, which the person sees and can change; null while there is none, and then it is asked.
- */
+/** The country of the card of the account signed in: see useCardCountry. */
 export function useAccountCardCountry(userId: string | null) {
-  const [phone, setPhone] = useState<{ userId: string; phone: string } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      const user = session?.user;
-      // GoTrue keeps it without its "+".
-      if (alive && user?.phone) setPhone({ userId: user.id, phone: `+${user.phone.replace(/\D/g, '')}` });
-    }, () => { /* No session to read: it is asked. */ });
-    return () => { alive = false; };
-  }, [userId]);
-  return useCardCountry(userId, phone && phone.userId === userId ? phone.phone : null);
+  return useCardCountry(userId, authService.getConfirmedPhone);
 }

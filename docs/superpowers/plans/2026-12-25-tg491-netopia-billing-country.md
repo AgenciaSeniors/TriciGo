@@ -19,9 +19,9 @@ Date: 2026-12-25. Branch `claude/tg491-netopia-billing-country`. Nothing here is
 - **Nothing is made up.** With no country the payment does not start: 422 `billing_country_required`, before the intent is written and before NETOPIA is called. A code that is not a country is 400 `invalid_billing_country`; it never falls back to the phone.
 - **On `/recargar` the country is always asked.** The only phone on the page is of the person who receives.
 - **The list** is `packages/utils/src/billingCountry.ts` (243 countries, ISO number, calling code, names in the three languages), copied in `supabase/functions/_shared/billing-country.ts`. A test compares the two texts.
-- **"País de la tarjeta"** is in the web wallet, the company page, `/recargar`, and the recharges of the rider, the company and the driver in the apps. It starts with the country of the account's phone.
+- **"País de la tarjeta"** is in the web wallet, the company page, `/recargar`, and the recharges of the rider, the company and the driver in the apps. It starts with the country of the phone the account confirmed (`authService.getConfirmedPhone`, from the session): `users.phone` proves nothing (00599), and what the screen starts with is sent as chosen by the person.
 - Installed apps (1.8.1) send no country: a `+53` account pays as Cuba, also with a card from another country, until its app is updated. One whose confirmed phone says no country sees "Elige el país de tu tarjeta en tricigo.com.", where the field already is. That is an account with no phone in `auth.users`, one that never confirmed it, or `+383` (Kosovo has no ISO number).
-- The own wallet's payment keeps the declared country in `payment_intents.metadata` (`card_country`, `card_country_from`: `form` or `phone`), to tell later whether the payments of one country are declined. On `/recargar` it goes only to the log: the row belongs to the person who receives.
+- The payment of the person's own wallet, or of their company, keeps the declared country in `payment_intents.metadata` (`card_country`, `card_country_from`: `form` or `phone`), to tell later whether the payments of one country are declined. On `/recargar` it goes only to the log: the row belongs to the person who receives.
 
 ## Before deploying: one payment in NETOPIA's sandbox
 

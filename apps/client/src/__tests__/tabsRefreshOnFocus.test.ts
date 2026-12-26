@@ -125,6 +125,7 @@ vi.mock('@tricigo/api/services/wallet', () => ({ walletService: walletApi }));
 vi.mock('@tricigo/api/services/exchange-rate', () => ({ exchangeRateService: { getUsdCupRate: vi.fn(async () => 500), getConfirmedUsdCupRate: vi.fn(async () => 500), getConfirmedRate: vi.fn(async () => ({ rate: 500, fromElToque: true })) } }));
 vi.mock('@tricigo/api/services/payment', () => ({ paymentService: paymentApi }));
 
+import { authService } from '@tricigo/api/services/auth';
 import { focusScreen, appComesToForeground, resetScreenStubs, USER_ID } from './tabScreenStubs';
 import RidesScreen from '../../app/(tabs)/rides';
 import WalletScreen from '../../app/(tabs)/wallet';
@@ -181,6 +182,8 @@ beforeEach(() => {
     return { items, next: items.length >= limit ? { offset: offset + limit } : null, degraded: false };
   });
   resetScreenStubs();
+  // A recharge starts with the country of the phone the session proved (TG-491).
+  vi.spyOn(authService, 'getConfirmedPhone').mockResolvedValue('+5350000001');
 });
 
 afterEach(async () => {

@@ -118,8 +118,11 @@ export function originHeaders(headers: Headers): { ipcountry: string | null; nam
 }
 
 /** NETOPIA's refusal of a payment with the fields it complains about, by name and never by value. */
-export function netopiaRefusal(error: { code?: string; message?: string; details?: Array<{ field?: string }> } | undefined): string {
+export function netopiaRefusal(error: { code?: string; message?: string; details?: unknown } | undefined): string {
   const message = error?.message ?? error?.code ?? 'NETOPIA did not return a paymentURL';
-  const fields = (error?.details ?? []).map((detail) => detail?.field).filter(Boolean);
+  // What comes in `details` is theirs: anything but a list with names is not worth losing the refusal for.
+  const fields = (Array.isArray(error?.details) ? error.details : [])
+    .map((detail: { field?: unknown } | null) => detail?.field)
+    .filter((field): field is string => typeof field === 'string' && field !== '');
   return fields.length ? `${message} (${fields.join(', ')})` : message;
 }

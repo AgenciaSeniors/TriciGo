@@ -1,7 +1,7 @@
 // ============================================================
 // "País de la tarjeta" on tricigo.com (TG-491): NETOPIA was told "București, Romania" for everybody.
 //
-// The person who pays says the country. With an account it starts with the one of its phone; on
+// The person who pays says the country. With an account it starts with the one of the phone it confirmed; on
 // /recargar nobody's does, because the only phone on the page is of the person who receives.
 // ============================================================
 import { act, createElement, useState, type AnchorHTMLAttributes } from 'react';
@@ -56,8 +56,8 @@ beforeEach(() => {
 });
 
 describe('/wallet', { timeout: 30_000 }, () => {
-  async function open(phone: string | null) {
-    await backend.signIn({ id: USER, phone });
+  async function open(phone: string | null, phoneConfirmed = true) {
+    await backend.signIn({ id: USER, phone, phoneConfirmed });
     await renderScreen(WalletPage);
     await typeInto(await waitFor(() => getField('Monto de recarga en USD')), '50');
   }
@@ -78,6 +78,15 @@ describe('/wallet', { timeout: 30_000 }, () => {
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(1));
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
+  });
+
+  // What the page starts with is sent as if the person had chosen it.
+  it('asks for it when nobody proved the phone of the account', async () => {
+    await open('+12025550140', false);
+    await press(getButton('Continuar al pago'));
+    expect(screenText()).toContain(MISSING);
+    expect(chosen()).toBe('Elige el país');
+    expect(payments()).toHaveLength(0);
   });
 
   it('asks for it when the account has no phone: says so at the field and sends nothing', async () => {
@@ -101,23 +110,30 @@ describe('/wallet', { timeout: 30_000 }, () => {
 // Every screen that asks uses this hook, in the web and in the apps.
 describe('two accounts on the same phone', () => {
   it('does not offer the second one the country the first one chose', async () => {
-    let enter: (account: { id: string | null; phone: string | null }) => void = () => {};
+    const phones: Record<string, string | null> = { ana: '+5350000001', beto: '+12025550140', caro: null };
+    const confirmedPhone = async (id: string) => {
+      if (!(id in phones)) throw new Error('no session');
+      return phones[id]!;
+    };
+    let enter: (account: { id: string | null }) => void = () => {};
     function Recharge() {
-      const [account, setAccount] = useState<{ id: string | null; phone: string | null }>({ id: 'ana', phone: '+5350000001' });
+      const [account, setAccount] = useState<{ id: string | null }>({ id: 'ana' });
       enter = setAccount;
-      const { country: card, choose } = useCardCountry(account.id, account.phone);
+      const { country: card, choose } = useCardCountry(account.id, confirmedPhone);
       return createElement('button', { onClick: () => choose('ES') }, card ?? 'none');
     }
     await renderScreen(Recharge);
-    const as = (id: string | null, phone: string | null) => act(async () => enter({ id, phone }));
+    const as = (id: string | null) => act(async () => enter({ id }));
     expect(screenText()).toBe('CU');
     await press(getButton('CU'));
     expect(screenText()).toBe('ES');
-    await as(null, null);
+    await as(null);
     expect(screenText()).toBe('none');
-    await as('beto', '+12025550140');
+    await as('beto');
     expect(screenText()).toBe('US');
-    await as('caro', null);
+    await as('caro');
+    expect(screenText()).toBe('none');
+    await as('dora');
     expect(screenText()).toBe('none');
   });
 });

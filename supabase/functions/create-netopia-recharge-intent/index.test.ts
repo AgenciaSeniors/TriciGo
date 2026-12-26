@@ -76,6 +76,22 @@ describe('create-netopia-recharge-intent handler', () => {
   it.each([[19.99, 'amount_too_low'], [500.01, 'amount_too_high']] as const)('rejects amount %s', async (amount, error) => {
     await rejected(400, error, { amount_usd: amount });
   });
+  // Anybody can call it: an object as a name reached NETOPIA as "[object Object]" (TG-491).
+  it.each([{}, [], ['Ana', 'Díaz'], 123, true, null, undefined, ' ', '<>'])('refuses a payer_name that is not a name: %j', async payer_name => {
+    await rejected(400, 'invalid_params', { payer_name });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+  it.each([{ phone: 5355550101 }, { phone: ['+5355550101'] }, { payer_email: ['payer@example.com'] }, { payer_email: undefined }])('refuses a phone or an email that is not a text: %j', async body => {
+    await rejected(400, 'invalid_params', body);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+  it('sends a name of one word or of several as it was written', async () => {
+    for (const [payer_name, firstName, lastName] of [['Ana', 'Ana', ''], ['  Ana  María Díaz ', 'Ana', 'María Díaz']]) {
+      net.mockClear();
+      expect((await call({ payer_name })).status).toBe(200);
+      expect(JSON.parse(String(net.mock.calls[0][1]!.body)).order.billing).toMatchObject({ firstName, lastName });
+    }
+  });
   it('rejects FX older than the configured freshness window', async () => {
     db.tables.exchange_rates[0].fetched_at = '2026-12-04T09:00:00Z';
     await rejected(503, 'fx_unavailable');
@@ -155,6 +171,11 @@ describe('create-netopia-recharge-intent handler', () => {
     net.mockResolvedValueOnce(Response.json({ error: { code: '99', message: 'Validation error', details: [{ field: 'order.billing.phone' }] } }, { status: 400 }));
     expect((await call()).status).toBe(502);
     expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Validation error (order.billing.phone)' });
+  });
+  it.each([undefined, null, {}, 'order.billing.city', [null, 7, { field: 9 }]])('closes the intent when NETOPIA refuses with details %j', async details => {
+    net.mockResolvedValueOnce(Response.json({ error: { message: 'Validation error', details } }, { status: 400 }));
+    expect((await call()).status).toBe(502);
+    expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Validation error' });
   });
   it('logs which headers say where a request comes from, and nobody\'s data', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

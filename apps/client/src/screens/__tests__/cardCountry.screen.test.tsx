@@ -54,9 +54,10 @@ const field = (name: string) => getButton(`País de la tarjeta: ${name}`);
 /** The list of the sheet that `node` scrolls in, or null when it stays in place. */
 const listOf = (node: HTMLElement) => node.closest<HTMLElement>('[data-testid="recharge-form"], [data-testid="recharge-countries"]');
 
-async function signIn(phone: string | null) {
-  await backend.signIn({ id: USER, phone });
-  useAuthStore.getState().setUser({ id: USER, phone, full_name: 'Ana', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never);
+/** `profile` is users.phone, which its owner writes and proves nothing (00599); `phone` is the one of the session. */
+async function signIn(phone: string | null, { confirmed = true, profile = phone }: { confirmed?: boolean; profile?: string | null } = {}) {
+  await backend.signIn({ id: USER, phone, phoneConfirmed: confirmed });
+  useAuthStore.getState().setUser({ id: USER, phone: profile, full_name: 'Ana', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never);
 }
 
 beforeEach(() => {
@@ -72,9 +73,15 @@ beforeEach(() => {
   backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
 });
 
+// What the screen starts with is sent as if the person had chosen it.
+const UNPROVED = [
+  ['a phone only in the profile', null, { profile: '+12025550140' }],
+  ['a phone of the session that nobody confirmed', '+12025550140', { confirmed: false }],
+] as const;
+
 describe('the recharge of the rider', { timeout: 30_000 }, () => {
-  async function open(phone: string | null) {
-    await signIn(phone);
+  async function open(phone: string | null, how?: Parameters<typeof signIn>[1]) {
+    await signIn(phone, how);
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toMatch(/100 TriciCoin/));
     await press(getButton('Recargar'));
@@ -86,6 +93,26 @@ describe('the recharge of the rider', { timeout: 30_000 }, () => {
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(payments()).toHaveLength(1));
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'CU', amount_usd: 20 });
+  });
+
+  it.each(UNPROVED)('asks for it with %s, and sends nothing until it is chosen', async (_label, phone, how) => {
+    await open(phone, how);
+    field('Elige el país');
+    await press(getButton('Pagar con tarjeta'));
+    expect(screenText()).toContain(MISSING);
+    expect(payments()).toHaveLength(0);
+    await press(field('Elige el país'));
+    await press(getButton('España'));
+    // The button takes a second tap within a second for a double tap.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_000)); });
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
+  });
+
+  it('starts with the confirmed phone, not with another one of the profile', async () => {
+    await open('+5350000001', { profile: '+12025550140' });
+    field('Cuba');
   });
 
   it('is changed inside the same sheet: the common countries, and any other by its name', async () => {
@@ -178,8 +205,8 @@ describe('the recharge of the rider', { timeout: 30_000 }, () => {
 });
 
 describe('the recharge of a company', { timeout: 30_000 }, () => {
-  async function open(phone: string | null) {
-    await signIn(phone);
+  async function open(phone: string | null, how?: Parameters<typeof signIn>[1]) {
+    await signIn(phone, how);
     await renderScreen(CorporateScreen);
     await press(await waitFor(() => getButton(tr('corporate.billing_section', { ns: 'rider' }))));
     await typeInto(await waitFor(() => getField(tr('corporate.recharge_amount_usd', { ns: 'rider' }))), '100');
@@ -195,8 +222,8 @@ describe('the recharge of a company', { timeout: 30_000 }, () => {
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX', corporate_account_id: COMPANY.id });
   });
 
-  it('is asked for with no phone', async () => {
-    await open(null);
+  it.each([['no phone', null, {}], ...UNPROVED] as const)('is asked for with %s', async (_label, phone, how) => {
+    await open(phone, how);
     await pay();
     expect(screenText()).toContain(MISSING);
     expect(payments()).toHaveLength(0);

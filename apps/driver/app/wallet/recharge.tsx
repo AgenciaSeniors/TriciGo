@@ -29,7 +29,7 @@ import {
 import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { paymentService } from '@tricigo/api/services/payment';
-import { walletService } from '@tricigo/api';
+import { authService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -72,8 +72,8 @@ export default function RechargeScreen() {
   // set `amount` but the input showed `customAmount`, leaving it blank).
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // TG-491: starts with the country of the account's phone; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, user?.phone);
+  // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, authService.getConfirmedPhone);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the

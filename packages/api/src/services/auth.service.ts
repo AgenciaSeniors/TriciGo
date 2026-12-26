@@ -240,6 +240,19 @@ export const authService = {
   },
 
   /**
+   * The phone this account proved with a code, with its "+", or null. It is read from the session
+   * and not from `users.phone`, which can hold a number nobody confirmed (00599), and only while the
+   * session is still the one of that account.
+   */
+  async getConfirmedPhone(accountId: string): Promise<string | null> {
+    const { data } = await getSupabaseClient().auth.getSession();
+    const user = data.session?.user;
+    // GoTrue keeps it without its "+".
+    const digits = (user?.phone ?? '').replace(/\D/g, '');
+    return user?.id === accountId && user.phone_confirmed_at && digits ? `+${digits}` : null;
+  },
+
+  /**
    * Get the current user profile from the users table.
    * Uses getUser() to verify the token with the server, then fetches the DB profile.
    */

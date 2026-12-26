@@ -11,6 +11,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { scrollToView } from '@tricigo/ui/useRevealFocusedField';
 import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
+import { authService } from '@tricigo/api/services/auth';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
@@ -836,8 +837,8 @@ function NativeWalletScreen() {
   // Recharge state — amount is in USD now (min 20 per business rules)
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
-  // TG-491: starts with the country of the account's phone; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, useAuthStore((s) => s.user?.phone));
+  // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const rechargeListRef = useRef<ScrollView>(null);

@@ -232,6 +232,17 @@ describe('create-netopia-payment-intent handler', () => {
       expect((await call({ user_id: 'other-user' })).status).toBe(200);
       expect(sent().billing).toMatchObject({ country: 858, countryName: 'Uruguay', phone: '+59899123456' });
     });
+    it('of the admin is not left on the row of the account they fund, which its owner can read', async () => {
+      const cardOf = () => JSON.stringify(db.queries.filter(q => q.table === 'payment_intents'));
+      db.tables.users[0].role = 'admin';
+      await call({ user_id: 'other-user', billing_country: 'PA' });
+      expect(sent().billing).toMatchObject({ country: 591 });
+      expect(cardOf()).not.toMatch(/card_country|"PA"/);
+      // On their own it is kept.
+      db.queries = [];
+      await call({ billing_country: 'PA' });
+      expect(cardOf()).toContain('"metadata":{"card_country":"PA","card_country_from":"form"}');
+    });
     it('goes with no made-up name or phone', async () => {
       session({});
       db.tables.users[0].full_name = null;
@@ -266,6 +277,11 @@ describe('create-netopia-payment-intent handler', () => {
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: 'netopia_error', detail: 'Validation error (order.billing.city)' });
     expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Validation error (order.billing.city)' });
+  });
+  it.each([undefined, null, {}, 'order.billing.city', [null, 7, { field: 9 }]])('closes the intent when NETOPIA refuses with details %j', async details => {
+    net.mockResolvedValueOnce(Response.json({ error: { message: 'Validation error', details } }, { status: 400 }));
+    expect((await call()).status).toBe(502);
+    expect(db.tables.payment_intents[0]).toMatchObject({ status: 'failed', error_message: 'netopia: Validation error' });
   });
 
   it('returns 502 without a payment link when NETOPIA omits ntpID', async () => {

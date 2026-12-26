@@ -70,6 +70,7 @@ describe("NETOPIA's refusal", () => {
     expect(netopiaRefusal({ code: '99', message: 'Validation error', details: [{ field: 'order.billing.city' }, {}, { field: 'order.billing.postalCode' }] }))
       .toBe('Validation error (order.billing.city, order.billing.postalCode)');
     expect(netopiaRefusal({ code: '99' })).toBe('99');
+    for (const details of [null, {}, 'order.billing.city', 7, [null, 7, { field: 9 }]]) expect(netopiaRefusal({ message: 'No', details })).toBe('No');
     expect(netopiaRefusal(undefined)).toBe('NETOPIA did not return a paymentURL');
   });
 });
