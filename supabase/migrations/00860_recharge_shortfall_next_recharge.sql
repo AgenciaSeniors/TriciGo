@@ -246,7 +246,7 @@ $p$]);
 --     backed, or took them from a promotion or from another recharge, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '9ff49e996c7933e06366bc7f75d4c490', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'af0b6411d5fa153796bc3ec7bdd4e6ae', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -311,7 +311,6 @@ $p$  -- 00860: the night locks the reserve of the exchange rate first, and then 
   -- What this recharge put in and is not behind the wallet any more.
   v_missing_cup := ROUND(GREATEST(v_orig_usd_cents - v_anchor, 0) / 100.0 * v_rate_today)::int;
   v_shortfall := GREATEST(v_missing_cup - v_unbacked, 0);
-  IF v_shortfall = 1 THEN v_shortfall := 0; END IF;  -- a rounding
   IF v_account_type <> 'customer_cash' THEN
     v_below := v_below + v_shortfall;
     v_shortfall := 0;

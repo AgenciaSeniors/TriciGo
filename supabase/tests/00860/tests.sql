@@ -221,7 +221,7 @@ SELECT public.revalue_anchored_wallets();
 -- Two recharges at different rates, and either comes back. The wallet is left as another one that did the same, never had
 -- that recharge and is brought up to date at that moment: the balance, the dollars, the promotion, and the night after.
 CREATE FUNCTION pg_temp.against_control(p_which integer, p_second text, p_returned text, p_night boolean, p_promo integer, p_spent integer) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v text; v_after text; w text;
+DECLARE v text; v_same boolean; w text;
 BEGIN
   FOREACH w IN ARRAY ARRAY['real', 'control'] LOOP
     PERFORM stub.wallet(w, p_promo, p_promo);
@@ -233,18 +233,31 @@ BEGIN
   END LOOP;
   IF p_night THEN PERFORM set_config('app.test_rate', '1030', false), public.revalue_anchored_wallets(); END IF;
   PERFORM set_config('app.test_rate', p_returned, false), stub.returned('real' || p_which);
-  UPDATE public.wallet_accounts SET balance = ROUND(anchor_usd_cents / 100 * p_returned::numeric)::int + unbacked_cup WHERE user_id = stub.id('control');
-  SELECT string_agg(concat_ws(' ', balance, round(anchor_usd_cents, 1), unbacked_cup, pg_temp.owed(CASE user_id WHEN stub.id('real') THEN 'real' ELSE 'control' END)), ' | ' ORDER BY user_id = stub.id('real')) INTO v
+  -- The refund left what is behind the wallet at the rate of now. The control still shows the rate of its last night, so
+  -- the two are compared by what is behind them, and by their balances after each of the next nights.
+  SELECT string_agg(concat_ws(' ', round(anchor_usd_cents, 1), unbacked_cup, pg_temp.owed(CASE user_id WHEN stub.id('real') THEN 'real' ELSE 'control' END)), ' | ' ORDER BY user_id = stub.id('real')) INTO v
     FROM public.wallet_accounts WHERE user_id IN (stub.id('real'), stub.id('control'));
-  -- Its second night: the first one already used the key of the day.
-  UPDATE public.ledger_transactions SET idempotency_key = gen_random_uuid()::text WHERE idempotency_key LIKE 'fx_reval:%';
-  PERFORM public.revalue_anchored_wallets();
-  SELECT stub.balance('control') || ' | ' || stub.balance('real') INTO v_after;
-  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = CASE WHEN split_part(v, ' | ', 1) = split_part(v, ' | ', 2) AND abs(stub.balance('control') - stub.balance('real')) <= 1 THEN 'the same' ELSE v || ' then ' || v_after END;
+  v_same := split_part(v, ' | ', 1) = split_part(v, ' | ', 2)
+    AND (SELECT balance = ROUND(anchor_usd_cents / 100 * p_returned::numeric)::int + unbacked_cup FROM public.wallet_accounts WHERE user_id = stub.id('real'));
+  v := v || ' ' || stub.balance('real');
+  FOREACH w IN ARRAY ARRAY[p_returned, '1000', '950'] LOOP
+    -- Another day: the night before already used the key of its own.
+    UPDATE public.ledger_transactions SET idempotency_key = gen_random_uuid()::text WHERE idempotency_key LIKE 'fx_reval:%';
+    PERFORM set_config('app.test_rate', w, false), public.revalue_anchored_wallets();
+    v := v || format(' then %s | %s', stub.balance('control'), stub.balance('real'));
+    v_same := v_same AND abs(stub.balance('control') - stub.balance('real')) <= 1;
+  END LOOP;
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = CASE WHEN v_same THEN 'the same' ELSE v END;
 EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T12 recharges at 1000 and %s, the number %s returned at %s, night in between: %s, promotion %s, spent %s', s, k, r, n, m, c),
     pg_temp.against_control(k, s, r, n, m, c), 'the same')
   FROM generate_series(1, 2) k, unnest(ARRAY['1010', '960']) s, unnest(ARRAY['1000', '1010', '975']) r, unnest(ARRAY[false, true]) n, (VALUES (0, 0), (7000, 0), (7000, 20000)) v(m, c);
+
+-- One peso that was owed, covered and owed again: it is not a rounding.
+SELECT stub.owes('one', 'old one', 40, 39999), stub.recharge('new one', 'one', 40), pg_temp.agree('new one', 1);
+SELECT pg_temp.eq('G13 one peso of a returned recharge was spent', stub.balance('one') || ' ' || pg_temp.owed('one'), '0 1');
+SELECT stub.paid('new one'); SELECT pg_temp.eq('G13 one peso is covered', stub.balance('one') || ' ' || pg_temp.owed('one'), '39999 0');
+SELECT stub.returned('new one'); SELECT pg_temp.eq('G13 and owed again', stub.balance('one') || ' ' || pg_temp.owed('one'), '0 1');
 
 -- A driver and a company, with the rate moving between asking, paying and returning, and with a night in between or not:
 -- a recharge that nobody touched leaves the balance and the dollars that were there before it, at once and after the
