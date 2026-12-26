@@ -86,3 +86,36 @@ describe('inbox list and count fail independently (TG-116 R1)', () => {
     expect(screenText()).not.toContain('Marcar todo leído');
   });
 });
+
+describe('driver inbox recovery after a failed first page', () => {
+  it.each([0, 1])('can retry the list with a successful unread count of %i', async count => {
+    const notice = { ...NOTICE, read: count === 0 };
+    let attempts = 0;
+    let retry = false;
+    backend.onPath('/rest/v1/notifications', req => {
+      if (isUnreadCount(req)) return unreadCountResponse(count, count ? [notice.id] : []);
+      attempts++;
+      return retry ? json([notice]) : json({ message: 'List unavailable' }, { status: 503 });
+    });
+
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => {
+      expect(attempts).toBeGreaterThan(0);
+      expect(useNotificationStore.getState().isLoading).toBe(false);
+      expect(useNotificationStore.getState().unreadCount).toBe(count);
+    }, 2000);
+    expect(screenText()).not.toContain(notice.title);
+    const refresh = nativeList.props?.refreshControl?.props.onRefresh;
+    expect(refresh).toBeTypeOf('function');
+    const beforeRefresh = attempts;
+    retry = true;
+    await act(async () => { await refresh!(); });
+
+    await waitFor(() => expect(screenText()).toContain(notice.title), 2000);
+    expect(attempts).toBe(beforeRefresh + 1);
+    expect(screenText()).not.toContain('Sin notificaciones');
+    expect(screenText()).not.toContain('Desliza para cargarla');
+    expect(useNotificationStore.getState().notifications).toEqual([notice]);
+    expect(useNotificationStore.getState().unreadCount).toBe(count);
+  });
+});
