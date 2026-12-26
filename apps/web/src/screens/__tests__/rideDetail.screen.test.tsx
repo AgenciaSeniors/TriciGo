@@ -78,6 +78,15 @@ describe('web /rides/[id]', () => {
     }
   });
 
+  // The driver can open one too, and the notice brings the rider here (TG-496).
+  it.each([[RIDER_ID, 'dispute.your_dispute', 'dispute.title'], [DRIVER_USER_ID, 'dispute.title', 'dispute.your_dispute']])(
+    'a dispute opened by %s is called what it is', async (opened_by, name, other) => {
+      backend.onPath('/rest/v1/ride_disputes', () => json({ id: 'd1', ride_id: RIDE_ID, opened_by, status: 'open', reason: 'wrong_fare' }));
+      await open();
+      await waitFor(() => expect(screenText()).toContain(rider(name)));
+      expect(screenText()).not.toContain(rider(other));
+    });
+
   it('shows what the driver was told about the pickup', async () => {
     await open();
     expect(screenText()).toContain('Portal azul');
