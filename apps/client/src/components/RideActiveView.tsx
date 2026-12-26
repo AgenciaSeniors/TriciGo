@@ -10,7 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -51,6 +51,9 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
+import { finishCanCharge, finishCashFallbackApplies, isChargedSplit } from '@tricigo/utils';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -104,7 +107,6 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const splits = useRideStore((s) => s.splits);
   const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
@@ -436,12 +438,9 @@ export function RideActiveView() {
   // on: a declined invite deletes its row, and the channel above only hears
   // inserts and updates, so a decline would stay on screen as "Pendiente".
   // The store coordinates reads across all screens and preserves mutations.
-  useEffect(() => {
-    if (!activeRide?.id || !activeRide.is_split) return;
-    const rideId = activeRide.id;
-    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-      .catch(() => {});
-  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
+  // A failed read is tried again, and until one of this ride lands the payment
+  // line waits: it would say the whole fare as the rider's (TG-109).
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -1149,7 +1148,8 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          amount={formatRideAmount(activeRide, riderExpectedFareCup(activeRide))}
+          amount={finishCanCharge(activeRide, splitsRead ? splits : null) ? formatRideAmount(activeRide, riderExpectedFareCup(activeRide)) : null}
+          cashIfUnanswered={finishCashFallbackApplies(activeRide, splitsRead ? splits : null)}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.
@@ -1172,6 +1172,9 @@ export function RideActiveView() {
           }}
         />
       )}
+
+      {/* TG-109: how much and how the rider pays, at the top in every state. */}
+      <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />
 
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed
@@ -1598,7 +1601,7 @@ export function RideActiveView() {
         // pre-discount fare struck through next to it.
         // TG-102 R1-02: in the ride's unit, from the CUP fields (the *_trc ones
         // hold USD cents on rides from before 00379).
-        const fareDisplay = formatRideAmount(activeRide, riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), (cup) => formatRideAmount(activeRide, cup))!;
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? formatRideAmount(activeRide, activeRide.estimated_fare_cup ?? 0)
           : null;
@@ -1679,9 +1682,15 @@ export function RideActiveView() {
                     {t('ride.split_estimated_share')}
                   </Text>
                   <Text variant="bodySmall" className="font-bold">
-                    {formatCUP(requesterShareTrc(fareTrc, splits))}
+                    {sayFigure(requesterShareFigure(activeRide, splitsRead ? splits : null), formatCUP) ?? '—'}
                   </Text>
                 </View>
+                {/* TG-109: the server charges only accepted invites; a pending part stays the rider's. */}
+                {splits.some((split) => !isChargedSplit(split)) && (
+                  <Text variant="caption" color="secondary" className="mb-1">
+                    {t('ride.split_pending_note')}
+                  </Text>
+                )}
                 {splits.map((split) => (
                   <View
                     key={split.id}
@@ -1698,7 +1707,7 @@ export function RideActiveView() {
                       </Text>
                     </View>
                     <Text variant="bodySmall" className="font-bold">
-                      ~{formatCUP(splitAmountTrc(fareTrc, split.share_pct))}
+                      {sayFigure(estimatedFigure(splitAmountTrc(fareTrc, split.share_pct)), formatCUP)}
                     </Text>
                   </View>
                 ))}

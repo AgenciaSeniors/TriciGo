@@ -22,4 +22,4 @@ Na viagem ativa aparece o nome de quem viaja, às vezes com a inicial do sobreno
 2. Para esclarecer o pedido, toque em **Ligar para quem pediu a viagem** se estiver disponível. O **Chat** também conecta você a essa pessoa.
 3. Antes de sair, confirme com quem você vai buscar que a viagem é dela. Ela pode ter recebido por SMS os seus dados, a placa e um link de acompanhamento, mas a mensagem pode não chegar.
 
-No fim, se a viagem for em dinheiro, cobre de quem viaja o valor de **Tarifa total**. Se uma parte foi paga com TriciCoin, o app diz quanto cobrar em dinheiro. A carteira usada é a de quem pediu a viagem.
+No fim, cobre de quem viaja o valor de **Você recebe em dinheiro**, também se uma parte foi paga com TriciCoin. A carteira usada é a de quem pediu a viagem.

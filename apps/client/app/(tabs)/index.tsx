@@ -16,7 +16,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, estimatedFigure, sayFigure, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -98,6 +98,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { searchMessagePhase, searchStartedAtMs } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import type { LayoutChangeEvent } from 'react-native';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
@@ -124,6 +125,7 @@ import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { usePartnerDiscountRead } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { UnreadBadge } from '@/components/UnreadBadge';
@@ -652,7 +654,7 @@ function WebSearchingState({
               )}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
-              {money(selectedEstimate.estimated_fare_cup)}
+              {sayFigure(estimatedFigure(selectedEstimate.estimated_fare_cup), money)}
             </div>
           </div>
         )}
@@ -1668,7 +1670,7 @@ function WebHomeScreen() {
       pickupAddress={displayedRide.pickup_address ?? ''}
       dropoffAddress={displayedRide.dropoff_address ?? ''}
       selectedEstimate={{
-        estimated_fare_cup: displayedRide.estimated_fare_cup,
+        estimated_fare_cup: riderExpectedFareCup(displayedRide),
         estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
         estimated_distance_m: displayedRide.estimated_distance_m,
         estimated_duration_s: displayedRide.estimated_duration_s,
@@ -1687,7 +1689,8 @@ function WebHomeScreen() {
       dropoff={dropoff}
       pickupAddress={pickupAddress}
       dropoffAddress={dropoffAddress}
-      selectedEstimate={selectedEstimate}
+      // The ride that was asked for: its fare has the discount taken off, as the payment on the phone (TG-109).
+      selectedEstimate={selectedEstimate && displayedRide ? { ...selectedEstimate, estimated_fare_cup: riderExpectedFareCup(displayedRide) } : selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
       onReset={handleCancelWebSearch}
       onSwitchToMoto={handleSwitchToMoto}
@@ -5814,6 +5817,11 @@ function SearchingView() {
   // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
   const isDelivery = isDeliveryRide(activeRide);
   const deliveryDetails = useRideDeliveryDetails(activeRide);
+  // TG-109: a split ride back in the search (a driver canceled after an invitee accepted)
+  // says the rider's own part, so the payment line waits for a read of its splits. An invitee can
+  // still accept or decline here (00616), so the list is read again every 20 s, as on the web.
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
+  const splits = useRideStore((s) => s.splits);
 
   // ── Interactive searching: real-time driver presence ──
   const {
@@ -6173,7 +6181,7 @@ function SearchingView() {
         // The fare the rider will pay, with the discount (promo, apology
         // coupon, shared ride) taken off, as the booking screen showed it.
         // The pre-discount fare goes struck through next to it.
-        const fareDisplay = money(riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), money);
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? money(activeRide.estimated_fare_cup ?? 0)
           : null;
@@ -6204,6 +6212,9 @@ function SearchingView() {
           />
         );
       })()}
+
+      {/* TG-109: how much and how the rider pays, from the search on. */}
+      {activeRide && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}

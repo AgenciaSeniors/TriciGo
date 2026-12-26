@@ -52,7 +52,7 @@ import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react'
 import { View, Animated, Image, Pressable, ScrollView, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { driverRideAmount, driverExpectedFare, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { driverRideAmount, fetchRoute, haversineDistance, jitterLocation, sayFigure, triggerHaptic, isCargoRide, cubaTimeZone, type MoneyFigure } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -66,6 +66,8 @@ import { reportOfferShown } from '@/utils/offerEvents';
 import { offerVehicle } from '@/utils/offerVehicle';
 import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
+import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
+import { driverPaymentView, expectedFareFigure, spokenFigure } from '@/utils/driverPayment';
 import { buttonDisabledColors } from '@tricigo/ui/Button';
 
 interface ServiceConfig {
@@ -227,16 +229,20 @@ function IncomingRideCardInner({
     return Math.round(baseFare * (ride.surge_multiplier ?? 1));
   }, [ride, driverCustomRateCup, serviceConfig]);
 
-  // TG-36: the headline is what the passenger pays, with the discount taken off: what this driver
-  // charges, and reads as "Tarifa total" at the end. The estimate alone said more than the cash.
-  const { fareCup: fare, keepsCup: netEarnings, coveredCup } = useMemo(
-    () => driverExpectedFare({ ...ride, estimated_fare_cup: quotedCup }, commissionRate),
-    [ride, quotedCup, commissionRate],
-  );
+  // TG-109: the ride the money figures read. TG-36: what the passenger pays has the discount taken
+  // off, and what stays counts the part of it the platform pays back. driverPaymentView says which
+  // figures are known: of a company's shipment, which may be of the business pilot and keep another
+  // commission, not what stays. The offer then says only the fare.
+  const paymentRide = useMemo(() => ({ ...ride, estimated_fare_cup: quotedCup }), [ride, quotedCup]);
+  const payment = useMemo(() => driverPaymentView(paymentRide, commissionRate), [paymentRide, commissionRate]);
+  const netEarnings = payment?.net.cup ?? null;
+  const fare = payment?.fare ?? expectedFareFigure(paymentRide);
+  const inRideUnit = (cup: number) => driverRideAmount(ride, cup);
+  const spoken = (figure: MoneyFigure) => spokenFigure(t, figure, inRideUnit) ?? t('earnings.amount_unread');
 
   // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
-    if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
+    if (netEarnings === null || !straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
     const perKm = netEarnings / straightLinePickupKm;
     if (perKm >= 80) return 'great';
     if (perKm >= 40) return 'good';
@@ -517,80 +523,73 @@ function IncomingRideCardInner({
         )}
 
         {/* With large text the card can be taller than the screen: the offer scrolls and the two
-             buttons stay in view. */}
-        <ScrollView testID="offer-details" style={{ flexGrow: 0 }} alwaysBounceVertical={false}>
-        {/* ── HERO: total fare label + número + surge inline ──
-             The headline is the fare the passenger pays, before the
-             commission, so the label must say so. It used to read "GANAS"
-             over the net figure; leaving that wording here would overstate
-             what the driver keeps. Reuses trip.total_fare (already in
-             es/en/pt), which text.meta upper-cases on its own. */}
-        <RNText style={{
-          ...midnightEmber.text.meta,
-          color: midnightEmber.map.text.secondary,
-          marginBottom: 4,
-        }}>
-          {t('trip.total_fare')}
-        </RNText>
-        <View style={{
-          flexDirection: 'row',
-          alignItems: 'baseline',
-          flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 10,
-        }}
-          accessible
-          accessibilityLabel={`${t('trip.total_fare')}: ${driverRideAmount(ride, fare)}`}
-        >
-          <RNText style={{
-            ...midnightEmber.text.hero,
-            color: midnightEmber.accent.warm,
-          }}>
-            {driverRideAmount(ride, fare)}
-          </RNText>
-          {surgePercent > 0 && (
-            <View style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-              backgroundColor: midnightEmber.accent[300],
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: midnightEmber.radius.pill,
-            }}>
-              <Ionicons name="flame" size={12} color={midnightEmber.accent[800]} />
-              <RNText style={{
-                ...midnightEmber.text.dataSm,
-                color: midnightEmber.accent[800],
-                fontWeight: '700',
-              }}>
-                +{surgePercent}%
-              </RNText>
-            </View>
-          )}
-          {(ride.fare_raise_cup ?? 0) > 0 && (
-            <View style={{
-              backgroundColor: midnightEmber.accent[300],
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: midnightEmber.radius.pill,
-            }}>
-              <RNText style={{
-                ...midnightEmber.text.dataSm,
-                color: midnightEmber.accent[800],
-                fontWeight: '700',
-              }}>
-                {t('home.offer_raised_label', { amount: driverRideAmount(ride, ride.fare_raise_cup ?? 0) })}
-              </RNText>
-            </View>
-          )}
-        </View>
-
-        {coveredCup > 0 && (
-          <RNText style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}>
-            {t('home.offer_discount_covered', { amount: driverRideAmount(ride, coveredCup) })}
-          </RNText>
+             buttons stay in view. Keyed by ride: the next offer in this card starts from its top. */}
+        <ScrollView key={ride.id} testID="offer-details" style={{ flexGrow: 0 }} alwaysBounceVertical={false}>
+        {/* ── HERO (TG-109): what stays with the driver, big, and below it the cash to collect and
+             the commission, with the names every trip screen uses ("Cobras en efectivo", "Comisión",
+             "Te quedan"). The headline used to be the fare alone ("TARIFA TOTAL"), which on a cash
+             ride never said what the driver keeps. Surge and raise pills sit under it. */}
+        {netEarnings !== null ? (
+          <DriverPaymentLine ride={paymentRide} commissionRate={commissionRate} lead="net" part="figures" />
+        ) : (
+          // What stays is not known, or a way to pay the three figures do not cover: the fare, never
+          // an offer with no amount.
+          <View testID="offer-fare" accessible accessibilityLabel={`${t('trip.total_fare')}: ${spoken(fare)}`} style={{ marginBottom: 12 }}>
+            <RNText style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.secondary, marginBottom: 4 }}>{t('trip.total_fare')}</RNText>
+            <RNText style={{ ...midnightEmber.text.hero, color: midnightEmber.accent.warm }}>{sayFigure(fare, inRideUnit) ?? '—'}</RNText>
+          </View>
         )}
+        {(surgePercent > 0 || (ride.fare_raise_cup ?? 0) > 0) && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+            {surgePercent > 0 && (
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: midnightEmber.accent[300],
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: midnightEmber.radius.pill,
+              }}>
+                <Ionicons name="flame" size={12} color={midnightEmber.accent[800]} />
+                <RNText style={{
+                  ...midnightEmber.text.dataSm,
+                  color: midnightEmber.accent[800],
+                  fontWeight: '700',
+                }}>
+                  +{surgePercent}%
+                </RNText>
+              </View>
+            )}
+            {(ride.fare_raise_cup ?? 0) > 0 && (
+              <View style={{
+                backgroundColor: midnightEmber.accent[300],
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: midnightEmber.radius.pill,
+              }}>
+                <RNText style={{
+                  ...midnightEmber.text.dataSm,
+                  color: midnightEmber.accent[800],
+                  fontWeight: '700',
+                }}>
+                  {t('home.offer_raised_label', { amount: driverRideAmount(ride, ride.fare_raise_cup ?? 0) })}
+                </RNText>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* What TriciGo pays for the discount, with its commission taken off: that is what adds up
+             with the three figures. The offer's notification says the discount itself (00821). */}
+        {payment?.subsidy.cup ? (
+          <RNText
+            accessibilityLabel={t('home.offer_discount_covered', { amount: spoken(payment.subsidy) })}
+            style={{ ...midnightEmber.text.label, color: midnightEmber.map.text.secondary, marginBottom: 10 }}
+          >
+            {t('home.offer_discount_covered', { amount: sayFigure(payment.subsidy, inRideUnit) })}
+          </RNText>
+        ) : null}
 
         {/* ── META LINE: trip stats + rating en una sola tira ──
              The spaces inside a figure do not break: at 360 dp «4.2» and «KM» were on different lines. */}

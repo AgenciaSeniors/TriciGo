@@ -37,6 +37,7 @@ This source audit does not verify device behavior or TG-14 acceptance. Record re
 | Moto Deportiva y «Avísame» | `/book` | inicio |
 | Envíos (paquete, destinatario, código y foto de entrega) | `/book`, `/track/[id]` | inicio, `RideActiveView` |
 | Seguir el viaje: conductor en el mapa, llegada, barra de progreso, avisos de señal | `/track/[id]` | `RideActiveView` |
+| Cuánto se paga y cómo (efectivo, saldo, mixto o empresa), de la búsqueda al cierre: con «~» hasta que el servidor cobra (TG-109) | `RidePaymentLine` en `/track/[id]`, solo para el pasajero | `RidePaymentLine` en `RideActiveView` y `RideCompleteView` |
 | «Pedir ayuda» a soporte mientras busca | `SupportHelpCard` | `SupportHelpButton` |
 | Propuesta de soporte para cambiar el tipo de vehículo | `/track/[id]` | `ServiceProposalCard` |
 | Confirmar que el viaje terminó cuando el conductor lo pide (00697) | `/track/[id]` | `RideFinishConfirmCard` |

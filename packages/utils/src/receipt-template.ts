@@ -67,6 +67,8 @@ export interface PassengerReceiptData extends BaseReceiptData {
   vehiclePlate: string | null;
   /** The lines, their sum and the reasons (rideFareBreakdown). */
   fare: FareBreakdown;
+  /** A company's shipment: the total is its price, not what the company was charged (isCompanyChargeUnknown). */
+  companyChargeUnknown?: boolean;
 }
 
 export interface DriverReceiptData extends BaseReceiptData {
@@ -103,6 +105,7 @@ interface Labels {
   dropoff: string;
   distanceTime: string;
   earningsBreakdown: string;
+  rideTotal: string;
   payment: string;
   exchangeRateInfo: string;
   equivalent: string;
@@ -124,6 +127,7 @@ const LABELS: Record<FareLanguage, Labels> = {
     dropoff: 'Destino',
     distanceTime: 'Distancia · Tiempo',
     earningsBreakdown: 'Desglose del ingreso',
+    rideTotal: 'Total del viaje',
     payment: 'Método de pago',
     exchangeRateInfo: 'Equivalencia (informativa)',
     equivalent: 'Equivale a',
@@ -143,6 +147,7 @@ const LABELS: Record<FareLanguage, Labels> = {
     dropoff: 'Destination',
     distanceTime: 'Distance · Time',
     earningsBreakdown: 'Earnings breakdown',
+    rideTotal: 'Ride total',
     payment: 'Payment method',
     exchangeRateInfo: 'Equivalence (for information)',
     equivalent: 'Equals',
@@ -162,6 +167,7 @@ const LABELS: Record<FareLanguage, Labels> = {
     dropoff: 'Destino',
     distanceTime: 'Distância · Tempo',
     earningsBreakdown: 'Detalhes do ganho',
+    rideTotal: 'Total da viagem',
     payment: 'Método de pagamento',
     exchangeRateInfo: 'Equivalência (informativa)',
     equivalent: 'Equivale a',
@@ -280,7 +286,7 @@ function passengerHtml(data: PassengerReceiptData, l: Labels, language: FareLang
   const breakdown = `${section(FARE_WORDS[language].title)}
   <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
     ${fare.lines.map((line) => row(sayFare(language, fareLinePhrase(line)), fareLineAmount(line))).join('')}
-    ${totalRow(FARE_WORDS[language].total_charged, fareAmount(fare.totalCup))}
+    ${totalRow(data.companyChargeUnknown ? l.rideTotal : FARE_WORDS[language].total_charged, fareAmount(fare.totalCup))}
   </table>
   ${reasons.map((phrase) => `<p style="margin:4px 0 0;font-size:12px;color:${GREY};">${escapeHtml(sayFare(language, phrase))}</p>`).join('')}`;
 

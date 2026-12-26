@@ -77,7 +77,10 @@ describe('a charged ride says the same price on every page (TG-36)', () => {
       const page = await renderScreen(Page as ComponentType);
       await waitFor(() => expectSamePrice(c));
       if (c.ride.payment_method === 'mixed') {
-        expect(screenText()).toContain('Pagado: 950 CUP con TriciCoin + 750 CUP en efectivo');
+        // The ride's page says it with the rider's payment line (TG-109): the same two amounts.
+        expect(screenText()).toContain(Page === TrackRidePage
+          ? 'Cobrado de tu saldo: 950 TriciCoin · En efectivo al conductor: 750 CUP'
+          : 'Pagado: 950 CUP con TriciCoin + 750 CUP en efectivo');
       }
       await page.unmount();
     }

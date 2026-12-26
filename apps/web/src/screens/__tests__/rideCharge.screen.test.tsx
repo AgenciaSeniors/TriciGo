@@ -7,6 +7,8 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -120,7 +122,7 @@ describe.each([
 
   it('a ride in progress shows the estimate with the discount, not a final fare', async () => {
     const text = await show(Page, { status: 'in_progress', payment_method: 'mixed' });
-    expect(tight(text)).toContain('Tarifaestimada3,612CUP');
+    expect(tight(text)).toContain('Tarifaestimada~3,612CUP');
     for (const gone of ['Tarifa final', 'Total final', 'Pago mixto']) expect(text).not.toContain(gone);
   });
 
@@ -148,12 +150,15 @@ describe.each([
 });
 
 describe('web tracking splits', { timeout: 30_000 }, () => {
-  // TG-111 B1: the wallet and cash line is the requester's own wallet and cash, never an invitee's.
+  // TG-111 B1: the line saying how it was paid is the requester's own wallet and cash, never an
+  // invitee's. Since TG-109 it is the payment line ("Cobrado de tu saldo · En efectivo").
+  const paidLine = (wallet: number, cash: number) =>
+    tr('ride_payment.closed_mixed', { ns: 'rider', wallet: formatTRC(wallet), cash: formatCUP(cash) });
   it.each([
     ['an invitee paid their part', [{ ...SPLIT, payment_status: 'paid', amount_trc: 2285 }],
-      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, 'Pagado: 1,000 CUP con TriciCoin + 1,284 CUP en efectivo'],
+      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, paidLine(1000, 1284)],
     ['no invitee is left', [{ ...SPLIT, accepted_at: null, payment_status: 'pending', amount_trc: null }],
-      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, 'Pagado: 1,000 CUP con TriciCoin + 3,569 CUP en efectivo'],
+      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, paidLine(1000, 3569)],
   ] as const)('a mixed split ride says what the requester paid in cash when %s', async (_name, rows, money, expected) => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [...rows]));
     await show(TrackRidePage, {
@@ -176,8 +181,8 @@ describe('web tracking splits', { timeout: 30_000 }, () => {
       status: 'in_progress', payment_method: 'tricicoin', is_split: true,
       estimated_fare_cup: 4569, estimated_fare_trc: 4569, discount_amount_cup: 0,
     });
-    await waitFor(() => expect(tight(screenText())).toContain('Tuparteestimada2,284CUP'));
-    expect(screenText()).toContain('2,285 CUP');
+    await waitFor(() => expect(tight(screenText())).toContain('Tuparteestimada~2,284CUP'));
+    expect(screenText()).toContain('~2,285 CUP');
     expect(screenText()).not.toContain('50%');
     expect([...document.querySelectorAll('button')].map((button) => button.textContent?.trim())).not.toContain('Invitar');
   });

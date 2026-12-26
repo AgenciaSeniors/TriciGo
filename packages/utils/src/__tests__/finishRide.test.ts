@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { haversineDistance } from '../geo';
-import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from '../finishRide';
+import { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M, finishCanCharge, finishCashFallbackApplies } from '../finishRide';
 
 const dropoff = { latitude: 23.1418, longitude: -82.3816 };
 const near = { latitude: 23.1418, longitude: -82.3813 }; // ~30 m
@@ -63,5 +63,36 @@ describe('isFinishAwaitingRider', () => {
   });
   it('false without a request', () => {
     expect(isFinishAwaitingRider({})).toBe(false);
+  });
+});
+
+describe('finishCashFallbackApplies (00697: the cash fallback after 60 s without an answer)', () => {
+  it('a TriciCoin or mixed ride: the driver may collect it in cash', () => {
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin' }, null)).toBe(true);
+    expect(finishCashFallbackApplies({ payment_method: 'mixed' }, null)).toBe(true);
+  });
+  it('a company ride, a cash ride or a delivery: no fallback', () => {
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin', corporate_account_id: 'c1' }, null)).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'corporate' }, null)).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'cash' }, null)).toBe(false);
+    expect(finishCashFallbackApplies({ payment_method: 'tricicoin', ride_mode: 'cargo' }, null)).toBe(false);
+    expect(finishCashFallbackApplies({}, null)).toBe(false);
+  });
+});
+
+// R1-03 (Codex, second round on #1474): driver_finish_ride answers split_not_supported once an invite is accepted.
+describe('finishCanCharge: what the notice of "Ya terminé" may promise on a split ride', () => {
+  const pending = { accepted_at: null, payment_status: 'pending' };
+  const accepted = { accepted_at: '2026-12-26T12:00:00Z', payment_status: 'pending' };
+  it.each([
+    ['a ride nobody split, with no read of its invites', { is_split: false }, null, true],
+    ['a split ride whose invites were not read', { is_split: true }, null, false],
+    ['only pending invites', { is_split: true }, [pending], true],
+    ['every invite was withdrawn', { is_split: true }, [], true],
+    ['one of the invites accepted', { is_split: true }, [pending, accepted], false],
+    ['an accepted invite the copy of the ride does not know yet', { is_split: false }, [accepted], false],
+  ])('%s', (_name, ride, splits, can) => {
+    expect(finishCanCharge(ride, splits)).toBe(can);
+    expect(finishCashFallbackApplies({ ...ride, payment_method: 'tricicoin' }, splits)).toBe(can);
   });
 });

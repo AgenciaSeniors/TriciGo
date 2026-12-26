@@ -83,6 +83,12 @@ const OTHER = (unit: string) => (unit === 'CUP' ? 'TriciCoin' : 'CUP');
 /** Legacy numbers that a *_trc read would print. */
 const LEGACY_NUMBERS = /\b(?:435|466|475|506)\b/;
 
+/** What the server writes when it charges a mixed ride (00637). The other methods do not read it. */
+const MIXED_PAID = { wallet_amount_cup: 1000, cash_amount_cup: 3268 };
+/** How the ride is paid (TG-109): what leaves the balance in TriciCoin, the cash in CUP. It has its own check. */
+const paymentLine = () => document.querySelector('[data-testid="ride-payment-line"]')?.textContent ?? '';
+const amounts = () => screenText().replace(paymentLine(), '');
+
 let backend: FakeSupabase;
 const initialOS = Platform.OS;
 
@@ -111,6 +117,7 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     await renderScreen(RideActiveView);
     await waitFor(() => expect(screenText()).toContain(`4,268 ${unit}`));
     expect(screenText()).toContain(`4,568 ${unit}`);
+    expect(paymentLine()).toContain(unit === 'CUP' ? 'Pago en efectivo: ~4,268 CUP' : 'Pago con tu saldo: ~4,268 TriciCoin');
     expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
   }, 30000);
@@ -119,7 +126,7 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     useRideStore.setState({ activeRide: { ...ride, status: 'in_progress', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
       finish_requested_at: '2026-12-08T12:19:00Z' } as never });
     await renderScreen(RideActiveView);
-    await waitFor(() => expect(screenText()).toContain(`Si confirmas, se cobran 4,268 ${unit}.`));
+    await waitFor(() => expect(screenText()).toContain(`Si confirmas, se cobran unos 4,268 ${unit}.`));
     expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
@@ -141,7 +148,7 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
   // The lines are the ones of every other place that shows this price (FareLines, TG-36).
   it('the completion: the total, its lines and the method', async () => {
     useRideStore.setState({
-      activeRide: ride as never,
+      activeRide: { ...ride, ...MIXED_PAID } as never,
       rideWithDriver: {
         id: RIDE_ID, status: 'completed', driver_user_id: DRIVER_USER_ID, driver_name: 'Carlos Pérez',
         driver_avatar_url: null, driver_rating: 4.9, driver_total_rides: 10, vehicle_make: 'Triciclo',
@@ -151,20 +158,20 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     await renderScreen(RideCompleteView);
     await waitFor(() => expect(screenText()).toContain(`4,308 ${unit}`));
     expect(screenText()).toContain(`Tarifa del viaje4,568 ${unit}Descuento-300 ${unit}Propina+40 ${unit}`);
-    expect(screenText()).not.toContain(`-300 ${other}`);
+    expect(paymentLine()).toBe({
+      tricicoin: 'Cobrado de tu saldo: 4,308 TriciCoin',
+      cash: 'Pago en efectivo al conductor: 4,268 CUPLa propina, 40 TriciCoin, se cobró de tu saldo.',
+      mixed: 'Cobrado de tu saldo: 1,040 TriciCoin · En efectivo al conductor: 3,268 CUP',
+    }[ride.payment_method]);
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     expect(screenText()).not.toMatch(LEGACY_NUMBERS);
-    if (ride.payment_method === 'tricicoin') {
-      expect(screenText()).toContain('Pagado con TriciCoin');
-      expect(screenText()).not.toMatch(/\d CUP/);
-    }
-    if (ride.payment_method === 'cash') expect(screenText()).not.toMatch(/\d TriciCoin/);
   }, 30000);
 
   // Eduardo, 23/12: the tip of a mixed ride is written in CUP. What is charged
   // does not change; only the unit on the chips, the field and the button.
   it('the tip: chips, the custom amount and the button in one unit', async () => {
     useRideStore.setState({
-      activeRide: { ...ride, tip_amount: 0 } as never,
+      activeRide: { ...ride, ...MIXED_PAID, tip_amount: 0 } as never,
       rideWithDriver: {
         id: RIDE_ID, status: 'completed', driver_user_id: DRIVER_USER_ID, driver_name: 'Carlos Pérez',
         driver_avatar_url: null, driver_rating: 4.9, driver_total_rides: 10, vehicle_make: 'Triciclo',
@@ -180,13 +187,13 @@ describe.each(CASES)('TG-102 R1-02 rider parity: a $name ride', ({ ride, unit })
     await waitFor(() => expect(screenText()).toContain('¿Dejar propina?'));
     // 10 % of 4,268, rounded as tipAmountForPercent does.
     expect(getButton(new RegExp(`^10% · [\\d,]+ ${unit}$`))).toBeTruthy();
-    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
     await press(getButton('Otra cantidad'));
     const field = getField(`Escribe un monto en ${unit}`);
     await typeInto(field, '50');
     await waitFor(() => expect(screenText()).toContain(`= 50 ${unit}`));
     expect(getButton(`Dar propina · 50 ${unit}`)).toBeTruthy();
-    expect(screenText()).not.toMatch(new RegExp(`\\d ${other}`));
+    expect(amounts()).not.toMatch(new RegExp(`\\d ${other}`));
   }, 30000);
 
   it.each(['ios', 'web'])('the history list on %s: total and tip in one unit', async (os) => {

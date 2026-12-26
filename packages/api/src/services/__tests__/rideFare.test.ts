@@ -4,7 +4,7 @@
 // A real supabase-js client over a stubbed fetch, so what each read asks PostgREST for is checked too.
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fareLineAmount, fareLinePhrase, fareReasonPhrases, sayFare } from '@tricigo/utils';
+import { fareLineAmount, fareLinePhrase, fareReasonPhrases, generateReceiptHTML, sayFare } from '@tricigo/utils';
 import { FARE_DRIVER_USER_ID, FARE_RIDES, PAID_FARE_RIDES, readCup, type FareRideCase } from '../../../../screen-test/src/fareRides';
 
 type Answer = { status?: number; body: unknown };
@@ -198,6 +198,24 @@ describe.each(FARE_RIDES)('a ride $name', (item) => {
     expect(data.fare.commissionCup).toBe(-readCup(item.driver!.commission[1]));
     expect(data.fare.subsidyCup).toBe(item.driver!.subsidyCup);
     expect(data.fare.keepsCup).toBe(readCup(item.driver!.keeps));
+  });
+});
+
+// TG-109: a business of the pilot is charged what was reserved and the rest waits (00849), and no row the
+// rider can read says which company it is. The PDF opens from the close, which does not say it either.
+describe("a company's shipment on the PDF", () => {
+  const company = PAID_FARE_RIDES.find((r) => r.ride.payment_method === 'corporate')!;
+
+  it.each([
+    ['cargo', 'es', 'Total del viaje'], ['cargo', 'en', 'Ride total'], ['cargo', 'pt', 'Total da viagem'],
+    ['passenger', 'es', 'Total cobrado'],
+  ])('a %s ride, %s: "%s"', async (ride_mode, language, label) => {
+    withRide({ ...company, ride: { ...company.ride, ride_mode } } as FareRideCase);
+    const html = generateReceiptHTML(await rideService.getReceiptData(company.ride.id, 'passenger'), language);
+    expect(requestsTo('rides')[0]!.searchParams.get('select')).toContain('ride_mode');
+    expect(html).toContain(label);
+    if (ride_mode === 'cargo') expect(html).not.toMatch(/Total cobrado|Total charged/);
+    expect(html).toContain('3,800 CUP');
   });
 });
 

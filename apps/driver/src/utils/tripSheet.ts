@@ -30,6 +30,15 @@ export const STEP_FOOTER_H = 72;
 /** The step action alone, at 100 % text: what the footer holds until it is measured. */
 export const STEP_ACTION_H = 56;
 
+/** The footer's own padding: 8 px above and 8 px below what is pinned (DraggableSheet). */
+export const SHEET_FOOTER_PAD = STEP_FOOTER_H - STEP_ACTION_H;
+
+/**
+ * What the scrolling content keeps above the pinned footer with the sheet all the way up: most of a
+ * row of the toolbar (call, chat, SOS), so any row can be scrolled into view and tapped (TG-109).
+ */
+export const MIN_SHEET_CONTENT_H = 40;
+
 /** Between the arrival wait and the step action under it, both pinned (TG-403). */
 export const ARRIVAL_PANEL_GAP = 8;
 
@@ -48,6 +57,15 @@ export interface TripSheetSizes {
    * or unknown: the step action alone (STEP_FOOTER_H plus the safe area).
    */
   footerH?: number;
+  /**
+   * How much of the footer is the money line (TG-109), when it is pinned there. The three heights
+   * grow by it, up to the room there is, so it does not take the place of what scrolls.
+   */
+  moneyH?: number;
+}
+
+function knownHeight(h: number): number {
+  return Number.isFinite(h) ? Math.max(0, Math.ceil(h)) : 0;
 }
 
 /** Reserve real map below the floating header, even at a dynamic content-sized snap point. */
@@ -66,14 +84,16 @@ const SNAP_STEP = 24;
  * the first height equal to where it stopped: with the arrival wait in the footer the lowest one reached the
  * middle, the place became the lowest, and once the passenger answered the sheet stayed down (TG-403).
  */
-export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 0 }: TripSheetSizes): (number | string)[] {
+export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 0, moneyH = 0 }: TripSheetSizes): (number | string)[] {
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
   const footer = Math.max(STEP_FOOTER_H + Math.max(0, bottomInset), Number.isFinite(footerH) ? Math.ceil(footerH) : 0);
   const needed = SHEET_HANDLE_H + footer;
   // No room, or the window's height is not known yet.
   if (below <= 2) return [needed, needed + SNAP_STEP, needed + 2 * SNAP_STEP];
-  const middle = Math.round(below * 0.38);
-  const top = Math.round(below * 0.9);
+  // The money line lifts the middle and the top one, up to the room there is (TG-109).
+  const money = knownHeight(moneyH);
+  const middle = Math.round(below * 0.38) + money;
+  const top = Math.min(below, Math.round(below * 0.9) + money);
   // A footer taller than the room gets all of it but a pixel for each of the other two; what does not fit
   // stays below the screen edge, and the sheet never covers the header.
   const lowest = Math.min(Math.max(Math.round(below * 0.2), needed), below - 2);
@@ -81,9 +101,49 @@ export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 
   const highest = Math.min(below, Math.max(top, lowest + 2 * SNAP_STEP));
   return [
     lowest,
-    middle >= lowest + SNAP_STEP ? '38%' : Math.min(lowest + SNAP_STEP, Math.floor((lowest + highest) / 2)),
-    highest === top ? '90%' : highest,
+    middle >= lowest + SNAP_STEP && middle <= highest - SNAP_STEP
+      ? (money > 0 ? middle : '38%')
+      : Math.min(lowest + SNAP_STEP, Math.floor((lowest + highest) / 2)),
+    highest === top && money === 0 ? '90%' : highest,
   ];
+}
+
+/**
+ * The trip summary's two heights (TG-109): it opens with the whole money card above the system bar,
+ * and at least at half the room below the header, as before. `moneyBottom` is where the card ends
+ * inside the content; until it is measured (0), half the room. The two heights are never the same,
+ * for the same reason as the trip sheet's (TG-403).
+ */
+export function tripSummarySnapPoints({ windowH, topInset, bottomInset, moneyBottom }: Pick<TripSheetSizes, 'windowH' | 'topInset' | 'bottomInset'> & {
+  moneyBottom: number;
+}): (number | string)[] {
+  const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
+  const card = knownHeight(moneyBottom);
+  const needed = card > 0 ? Math.min(below, SHEET_HANDLE_H + card + Math.max(0, bottomInset)) : 0;
+  if (needed <= below * 0.5) return ['50%', '90%'];
+  if (needed + SNAP_STEP <= below * 0.9) return [needed, '90%'];
+  return [Math.min(needed, below - 1), below];
+}
+
+/**
+ * Whether the money line can be pinned above the step action (TG-109): with the sheet all the way
+ * up there still has to be a row of what scrolls. It does not fit on a small phone while the wait
+ * for the passenger is pinned too (TG-160) or with very large text: the line then goes back to the
+ * content, and the wait and the action stay in view. A height not measured yet counts as 0, and a
+ * window not known yet (0) as one with room.
+ */
+export function fitsPinnedMoney({ windowH, topInset, bottomInset, stepH, moneyH }: {
+  windowH: number;
+  topInset: number;
+  bottomInset: number;
+  /** What else is pinned: the step action, and the arrival wait above it. */
+  stepH: number;
+  moneyH: number;
+}): boolean {
+  if (!(windowH > 0)) return true;
+  const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
+  const footer = SHEET_FOOTER_PAD + Math.max(0, bottomInset) + knownHeight(stepH) + knownHeight(moneyH);
+  return SHEET_HANDLE_H + footer + MIN_SHEET_CONTENT_H <= below;
 }
 
 /**
@@ -93,12 +153,12 @@ export function tripSheetSnapPoints({ windowH, topInset, bottomInset, footerH = 
  * height is not known: no limit, rather than a wait of no height.
  */
 export function arrivalPanelMaxHeight(
-  { windowH, topInset, bottomInset }: Omit<TripSheetSizes, 'footerH'>,
+  { windowH, topInset, bottomInset }: Omit<TripSheetSizes, 'footerH' | 'moneyH'>,
   stepActionH: number,
 ): number | undefined {
   if (!(windowH > 0)) return undefined;
   const below = Math.max(0, windowH - tripSheetMapTopInset({ windowH, topInset }));
-  const footerPadding = STEP_FOOTER_H - STEP_ACTION_H + Math.max(0, bottomInset);
+  const footerPadding = SHEET_FOOTER_PAD + Math.max(0, bottomInset);
   // 2: what the lowest snap point leaves for the other two (tripSheetSnapPoints).
   return Math.max(0, Math.floor(below - 2 - SHEET_HANDLE_H - footerPadding - ARRIVAL_PANEL_GAP - stepActionH));
 }

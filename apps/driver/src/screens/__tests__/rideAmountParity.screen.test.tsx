@@ -64,6 +64,11 @@ const CASES = [
 const OTHER = (unit: string) => (unit === 'CUP' ? 'TriciCoin' : 'CUP');
 /** The commission line names both units on every trip: take it out before checking the rest. */
 const withoutCommission = (text: string) => text.replace(/-[\d,]+ CUP \(= [\d,]+ TriciCoin\)/g, '').replace(/1 CUP = 1 TriciCoin/g, '');
+/** Cash is always in CUP (TG-109): a trip that goes to the driver's TriciCoin balance says that there is none to collect. */
+const withoutNoCash = (text: string) => text.replace(/Cobra(?:s|ste) en efectivo~?0 CUP/g, '');
+/** One of the three figures of TG-109, with its name: what stays, the cash or the commission. */
+const figure = (name: 'net' | 'cash' | 'commission') =>
+  document.querySelector(`[data-testid="driver-payment-${name}"]`)?.textContent ?? '';
 /** What the commission line says on a trip in `unit`. */
 const commissionText = (unit: string, amount: string) =>
   (unit === 'TriciCoin' ? `-${amount} TriciCoin` : `-${amount} CUP (= ${amount} TriciCoin)`);
@@ -85,7 +90,7 @@ beforeEach(async () => {
 
 describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }) => {
   const other = OTHER(unit);
-  const amounts = () => withoutCommission(screenText());
+  const amounts = () => withoutCommission(withoutNoCash(screenText()));
 
   it('the trip summary: total fare, tip and what is kept in one unit', async () => {
     useDriverRideStore.setState({ activeTrip: ride as never });
@@ -130,9 +135,10 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     expect(screenText()).toMatch(new RegExp(`propina \\+40 ${unit}${method}`));
   }, 30000);
 
-  // Eduardo, 23/12: the offer shows what the rider will pay, the estimate
-  // minus the discount (4,568 − 300), not the gross estimate.
-  it('the offer card: the fare after the discount, in the ride unit', async () => {
+  // Eduardo, 23/12: the offer counts what the rider will pay, the estimate minus the discount
+  // (4,568 − 300), not the gross estimate. With TG-109 it says it in three figures: that fare is
+  // the cash to collect, 640 is its commission, and 3,628 is what stays.
+  it('the offer card: the three figures of the fare after the discount, in the ride unit', async () => {
     const offer = {
       ...ride, status: 'searching', final_fare_cup: null, final_fare_trc: null, tip_amount: 0,
       pickup_location: { latitude: 23.1352, longitude: -82.3597 }, dropoff_location: { latitude: 23.1436, longitude: -82.3828 },
@@ -140,9 +146,11 @@ describe.each(CASES)('TG-102 R1-02 driver parity: a $name trip', ({ ride, unit }
     } as unknown as Ride;
     await renderScreen(IncomingRideCard, { onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null, ride: offer });
     await waitFor(() => expect(screenText()).toContain('Hotel Nacional'), 3000);
-    const label = document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label') ?? '';
-    expect(label).toBe(`Tarifa total: 4,268 ${unit}`);
+    expect(figure('net')).toBe(`TE QUEDAN~3,628 ${unit}`);
+    expect(figure('cash')).toMatch(unit === 'CUP' ? /^Cobras en efectivo~4,268 CUP$/ : /^Cobras en efectivo~?0 CUP$/);
+    // The commission of a company ride is the one of its contract, which the offer does not know.
+    expect(figure('commission')).toBe(ride.payment_method === 'corporate' ? '' : `Comisión~640 ${unit}`);
     expect(screenText()).not.toContain('4,568');
-    expect(label).not.toMatch(LEGACY_NUMBERS);
+    expect(figure('net') + figure('cash') + figure('commission')).not.toMatch(LEGACY_NUMBERS);
   }, 30000);
 });

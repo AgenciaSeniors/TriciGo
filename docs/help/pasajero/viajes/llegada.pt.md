@@ -17,7 +17,7 @@ Se o GPS coloca o motorista longe do ponto, o TriciGo pergunta a você antes de 
 
 - **Seu motorista está aqui?** Toque em **Sim, estou vendo** só se estiver vendo o motorista. Se não, toque em **Não estou vendo**. Se essa pergunta aparecer no fim da viagem, responda que sim só se já chegou ao destino.
 - **Você já chegou ao seu destino?** Toque em **Sim, já cheguei** só quando chegar. Se ainda estiver a caminho, toque em **Ainda não**.
-- **Você chegou ao destino?** Essa pergunta mostra o preço. Se você tocar em **Sim, cheguei**, a viagem é encerrada e esse preço é cobrado. Se ainda não chegou, toque em **Não, ainda não**.
+- **Você chegou ao destino?** Essa pergunta mostra o preço aproximado: a espera no embarque pode aumentá-lo. Se você tocar em **Sim, cheguei**, a viagem é encerrada e cobrada. Se ainda não chegou, toque em **Não, ainda não**.
 
 Se você enviou um pacote, pergunte primeiro a quem vai recebê-lo.
 

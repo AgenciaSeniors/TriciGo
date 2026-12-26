@@ -280,6 +280,7 @@
     "collect_cash": "Te llevas",
     "net_earnings": "Te llevas",
     "commission_deducted": "La comisión se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)",
+    "commission_unread": "No se pudo leer la comisión de este viaje. Sin ese dato no se sabe cuánto te queda.",
     "tc_equivalent": "(= {{tc}} TriciCoin)",
     "step_accepted": "Aceptado",
     "step_en_route": "En camino",
@@ -379,7 +380,6 @@
     "arrive_at_stop": "Llegué a Parada {{n}}",
     "depart_from_stop": "Continuar desde Parada {{n}}",
     "waypoint_completed": "Parada {{n}} completada",
-    "earned_this_ride": "Tarifa total: {{amount}}",
     "wait_included": "Incluye espera de {{minutes}} min",
     "wait_included_no_minutes": "Incluye espera",
     "passenger_no_show": "Pasajero no aparece",
@@ -424,7 +424,8 @@
     "finish_button": "Ya terminé el viaje",
     "finish_confirm_title": "¿Terminaste el viaje?",
     "finish_confirm_amount": "Precio acordado",
-    "finish_confirm_note": "Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.",
+    "finish_confirm_note": "Se cobra el precio acordado; si marcaste tu llegada a la recogida y esperaste, también la espera. El pasajero recibe su recibo.",
+    "finish_confirm_rider_confirms": "Antes de cobrarse, el pasajero tiene que confirmar en su app que el viaje terminó.",
     "finish_confirm_yes": "Sí, terminar y cobrar",
     "finish_confirm_no": "Todavía no",
     "finish_cancel_anyway": "No, cancelar igual",
@@ -476,7 +477,6 @@
     "receipt_error_subtitle": "Prueba de nuevo en un momento.",
     "distance_estimated": "{{km}} km estimados",
     "distance_clamped": "Distancia ajustada por la app — GPS inconsistente.",
-    "collect_cash_amount": "Cobrar {{amount}} en efectivo",
     "wallet_portion": "{{amount}} del saldo del pasajero",
     "no_cash_company": "Lo paga la empresa. No cobres efectivo.",
     "no_cash_tricicoin": "Ya se pagó con TriciCoin. No cobres efectivo.",
@@ -488,7 +488,8 @@
     "rider_confirmed_arrival_title": "El pasajero confirmó la llegada",
     "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué al pasajero\" para avanzar",
     "rider_confirmed_arrival_sub_destination": "Toca \"Llegué al destino\" para avanzar",
-    "low_gps_warning": "GPS limitado — la tarifa se ajustará automáticamente",
+    "low_gps_title": "GPS limitado",
+    "low_gps_fare": "La tarifa quedó en {{amount}}",
     "complete_queued_offline": "Cierre pendiente de confirmación",
     "arrived_pickup_title": "Llegaste al pasajero",
     "arrived_pickup_sub": "Espera al pasajero y toca \"Iniciar viaje\"",
@@ -1686,6 +1687,19 @@
   },
   "requests": {
     "expired": "Oferta expirada"
+  },
+  "trip_payment": {
+    "cash": "Cobras en efectivo",
+    "cash_past": "Cobraste en efectivo",
+    "commission": "Comisión",
+    "net": "Te quedan",
+    "approx_spoken": "unos {{amount}}",
+    "note_cash": "La comisión sale de tu saldo TriciCoin.",
+    "note_tricicoin": "Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.",
+    "note_mixed": "El resto, {{amount}}, lo paga con su saldo.",
+    "note_corporate": "Paga la empresa: no le cobres.",
+    "note_promo": "Incluye {{amount}} de subsidio de la promoción.",
+    "note_estimate": "Aproximado: el monto final sale al finalizar y puede sumar la espera."
   },
   "auth": {
     "email_placeholder": "tucorreo@ejemplo.com"

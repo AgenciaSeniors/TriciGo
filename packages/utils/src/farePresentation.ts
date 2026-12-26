@@ -10,7 +10,9 @@
 // include `tip_amount` (the `add_tip` RPC updates only `tip_amount`
 // without recomputing `final_fare_cup`).
 // ============================================================
+
 import { TRICICOIN_NAME } from './currency';
+import { roundLikeServer } from './serverRounding';
 
 /**
  * Minimum DB shape needed to tell the rider what a ride costs them.
@@ -668,6 +670,17 @@ export function receiptPayment(language: FareLanguage, method: string, paid?: Pa
 
 // ── End of the shared breakdown ──
 
+/**
+ * paidMixed, once the server wrote the two parts. Both columns start at 0, so until then the row reads
+ * "0 from the balance, 0 in cash" of a fare that was charged. The parts are of the fare, without the tip:
+ * unless they add up to it they are not known, and null says so (TG-109).
+ */
+export function chargedMixed(ride: Parameters<typeof paidMixed>[0] & { final_fare_cup?: number | null }): PaidMixed | null {
+  const paid = paidMixed(ride);
+  if (!paid || ride.final_fare_cup == null) return null;
+  return wholeCup(ride.wallet_amount_cup) + wholeCup(ride.cash_amount_cup) === wholeCup(ride.final_fare_cup) ? paid : null;
+}
+
 /** What a price shows: its lines, their sum and the reasons already inside them. */
 export interface FareBreakdown {
   kind: RideChargeKind;
@@ -747,6 +760,10 @@ export function quoteFareBreakdown(
 export interface DriverExpectedFare {
   /** What the passenger will pay: the driver's "Tarifa total" at the end. */
   fareCup: number;
+  /** The commission on that fare, rounded as the server rounds it. */
+  commissionCup: number;
+  /** What the platform should add for a covered discount: fare - commission + subsidy = keeps. */
+  subsidyCup: number;
   /** What should be left after the commission. */
   keepsCup: number;
   /** The part of the discount the platform pays the driver back. */
@@ -770,7 +787,10 @@ export function driverExpectedFare(ride: DriverExpectedFareRide, commissionRate:
   const share = Math.min(wholeCup(ride.shared_ride_discount_cup), discount);
   const coveredCup = ride.promo_code_id != null || wholeCup(ride.partner_discount_cup) > 0 ? discount - share : 0;
   const own = quoted - discount + coveredCup;
-  return { fareCup: quoted - discount, keepsCup: own - Math.round(own * commissionRate), coveredCup };
+  const fareCup = quoted - discount;
+  const commissionCup = roundLikeServer(fareCup * commissionRate);
+  const keepsCup = own - roundLikeServer(own * commissionRate);
+  return { fareCup, commissionCup, subsidyCup: Math.max(0, keepsCup - (fareCup - commissionCup)), keepsCup, coveredCup };
 }
 
 /**

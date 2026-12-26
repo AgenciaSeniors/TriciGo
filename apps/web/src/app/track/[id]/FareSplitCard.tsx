@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay, isValidContactPhone } from '@tricigo/utils';
+import { estimatedFigure, formatCUP, equalSplitSharePct, isChargedSplit, sayFigure, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay, isValidContactPhone, type MoneyFigure } from '@tricigo/utils';
 import type { RideSplit } from '@tricigo/types';
 import { FormField } from '@/components/FormField';
 
@@ -15,7 +15,9 @@ interface Props {
   rideId: string;
   rideStatus: string;
   userId: string;
-  estimatedFareTrc: number;
+  estimatedFareCup: number;
+  /** The requester's part, the same figure the payment line says (requesterShareFigure, TG-109). */
+  yourShare: MoneyFigure;
   canInvite: boolean;
   splits: readonly RideSplit[];
   reload: () => void;
@@ -31,7 +33,7 @@ function inviteErrorOf(err: unknown): InviteError {
   return 'failed';
 }
 
-export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, canInvite, splits, reload }: Props) {
+export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareCup, yourShare, canInvite, splits, reload }: Props) {
   const { t } = useTranslation('rider');
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -39,8 +41,8 @@ export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, ca
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<'too_late' | 'failed' | null>(null);
 
-  // The fare minus every invitee's part, with the shares the server set (00613).
-  const yourShare = requesterShareTrc(estimatedFareTrc, splits);
+  // A pending invite is paid by the requester if nobody accepts it (00616).
+  const somePending = splits.some((split) => !isChargedSplit(split));
 
   const inviteErrorText = inviteError && {
     missing: t('ride.split_phone_missing', { defaultValue: 'Escribe el teléfono de la persona que quieres invitar.' }),
@@ -97,8 +99,13 @@ export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, ca
       {splits.length > 0 && (
         <>
           <p className="track-text" style={{ marginTop: '0.25rem' }}>
-            {t('ride.split_estimated_share')} <strong>{formatCUP(yourShare)}</strong>
+            {t('ride.split_estimated_share')} <strong>{sayFigure(yourShare, formatCUP) ?? '—'}</strong>
           </p>
+          {somePending && (
+            <p className="track-label" style={{ fontWeight: 400 }}>
+              {t('ride.split_pending_note', { defaultValue: 'Lo que no se acepte antes de que termine el viaje lo pagas tú.' })}
+            </p>
+          )}
           <ul className="track-split">
             {splits.map((split) => (
               <li key={split.id}>
@@ -112,7 +119,7 @@ export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, ca
                       : t('ride.split_pending', { defaultValue: 'Pendiente' })}
                   </p>
                 </div>
-                <span className="track-split-amount">~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}</span>
+                <span className="track-split-amount">{sayFigure(estimatedFigure(splitAmountTrc(estimatedFareCup, split.share_pct)), formatCUP)}</span>
                 {canWithdrawSplit(rideStatus, split) && (
                   <button
                     type="button"

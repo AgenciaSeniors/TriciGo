@@ -1243,8 +1243,9 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
   });
 
   // TG-102: the trip screen passes how the passenger pays to the wait box and to "¿Terminaste el viaje?".
-  it.each([['tricicoin', '79 TriciCoin', '2,500 TriciCoin'], ['cash', '79 CUP', '2,500 CUP']])(
-    'paid with %s: the wait says %s a minute and the agreed price is %s', async (payment_method, rate, price) => {
+  // TG-109: the question says the three figures: in cash, the agreed price is what to collect.
+  it.each([['tricicoin', '79 TriciCoin', 'net', '~2,125 TriciCoin'], ['cash', '79 CUP', 'cash', '~2,500 CUP']])(
+    'paid with %s: the wait says %s a minute and the question at the end leads with %s, %s', async (payment_method, rate, figure, amount) => {
       backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_wait_minute_rate_cup: 79 }]));
       const paid = { payment_method, estimated_fare_cup: 2500 } as Partial<Ride>;
       useLocationStore.setState({ ...PICKUP, heading: null });
@@ -1256,8 +1257,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
       await setRide('in_progress', { ...paid, pickup_at: new Date().toISOString() });
       await waitFor(() => expect(getButton(tr('trip.cancel_trip', D))).toBeTruthy(), WAIT_MS);
       await press(getButton(tr('trip.cancel_trip', D)));
-      await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_amount', D)), WAIT_MS);
-      expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}${price}`);
+      await waitFor(() => expect(document.querySelector('[data-testid="finish-payment"]')).not.toBeNull(), WAIT_MS);
+      expect(document.querySelector(`[data-testid="finish-payment"] [data-testid="driver-payment-${figure}"]`)?.textContent).toContain(amount);
     });
 
   it("the wait counts on the server's clock: a phone two minutes ahead does not add them (point 13)", async () => {
@@ -1381,7 +1382,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
 
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_title', D)), WAIT_MS);
-    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 CUP`);
+    // TG-109: the sheet leads with the cash to collect, and the other two figures go below it.
+    expect(screenText()).toContain('COBRAS EN EFECTIVO~2,500 CUPComisión~375 CUPTe quedan~2,125 CUP');
     expect(getButton(tr('trip.finish_cancel_anyway', D))).toBeTruthy();
   });
 
@@ -1400,7 +1402,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(getButton(tr('trip.finish_confirm_yes', D))).toBeTruthy(), WAIT_MS);
     // In the trip's unit, as every screen of the trip (TG-102).
-    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 TriciCoin`);
+    expect(screenText()).toContain('TE QUEDAN~2,125 TriciCoinCobras en efectivo~0 CUPComisión~375 TriciCoin');
     await press(getButton(tr('trip.finish_confirm_yes', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_rejected_title', D)), WAIT_MS);
     await press(getButton(tr('trip.finish_back', D)));
@@ -1769,7 +1771,8 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
 // the driver's TriciCoin balance, CUP in cash or mixed. In CUP the same number follows in
 // TriciCoin. Both are the CUP field, never estimated_fare_trc, which holds USD cents on rides from before 00379 (466 for 4,568).
 describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 30_000 }, () => {
-  const earned = () => screenText().match(/Vas a ganar([\d,]+ (?:TriciCoin|CUP))/)?.[1];
+  // TG-109: «Te quedan», one of the three figures above the step action.
+  const earned = () => document.querySelector('[data-testid="driver-payment-net"]')?.textContent;
   it.each([
     ['tricicoin', { payment_method: 'tricicoin', estimated_fare_trc: 4568 }, 'TriciCoin'],
     ['tricicoin with a legacy estimated_fare_trc', { payment_method: 'tricicoin', estimated_fare_trc: 466 }, 'TriciCoin'],
@@ -1781,10 +1784,10 @@ describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 3
     useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('accepted', { estimated_fare_cup: 4568, ...fields } as Partial<Ride>) });
     await renderScreen(DriverTripView);
-    await waitFor(() => expect(earned()).toMatch(new RegExp(`^[\\d,]+ ${unit}$`)));
-    const number = earned()!.split(' ')[0];
-    expect(screenText().match(/~([\d,]+) TriciCoin/)?.[1]).toBe(unit === 'CUP' ? number : undefined);
-    expect(screenText()).not.toMatch(/\b396\b/);
+    await waitFor(() => expect(earned()).toBe(`Te quedan~3,883 ${unit}`));
+    // Cash is always in CUP: a trip that goes to the TriciCoin balance says that there is none.
+    expect(screenText().replace(/Cobras en efectivo~?0 CUP/g, '')).not.toMatch(unit === 'CUP' ? /\d TriciCoin/ : /\d CUP/);
+    expect(screenText()).not.toMatch(/\b(?:396|466)\b/);
   });
 });
 
@@ -1800,22 +1803,18 @@ describe('what the trip should leave the driver', () => {
   ])('with %s', async (_, fields, keeps) => {
     useDriverRideStore.setState({ activeTrip: ride('accepted', fields as Partial<Ride>) });
     await renderScreen(DriverTripView);
-    const label = `${tr('trip.earned', D)}: ${keeps} CUP`;
-    await waitFor(() => expect(document.querySelector(`[aria-label="${label}"]`)).not.toBeNull(), WAIT_MS);
+    // TG-109: in the figures above the step action, as an estimate until the ride is charged.
+    await waitFor(() => expect(document.querySelector('[data-testid="driver-payment-net"]')?.textContent)
+      .toBe(`${tr('trip_payment.net', D)}~${keeps} CUP`), WAIT_MS);
   });
 
-  // TG-102: a ride has one currency. In cash, the TriciCoin line under the amount stays.
+  // TG-102: what stays is said in the currency it reaches the driver in.
   it.each([
-    ['tricicoin', '2,125 TriciCoin', false],
-    ['cash', '2,125 CUP', true],
-  ])('paid with %s: %s', async (payment_method, amount, equivalent) => {
+    ['tricicoin', '2,125 TriciCoin'],
+    ['cash', '2,125 CUP'],
+  ])('paid with %s: %s', async (payment_method, amount) => {
     useDriverRideStore.setState({ activeTrip: { ...ride('accepted'), payment_method, estimated_fare_trc: 2500 } as unknown as Ride });
     await renderScreen(DriverTripView);
-    const box = await waitFor(() => {
-      const el = document.querySelector(`[aria-label="${tr('trip.earned', D)}: ${amount}"]`);
-      expect(el).not.toBeNull();
-      return el!;
-    }, WAIT_MS);
-    expect(box.textContent!.includes('~2,125 TriciCoin')).toBe(equivalent);
+    await waitFor(() => expect(document.querySelector('[data-testid="driver-payment-net"]')?.textContent).toContain(`~${amount}`), WAIT_MS);
   });
 });

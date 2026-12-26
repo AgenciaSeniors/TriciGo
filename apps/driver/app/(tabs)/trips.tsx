@@ -472,6 +472,8 @@ function NativeTripsScreen() {
     const charge = rideCharge(item);
     const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
+    // TG-109: a figure that is still an estimate says so.
+    const chargeLabel = !isCompleted && charge.kind === 'estimated' ? t('common:ride_charge.estimated') : null;
     const deduction = item.quota_deduction_amount ?? 0;
     // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail (driverRideUnit).
     const unpaidText = charge.kind === 'not_charged'
@@ -492,7 +494,7 @@ function NativeTripsScreen() {
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : driverRideAmount(item, netEarningsCup))
-            : unpaidText
+            : [chargeLabel, unpaidText].filter(Boolean).join(' ')
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -626,6 +628,9 @@ function NativeTripsScreen() {
               </>
             ) : (
               <>
+                {chargeLabel && (
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginBottom: 2 }}>{chargeLabel}</Text>
+                )}
                 <Text
                   style={{
                     color: palette.ink.primary,

@@ -2,7 +2,8 @@
 // handle and the pinned step action.
 import { describe, expect, it } from 'vitest';
 import {
-  ARRIVAL_PANEL_GAP, arrivalPanelMaxHeight, SHEET_HANDLE_H, STEP_ACTION_H, STEP_FOOTER_H, tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset,
+  ARRIVAL_PANEL_GAP, arrivalPanelMaxHeight, fitsPinnedMoney, MIN_SHEET_CONTENT_H, SHEET_HANDLE_H, STEP_ACTION_H, STEP_FOOTER_H,
+  tripMapPadding, tripSheetHeight, tripSheetSnapPoints, tripSheetMapTopInset, tripSummarySnapPoints,
 } from '../tripSheet';
 
 describe('tripSheetSnapPoints', () => {
@@ -101,6 +102,67 @@ describe('the driver\'s place on the sheet, before and after the arrival wait (T
   });
 });
 
+// TG-109: the money line is pinned above the step action, and each height grows by it.
+describe('the pinned money line', () => {
+  const MONEY = 60;
+  const px = (sizes: Parameters<typeof tripSheetSnapPoints>[0]) =>
+    tripSheetSnapPoints(sizes).map((_, i) => tripSheetHeight(sizes, i));
+
+  it.each([0, 24, 48])('360 x 800, %i px below: what scrolls keeps the room it had at the opening and open heights', (bottomInset) => {
+    const base = { windowH: 800, topInset: 84, bottomInset, footerH: 76 + bottomInset };
+    const plain = px(base);
+    const money = px({ ...base, footerH: base.footerH + MONEY, moneyH: MONEY });
+    expect(money[0]).toBe(SHEET_HANDLE_H + base.footerH + MONEY);
+    expect(money[1]).toBeCloseTo(plain[1]! + MONEY, 0);
+    expect(money[2]).toBeCloseTo(plain[2]! + MONEY, 0);
+  });
+
+  it.each([0, 24, 48])('320 x 480, %i px below: every height holds the footer and never passes the map reserve', (bottomInset) => {
+    const sizes = { windowH: 480, topInset: 84, bottomInset, footerH: 76 + bottomInset + MONEY, moneyH: MONEY };
+    const below = 480 - tripSheetMapTopInset(sizes);
+    const heights = px(sizes);
+    for (const h of heights) {
+      expect(h).toBeGreaterThanOrEqual(SHEET_HANDLE_H + sizes.footerH);
+      expect(h).toBeLessThanOrEqual(below);
+    }
+    expect(heights[2]).toBe(below);
+    expect(fitsPinnedMoney({ ...sizes, stepH: 60 })).toBe(true);
+  });
+
+  // TG-403: with two equal heights gorhom loses the driver's place on the sheet.
+  it.each([320, 400, 480, 568, 640, 800, 915])('%i px high: the three heights are always different, whatever is pinned', (windowH) => {
+    for (const bottomInset of [0, 24, 48]) {
+      for (const moneyH of [44, 76, 96, 180]) {
+        for (let footerH = 72 + moneyH; footerH <= 700; footerH += 7) {
+          const sizes = { windowH, topInset: 84, bottomInset, footerH, moneyH };
+          const [low, middle, high] = px(sizes) as [number, number, number];
+          const said = `footer ${footerH}, money ${moneyH}: ${low}, ${middle}, ${high}`;
+          expect(middle, said).toBeGreaterThan(low);
+          expect(high, said).toBeGreaterThan(middle);
+          expect(high, said).toBeLessThanOrEqual(windowH - tripSheetMapTopInset(sizes));
+        }
+      }
+    }
+  });
+
+  it('without it the heights are the ones from before', () => {
+    expect(tripSheetSnapPoints({ windowH: 800, topInset: 84, bottomInset: 16, moneyH: 0 })).toEqual([124, '38%', '90%']);
+  });
+
+  it('is pinned only while a row of what scrolls still fits above the footer', () => {
+    const room = 480 - (84 + 96) - SHEET_HANDLE_H - 16 - 48;
+    const sizes = { windowH: 480, topInset: 84, bottomInset: 48, moneyH: MONEY };
+    expect(fitsPinnedMoney({ ...sizes, stepH: room - MONEY - MIN_SHEET_CONTENT_H })).toBe(true);
+    expect(fitsPinnedMoney({ ...sizes, stepH: room - MONEY - MIN_SHEET_CONTENT_H + 1 })).toBe(false);
+  });
+
+  it('before anything is measured it is pinned', () => {
+    expect(fitsPinnedMoney({ windowH: 480, topInset: 84, bottomInset: 48, stepH: 0, moneyH: 0 })).toBe(true);
+    // The window itself can still be 0 on the first render.
+    expect(fitsPinnedMoney({ windowH: 0, topInset: 84, bottomInset: 48, stepH: 0, moneyH: 0 })).toBe(true);
+  });
+});
+
 describe('trip map viewport', () => {
   const sizes = { windowH: 800, topInset: 100, bottomInset: 16 };
 
@@ -130,5 +192,36 @@ describe('fully expanded trip sheet', () => {
     expect(center).toBeGreaterThan(sizes.topInset);
     expect(center).toBeLessThan(sheetTop);
     expect(sizes.windowH - padding.paddingBottom).toBeLessThanOrEqual(sheetTop);
+  });
+});
+
+// TG-109: the summary opens tall enough to show the money. At half the room, a 360 x 640 phone showed
+// only the check mark, and a 360 x 800 one hid the commission and what stays.
+describe('the trip summary sheet', () => {
+  /** Where the money card ends inside the content, as measured in Chromium: 100 % text, cash. */
+  const MONEY_BOTTOM = 329;
+  const px = (sizes: Parameters<typeof tripSummarySnapPoints>[0]) => {
+    const below = sizes.windowH - tripSheetMapTopInset(sizes);
+    return tripSummarySnapPoints(sizes).map((p) => (typeof p === 'number' ? p : below * parseFloat(p) / 100));
+  };
+
+  it('half the room until the card is measured, and when half is enough', () => {
+    expect(tripSummarySnapPoints({ windowH: 800, topInset: 84, bottomInset: 24, moneyBottom: 0 })).toEqual(['50%', '90%']);
+    expect(tripSummarySnapPoints({ windowH: 1000, topInset: 84, bottomInset: 24, moneyBottom: MONEY_BOTTOM })).toEqual(['50%', '90%']);
+    // A window not known yet.
+    expect(tripSummarySnapPoints({ windowH: 0, topInset: 84, bottomInset: 24, moneyBottom: MONEY_BOTTOM })).toEqual(['50%', '90%']);
+  });
+
+  it.each([[800, 0], [800, 24], [800, 48], [640, 0], [640, 24], [640, 48]])('a %i px window with %i px below: opens with the whole card above the system bar', (windowH, bottomInset) => {
+    const [opening, top] = px({ windowH, topInset: 84, bottomInset, moneyBottom: MONEY_BOTTOM });
+    expect(opening).toBe(SHEET_HANDLE_H + MONEY_BOTTOM + bottomInset);
+    expect(top).toBeGreaterThan(opening!);
+  });
+
+  it.each([480, 560])('a %i px window: all the room there is, never over the map reserve', (windowH) => {
+    const sizes = { windowH, topInset: 84, bottomInset: 48, moneyBottom: MONEY_BOTTOM };
+    const below = windowH - tripSheetMapTopInset(sizes);
+    // Never two equal heights: the sheet would take the first for the second (TG-403).
+    expect(px(sizes)).toEqual([below - 1, below]);
   });
 });

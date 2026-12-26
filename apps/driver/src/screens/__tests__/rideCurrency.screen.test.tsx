@@ -36,11 +36,15 @@ function show(c: FareRideCase) {
   useDriverRideStore.setState({ activeTrip: c.ride as unknown as Ride });
 }
 
-/** Everything the driver reads or hears, without the two texts that name both currencies on purpose. */
+/**
+ * Everything the driver reads or hears, without the texts that name both currencies on purpose and
+ * the cash to collect, which is always in CUP, also when it is 0 (TG-109).
+ */
 function said(): string {
   const labels = [...document.querySelectorAll('[aria-label]')].map((el) => el.getAttribute('aria-label'));
   return [screenText(), ...labels].join(' | ')
     .replaceAll(tr('trip.commission_deducted', D), '')
+    .replace(new RegExp(`(?:${tr('trip_payment.cash', D)}|${tr('trip_payment.cash_past', D)}):? ?~?[\\d,]+ CUP`, 'gi'), '')
     .replace(/\(= [\d,]+ TriciCoin\)/g, '');
 }
 const units = () => new Set([...said().matchAll(/\d (CUP|TriciCoin)/g)].map((m) => m[1]));
@@ -117,20 +121,24 @@ it('the detail of a TriciCoin ride with the old cancellation fee: in TriciCoin',
 describe('"Ya terminé el viaje"', () => {
   const props = {
     visible: true, busy: false, cashAvailable: true, cashAllowed: true, fromCancel: false, pickupAddress: 'El Capitolio',
-    dropoffAddress: 'Hotel Nacional', fareCup: 2500, rideShortCode: 'e1000000',
+    dropoffAddress: 'Hotel Nacional', rideShortCode: 'e1000000',
     onConfirm: () => {}, onCollectCash: () => {}, onClose: () => {}, onCancelAnyway: () => {},
   };
-  it.each([['tricicoin', '2,500 TriciCoin'], ['cash', '2,500 CUP'], ['mixed', '2,500 CUP'], ['corporate', '2,500 TriciCoin']])(
-    'paid with %s: the agreed price is %s', async (paymentMethod, price) => {
-      await renderScreen(FinishRideSheet, { ...props, phase: 'confirm', paymentMethod });
-      await waitFor(() => getByText(tr('trip.finish_confirm_amount', D)));
-      expect(screenText()).toContain(price);
-      expect(units().size).toBe(1);
+  const paid = (payment_method: string) => ({ ride: { status: 'in_progress', payment_method, estimated_fare_cup: 2500, wallet_ratio: 0.4 }, commissionRate: 0.15 });
+  // TG-109: what stays, in the currency it reaches the driver in, and the cash to collect, always in CUP.
+  it.each([
+    ['tricicoin', '~2,125 TriciCoin', '~0 CUP'], ['cash', '~2,125 CUP', '~2,500 CUP'],
+    ['mixed', '~2,125 CUP', '~1,500 CUP'], ['corporate', '~2,125 TriciCoin', '0 CUP'],
+  ])('paid with %s: %s stays and %s is collected', async (paymentMethod, net, cash) => {
+      await renderScreen(FinishRideSheet, { ...props, ...paid(paymentMethod), phase: 'confirm' });
+      const figure = (name: string) => document.querySelector(`[data-testid="driver-payment-${name}"]`)?.textContent;
+      await waitFor(() => expect(figure('net')).toContain(net));
+      expect(figure('cash')).toContain(cash);
     });
 
   it('what to collect in cash stays in CUP', async () => {
-    await renderScreen(FinishRideSheet, { ...props, phase: 'awaiting_rider', paymentMethod: 'tricicoin' });
-    await waitFor(() => expect(screenText()).toContain('Cobrar 2,500 CUP en efectivo'));
+    await renderScreen(FinishRideSheet, { ...props, ...paid('tricicoin'), phase: 'awaiting_rider' });
+    await waitFor(() => expect(screenText()).toContain('Cobrar ~2,500 CUP en efectivo'));
   });
 });
 

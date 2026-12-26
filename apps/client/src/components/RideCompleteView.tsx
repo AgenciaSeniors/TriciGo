@@ -13,7 +13,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
 import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, rideFareBreakdown, formatRideAmount, rideAmountsInTriciCoin, settledSplitFare, isCompanyChargeUnknown, sayFigure, confirmedFigure, estimatedFigure, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -38,6 +38,8 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { FareLines } from '@/components/FareLines';
 import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { tipKeeper } from '@/lib/tipKeeper';
@@ -121,7 +123,6 @@ export function RideCompleteView() {
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const refreshSplits = useRideStore((s) => s.refreshSplits);
   const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
   const resetAll = () => {
     const state = useRideStore.getState();
@@ -240,7 +241,9 @@ export function RideCompleteView() {
 
   // Subscribe to real-time split updates (payment confirmations post-ride)
   const splitChannelRef = useRef<any>(null);
-  const [settledRideId, setSettledRideId] = useState<string | null>(null);
+  // The summary waits for a read of this ride; a failed read retries on its own, and a
+  // realtime change reads again at once (TG-111 R1). Shared with the active ride (TG-109).
+  const { splitsRead, readAgainIfFailed } = useRideSplitsRead(activeRide);
   useEffect(() => {
     // Clean up previous subscription
     if (splitChannelRef.current) {
@@ -250,29 +253,6 @@ export function RideCompleteView() {
     }
 
     if (!activeRide?.id || !activeRide.is_split) return;
-
-    // Fetch current splits state. The summary waits for a read of this ride; a failed
-    // read retries on its own, and a realtime change reads again at once (TG-111 R1).
-    const rideId = activeRide.id;
-    let canceled = false;
-    let failures = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const readSplits = () => {
-      clearTimeout(retry);
-      retry = undefined;
-      refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-        .then(() => {
-          failures = 0;
-          if (!canceled) setSettledRideId(rideId);
-        })
-        .catch(() => {
-          if (canceled) return;
-          failures += 1;
-          retry = setTimeout(readSplits, Math.min(30_000, 2_000 * 2 ** (failures - 1)));
-        });
-    };
-    readSplits();
-    const readAgainIfFailed = () => { if (retry) readSplits(); };
 
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
@@ -284,15 +264,13 @@ export function RideCompleteView() {
     );
 
     return () => {
-      canceled = true;
-      clearTimeout(retry);
       if (splitChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(splitChannelRef.current);
         splitChannelRef.current = null;
       }
     };
-  }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
+  }, [activeRide?.id, activeRide?.is_split, addSplit, updateSplit, readAgainIfFailed]);
 
   // Never attach feedback the rider did not select. A change within the
   // same group keeps deliberate choices, switching groups or hiding clears them.
@@ -425,14 +403,13 @@ export function RideCompleteView() {
   // TG-102 R1-02: the number is the CUP field (final_fare_trc holds USD cents on rides completed
   // before 00379: "475 TriciCoin" for 4,308), in the ride's unit (formatRideAmount).
   const fareCup = riderChargedTotal(activeRide);
-  const splitsRead = settledRideId === activeRide.id;
   const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
-  // How the requester paid, for the line under the amount. A split with invitees shows it
-  // in its own card; one with no invitee left is the requester's alone (TG-111 B1).
-  const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
-  const fareDisplay = activeRide.is_split
-    ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
-    : formatRideAmount(activeRide, fareCup);
+  // TG-109: until the server writes final_fare_cup the figure is the estimate, and says so.
+  const shownCup = splitBreakdown?.requesterTrc ?? fareCup;
+  const fareDisplay = sayFigure(
+    activeRide.final_fare_cup == null ? estimatedFigure(shownCup) : confirmedFigure(shownCup),
+    (cup) => (splitBreakdown || activeRide.is_split ? formatCUP(cup) : formatRideAmount(activeRide, cup)),
+  )!;
   const splitsById = new Map(splits.map((s) => [s.id, s] as const));
   const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
@@ -761,7 +738,8 @@ export function RideCompleteView() {
       )}
 
       {/* Fare */}
-      {activeRide.is_split && (
+      {/* A company's shipment too: this is its price, not what the company was charged (TG-109). */}
+      {(splitBreakdown || activeRide.is_split || isCompanyChargeUnknown(activeRide)) && (
         <Text variant="caption" color="secondary">
           {splitBreakdown ? t('ride.split_your_share') : t('ride.split_ride_total')}
         </Text>
@@ -802,18 +780,9 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      {ownPayment && <Text variant="caption" color="secondary" className="mb-2">
-        {activeRide.payment_method === 'cash'
-          ? t('ride.paid_cash', { defaultValue: 'Pagado en efectivo' })
-          : activeRide.payment_method === 'corporate'
-            ? t('payment.paid_corporate', { defaultValue: 'Cobrado a cuenta corporativa' })
-            : activeRide.payment_method === 'mixed'
-              ? t('ride.paid_mixed', {
-                  wallet: formatCUP(ownPayment.walletCup),
-                  cash: formatCUP(ownPayment.cashCup),
-                })
-              : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
-      </Text>}
+      {/* TG-109: how the requester paid, said once: what the server recorded, not that the cash changed
+          hands. A split with invitees says it in its own card, below. */}
+      {!splitBreakdown && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
       {/* TG-36: what the price is made of and why, the same lines as the detail and the receipts. */}
       <View className="w-full mb-4">
         <FareLines fare={rideFareBreakdown(activeRide, fareRecord)} tricicoin={rideAmountsInTriciCoin(activeRide)} />

@@ -1,13 +1,29 @@
 import type { RideSplit } from '@tricigo/types';
 
 interface SplitReadState {
-  activeRide: { id: string } | null;
+  activeRide: { id: string; status?: string | null } | null;
   splits: RideSplit[];
 }
 
 /**
+ * The last read of the splits that landed: of which ride, and whether it started with the ride
+ * already closed. A list read before the close may miss an invite accepted and charged after it,
+ * so it cannot say what the requester paid (TG-109).
+ */
+export interface SplitsRead {
+  rideId: string;
+  closed: boolean;
+}
+
+/** A closed ride: its splits do not change any more. */
+export function isClosedRide(status: string | null | undefined): boolean {
+  return status === 'completed' || status === 'disputed';
+}
+
+/**
  * One reader per store, shared by every screen. Only the last read started
- * may land. Store mutations replace rows immutably, so a snapshot lets us
+ * may land, and each read says whether it did: one dropped for a newer one is
+ * no proof that the list is on screen, because the newer one may fail (TG-109). Store mutations replace rows immutably, so a snapshot lets us
  * preserve inserts, removals and updates made while that read was pending.
  * No retries: every call makes exactly one request.
  *
@@ -21,7 +37,7 @@ interface SplitReadState {
  */
 export function createSplitReader(
   getState: () => SplitReadState,
-  apply: (splits: RideSplit[]) => void,
+  apply: (splits: RideSplit[], read: SplitsRead) => void,
 ) {
   let sequence = 0;
   let removals = 0;
@@ -35,14 +51,16 @@ export function createSplitReader(
       removals += 1;
       removedAt.set(splitId, removals);
     },
-    read: async (rideId: string, fetch: () => Promise<RideSplit[]>): Promise<void> => {
-      if (getState().activeRide?.id !== rideId) return;
+    read: async (rideId: string, fetch: () => Promise<RideSplit[]>): Promise<boolean> => {
+      const ride = getState().activeRide;
+      if (ride?.id !== rideId) return false;
+      const closed = isClosedRide(ride.status);
       const turn = ++sequence;
       const removalsAtStart = removals;
       const before = new Map(getState().splits.map((s) => [s.id, s] as const));
       const fresh = await fetch();
       const state = getState();
-      if (turn !== sequence || state.activeRide?.id !== rideId) return;
+      if (turn !== sequence || state.activeRide?.id !== rideId) return false;
 
       const current = new Map(state.splits.map((s) => [s.id, s] as const));
       const withdrawnMeanwhile = (id: string) => (removedAt.get(id) ?? 0) > removalsAtStart;
@@ -62,7 +80,8 @@ export function createSplitReader(
           else merged[index] = reconcileSplit(fromRead, split);
         }
       }
-      apply(withKnownNames(merged, state.splits));
+      apply(withKnownNames(merged, state.splits), { rideId, closed });
+      return true;
     },
   };
 }

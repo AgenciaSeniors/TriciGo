@@ -1,5 +1,3 @@
-import type { Ride, RideSplit } from '@tricigo/types';
-
 /**
  * Fare split shares, as the server computes them.
  *
@@ -13,7 +11,7 @@ import type { Ride, RideSplit } from '@tricigo/types';
  * of any invite left unanswered.
  */
 
-import { riderExpectedFareTrc } from './farePresentation';
+import { chargedMixed, riderChargedTotal, riderExpectedFareTrc } from './farePresentation';
 
 /** The share (%) each invitee gets when `participants` people split, requester included. */
 export function equalSplitSharePct(participants: number): number {
@@ -28,6 +26,16 @@ export function splitAmountTrc(fareTrc: number, sharePct: number | string): numb
   const hundredths = Math.round(Number(sharePct) * 100);
   if (!Number.isFinite(hundredths) || hundredths <= 0) return 0;
   return Math.floor((fare * hundredths + 5000) / 10000);
+}
+
+/**
+ * An invite the server charges: complete_ride_and_pay reads only accepted
+ * splits, and one nobody answered is dropped when the ride ends, its part
+ * staying with the requester (00616). Every screen that says "Tu parte" counts
+ * only these, so the figure is what the requester will pay (TG-109).
+ */
+export function isChargedSplit(split: { accepted_at?: string | null; payment_status?: string | null }): boolean {
+  return split.accepted_at != null || split.payment_status === 'paid';
 }
 
 /** The invite-card fields that can tell what the guest pays. */
@@ -176,7 +184,7 @@ export function completedSplitBreakdown(
   ride?: { payment_method?: string | null; cash_amount_cup?: number | null } | null,
 ): CompletedSplitBreakdown {
   const fare = Math.max(0, Math.round(fareTrc));
-  const accepted = splits.filter(isSplitInvitee);
+  const accepted = splits.filter(isChargedSplit);
   const participants = accepted.map((s): CompletedSplitParticipant => {
     const expectedTrc = splitAmountTrc(fare, s.share_pct);
     if (s.payment_status !== 'paid' || s.amount_trc == null) {
@@ -201,37 +209,58 @@ export function completedSplitBreakdown(
   return { requesterTrc: share + tip, requester: { walletTrc, cashTrc, status }, participants };
 }
 
-/** An invitation counts once the person accepted it or the server charged it. */
-function isSplitInvitee(split: { accepted_at?: string | null; payment_status?: string | null }): boolean {
-  return split.accepted_at != null || split.payment_status === 'paid';
+
+/** The ride columns that say how its requester paid. Loose, so tests and partial rows fit. */
+export interface OwnPaymentRide {
+  status: string;
+  payment_method?: string | null;
+  is_split?: boolean | null;
+  final_fare_cup?: number | null;
+  final_fare_trc?: number | null;
+  tip_amount?: number | null;
+  wallet_amount_cup?: number | null;
+  cash_amount_cup?: number | null;
+}
+
+/** The split rows that say it (RideSplit). */
+export interface OwnPaymentSplit {
+  id: string;
+  share_pct: number | string;
+  amount_trc?: number | null;
+  payment_status?: string | null;
+  accepted_at?: string | null;
 }
 
 /**
- * What the requester paid from the wallet and in cash, never an invitee's cash (TG-111).
- * With no invitee left the ride's own figures are all the requester's. Null while it is not
- * known: the splits have not loaded, or an invitee has not settled yet.
+ * What the requester of a charged TriciCoin or mixed ride paid from the wallet and in cash, never an
+ * invitee's cash (TG-111). With no invitee left the ride's own figures are all the requester's.
+ * Null while it is not known: the splits have not loaded, an invitee has not settled yet, or the two
+ * parts of a mixed ride are not on the row (chargedMixed).
+ *
+ * The accepted rows that were read lead over `is_split`: the mark comes with the ride, which is read
+ * apart and can be older (TG-109). It only says that there is something to read.
  */
 export function requesterOwnPayment(
-  ride: Ride,
-  splits: readonly RideSplit[] | null,
+  ride: OwnPaymentRide,
+  splits: readonly OwnPaymentSplit[] | null,
 ): { walletCup: number; cashCup: number } | null {
-  const own = {
-    // A tip always comes out of the wallet (add_tip), as completedSplitBreakdown counts it.
-    walletCup: Math.max(0, Math.round(ride.wallet_amount_cup ?? 0)) + Math.max(0, Math.round(ride.tip_amount ?? 0)),
-    cashCup: Math.max(0, Math.round(ride.cash_amount_cup ?? 0)),
-  };
-  if (!ride.is_split) return own;
-  if (splits == null) return null;
-  if (!splits.some(isSplitInvitee)) return own;
-  const settled = settledSplitFare(ride, splits);
-  return settled ? { walletCup: settled.requester.walletTrc, cashCup: settled.requester.cashTrc } : null;
+  if (ride.final_fare_cup == null) return null;
+  if (splits == null ? ride.is_split === true : splits.some(isChargedSplit)) {
+    const settled = splits && settledSplitFare(ride, splits);
+    return settled ? { walletCup: settled.requester.walletTrc, cashCup: settled.requester.cashTrc } : null;
+  }
+  // A tip always comes out of the wallet (add_tip), as completedSplitBreakdown counts it.
+  if (ride.payment_method === 'tricicoin') return { walletCup: riderChargedTotal(ride), cashCup: 0 };
+  return chargedMixed(ride);
 }
 
 /** A settled split can replace the ride total with the requester's own share. */
-export function settledSplitFare(ride: Ride, splits: readonly RideSplit[]) {
-  if (!ride.is_split || (ride.status !== 'completed' && ride.status !== 'disputed')) return null;
+export function settledSplitFare(ride: OwnPaymentRide, splits: readonly OwnPaymentSplit[]) {
+  if (ride.status !== 'completed' && ride.status !== 'disputed') return null;
   if (ride.payment_method !== 'tricicoin' && ride.payment_method !== 'mixed') return null;
   if (ride.final_fare_cup == null) return null;
+  // Whose the cash is comes from the ride's cash part: while it is not there, nobody's is known.
+  if (ride.payment_method === 'mixed' && !chargedMixed(ride)) return null;
   const fare = ride.final_fare_trc ?? ride.final_fare_cup;
 
   const breakdown = completedSplitBreakdown(fare, ride.tip_amount ?? 0, splits, ride);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RideSplit } from '@tricigo/types';
-import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from '../rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip, type SplitsRead } from '../rideSplits';
 import { completedSplitBreakdown } from '@tricigo/utils';
 
 const split = (id: string, extra: Partial<RideSplit> = {}): RideSplit => ({
@@ -16,12 +16,15 @@ function deferred<T>() {
 }
 
 function harness(initial: RideSplit[]) {
-  let state = { activeRide: { id: 'r1' } as { id: string } | null, splits: initial };
-  const apply = (splits: RideSplit[]) => { state = { ...state, splits }; };
+  let state = { activeRide: { id: 'r1', status: 'in_progress' } as { id: string; status?: string } | null, splits: initial };
+  let landed: SplitsRead | null = null;
+  const apply = (splits: RideSplit[], read = landed) => { state = { ...state, splits }; landed = read; };
   const reader = createSplitReader(() => state, apply);
   return {
     ...reader,
     setRide: (id: string | null) => { state = { ...state, activeRide: id ? { id } : null }; },
+    close: () => { state = { ...state, activeRide: { id: 'r1', status: 'completed' } }; },
+    landed: () => landed,
     get: () => state.splits,
     add: (s: RideSplit) => apply(upsertSplit(state.splits, s)),
     // As the store's removeSplit does.
@@ -155,6 +158,32 @@ describe('shared split reads', () => {
     sheet.resolve([split('a')]); // b declined on another phone
     await Promise.all([older, newer]);
     expect(h.get().map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('says whether a read landed: one dropped for a newer one that fails did not (TG-109, R1-02)', async () => {
+    const h = harness([]);
+    const rideScreen = deferred<RideSplit[]>();
+    const older = h.read('r1', () => rideScreen.promise);
+    const newer = h.read('r1', () => Promise.reject(new Error('offline')));
+    await expect(newer).rejects.toThrow('offline');
+    rideScreen.resolve([split('a', { accepted_at: '2026-11-24T12:00:00Z' })]);
+    expect(await older).toBe(false);
+    expect(h.landed()).toBeNull();
+
+    expect(await h.read('r1', async () => [split('a')])).toBe(true);
+    expect(h.landed()).toEqual({ rideId: 'r1', closed: false });
+  });
+
+  it('a read counts as after the close only when it started after it (TG-109, R1-01)', async () => {
+    const h = harness([split('a')]);
+    const late = deferred<RideSplit[]>();
+    const fromBefore = h.read('r1', () => late.promise);
+    h.close();
+    late.resolve([split('a')]);
+    expect(await fromBefore).toBe(true);
+    expect(h.landed()).toEqual({ rideId: 'r1', closed: false });
+    await h.read('r1', async () => [split('a')]);
+    expect(h.landed()).toEqual({ rideId: 'r1', closed: true });
   });
 
   it('ignores a read for a ride that is no longer current', async () => {
