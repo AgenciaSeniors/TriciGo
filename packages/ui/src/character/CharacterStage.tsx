@@ -99,8 +99,8 @@ function Arrival({ look, width, height, onArrived }: { look: CharacterFilm; widt
       fadeDuration={0}
       style={{
         position: 'absolute', bottom: 26 + (step < ARRIVE_STEPS && step % 2 ? 3 : 0), left: (width - vehicle) / 2, width: vehicle, height: vehicle / look.arriveRatio,
-        // Slower as it gets there.
-        transform: [{ translateX: left * left * width * 1.05 }],
+        // From the left, because every one of them looks to the right. Slower as it gets there.
+        transform: [{ translateX: -left * left * width * 1.05 }],
       }}
     />
   );

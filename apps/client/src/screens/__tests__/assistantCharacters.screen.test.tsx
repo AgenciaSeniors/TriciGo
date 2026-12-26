@@ -17,6 +17,7 @@ import { audioPlayers } from '@tricigo/screen-test/expo-audio';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
 import { blurScreens, refocusScreens } from '@tricigo/screen-test/expo-router';
+import { CharacterStage } from '@tricigo/ui/character';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -316,6 +317,25 @@ describe('the pictures', () => {
     expect(w / h).toBe(CAST.street.ratio);
     const spots = Object.values(CAST.looks).map(({ spot }) => spot).sort(([a], [b]) => a - b);
     spots.forEach(([left, width], index) => expect(left + width).toBeLessThanOrEqual(spots[index + 1]?.[0] ?? 1));
+  });
+});
+
+describe('the arrival', () => {
+  it('is forwards: all of them look to the right, so they come in from the left', async () => {
+    const phone = vi.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 360, height: 740, scale: 2, fontScale: 1 });
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
+    await renderScreen(() => <CharacterStage look={CAST.looks.yoel} mode="arrive" height={318} label="Yoel" colors={{ paper: '#fff', ink: '#000' }} />);
+    const at = () => {
+      const picture = [...document.querySelectorAll<HTMLElement>('[style*="translateX"]')].find((element) => element.querySelector('img[src*="yoel-llega"]'));
+      return parseFloat(/translateX\((-?[\d.]+)px\)/.exec(picture!.style.transform)![1]!);
+    };
+    const start = at();
+    expect(start).toBeLessThan(0);
+    await waitFor(() => expect(at()).toBeGreaterThan(start));
+    await waitFor(() => expect(Math.abs(at())).toBe(0), 6000);
+    phone.mockRestore();
   });
 });
 
