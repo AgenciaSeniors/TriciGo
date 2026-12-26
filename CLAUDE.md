@@ -2974,6 +2974,17 @@ En un envío (`rides.ride_mode = 'cargo'`), quien lo manda casi nunca va en el a
 
 ---
 
+### Un pedido puede llegar dos o tres veces: el repetido cuenta uno solo (TG-499, 00863)
+
+En Android, OkHttp vuelve a mandar un POST por su cuenta si la conexión se corta después de salir: una vez más por la conexión que ya estaba abierta y una por cada dirección del servidor (medido: hasta 3). La app ve una sola llamada y la última respuesta. Quien no recibe respuesta y toca otra vez hace lo mismo. La medición, la lista de lo que escriben las dos apps y lo que se dejó como está: `docs/REPEATED_REQUESTS.md`.
+
+- **Toda escritura nueva de una app reconoce su repetido en el servidor** y le contesta lo mismo que al primero, no un error: con un id o una clave que la app conserva para ese intento, o por la fila misma. Vale para las apps instaladas, que no mandan claves.
+- **`tg_same_row_again`** (trigger `zz_same_row_again` en `support_tickets`, `ticket_messages`, `incident_reports` y `ride_disputes`): la misma fila otra vez, de la misma persona, es la que ya estaba, siempre que nadie la haya tocado. Saca la primera y la vuelve a poner, así que la bloquea antes de comparar (`FOR UPDATE`): sin eso borraba la respuesta o el reembolso que alguien estaba guardando en ese momento. Tiene que ser el último trigger BEFORE INSERT de la tabla. **Antes de encender los viajes recurrentes, `recurring_rides` necesita ese trigger.**
+- **`ride_waypoints_repeated`** hace lo mismo con una parada, sin volver a calcular el precio: `trg_recalc_fare_on_waypoint_change` tiene un `WHEN` que lo saltea. Una migración que vuelva a crear ese trigger lo conserva; si no, un viaje de empresa sin saldo se queda con la parada y sin su cargo.
+- **`createRide` manda un id en todo viaje** y, si el servidor lo rechaza, primero pregunta por ese id: el rechazo puede ser por su propio viaje.
+- **Una función que gasta algo de un solo uso (un código) o tiene un límite por minuto** contesta al repetido lo que consiguió el primero: `verify-otp` y `link-phone` aceptan el código que fue correcto hace menos de 3 minutos, aunque quede activo otro más viejo, y `broadcast-emergency` espera al primero (hasta 35 s, lo que puede tardar un SMS) y dice a cuántos contactos les avisó.
+- Ensayo: `supabase/tests/00863/run.sh`. **Estado:** 00863 sin aplicar (necesita la 00793); `link-phone`, `verify-otp` y `broadcast-emergency` sin desplegar (los tres con `verify_jwt` en false). Van en cualquier orden. Antes de desplegar, comparar cada función con lo desplegado: sube también lo que `master` cambió en ella.
+
 ### Chat, soporte, objetos perdidos e incidentes: qué escribe un cliente (00653, 2026-10-11)
 
 Hasta la 00653, las políticas de estas cinco tablas solo miraban quién escribía, nunca qué. Medido en prod como cuentas reales, en bloques revertidos:
@@ -4255,6 +4266,8 @@ COMMIT;
 ```
 
 **Detalles del RPC:** acepta montos **negativos** (solo rechaza 0); soporta `customer_cash|driver_cash|corporate_cash|tricicoin`; un admin **no puede** ajustar su propia wallet. En **créditos** inyecta `anchor_directives` (`unbacked_cup_delta`) al metadata de la transacción; en **débitos** no, y el trigger reduce el ancla **proporcionalmente** (verificado: 330,733 CUP / $501.11 → 10,000 CUP / $15.15 = exactamente 10000/330733 del ancla). Deja rastro en `ledger_transactions` (type `adjustment`) + `admin_actions`.
+
+**Desde el panel, una sola vez por intento (00864, TG-500, 2026-12-26).** El navegador repite solo un POST cuya conexión se corta, y la persona vuelve a apretar si no ve respuesta: el saldo se movía dos veces. Las ventanas de ajuste y de regalo llaman a `admin_adjust_wallet_keyed` y `admin_send_gift_keyed` con una clave (`useOncePerWindow`), que se queda en la pestaña hasta que la ventana abierta sabe que ya se usó: sirve también al cerrar la ventana o recargar la página. **La respuesta que llega a una ventana que ya se cerró nunca borra la clave**: puede haber otro envío en camino con la misma. `admin_refund_ride_commission_keyed` está lista, pero ninguna pantalla la usa. La copia recibe la respuesta del primero con `repeated: true`; con otros datos, o de otro admin, da `money_key_reused` y dice qué se hizo. Las claves están en `admin_money_receipts`, que nunca se borra. **Una operación de dinero nueva del panel va igual**: `_admin_money_claim` en el servidor y el hook en su ventana. Las tres funciones sin clave no cambiaron: por SQL, y en un panel abierto desde antes, cada llamada mueve el dinero.
 
 ### Auto-launch de oferta en el conductor: 2 canales (realtime frágil vs push fiable) — #807 + #817
 

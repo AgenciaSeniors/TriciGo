@@ -92,6 +92,7 @@ export type BookingCtaKind =
   | 'too_close'
   | 'too_far'
   | 'out_of_area'
+  | 'no_room'
   | 'no_price'
   | 'service_unavailable'
   | 'choose_vehicle'
@@ -113,6 +114,8 @@ export function bookingCtaState(input: {
   outOfArea?: boolean;
   /** TG-100: the chosen Moto Deportiva cannot be requested now. It stays chosen, and its last price is not offered. */
   serviceUnavailable?: boolean;
+  /** TG-478: not everyone fits in the vehicle (defaultSelectionState `no_room`). A price does not change that. */
+  noRoom?: boolean;
   hasEstimate: boolean;
   estimating: boolean;
   isDelivery: boolean;
@@ -126,6 +129,7 @@ export function bookingCtaState(input: {
   // After outside Cuba: a point abroad is also far, and that is the reason to give.
   if (input.tooFar) return { kind: 'too_far', disabled: true };
   if (input.serviceUnavailable) return { kind: 'service_unavailable', disabled: true };
+  if (input.noRoom) return { kind: 'no_room', disabled: true };
   if (input.isDelivery && input.deliveryVehicleChosen === false) return { kind: 'choose_vehicle', disabled: true };
   if (!input.hasEstimate) {
     // TG-106: a price that could not be calculated: the button tries again, the reason goes above it.
