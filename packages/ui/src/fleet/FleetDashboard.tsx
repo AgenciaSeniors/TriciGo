@@ -22,7 +22,7 @@ import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, stateOpacity } from '@tricigo/theme';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -228,7 +228,7 @@ export function FleetDashboard({
                 const card = membershipCard(m);
                 const leavingThis = leavingId === m.member_id;
                 return (
-                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
+                  <View key={m.member_id} className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3">
                     {/* The name and the owner are other people's text: drawn as is, never interpreted */}
                     <Text variant="body" className="font-medium">
                       {card.title ?? t('fleet.member_fleet_generic', { defaultValue: 'Flota de conductores' })}
@@ -274,7 +274,7 @@ export function FleetDashboard({
                               minHeight: 44,
                               minWidth: 44,
                               justifyContent: 'center',
-                              opacity: leavingId !== null ? 0.4 : pressed ? 0.6 : 1,
+                              opacity: leavingId !== null ? 0.4 : pressed ? stateOpacity.pressedText : 1,
                             }}
                           >
                             <Text variant="label" color="error">
@@ -331,7 +331,7 @@ export function FleetDashboard({
                 </Text>
               )}
               {ownerFleet.account.status === 'approved' && ownerFleet.account.commission_percent !== null && (
-                <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3 mb-2">
+                <View className="border-t border-neutral-100 dark:border-cuban-dark-border pt-3 mb-2">
                   <Text variant="caption" color="secondary">
                     {t('fleet.commission_assigned', { defaultValue: 'Comisión asignada' })}
                   </Text>

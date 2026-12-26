@@ -1344,6 +1344,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
 
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_title', D)), WAIT_MS);
+    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 CUP`);
     expect(getButton(tr('trip.finish_cancel_anyway', D))).toBeTruthy();
   });
 
@@ -1361,6 +1362,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
 
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(getButton(tr('trip.finish_confirm_yes', D))).toBeTruthy(), WAIT_MS);
+    // In the trip's unit, as every screen of the trip (TG-102).
+    expect(screenText()).toContain(`${tr('trip.finish_confirm_amount', D)}2,500 TriciCoin`);
     await press(getButton(tr('trip.finish_confirm_yes', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_rejected_title', D)), WAIT_MS);
     await press(getButton(tr('trip.finish_back', D)));
@@ -1449,6 +1452,29 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     });
     expect(screenText()).not.toContain('Second guest');
     expect(screenText()).not.toContain(label('call_requester'));
+  });
+});
+
+// TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
+// never sits on the right column of round buttons when the sheet rises.
+describe('driver home recenter button side (TG-110 m2 B6)', () => {
+  const recenter = () => getButton(tr('map.recenter', D));
+  it.each([['left', '16px', ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
+    await renderScreen(() => (
+      <RideMapView
+        height={800}
+        driverLocation={{ latitude: 23.1357, longitude: -82.3666 }}
+        followMode={false}
+        onRecenter={() => undefined}
+        recenterBottom={500}
+        recenterSide={side}
+      />
+    ));
+    // The button comes with the map (TG-8): over its cover there is nothing to recenter.
+    await act(async () => { mapSignals.styleReady?.(); mapSignals.frameReady?.(); });
+    await waitFor(() => expect(recenter().style.bottom).toBe('500px'), WAIT_MS);
+    expect(recenter().style.left).toBe(left);
+    expect(recenter().style.right).toBe(right);
   });
 });
 
@@ -1697,6 +1723,30 @@ describe('the wait for the passenger at 260 m (TG-160)', { timeout: 30_000 }, ()
     await waitFor(() => expect(waitPanel()).toContain(tr('trip.arrival_rejected_destination', D)), WAIT_MS);
     await flush();
     expect(manualButton()).toBeNull();
+  });
+});
+
+// TG-102 R1-02: "Vas a ganar" on an accepted trip is in the trip's unit, as the summary, the detail
+// and the trips list (rideAmountParity.screen.test.tsx): TriciCoin for a trip that goes to
+// the driver's TriciCoin balance, CUP in cash or mixed. In CUP the same number follows in
+// TriciCoin. Both are the CUP field, never estimated_fare_trc, which holds USD cents on rides from before 00379 (466 for 4,568).
+describe('TG-102 R1-02: what the driver earns on an accepted trip', { timeout: 30_000 }, () => {
+  const earned = () => screenText().match(/Vas a ganar([\d,]+ (?:TriciCoin|CUP))/)?.[1];
+  it.each([
+    ['tricicoin', { payment_method: 'tricicoin', estimated_fare_trc: 4568 }, 'TriciCoin'],
+    ['tricicoin with a legacy estimated_fare_trc', { payment_method: 'tricicoin', estimated_fare_trc: 466 }, 'TriciCoin'],
+    ['split tricicoin', { payment_method: 'tricicoin', is_split: true, estimated_fare_trc: 4568 }, 'TriciCoin'],
+    ['corporate', { payment_method: 'corporate', estimated_fare_trc: 4568 }, 'TriciCoin'],
+    ['cash', { payment_method: 'cash', estimated_fare_trc: 4568 }, 'CUP'],
+    ['mixed', { payment_method: 'mixed', estimated_fare_trc: 4568 }, 'CUP'],
+  ] as const)('a %s trip', async (_name, fields, unit) => {
+    useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted', { estimated_fare_cup: 4568, ...fields } as Partial<Ride>) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(earned()).toMatch(new RegExp(`^[\\d,]+ ${unit}$`)));
+    const number = earned()!.split(' ')[0];
+    expect(screenText().match(/~([\d,]+) TriciCoin/)?.[1]).toBe(unit === 'CUP' ? number : undefined);
+    expect(screenText()).not.toMatch(/\b396\b/);
   });
 });
 

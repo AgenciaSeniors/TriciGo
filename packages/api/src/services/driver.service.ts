@@ -9,6 +9,7 @@ import type {
   DriverMatchPreferences,
   DriverDocument,
   DriverPeakHourCell,
+  DriverAcceptanceTrendDay,
   DriverPerformanceTrendDay,
   DriverActiveWorkSession,
   DriverWorkAdherenceDay,
@@ -1515,19 +1516,8 @@ export const driverService = {
   // ==================== ELIGIBILITY ====================
 
   /**
-   * Check and update driver financial eligibility.
-   */
-  async checkEligibility(driverId: string): Promise<boolean> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('check_driver_eligibility', {
-      p_driver_id: driverId,
-    });
-    if (error) throw error;
-    return data as boolean;
-  },
-
-  /**
-   * Get eligibility status for the driver.
+   * Whether an admin left this driver without offers for money owed. The server no longer
+   * decides it on its own (00833): accept_ride_v2 asks for the commission of each ride.
    */
   async getEligibilityStatus(driverId: string): Promise<{
     is_eligible: boolean;
@@ -1550,7 +1540,7 @@ export const driverService = {
    * Accept a ride with eligibility check.
    *
    * Historically this made a pre-RPC `check_accept_ride_eligibility` call
-   * based on the is_financially_eligible flag (24h-grace, -50 CUP threshold).
+   * based on the is_financially_eligible flag.
    * Migration 00153 moves the authoritative balance gate inside
    * `accept_ride_v2` itself — the RPC now rejects with error
    * 'insufficient_balance' when driver_cash < estimated commission.
@@ -1563,7 +1553,7 @@ export const driverService = {
     const supabase = getSupabaseClient();
 
     // Fast coarse pre-filter — only catches drivers admins have flagged
-    // as financially ineligible via the 24h-grace mechanism. Missing or
+    // as financially ineligible. Missing or
     // transient failures fall through to the RPC (which has the real gate).
     //
     // Time-boxed for the same reason getProfileResilient is: on the networks
@@ -1673,7 +1663,7 @@ export const driverService = {
    * weekly/monthly ride counts, avg response time, rating, and match score.
    */
   async getDriverStats(driverId: string): Promise<{
-    acceptanceRate: number;
+    acceptanceRate: number | null;
     cancellationRate: number;
     completionRate: number;
     totalRidesOffered: number;
@@ -1782,10 +1772,11 @@ export const driverService = {
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
-      // percentage (0-100, default 100.0). Other rate fields below are
-      // computed as decimals (0-1). Normalize everything to decimal here
-      // so the UI can uniformly multiply by 100 once for display.
-      acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
+      // percentage (0-100). Other rate fields below are computed as
+      // decimals (0-1). Normalize everything to decimal here so the UI can
+      // uniformly multiply by 100 once for display. NULL is "too few offers
+      // to tell" (00853), not 0 %.
+      acceptanceRate: profile.acceptance_rate == null ? null : profile.acceptance_rate / 100,
       cancellationRate,
       completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
@@ -1854,6 +1845,23 @@ export const driverService = {
       throw error;
     }
     return (data as DriverPerformanceTrendDay[] | null) ?? [];
+  },
+
+  /**
+   * The offers a driver answered or let expire, day by day (00853): "Aceptación · 30 días" of his
+   * performance page. One row per day. Empty while the function is not in the database.
+   */
+  async getAcceptanceTrend(driverId: string, days = 30): Promise<DriverAcceptanceTrendDay[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_driver_acceptance_trend', {
+      p_driver_id: driverId,
+      p_days: days,
+    });
+    if (error) {
+      if (error.code === 'PGRST202') return [];
+      throw error;
+    }
+    return (data as DriverAcceptanceTrendDay[] | null) ?? [];
   },
 
   /**

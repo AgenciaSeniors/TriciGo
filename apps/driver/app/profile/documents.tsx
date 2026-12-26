@@ -58,6 +58,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const palette = isDark ? cubanDark : cubanLight;
   /** The driver's vehicles, or null while they were never read: that is not «has none». */
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  /** Vehicles that documents name and the last good read did not have: deleted ones. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const busy = useRef(false);
   const mounted = useRef(true);
   const reads = useRef(0);
@@ -86,8 +88,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
       ]);
       if (!current() || read !== reads.current) return;
       setError(null);
-      // A failed read keeps the last list.
-      if (fleet) setVehicles(fleet.filter(v => v.driver_id === driverId && !v.removed_at));
+      // A failed read keeps the last list, and what it told about deleted vehicles.
+      if (fleet) {
+        const own = fleet.filter(v => v.driver_id === driverId && !v.removed_at);
+        setVehicles(own);
+        setGone(new Set(docs.flatMap(doc => doc.vehicle_id && !own.some(v => v.id === doc.vehicle_id) ? [doc.vehicle_id] : [])));
+      }
       setDocuments(docs);
       setSelfieChecks(checks);
     } catch (err) {
@@ -231,11 +237,9 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   }, [replace, t]);
 
   // A deleted vehicle keeps its documents on the server (00745). Its old
-  // rejection is not something the driver can fix, so it is not listed.
-  const listed = vehicles
-    ? documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id
-        || vehicles.some(v => v.id === doc.vehicle_id))
-    : documents;
+  // rejection is not something the driver can fix, so it is not listed. One that
+  // is only missing from an old list can be new: its document stays (TG-481).
+  const listed = documents.filter(doc => !isVehicleDocument(doc.document_type) || !doc.vehicle_id || !gone.has(doc.vehicle_id));
 
   const getStatusBadgeProps = (doc: DriverDocument) => {
     if (doc.is_verified) {
@@ -298,11 +302,11 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
             {listed.map((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
               const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
-              // With the vehicles not read, the document can still be sent again:
+              // With its vehicle not read, the document can still be sent again:
               // replace() reads them before it uploads.
-              const target = vehicle?.id ?? (vehicles ? undefined : doc.vehicle_id ?? undefined);
+              const target = scoped ? doc.vehicle_id ?? undefined : undefined;
               const label = vehicle ? vehicleShortLabel(vehicle, t)
-                : t(vehicles ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
+                : t(vehicles && !target ? 'verification.vehicle_unavailable' : 'verification.vehicle_not_loaded');
               const matching = vehicle && vehicles ? vehicles.filter(v => vehicleShortLabel(v, t) === label)
                 .sort((left, right) => left.id.localeCompare(right.id)) : [];
               const badgeProps = getStatusBadgeProps(doc);

@@ -12,9 +12,16 @@ import { useDriverStore } from '@/stores/driver.store';
 import { TripNotice, type NoticeSurface } from './TripNotice';
 import { getPendingTripStep, tripStepStorageError, loadPendingTripStep, subscribeTripStep, tripStepRevision } from '@/services/pendingTripStep';
 
-/** Durable feedback stays with the account and ride across sheet and tab remounts. */
-export function TripActionFeedback({ controls = true, onRetry, surface = 'trip', style }: {
+/**
+ * Durable feedback stays with the account and ride across sheet and tab remounts.
+ *
+ * `connectionNotice`: whether this mount may say "Necesitas conexión". TG-110 m3 R2: off shift the
+ * home's sheet says it once, under "Conectarme", so the home passes false then (also with a pending
+ * close: «Consultar estado», off without signal, sits right above it in the same sheet).
+ */
+export function TripActionFeedback({ controls = true, onRetry, surface = 'trip', style, connectionNotice = true }: {
   controls?: boolean; onRetry?: (marker: PendingRideClose) => void; surface?: NoticeSurface; style?: StyleProp<ViewStyle>;
+  connectionNotice?: boolean;
 }) {
   const { t } = useTranslation('driver');
   const close = useRideCloseState();
@@ -38,7 +45,7 @@ export function TripActionFeedback({ controls = true, onRetry, surface = 'trip',
   const showControls = controls && (pending.length > 0 || close.storageError);
   // A step kept on the phone already says it waits for the connection, and the driver can go on.
   // Home has its own "Sin conexión": here it only explains why «Consultar estado» is off.
-  const needsConnection = !reachable && (surface === 'home' ? showControls : !stepPending);
+  const needsConnection = connectionNotice && !reachable && (surface === 'home' ? showControls : !stepPending);
   const onTrip = surface === 'trip';
   if (!close.busy && !close.storageError && !needsConnection && !pending.length && !stepNotSaved && !stepPending && !tripNotice) return null;
   return <View style={[{ gap: 8 }, style]}>

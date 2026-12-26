@@ -12,6 +12,7 @@ const MapboxGL: any = loadNativeMapbox();
 /** The home map without a position: the whole city, not a street that is not theirs. */
 const HAVANA: CameraStop = { centerCoordinate: [-82.3666, 23.1136], zoomLevel: 11.5 };
 const HOME_ZOOM = 15;
+const GO_TO_MS = 800;
 
 export interface DriverCameraRef {
   goTo: (place: GeoPoint, zoomLevel?: number) => void;
@@ -77,6 +78,19 @@ export function useCameraStop(
   // From the first time the sheet moves, every height of it counts, the first one too.
   else if (hold.padding && !samePadding(hold.padding, padding)) setHold({ ...hold, padding: null });
 
+  // On the home map nobody follows: it opens with the sheet as it is then, and from the first time
+  // the sheet moves, what the driver was looking at moves with it (TG-110).
+  // A journey still under way goes on to its place: Mapbox does each order at once and takes what the
+  // order leaves out from where the map is, so the margins alone would stop it half way.
+  const [journey, setJourney] = useState<CameraStop | null>(null);
+  const [sheet, setSheet] = useState<{ padding: CameraPadding; moved: boolean; toward: CameraStop | null }>({ padding, moved: false, toward: null });
+  if (!samePadding(sheet.padding, padding)) setSheet({ padding, moved: true, toward: journey });
+  useEffect(() => {
+    if (!journey) return undefined;
+    const timer = setTimeout(() => setJourney(null), GO_TO_MS);
+    return () => clearTimeout(timer);
+  }, [journey, sheet]);
+
   // The same order while it frames the same: given again it would take the map from a finger.
   const frame = useMemo(() => frameStop(points, padding, { width, height }), [points, padding, width, height]);
   const stop = useMemo((): CameraStop | null => {
@@ -85,9 +99,10 @@ export function useCameraStop(
       // The sheet moved: what the driver was looking at moves with it.
       return { padding: viewPadding(hold.status, padding, height), animationMode: 'easeTo', animationDuration: 300 };
     }
-    if (!vehicle) return frame;
-    return status ? followStop({ status, vehicle, glideMs, changing: step.changing, padding, height }) : null;
-  }, [held, hold, vehicle, frame, padding, status, glideMs, step.changing, height]);
+    if (status && vehicle) return followStop({ status, vehicle, glideMs, changing: step.changing, padding, height });
+    if (!vehicle && frame) return frame;
+    return status || !sheet.moved ? null : { ...sheet.toward, padding, animationMode: 'easeTo', animationDuration: 300 };
+  }, [held, hold, sheet, vehicle, frame, padding, status, glideMs, step.changing, height]);
 
   // Where the map opens, with no journey from somewhere else.
   const [opening] = useState((): CameraStop => {
@@ -107,13 +122,23 @@ export function useCameraStop(
     const view = viewOf(next);
     seen.current = { view: { ...seen.current?.view, ...view }, told: JSON.stringify(view) };
   }, [seen]);
-  useEffect(() => { if (order) keep(order); }, [order, keep]);
+  // Once per order. A position of the driver makes it again with the same content: kept again it would
+  // cover what a finger did since, with a place the map already left.
+  const given = useRef<string | null>(null);
+  useEffect(() => {
+    const told = order && JSON.stringify(viewOf(order));
+    if (told === given.current) return;
+    given.current = told;
+    if (order) keep(order);
+  }, [order, keep]);
 
   /** The order that takes the camera to a place, or null during a trip: there it already goes to the vehicle. */
   const goTo = useCallback((place: GeoPoint, zoomLevel = HOME_ZOOM): CameraStop | null => {
     if (status) return null;
-    const order: CameraStop = { centerCoordinate: toPosition(place), zoomLevel, padding, animationMode: 'easeTo', animationDuration: 800 };
+    const toward: CameraStop = { centerCoordinate: toPosition(place), zoomLevel };
+    const order: CameraStop = { ...toward, padding, animationMode: 'easeTo', animationDuration: GO_TO_MS };
     keep(order);
+    setJourney(toward);
     return order;
   }, [status, padding, keep]);
 

@@ -402,6 +402,63 @@ describe.each([
   });
 });
 
+// Seen on Android on 2026-12-25: the notice came out under the tip's button, whole behind "Listo". jsdom has
+// no layout, so the test says where the list, its content and the notice are.
+describe.each([
+  ['with 00818', true, 'ride.tip_again'],
+  ['before 00818', false, 'ride.tip_unknown'],
+])('the notice of a lost answer comes into view, %s', (_when, applied, notice) => {
+  const LIST = { top: 60, height: 560 };
+  const SCROLLED = 90;
+  /** The block that carries the notice, the only one with a place besides the list and its content. */
+  let block = { top: 0, height: 0 };
+  const list = () => {
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *')).find((e) => 'getScrollResponder' in e);
+    if (!el) throw new Error('The finished ride has no list');
+    return el as HTMLElement & { scrollTo: unknown };
+  };
+  const noticeText = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *'))
+    .find((e) => e.childElementCount === 0 && e.textContent === t(notice));
+  const boxOf = (el: HTMLElement) => {
+    if (!document.querySelector('[data-testid="ride-complete-content"]')) return { top: 0, height: 0 };
+    if (el === list()) return LIST;
+    if (el === list().firstElementChild) return { top: LIST.top - SCROLLED, height: 1400 };
+    return el === noticeText()?.parentElement ? block : { top: 0, height: 0 };
+  };
+  const scrollTo = vi.fn();
+  beforeEach(() => {
+    oneEach = applied;
+    scrollTo.mockClear();
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) { return boxOf(this).top; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return boxOf(this).height; });
+  });
+  /** One try whose answer gets lost, and nothing reached the server. */
+  const loseOne = async () => {
+    late();
+    await press(tipButton()[0]!);
+    await (applied ? again() : unknown());
+    // react-native-web answers each measure in a timer of its own.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  };
+
+  it('when it is under what the list shows', async () => {
+    block = { top: 610, height: 72 };
+    await open();
+    list().scrollTo = scrollTo;
+    await loseOne();
+    // All of it, and 16 points more, over the end of the list.
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: SCROLLED + 610 + 72 + 16 - (LIST.top + LIST.height), animated: true });
+  });
+
+  it('and the list stays where it is when it already shows', async () => {
+    block = { top: 300, height: 72 };
+    await open();
+    list().scrollTo = scrollTo;
+    await loseOne();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
 // The marks of tricigo.com and of the web version of the app are the same: one browser, one tip.
 it('the web version of the app: a tip that another tab sent, and nobody knows how it ended, is not sent again', async () => {
   oneEach = false;

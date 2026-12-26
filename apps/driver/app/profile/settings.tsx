@@ -44,7 +44,7 @@ import { Card } from '@tricigo/ui/Card';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { i18n } from '@tricigo/i18n';
 import { notificationService, authService, driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
@@ -337,7 +337,7 @@ export default function DriverSettingsScreen() {
         [
           { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
-            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' }),
+            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' }),
             onPress: openPhoneSettings,
           },
         ],
@@ -537,7 +537,7 @@ export default function DriverSettingsScreen() {
                   title={
                     phonePermission.canAsk
                       ? t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })
-                      : t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+                      : t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
                   }
                   variant="outline"
                   size="sm"
@@ -750,8 +750,9 @@ export default function DriverSettingsScreen() {
                   <Ionicons name="trash-outline" size={18} color={midnightEmber.state.danger} />
                   <Text
                     variant="body"
+                    color="error"
                     style={{
-                      color: midnightEmber.state.danger,
+                      color: colors.error.dark,
                       marginLeft: 8,
                       fontWeight: '600',
                     }}
