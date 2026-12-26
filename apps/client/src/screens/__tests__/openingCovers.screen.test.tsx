@@ -2,7 +2,8 @@
 // TG-457: what opens by itself at the start waits for the opening.
 //
 // The keyboard and a Modal are windows of their own, drawn over the opening. On
-// Eduardo's phone the keyboard of the login came up in the middle of it.
+// Eduardo's phone the keyboard of the login came up in the middle of it. (The login
+// no longer opens it by itself, TG-7.)
 // ============================================================
 
 import { act } from 'react';
@@ -15,14 +16,12 @@ import { Input } from '@tricigo/ui/Input';
 import { openingEnds, openingStarts, resetMotionForTests } from '@tricigo/ui/motion';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
-import LoginScreen from '../../../app/(auth)/login';
 
 vi.mock('react-native', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   TurboModuleRegistry: { get: () => null },
 }));
 
-const PHONE_FIELD = '5XXXXXXX o 6XXXXXXX';
 const focused = () => document.activeElement;
 let backend: FakeSupabase;
 
@@ -43,19 +42,22 @@ afterEach(() => {
 });
 
 describe('the keyboard', () => {
-  it('the login takes the focus when the opening has left, not under it', async () => {
+  // The field of the login does not ask for it (login.screen.test.tsx): the code's, the name's and others do.
+  const Page = () => <Input placeholder="uno" autoFocus />;
+
+  it('a field that asks for the focus takes it when the opening has left, not under it', async () => {
     openingStarts();
-    await renderScreen(LoginScreen);
+    await renderScreen(Page);
     await advance(2000);
-    expect(focused()).not.toBe(getField(PHONE_FIELD));
+    expect(focused()).not.toBe(getField('uno'));
 
     await act(async () => { openingEnds(); });
-    expect(focused()).toBe(getField(PHONE_FIELD));
+    expect(focused()).toBe(getField('uno'));
   });
 
-  it('with no opening on screen the login takes it at once', async () => {
-    await renderScreen(LoginScreen);
-    expect(focused()).toBe(getField(PHONE_FIELD));
+  it('with no opening on screen it takes it at once', async () => {
+    await renderScreen(Page);
+    expect(focused()).toBe(getField('uno'));
   });
 
   it('a field the person already touched keeps it', async () => {

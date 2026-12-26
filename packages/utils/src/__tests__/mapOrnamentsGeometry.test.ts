@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+// TG-8 delivery 2: where the logo and the "i" may sit, checked against the cases the
+// cross-review measured (tg8-map-attribution, round 1). Every number is in points
+// (native) or CSS pixels (web), measured from the map's bottom unless said otherwise.
+import { describe, expect, it, vi } from 'vitest';
+import {
+  coverFromTops,
+  createMapboxWebMap,
+  setWebMapOrnamentsInset,
+} from '../mapOrnaments';
+
+describe('coverFromTops: what covers the map, from the top edges of what is drawn over it', () => {
+  it('is the map below the highest top edge', () => {
+    // 568 pt map, a 284 pt sheet (top at 284): 284 covered.
+    expect(coverFromTops(568, [284])).toBe(284);
+    // The highest edge wins: a 26 pt label 8 pt above that sheet.
+    expect(coverFromTops(568, [284, 250])).toBe(318);
+  });
+
+  it('ignores what is not drawn (null, undefined, false) and what is off the map', () => {
+    expect(coverFromTops(800, [null, undefined, false])).toBe(0);
+    expect(coverFromTops(800, [900])).toBe(0);
+    expect(coverFromTops(800, [-20])).toBe(800);
+  });
+
+  it('is 0 while the map is not measured', () => {
+    expect(coverFromTops(null, [300])).toBe(0);
+    expect(coverFromTops(Number.NaN, [300])).toBe(0);
+  });
+
+  it('follows the sheet when the keyboard lifts it (300 → 510 pt), whatever the camera does', () => {
+    // 800 pt screen: the sheet's top moves from 500 to 290.
+    expect(coverFromTops(800, [500])).toBe(300);
+    expect(coverFromTops(800, [290])).toBe(510);
+  });
+});
+
+describe('createMapboxWebMap: options and attribution cannot be separated', () => {
+  class AttributionControl { constructor(public options: { compact: boolean }) {} }
+  function fakeGl() {
+    const made: { options: Record<string, unknown>; controls: [unknown, string][] }[] = [];
+    class Map {
+      controls: [unknown, string][] = [];
+      constructor(public options: Record<string, unknown>) { made.push(this); }
+      addControl(c: unknown, p?: string) { this.controls.push([c, p ?? ""]); return this; }
+    }
+    return { gl: { Map, AttributionControl }, made };
+  }
+
+  it('builds the map with the default control off and adds the compact one in the logo corner', () => {
+    const { gl, made } = fakeGl();
+    const map = createMapboxWebMap(gl, { center: [0, 0], zoom: 3 }, 'top-left');
+    expect(made).toHaveLength(1);
+    expect(map.options).toMatchObject({ center: [0, 0], zoom: 3, attributionControl: false, logoPosition: 'top-left' });
+    expect(map.controls).toHaveLength(1);
+    expect(map.controls[0]![0]).toBeInstanceOf(AttributionControl);
+    expect(map.controls[0]![1]).toBe('top-left');
+  });
+
+  it('ignores a caller that tries to turn the attribution off or move the logo', () => {
+    const { gl } = fakeGl();
+    const map = createMapboxWebMap(gl, { attributionControl: false, logoPosition: 'bottom-right' } as never, 'bottom-left');
+    expect(map.options.logoPosition).toBe('bottom-left');
+    expect(map.controls).toHaveLength(1);
+  });
+});
+
+describe('setWebMapOrnamentsInset: lift a web corner above what covers it', () => {
+  it('moves the corner container by the cover, from its own edge', () => {
+    document.body.innerHTML = '<div id="m"><div class="mapboxgl-ctrl-bottom-left"></div><div class="mapboxgl-ctrl-top-left"></div></div>';
+    const container = document.getElementById('m')!;
+    const map = { getContainer: () => container };
+    setWebMapOrnamentsInset(map, 'bottom-left', 120);
+    expect((container.querySelector('.mapboxgl-ctrl-bottom-left') as HTMLElement).style.bottom).toBe('120px');
+    setWebMapOrnamentsInset(map, 'top-left', 64);
+    expect((container.querySelector('.mapboxgl-ctrl-top-left') as HTMLElement).style.top).toBe('64px');
+    setWebMapOrnamentsInset(map, 'bottom-left', Number.NaN);
+    expect((container.querySelector('.mapboxgl-ctrl-bottom-left') as HTMLElement).style.bottom).toBe('0px');
+  });
+
+  it('does nothing on a map without a container', () => {
+    expect(() => setWebMapOrnamentsInset({ getContainer: () => null as never }, 'bottom-left', 10)).not.toThrow();
+    vi.restoreAllMocks();
+  });
+});

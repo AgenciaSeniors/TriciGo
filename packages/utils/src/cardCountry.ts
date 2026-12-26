@@ -1,7 +1,7 @@
 // "País de la tarjeta" (TG-491): the list a person chooses from before paying, in their language,
 // for the web's <select> and for the search of the apps. The countries themselves, and the one a
 // phone says, are in billingCountry.ts.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BILLING_COUNTRIES, type CountryLanguage, billingCountry, countryOfPhone } from './billingCountry';
 
 export interface CardCountryOption {
@@ -68,14 +68,31 @@ export function searchCardCountries(text: string, locale: string | undefined): C
 
 /**
  * The country of the card of the person paying: the one they chose or, until they choose, the one of
- * the phone of their account. null means it has to be asked. What one account chose is not offered to
- * the next one on the same phone.
+ * the phone their account confirmed. null means it has to be asked: what the screen starts with goes
+ * to NETOPIA as if the person had chosen it, so a number nobody proved is not enough. What one
+ * account chose is not offered to the next one on the same phone.
+ *
+ * `confirmedPhone` is `authService.getConfirmedPhone`: this package has no session to read.
  */
-export function useCardCountry(accountId: string | null | undefined, phone: string | null | undefined): {
+export function useCardCountry(
+  accountId: string | null | undefined,
+  confirmedPhone: (accountId: string) => Promise<string | null>,
+): {
   country: string | null;
   choose: (code: string) => void;
 } {
   const [chosen, setChosen] = useState<{ accountId: string | null | undefined; code: string } | null>(null);
+  const [confirmed, setConfirmed] = useState<{ accountId: string; phone: string | null } | null>(null);
+  useEffect(() => {
+    if (!accountId) return;
+    let alive = true;
+    confirmedPhone(accountId).then(
+      (phone) => { if (alive) setConfirmed({ accountId, phone }); },
+      () => { /* No session to read: it is asked. */ },
+    );
+    return () => { alive = false; };
+  }, [accountId, confirmedPhone]);
+  const phone = confirmed && confirmed.accountId === accountId ? confirmed.phone : null;
   return {
     country: chosen && chosen.accountId === accountId ? chosen.code : countryOfPhone(phone),
     choose: (code) => setChosen({ accountId, code }),

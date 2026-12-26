@@ -578,8 +578,9 @@ Deno.serve(async (req) => {
           client_ip: clientIP,
           user_agent: userAgent,
           device_fingerprint: device_fingerprint ?? null,
-          // To tell later whether the payments of one country are declined (the logs last a day).
-          metadata: { card_country: cardCountry.country.code, card_country_from: cardCountry.from },
+          // To tell later whether the payments of one country are declined (the logs last a day). Not
+          // on the row of somebody else, who can read it: that one says it only in the log.
+          ...(user_id === user.id ? { metadata: { card_country: cardCountry.country.code, card_country_from: cardCountry.from } } : {}),
         })
         .eq('id', intent.id);
       if (fpError) {

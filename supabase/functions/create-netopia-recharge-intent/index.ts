@@ -152,17 +152,18 @@ Deno.serve(async (req) => {
 
   try {
     const { phone, amount_usd, payer_email, payer_name, billing_country } = (await req.json()) as {
-      phone?: string; amount_usd?: number; payer_email?: string; payer_name?: string;
+      phone?: string; amount_usd?: number; payer_email?: string; payer_name?: unknown;
       /** TG-491: the country of the payer's card, ISO 3166-1 alpha-2. */
       billing_country?: string;
     };
     // payer_name is shown in the recipient's email/push and the payer's receipt —
     // sanitize it (control chars, HTML metacharacters, length) before persisting.
-    const payerName = sanitizePayerName(payer_name);
+    // Only a text is a name: it would go to NETOPIA as "[object Object]" (TG-491).
+    const payerName = typeof payer_name === 'string' ? sanitizePayerName(payer_name) : '';
     if (
-      !phone ||
+      typeof phone !== 'string' || !phone ||
       !Number.isFinite(amount_usd as number) || (amount_usd as number) <= 0 ||
-      !payer_email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payer_email) ||
+      typeof payer_email !== 'string' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(payer_email) ||
       payerName.length < 2
     ) {
       return J(400, { ok: false, error: 'invalid_params' });

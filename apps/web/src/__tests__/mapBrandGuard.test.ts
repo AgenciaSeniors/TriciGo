@@ -64,7 +64,8 @@ describe('the maps of the web', () => {
   });
 
   it('are created in one place, with the style of the theme', () => {
-    expect(lines(files, /new mapboxgl\.Map\(/).map((line) => line.split(':')[0])).toEqual(['lib/createWebMap.ts']);
+    expect(lines(files, /new [\w.]*\bMap\((?=\{|options)/)).toEqual([]);
+    expect(lines(files, /createMapboxWebMap\(/).map((line) => line.split(':')[0])).toEqual(['lib/createWebMap.ts']);
     expect(lines(files, /createWebMap\(/).map((line) => line.split(':')[0]).sort()).toEqual(['lib/createWebMap.ts', 'lib/map/useWebMap.ts']);
     expect(lines(maps, /style: (?!pageMapStyle\(\))/).filter((line) => line.includes('useWebMap.ts'))).toEqual([]);
   });
@@ -72,10 +73,11 @@ describe('the maps of the web', () => {
   // Mapbox and OpenStreetMap ask for their credit on every map, and two of the four had none
   // (mapCredit.screen.test.tsx opens them). Here: a fifth one has it too, and nothing covers it.
   it('show the credit, from the place that creates them, over the sheet and the pins', () => {
-    expect(lines(files, /new mapboxgl\.AttributionControl\(/).map((line) => line.split(':')[0])).toEqual(['lib/map/useWebMap.ts']);
+    // createMapboxWebMap adds it (packages/utils/src/mapOrnaments.ts): a second one would say it twice.
+    expect(lines(files, /AttributionControl\(/)).toEqual([]);
     const css = files.find(({ file }) => file === 'lib/map/map.css')!.text;
     const corner = /\.map-frame \.mapboxgl-ctrl-bottom-right \{([^}]*)\}/.exec(css)![1]!;
-    expect(corner).toContain('bottom: var(--map-covered-bottom, 0px);');
+    expect(corner).toContain('bottom: max(var(--map-covered-bottom, 0px), var(--map-past-view, 0px));');
     const pins = [...css.matchAll(/\.map-(?:self|vehicle|stop|place|place--selected|pickup|dropoff) \{[^}]*?z-index: (\d+)/g)]
       .map((match) => Number(match[1]));
     expect(pins.length).toBeGreaterThanOrEqual(6);
