@@ -31,7 +31,7 @@ import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
@@ -223,7 +223,7 @@ function RootNavigator() {
   }, [isAuthenticated, isLoading, segments, user?.full_name, user?.phone, authProvider]);
 
   if (isLoading) {
-    const bgColor = resolvedScheme === 'dark' ? colors.background.dark : colors.background.primary;
+    const bgColor = resolvedScheme === 'dark' ? cubanDark.bg.paper : colors.background.primary;
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: bgColor }}>
         <ActivityIndicator size="large" color={colors.brand.orange} />

@@ -13,7 +13,7 @@ import { MapBase, MapFloors, MapVeil, useMapStyle } from './map/mapStyle';
 import { PlacesLayer } from './PlacesLayer';
 import type { GeoPoint, MapThemeTokens, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat, getMapFallbackLatLng } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken } from '@/lib/mapbox';
@@ -425,7 +425,7 @@ export function ConfirmLocationScreen({
 
   if (!MapboxGL) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? darkColors.background.primary : colors.neutral[100] }}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? cubanDark.bg.paper : colors.neutral[100] }}>
         <Text variant="body" color="secondary">
           {t('map.unavailable', { defaultValue: 'Mapa no disponible' })}
         </Text>
@@ -589,7 +589,7 @@ export function ConfirmLocationScreen({
           top: clock + 12,
           left: 16,
           right: 16,
-          backgroundColor: isDark ? darkColors.card : colors.brand.white,
+          backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
           borderRadius: 12,
           paddingHorizontal: 16,
           paddingVertical: 14,
@@ -627,7 +627,7 @@ export function ConfirmLocationScreen({
             <Animated.View
               style={{
                 height: 14,
-                backgroundColor: isDark ? darkColors.background.tertiary : colors.neutral[200],
+                backgroundColor: isDark ? colors.skeleton.dark : colors.neutral[200],
                 borderRadius: 4,
                 width: '80%',
                 opacity: shimmerOpacity,
@@ -688,7 +688,7 @@ export function ConfirmLocationScreen({
             width: 44,
             height: 44,
             borderRadius: 22,
-            backgroundColor: isDark ? darkColors.card : colors.brand.white,
+            backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
             alignItems: 'center',
             justifyContent: 'center',
             shadowColor: '#000',
