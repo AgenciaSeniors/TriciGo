@@ -951,12 +951,13 @@ export const rideService = {
     // request hits the wire exactly once instead of four times.
     const waypointKeyPart = params.waypoints?.map((w) => `${w.lat.toFixed(6)},${w.lng.toFixed(6)}`).join('+') ?? '';
     const routeKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${waypointKeyPart ? waypointKeyPart + '->' : ''}${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
-    // Weather surge is global (city-wide), so one shared key dedupes the call
-    // across all concurrent per-service-type estimates.
+    // Share weather only for the exact pickup sent to the server. Rounding can
+    // put two points on opposite sides of a service area's boundary in one key.
     const forecastAt = params.scheduled_at ? Date.parse(params.scheduled_at) : Number.NaN;
     const isForecast = params.scheduled_at !== undefined;
     const slotStart = Number.isFinite(forecastAt) ? new Date(Math.floor(forecastAt / 10_800_000) * 10_800_000).toISOString() : 'none';
-    const surgeKey = isForecast ? `weather_forecast:${slotStart}` : 'weather_surge';
+    const pickupKey = `${params.pickup_lat},${params.pickup_lng}`;
+    const surgeKey = isForecast ? `weather_forecast:${slotStart}:${pickupKey}` : `weather_surge:${pickupKey}`;
 
     const allRoutePoints = [
       { lat: params.pickup_lat, lng: params.pickup_lng },
@@ -998,11 +999,16 @@ export const rideService = {
         dedupe(surgeKey, async () => {
           try {
             // A scheduled quote never substitutes current weather for an absent forecast.
-            return isForecast
-              ? Number.isFinite(forecastAt)
+            const point = { p_lat: params.pickup_lat, p_lng: params.pickup_lng };
+            if (isForecast) {
+              if (!Number.isFinite(forecastAt)) return { data: null, error: null };
+              const forecast = await supabase.rpc('get_weather_forecast_surge', { p_at: params.scheduled_at!, ...point });
+              return forecast.error?.code === 'PGRST202'
                 ? await supabase.rpc('get_weather_forecast_surge', { p_at: params.scheduled_at! })
-                : { data: null, error: null }
-              : await supabase.rpc('get_weather_surge');
+                : forecast;
+            }
+            const weather = await supabase.rpc('get_weather_surge_at', point);
+            return weather.error?.code === 'PGRST202' ? await supabase.rpc('get_weather_surge') : weather;
           } catch { return { data: null, error: null }; }
         }),
         supabase

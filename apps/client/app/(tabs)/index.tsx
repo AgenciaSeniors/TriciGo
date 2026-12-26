@@ -120,6 +120,7 @@ import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayou
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useAreaDriverBand } from '@/hooks/useAreaDriverBand';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { usePartnerDiscountRead } from '@tricigo/api/hooks/usePartnerDiscount';
@@ -2818,28 +2819,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
     };
   }, [user?.id, notifCenterEnabled]);
 
-  // U2.1: Live driver availability pulse
-  const [driverCount, setDriverCount] = useState<number | null>(null);
-
-  useEffect(() => {
-    const fetchDriverCount = async () => {
-      try {
-        // BUG-123: switched from .from('driver_profiles').select('*', count) to
-        // a SECURITY DEFINER RPC. The previous direct table query relied on
-        // dp_select_own's public clause that exposed identity_number, address
-        // and criminal_record_details to every authenticated user; that clause
-        // is now gone, and this RPC returns just an integer.
-        const { data } = await getSupabaseClient()
-          .rpc('count_online_drivers', { p_within_minutes: 5 });
-        setDriverCount(typeof data === 'number' ? data : 0);
-      } catch {
-        setDriverCount(0);
-      }
-    };
-    fetchDriverCount();
-    const interval = setInterval(fetchDriverCount, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const driverCount = useAreaDriverBand(user?.id, draft.pickup?.location ?? prefetchedPickup?.location);
 
   const handleRecentTap = useCallback((addr: { address: string; latitude: number; longitude: number }) => {
     setDropoff(addr.address, { latitude: addr.latitude, longitude: addr.longitude });

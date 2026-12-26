@@ -78,6 +78,7 @@ export default defineConfig({
       // vi.mock, OpenWeather and wttr.in (fetch) stubbed, Deno stubbed.
       '../../supabase/functions/sync-weather/*.test.ts',
       '../../supabase/functions/sync-weather-forecast/*.test.ts',
+      '../../supabase/functions/track-competitor-prices/*.test.ts',
       // send-sms (00676): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.
       '../../supabase/functions/send-sms/*.test.ts',
       // send-bulk-sms (TG-37): supabase-js and the D7 sender replaced with vi.mock, Deno stubbed.

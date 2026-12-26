@@ -2624,7 +2624,9 @@ Decidido por Eduardo el 2026-12-05 (TG-64). Medido en 90 días de cuentas reales
 
 ---
 
-### Surge → solo clima (global). Zona + demanda eliminados (migs 00375/00376)
+### Surge → weather only (00375/00376), pickup area since TG-33 (00870)
+
+TG-33 (00870): `service_areas` and `_service_area_at` define Havana and Matanzas for current weather, forecasts and `get_area_driver_band`. Quotes pass the exact pickup, without rounding the shared weather key. Havana keeps the legacy config keys, `get_weather_surge()` and `weather_forecast_slots`; other forecasts use `weather_area_forecast_slots`. `count_online_drivers` stays for installed apps. Deploy 00867, 00868, 00870, weather writers, then apps. Rehearsal: `supabase/tests/00870/run.sh`.
 
 **Qué cambió.** Se eliminaron las "tarifas dinámicas por zona": surge geográfico por zona (`zones.surge_multiplier`, tabla `surge_zones`, `surge_predictions`) **y** surge por demanda (ratio oferta/demanda en `calculate_dynamic_surge`). El **único** multiplicador que queda es el **clima** (lluvia, tormenta, ciclón/extremo, **frío extremo**), global a toda la ciudad. La tarifa base sigue siendo base + distancia + tiempo.
 

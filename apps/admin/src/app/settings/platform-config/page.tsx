@@ -120,6 +120,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   commission_rate: { type: 'number', helpKey: 'platform_config.commission_rate_help' },
   exchange_rate_fallback_cup: { type: 'number', helpKey: 'platform_config.exchange_rate_fallback_cup_help' },
   openweather_api_key: { type: 'text', helpKey: 'platform_config.openweather_api_key_help' },
+  area_driver_bands: { type: 'text', helpKey: 'platform_config.area_driver_bands_help' },
   weather_surge_enabled: { type: 'text', helpKey: 'platform_config.weather_surge_enabled_help' },
   weather_surge_multiplier: { type: 'number', helpKey: 'platform_config.weather_surge_multiplier_help' },
   // 00775 (TG-168): what the "Está lloviendo" button charges.
@@ -299,6 +300,12 @@ export default function PlatformConfigPage() {
     // The support numbers are stored as "+<digits>, +<digits>". A value the apps
     // could not open is refused here instead of silently falling back on every phone.
     // Fare steps are validated here and stored as a jsonb numeric array.
+    const bands = key === 'area_driver_bands' ? raw.split(',').map(v => Number(v.trim())) : undefined;
+    if (bands && (!bands.length || bands.some(v => !Number.isInteger(v) || v < 5 || v > 999999))) {
+      setErrorKey(key);
+      showToast('error', t('platform_config.area_driver_bands_invalid'));
+      return;
+    }
     const steps = key === 'fare_raise_steps_pct' ? parseFareRaiseSteps(raw) : undefined;
     const value = key === SUPPORT_PHONES_CONFIG_KEY
       ? parseSupportPhones(raw)?.join(', ') ?? null
@@ -317,7 +324,7 @@ export default function PlatformConfigPage() {
     setErrorKey(null);
 
     try {
-      const storedValue = steps ?? value;
+      const storedValue = bands ? [...new Set(bands)].sort((a, b) => a - b) : steps ?? value;
       await adminService.updatePlatformConfig(key, storedValue);
       setConfigs((prev) =>
         prev.map((c) => c.key === key ? { ...c, value: storedValue } : c),
