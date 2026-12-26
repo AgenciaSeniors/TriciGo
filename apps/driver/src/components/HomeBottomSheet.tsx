@@ -59,6 +59,8 @@ import {
   HOME_CONNECTION_LINE,
   HOME_SUMMARY_LINES,
   homeAutoNavLayout,
+  HOME_ACTION,
+  homeActionsStacked,
   homeFooterHeight,
   homeSheetHeightAt,
   homeSheetMustShow,
@@ -255,18 +257,25 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // the day's numbers and the action: the compact summary (and one row of actions on a break) where
   // the full one would push into the map reserve, and past that the map gives way.
   const reachableForSize = useOnlineStatus();
+  const { width: windowW, fontScale } = useWindowDimensions();
+  const text = { windowW, fontScale };
   const withLastRide = props.lastRideEarning != null;
   const compare = props.isOnline ? compareEarnings(props.todayEarnings?.amount ?? null, props.yesterdayEarnings?.amount ?? null) : null;
   const withComparison = compare?.symbol != null;
   const unread = homeTodayUnread(props.todayEarnings);
   const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
-    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread,
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread, text,
   });
   const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread);
+  // The measures arrive one by one while the sheet opens, and with large text they are not the declared
+  // heights (Android grows it less the bigger it is). Until the content and the footer are both known the
+  // lowest height keeps the declared ones, so it changes once: a change more can leave the sheet below
+  // the screen (reanimated 4.3.0, see homeActionsStacked).
+  const measured = peekH > 0 && footerH > 0;
   const mustShowH = homeSheetMustShow({
-    summaryH: summaryShownH,
-    footerH: footerH || homeFooterHeight({
-      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact',
+    summaryH: measured ? summaryShownH : homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread),
+    footerH: measured ? footerH : homeFooterHeight({
+      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact', text,
     }),
   });
   const points = useMemo(
@@ -1111,6 +1120,11 @@ function SheetStateAction({
   t,
   palette,
 }: SheetContentProps) {
+  // Two buttons side by side cut "Desconectar" with the largest text of an iPhone.
+  const { width: windowW, fontScale } = useWindowDimensions();
+  const actionRow = homeActionsStacked({ windowW, fontScale }, isOnBreak)
+    ? { row: styles.actionsStacked, button: styles.footerActionStacked }
+    : { row: styles.actionsInARow, button: styles.footerAction };
   const reachable = useOnlineStatus();
   const GLOW_CTA = {
     shadowColor: '#FF4D00',
@@ -1182,16 +1196,16 @@ function SheetStateAction({
   // row (48 pt) instead of two (104 pt), so the day's numbers stay in view above them.
   if (isOnBreak && summaryVariant === 'compact') {
     return (
-      <View style={{ flexDirection: 'row', gap: 10 }}>
+      <View style={actionRow.row}>
         <Pressable
           onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
           disabled={togglingBreak}
           accessibilityRole="button"
           accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-          style={[styles.footerAction, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
+          style={[actionRow.button, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
         >
           <Ionicons name="play" size={16} color={ON_ORANGE} />
-          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
+          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, lineHeight: HOME_ACTION.line, marginLeft: 6 }}>
             {togglingBreak
               ? t('home.resuming', { defaultValue: 'Reanudando…' })
               : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
@@ -1202,10 +1216,10 @@ function SheetStateAction({
           disabled={toggling}
           accessibilityRole="button"
           accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
-          style={[styles.footerAction, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
+          style={[actionRow.button, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
         >
           <Ionicons name="power" size={16} color={STATE_DANGER} />
-          <RNText numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
+          <RNText numberOfLines={1} style={{ fontSize: 14, lineHeight: HOME_ACTION.line, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
             {t('home.disconnect', { defaultValue: 'Desconectar' })}
           </RNText>
         </Pressable>
@@ -1287,12 +1301,12 @@ function SheetStateAction({
   }
 
   return (
-    <View style={{ flexDirection: 'row', gap: 10 }}>
+    <View style={actionRow.row}>
       <Pressable
         onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
         disabled={togglingBreak}
         style={[
-          styles.footerAction,
+          actionRow.button,
           {
             borderWidth: 1,
             borderColor: palette.line,
@@ -1306,8 +1320,10 @@ function SheetStateAction({
       >
         <Ionicons name="pause" size={16} color={palette.ink.secondary} />
         <RNText
+          numberOfLines={1}
           style={{
             fontSize: 14,
+            lineHeight: HOME_ACTION.line,
             fontWeight: '600',
             color: palette.ink.secondary,
             marginLeft: 6,
@@ -1320,7 +1336,7 @@ function SheetStateAction({
         onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
         disabled={toggling}
         style={[
-          styles.footerAction,
+          actionRow.button,
           {
             backgroundColor: palette.bg.elev2,
             borderRadius: 16,
@@ -1332,8 +1348,10 @@ function SheetStateAction({
       >
         <Ionicons name="power" size={16} color={STATE_DANGER} />
         <RNText
+          numberOfLines={1}
           style={{
             fontSize: 14,
+            lineHeight: HOME_ACTION.line,
             fontWeight: '600',
             // The red was 3.3:1 on this button: it stays in the icon, like on a break.
             color: palette.ink.primary,
@@ -1785,6 +1803,7 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingTop: 4,
   },
+  actionsInARow: { flexDirection: 'row', gap: HOME_ACTION.gap },
   footerAction: {
     flex: 1,
     flexDirection: 'row',
@@ -1792,6 +1811,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: 48,
     minHeight: 48,
+  },
+  // One under the other when the words of both do not fit (homeActionsStacked, which gives the height too).
+  actionsStacked: { gap: HOME_ACTION.gap },
+  footerActionStacked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: HOME_ACTION.minH,
+    paddingHorizontal: 12,
+    paddingVertical: HOME_ACTION.padV,
   },
   disabled: {
     opacity: 0.5,

@@ -340,7 +340,7 @@ export default function NotificationsScreen() {
     if (item.type === 'header') {
       return (
         <View className="pt-4 pb-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
-          <Text variant="caption" style={{ color: colors.neutral[500] }} className="uppercase tracking-wider font-semibold">
+          <Text variant="caption" style={{ color: colors.neutral[600] }} className="uppercase tracking-wider font-semibold">
             {item.title}
           </Text>
         </View>
@@ -371,13 +371,13 @@ export default function NotificationsScreen() {
         <View className="flex-1 mr-2">
           <Text
             variant="bodySmall"
-            style={{ color: !notif.read ? colors.neutral[900] : colors.neutral[500], fontWeight: !notif.read ? '600' : '400' }}
+            style={{ color: !notif.read ? colors.neutral[900] : colors.neutral[600], fontWeight: !notif.read ? '600' : '400' }}
           >
             {notif.title}
           </Text>
           <Text
             variant="caption"
-            style={{ color: colors.neutral[500] }}
+            style={{ color: colors.neutral[600] }}
             numberOfLines={2}
             className="mt-0.5"
           >

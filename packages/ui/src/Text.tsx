@@ -79,7 +79,8 @@ const colorClasses = {
   error: 'text-error-dark dark:text-error-on-dark',
   // The same pair in green. A green class next to another `color` loses to it.
   success: 'text-success-dark dark:text-success-light',
-  muted: 'text-neutral-500 dark:text-neutral-400',
+  // As tertiary in the light theme: neutral-500 was 4.2:1 on a field (TG-100).
+  muted: 'text-[#666666] dark:text-neutral-400',
 } as const;
 
 export function Text({

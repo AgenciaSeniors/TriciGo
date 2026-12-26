@@ -304,6 +304,8 @@ export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, w
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (
           <Text
+            // At twice its 48 points "TriciCoin" is wider than a phone and was cut in two.
+            maxFontSizeMultiplier={1.35}
             style={{
               ...midnightEmber.text.heroLg,
               color: midnightEmber.state.success,

@@ -293,7 +293,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: palette.accent.warm,
+                      color: palette.accent.warmText,
                       ...TABULAR,
                     }}
                   >
