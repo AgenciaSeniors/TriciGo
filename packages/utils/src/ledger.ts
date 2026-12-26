@@ -323,15 +323,17 @@ export function giftReviewReasons(gift: {
  * the double debit this exists to prevent.
  */
 export function newGiftIdempotencyKey(): string {
-  return `gift:${newUuid()}`;
+  return `gift:${newRequestId()}`;
 }
 
 /**
+ * A random uuid for one attempt of something the server does once per id.
+ *
  * Mirrors the uuid approach already used by the device-id helpers: prefer
  * `crypto.randomUUID`, fall back to RFC 4122 v4 by hand, because Hermes does
  * not ship `randomUUID` and the repo carries no uuid dependency.
  */
-export function newUuid(): string {
+export function newRequestId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   return c?.randomUUID
     ? c.randomUUID()

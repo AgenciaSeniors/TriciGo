@@ -28,7 +28,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -107,7 +107,7 @@ export type { DriverParcel, ParcelReason, ParcelRefusal, ParcelState } from './s
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
 export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {

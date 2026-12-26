@@ -191,6 +191,25 @@ describe.concurrent('the red banner of rides without a driver', () => {
       await expectEverythingFits(page);
     });
 
+  it('the check of covered text waits for the rides, takes no edge of the list for a cover, and finds a real one', async ({ open }) => {
+    // The rides of a busy machine: without the wait, a test went over none of them.
+    const late = async () => { await new Promise((done) => setTimeout(done, 1000)); return { body: waitingRides(5) }; };
+    const page = await open({ width: 360, height: 640, text: 1.3, waiting: 5, answers: { admin_support_waiting_rides_v2: late } });
+    const list = page.locator('[role="status"]').filter({ has: page.locator('ul') });
+    expect(await list.getByRole('link').count()).toBe(5);
+    // A line of text cut through its middle by the edge of the list, at each of these positions.
+    for (let top = 0; top <= 120; top += 1) {
+      await list.evaluate((el, y) => { el.scrollTop = y; }, top);
+      expect(await coveredText(page), `scrolled ${top} px`).toEqual([]);
+    }
+    await page.evaluate(() => {
+      const over = document.createElement('div');
+      Object.assign(over.style, { position: 'absolute', inset: '0', background: 'white', zIndex: '99' });
+      document.body.append(over);
+    });
+    expect((await coveredText(page)).length).toBeGreaterThan(5);
+  });
+
   it('a new ride brings a list left scrolled down back to its top', async ({ open }) => {
     let rides = waitingRides(5);
     const page = await open({ width: 360, height: 640, answers: { admin_support_waiting_rides_v2: () => ({ body: rides }) } });

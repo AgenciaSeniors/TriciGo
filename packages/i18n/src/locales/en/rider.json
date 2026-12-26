@@ -266,6 +266,10 @@
     "no_price": "We couldn't calculate the fare",
     "too_close_cta": "The pickup and the destination are too close",
     "too_far_cta": "The trip is too long",
+    "no_room_cta": "Not enough seats",
+    "no_room_moto": "A motorcycle takes 1 person. Choose another vehicle.",
+    "no_room_auto": "A car takes 4 people. Choose another vehicle.",
+    "no_room_any": "No vehicle takes more than 6 people. Lower the number of passengers.",
     "too_close_hint": "To see prices, choose a destination more than {{meters}} m from the pickup.",
     "request_delivery": "Request delivery",
     "out_of_area_title": "Outside the service area",
@@ -545,7 +549,7 @@
     "extra_fare": "Estimated extra fare",
     "estimating_stop": "Calculating extra cost...",
     "add_stop_failed": "We couldn't add the stop. Please try again.",
-    "stop_company_refused_title": "The company doesn't pay for this stop",
+    "stop_company_refused_title": "The company won't pay",
     "add_stop_invalid_location": "We couldn't locate that address. Try another one.",
     "estimate_stop_failed": "We couldn't calculate the extra cost. You can confirm anyway.",
     "stop_driver_arrived": "Driver at Stop {{n}}",
@@ -963,7 +967,7 @@
   },
 
   "service_desc": {
-    "triciclo_basico": "Up to 3 people",
+    "triciclo_basico": "Up to 6 people",
     "moto_standard": "Fast",
     "moto_deportiva": "Exclusive",
     "auto_standard": "Comfortable",
@@ -1101,6 +1105,7 @@
 
   "tabs": {
     "home": "Home",
+    "rides": "My rides",
     "profile": "Profile"
   },
 

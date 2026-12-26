@@ -12,7 +12,7 @@
 }
 ---
 
-1. On the app's home screen, look below **Go online** to see which vehicle you work with. If you are using another one today, tap **Change** before going online.
+1. On the app's home screen, swipe the panel up to see which vehicle you work with. If you are using another one today, tap **Change** before going online.
 2. With an internet connection, tap **Go online**. If the phone asks for your location, allow it, because you cannot go online without it. If you denied it before, tap **Open Settings** when it appears, turn on the permission and return to the app.
 3. Wait for **You are online**. If **Offline · reconnecting** appears, get your connection back before counting on new offers.
 

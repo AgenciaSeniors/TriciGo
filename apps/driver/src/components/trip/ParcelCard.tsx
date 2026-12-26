@@ -12,7 +12,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { useSupportPhones, type DriverParcel } from '@tricigo/api';
-import { newUuid, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { newRequestId, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { ParcelOutcome } from '@/hooks/useParcel';
@@ -109,7 +109,7 @@ export function ParcelCard(p: ParcelCardProps) {
   };
   const dial = () => {
     if (!p.recipientPhone) return;
-    setCall((id) => id ?? newUuid());
+    setCall((id) => id ?? newRequestId());
     void Linking.openURL(`tel:${p.recipientPhone}`).catch(() => undefined);
   };
   const notAnswered = async () => {
