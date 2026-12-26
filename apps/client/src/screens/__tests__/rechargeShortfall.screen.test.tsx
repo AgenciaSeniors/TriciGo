@@ -179,8 +179,11 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
   // The tab stays mounted when somebody else signs in on this phone.
   describe('another account signs in with the wallet open', () => {
     const OTHER = '99999999-9999-4999-8999-999999999999';
-    // With its own session: a recharge starts with the country of the phone that one proved (TG-491).
-    const signIn = (id: string) => act(async () => { await backend.signIn({ id, phone: '+5350000002' }); useAuthStore.getState().setUser({ id, phone: '+5350000002', full_name: 'Eva', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never); });
+    // Their session too: the country of the card starts with the phone it confirmed (TG-491).
+    const signIn = async (id: string) => {
+      await backend.signIn({ id, phone: '+5350000002' });
+      await act(async () => useAuthStore.getState().setUser({ id, phone: '+5350000002', full_name: 'Eva', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never));
+    };
     const theirs = () => backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, user_id: OTHER, balance: 734 }]));
     const saidNothing = () => {
       expect(screenText()).toMatch(/734 TriciCoin/);

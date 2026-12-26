@@ -764,7 +764,7 @@ export default function RechargeScreen() {
         />
       </View>
       </KeyboardAwareView>
-      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor={cubanDark.bg.elev1}>
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor={cubanDark.bg.elev2}>
         <CardCountryPicker
           variant="dark"
           value={cardCountry}

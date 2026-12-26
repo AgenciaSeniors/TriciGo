@@ -36,6 +36,7 @@ export function CardCountryField({ value, onPress, error, disabled = false, vari
   const isDark = useDark(variant);
   const name = cardCountryName(value, i18n.language);
   const shown = name || t('wallet.card_country_choose');
+  const borderColor = error ? 'border-error' : isDark ? 'border-neutral-600' : 'border-neutral-200';
   return (
     <View className="mb-4">
       <NativeText className={`text-sm font-medium ${isDark ? 'text-neutral-300' : 'text-neutral-700'} mb-1.5`}>
@@ -50,7 +51,7 @@ export function CardCountryField({ value, onPress, error, disabled = false, vari
         accessibilityHint={error || t('wallet.card_country_change')}
         style={{ minHeight: 48 }}
       >
-        <View className={`flex-row items-center border rounded-lg px-3 py-3 ${isDark ? 'bg-cuban-dark-elev1' : 'bg-white'} ${error ? 'border-error' : isDark ? 'border-neutral-600' : 'border-neutral-200'}`}>
+        <View className={`flex-row items-center border rounded-lg px-3 py-3 ${isDark ? 'bg-cuban-dark-elev1' : 'bg-white'} ${borderColor}`}>
           <NativeText className={`flex-1 text-base ${isDark ? 'text-white' : 'text-neutral-900'}`}>{shown}</NativeText>
           <Ionicons name="chevron-down" size={18} color={isDark ? '#A3B1BF' : '#525252'} />
         </View>
@@ -82,6 +83,7 @@ export function CardCountryPicker({ value, onChoose, onCancel, variant }: CardCo
     : !typed.trim() ? t('wallet.card_country_others')
     : found.length > MAX_RESULTS ? t('wallet.card_country_more')
     : null;
+  const lineColor = isDark ? 'border-white/[0.12]' : 'border-neutral-200';
   return (
     <View>
       <Text variant="h4" color={isDark ? 'inverse' : 'primary'} accessibilityRole="header" className="mb-3">
@@ -109,7 +111,7 @@ export function CardCountryPicker({ value, onChoose, onCancel, variant }: CardCo
             accessibilityLabel={name}
             style={{ minHeight: 48, justifyContent: 'center' }}
           >
-            <View className={`flex-row items-center border-b py-3 px-1 ${isDark ? 'border-white/[0.12]' : 'border-neutral-200'}`}>
+            <View className={`flex-row items-center border-b py-3 px-1 ${lineColor}`}>
               <NativeText className={`flex-1 text-base ${selected ? 'font-bold' : ''} ${isDark ? 'text-white' : 'text-neutral-900'}`}>{name}</NativeText>
               {selected ? <Ionicons name="checkmark" size={20} color={isDark ? '#FFFFFF' : '#171717'} /> : null}
             </View>
