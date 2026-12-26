@@ -505,8 +505,11 @@ export function useRideActions() {
   const isSubmittingRef = useRef(false);
   const pendingRequestIdRef = useRef<string | null>(null);
 
-  /** `opts.partnerDiscountCup`: what the partner place at the destination takes off, as the sheet shows it. */
-  const confirmRide = useCallback(async (opts?: { partnerDiscountCup?: number }) => {
+  /**
+   * `opts.partnerDiscount`: what the partner place at the destination takes off, as the sheet shows it
+   * when it is asked. It is asked again before the ride goes: the place can answer after the tap.
+   */
+  const confirmRide = useCallback(async (opts?: { partnerDiscount?: () => { cup: number; pending: boolean } }) => {
     if (isSubmittingRef.current) {
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.processing', { defaultValue: 'Procesando tu solicitud...' }) });
       return;
@@ -537,7 +540,13 @@ export function useRideActions() {
     // what is sent: a canceled ride carries its code to the next booking only if it had one.
     const promoResult = promoResultOf(useRideStore.getState());
     if (promoResult !== lastPromoResult) setPromoResult(promoResult);
-    const sentPromo = promoToSend(useRideStore.getState(), opts?.partnerDiscountCup ?? 0);
+    const placeAtTap = opts?.partnerDiscount?.().cup ?? 0;
+    /** A renewed quote asks the place again: until it answers, what counted at the tap. */
+    const placeNow = () => {
+      const place = opts?.partnerDiscount?.();
+      return !place || place.pending ? placeAtTap : place.cup;
+    };
+    const sentPromo = promoToSend(useRideStore.getState(), placeAtTap);
     const confirmedFare = promoFareOf(useRideStore.getState());
     const guestRequired = !!motoReplacement?.guestRequired;
     const guestOptionsAllowed = allowsGuestRide({
@@ -583,23 +592,29 @@ export function useRideActions() {
     // The code's answer can also change by itself, when the price is refreshed. At the fare that was
     // confirmed, or with a code that is refused at any fare, the total on screen is another one.
     const discountChanged = (now: ReturnType<typeof useRideStore.getState>) => {
+      // The place answered after the tap and gives more than the home's code: sent, the code would
+      // spend its only use for nothing (00559), whatever its own answer says now.
+      if (sentPromo && promoEntry.origin === 'home' && partnerDiscountWins(sentPromo.discountAmount, placeNow())) return true;
       const answer = promoResultOf(now);
       if (!answer || now.promoValidating) return false;
       if (answer.valid && promoFareOf(now) !== confirmedFare) return false;
-      const wouldSend = promoToSend(now, opts?.partnerDiscountCup ?? 0);
+      const wouldSend = promoToSend(now, placeNow());
       return wouldSend?.promotionId !== sentPromo?.promotionId || wouldSend?.discountAmount !== sentPromo?.discountAmount;
     };
     const bookingChanged = () => {
       const now = useRideStore.getState();
       const closed = now.promoBooking !== promoBooking;
       const hourChanged = (now.draft.scheduledAt ? now.draft.scheduledAt.getTime() : null) !== scheduleIdentity;
-      if (!closed && confirmedOf(now.draft, now.promoEntry) === confirmed && !discountChanged(now)) return false;
+      const edited = confirmedOf(now.draft, now.promoEntry) !== confirmed;
+      if (!closed && !edited && !discountChanged(now)) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       if (closed) return true;
       const message = hourChanged
         ? i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
-        : i18next.t('rider:ride.changed_confirm_again', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' });
+        : edited
+          ? i18next.t('rider:ride.changed_confirm_again', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' })
+          : i18next.t('rider:ride.discount_changed_confirm_again');
       setError(message);
       Toast.show(hourChanged
         ? { type: 'info', text1: i18next.t('common:schedule.check_hour', { defaultValue: 'Revisa la hora del viaje' }), text2: message }

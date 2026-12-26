@@ -327,6 +327,7 @@
     "request": "Solicitar viagem",
     "request_offline": "Você precisa de conexão para solicitar uma viagem.",
     "changed_confirm_again": "Você mudou a viagem. Revise e confirme de novo.",
+    "discount_changed_confirm_again": "O desconto desta viagem mudou. Confira o preço e confirme de novo.",
     "searching_driver": "Buscando motorista...",
     "search_expired_title": "Nenhum motorista encontrado",
     "search_expired_msg": "Ninguém aceitou sua viagem desta vez. Você pode pedir novamente.",

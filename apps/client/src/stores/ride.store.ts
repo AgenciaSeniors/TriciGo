@@ -221,9 +221,11 @@ export function promoFareOf(s: Pick<RideState, 'draft' | 'allFareEstimates' | 'f
 /**
  * Who put the code in the field (TG-84). Set by the action that writes the field, never deduced
  * from an equal text: the home, the sign-up promotion, a link (or a promo card the rider tapped),
- * a code carried from a canceled ride, or the rider's typing.
+ * a code carried from a canceled ride, or the rider's typing. An empty 'typed' field is one the
+ * rider emptied: nothing fills it in again in that booking. 'replacement' is the empty field of the
+ * Moto that takes the place of a ride: the home does not fill it in, the sign-up promotion does.
  */
-export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed';
+export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed' | 'replacement';
 
 /**
  * The code in the field. `id` changes with every write, also one with the same text: an answer
@@ -610,7 +612,7 @@ export const useRideStore = create<RideState>((set, get) => {
       // The replacement is another booking: no answer asked for the paused one (or the replaced
       // ride) lands in it. Its field starts written, so the home does not fill it in.
       promoBooking: s.promoBooking + 1,
-      ...(pausedBooking && writePromoField('', 'typed')),
+      ...(pausedBooking && writePromoField('', 'replacement')),
     });
   },
 

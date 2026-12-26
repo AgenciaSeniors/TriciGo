@@ -129,7 +129,7 @@ import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { UnreadBadge } from '@/components/UnreadBadge';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
-import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -711,7 +711,7 @@ function WebSearchingState({
 
 // Web version of home screen — full booking flow matching tricigo.com
 function WebHomeScreen() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const user = useAuthStore((s) => s.user);
   const font = { fontFamily: 'Montserrat, system-ui, sans-serif' };
@@ -1208,6 +1208,7 @@ function WebHomeScreen() {
       } catch { /* proceed with original */ }
       if (scheduleKeyRef.current !== scheduleKey) return;
 
+      let keptEarlierBooking = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: activeSlug,
@@ -1275,6 +1276,7 @@ function WebHomeScreen() {
           setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
           return false;
         },
+        onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
@@ -1286,6 +1288,15 @@ function WebHomeScreen() {
         else {
           setIsScheduled(false);
           setScheduleDate('');
+        }
+        // The ride in "Viajes" is the one of the first try, with its discount (TG-84): say so, as the app does.
+        if (keptEarlierBooking) {
+          Toast.show({
+            type: 'success',
+            text1: t('common:schedule.done_title'),
+            text2: t('common:schedule.kept_first_msg', { when: formatScheduledAt(scheduledIso, i18n.language) }),
+            visibilityTime: 6000,
+          });
         }
         router.push('/(tabs)/rides');
         return;
@@ -3946,10 +3957,12 @@ function SelectingView({ openPicker, homePromoCode }: {
     // Only the first time both endpoints exist — not on every coordinate change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!draft.pickup && !!draft.dropoff]);
+  /** What the place at the destination takes off now, for a ride that is on its way (confirmRide). */
+  const partnerNowRef = useRef({ cup: 0, pending: false });
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide({ partnerDiscountCup });
+    void confirmRide({ partnerDiscount: () => partnerNowRef.current });
   });
   const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4128,6 +4141,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   // know, so there nothing is promised.
   const { discount: partnerDiscount, pending: partnerPending } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
+  partnerNowRef.current = { cup: partnerDiscountCup, pending: partnerPending };
   // The home's code loses to a larger discount of the place and is not sent then, so the price
   // waits for that answer (TG-84). A code the rider brought goes either way.
   const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;

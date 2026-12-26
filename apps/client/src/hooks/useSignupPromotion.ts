@@ -9,7 +9,8 @@ import { useRideStore } from '@/stores/ride.store';
  * booking sheet opens, and puts its code in an empty promo field, or in place of
  * the code the home filled in by itself (TG-84). The server applies it to the
  * ride anyway; this only shows the discount before "Pedir". A code the user
- * typed or opened from a link is never replaced.
+ * typed or opened from a link is never replaced, and a field the user emptied stays empty for
+ * that booking: coming back from the map opens the sheet again, and it is not another booking.
  *
  * Each opening asks again, and `signupPromoKnown` says whether it has its answer.
  * A read that failed is not an answer: the home's promotion waits, because a ride
@@ -26,7 +27,8 @@ export function useSignupPromotion(): void {
       const store = useRideStore.getState();
       const { promoCode, promoEntry } = store;
       const filledByHome = promoEntry.origin === 'home';
-      const code = signupPromoPrefill(filledByHome ? '' : promoCode, promo?.code ?? null);
+      const emptied = promoEntry.origin === 'typed' && !promoCode.trim();
+      const code = emptied ? null : signupPromoPrefill(filledByHome ? '' : promoCode, promo?.code ?? null);
       if (code && filledByHome && code.trim().toUpperCase() === promoCode.trim().toUpperCase()) {
         // The same code: it becomes the sign-up's, and whatever the sheet learned about it stays
         // (a check that failed still waits for a tap).

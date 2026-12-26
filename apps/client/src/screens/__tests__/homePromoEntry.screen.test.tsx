@@ -733,6 +733,59 @@ describe('c3 B6: one decision between the code and the partner place', { timeout
     expect(sentPromo()).toBe(PROMO_ID);
   });
 
+  /** The tap, held where createRide asks who the rider is: the last wait before the ride is written. */
+  async function tapAndHold(button: HTMLElement) {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/auth/v1/user', async () => { await gate; return json({ id: RIDER.id, aud: 'authenticated', role: 'authenticated' }); });
+    await press(button);
+    return async () => { await act(async () => { release(); }); await settled(); };
+  }
+  const place = (discount_cup: number) => json({ found: true, place_name: 'Paladar Prueba', discount_cup });
+  const DISCOUNT_AGAIN = 'Cambió el descuento de este viaje. Revisa el precio y confirma de nuevo.';
+
+  // Codex, 0cdf9ebc7, B1: the place gave up its five seconds, the rider tapped, and then it answered.
+  // The ride went with HOME10, which the server spends without taking anything off (00559).
+  it.each([
+    ['more', 150],
+    ['nothing', 0],
+    ['the same', 125],
+  ] as const)('the place answers %s after the tap: only a larger discount stops the ride', async (_, cup) => {
+    const waiting: Array<(r: Response) => void> = [];
+    backend.onPath(PARTNER, () => new Promise<Response>((resolve) => { waiting.push(resolve); }));
+    await showHomePromos('HOME10');
+    const go = await tapAndHold(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'), 8000));
+    await act(async () => { for (const answer of waiting.splice(0)) answer(place(cup)); });
+    await go();
+    if (cup <= 125) {
+      await waitFor(() => expect(rideInserts()).toHaveLength(1));
+      expect(sentPromo()).toBe(PROMO_ID);
+      return;
+    }
+    expect(rideInserts()).toHaveLength(0);
+    expect(useRideStore.getState().error).toBe(DISCOUNT_AGAIN);
+    // Confirmed again with the price of the place: the code stays unused.
+    await sleep(1100); // the button ignores a second tap within a second
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,100 CUP')));
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
+    expect(sentPromo()).toBeNull();
+  });
+
+  it('the price is renewed after the tap and the place is asked again: what it said at the tap still counts', async () => {
+    partnerGives(150);
+    await showHomePromos('HOME10');
+    const go = await tapAndHold(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,100 CUP')));
+    backend.onPath(PARTNER, () => new Promise<Response>(() => {}));
+    // The same price in a new quote, as every 60 seconds.
+    await act(async () => {
+      const { allFareEstimates, setFare } = useRideStore.getState();
+      setFare('triciclo_basico', { ...allFareEstimates!.triciclo_basico! });
+    });
+    await go();
+    await waitFor(() => expect(rideInserts()).toHaveLength(1));
+    expect(sentPromo()).toBeNull();
+  });
+
   it('a code the rider typed does not wait for the place', async () => {
     backend.onPath(PARTNER, () => new Promise<Response>(() => {}));
     await chooseHotelNacional();

@@ -1453,6 +1453,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       // Right before creating the ride: still the route the rider confirmed.
       if (!stillCurrent()) return;
 
+      let keptEarlierBooking = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: activeSlug,
@@ -1533,6 +1534,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: an edit made
         // meanwhile sends nothing and asks to confirm again (cross-review pr1434-tg90-v6, B1).
         stillConfirmed: stillCurrent,
+        onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
@@ -1549,7 +1551,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
       booked = true;
       // Scheduled rides have no live tracking yet — send the rider to the list
       // of scheduled rides; on-demand rides go straight to live tracking.
-      router.push(isScheduled ? '/rides' : `/track/${ride.id}`);
+      // The one of the first try, with its discount and not the one just confirmed (TG-84): the list says so.
+      const kept = keptEarlierBooking && scheduledIso ? `?kept=${encodeURIComponent(scheduledIso)}` : '';
+      router.push(isScheduled ? `/rides${kept}` : `/track/${ride.id}`);
     } catch (err) {
       console.error('[Book] createRide failed:', err);
       const msg = err instanceof Error ? err.message : String(err);

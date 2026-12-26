@@ -300,6 +300,44 @@ const EVENTS: Event[] = [
   'history completed', 'history fails', 'history pending',
 ];
 
+// Codex, 0cdf9ebc7, R1: the sheet mounts again after the map and read an emptied field as one nobody wrote.
+describe('a sign-up code the rider removed', { timeout: 60_000 }, () => {
+  beforeEach(async () => {
+    await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+    answer = 'accept';
+    await setUp('signup');
+    expect(useRideStore.getState().promoCode).toBe(CODE.signup);
+    await typeInto(await openField(), '');
+    await idle();
+  });
+
+  it('does not come back from the map in the same booking', async () => {
+    await reopenBookingThroughMap();
+    await idle();
+    expect(observed()).toEqual({ field: '', checks: 1, discount: 0, sent: null, message: null });
+  });
+
+  it('is there again in the next booking', async () => {
+    await press(queryAllButtons('Cerrar')[0]!);
+    await chooseHotelNacional({ render: false });
+    await waitFor(() => expect(useRideStore.getState().promoCode).toBe(CODE.signup));
+  });
+});
+
+it('the Moto that replaces a ride starts with an empty field, and the sign-up code goes in it', { timeout: 60_000 }, async () => {
+  answer = 'accept';
+  await setUp('signup');
+  await act(async () => {
+    useRideStore.getState().startMotoReplacement({
+      ...(useRideStore.getState().activeRide ?? {}), id: 'replaced', payment_method: 'cash', requester_rides_along: true,
+      pickup_address: 'El Capitolio', pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+      dropoff_address: 'Hotel Nacional', dropoff_location: { latitude: 23.1426, longitude: -82.381 },
+    } as never);
+  });
+  if (useRideStore.getState().promoCode !== CODE.signup) await reopenBookingThroughMap();
+  await waitFor(() => expect(useRideStore.getState().promoCode).toBe(CODE.signup));
+});
+
 describe('the promo field, origin by event', { timeout: 60_000 }, () => {
   beforeEach(async () => { await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico'); });
 
