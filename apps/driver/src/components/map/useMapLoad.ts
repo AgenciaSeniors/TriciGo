@@ -8,6 +8,7 @@
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useMapboxReady } from '@/hooks/useMapboxReady';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { MapCoverState } from './MapCover';
@@ -49,6 +50,9 @@ export function useMapLoad(theme: string, coverMs: number, tripId?: string | nul
   // and one that asked too early said "no signal" under an "En línea" for as long as it stayed.
   const online = useOnlineStatus();
   const { ready, retry: prewarm } = useMapboxReady();
+  // Mapbox builds its map in the thread that draws: under the opening it froze it for 1.3 s on an
+  // iPhone 17, and the phone was taken for a slow one (TG-457).
+  const covered = useOpeningCovers();
   const [attempt, setAttempt] = useState(0);
   const map = `${theme}-${attempt}`;
   const [seen, setSeen] = useState(() => start(map));
@@ -65,10 +69,10 @@ export function useMapLoad(theme: string, coverMs: number, tripId?: string | nul
   }, [prewarm]);
 
   useEffect(() => {
-    if (styleLoaded || late) return undefined;
+    if (covered || styleLoaded || late) return undefined;
     const timer = setTimeout(() => see({ late: true }), online ? PATIENCE_MS.online : PATIENCE_MS.offline);
     return () => clearTimeout(timer);
-  }, [styleLoaded, late, online, see]);
+  }, [covered, styleLoaded, late, online, see]);
 
   useEffect(() => {
     if (!styleLoaded || drawn) return undefined;
@@ -93,7 +97,7 @@ export function useMapLoad(theme: string, coverMs: number, tripId?: string | nul
   let cover: MapLoad['cover'] = null;
   if (!drawn) cover = styleLoaded || !(late || failed) ? 'loading' : online ? 'failed' : 'offline';
   return {
-    ready,
+    ready: ready && !covered,
     attempt,
     cover,
     retry,

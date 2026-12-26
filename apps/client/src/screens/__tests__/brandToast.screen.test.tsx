@@ -128,11 +128,12 @@ describe('brand toasts (TG-103)', () => {
     }
   });
 
-  it.each(KINDS)('%s: the box, the one-line texts and the cut of long texts are the library default', async (kind) => {
+  it.each(KINDS)('%s: the box is the library default and grows with a long text, up to three lines (TG-476)', async (kind) => {
     const long = 'Conexión inestable. Toca "Verificar" otra vez para seguir con tu cuenta';
     const { style, texts } = await renderToast(kind, params({ type: kind, text1: long, text2: long }));
+    expect(style.height).toBe('');
     // react-native-toast-message 2.3.3 BaseToast: 340 × 60, 5 px leading bar, 6 px radius.
-    expect([style.width, style.height, style.borderLeftWidth, style.borderTopLeftRadius]).toEqual([
+    expect([style.width, style.minHeight, style.borderLeftWidth, style.borderTopLeftRadius]).toEqual([
       '340px',
       '60px',
       '5px',
@@ -140,8 +141,8 @@ describe('brand toasts (TG-103)', () => {
     ]);
     for (const t of texts) {
       const s = window.getComputedStyle(t);
-      // numberOfLines={1} + ellipsizeMode="tail": one line, cut with "…".
-      expect([s.whiteSpace, s.textOverflow]).toEqual(['nowrap', 'ellipsis']);
+      // Three lines and then "…": in one, a reason lost its end.
+      expect([s.getPropertyValue('-webkit-line-clamp'), s.whiteSpace, s.textOverflow]).toEqual(['3', 'pre-wrap', 'ellipsis']);
       expect(t.textContent).toBe(long);
     }
   });

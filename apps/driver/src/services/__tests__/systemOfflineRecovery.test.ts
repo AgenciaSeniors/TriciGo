@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   createSystemOfflineRecovery,
   decideSystemOffline,
-  internetCameBack,
   serverRowNeedsRecovery,
   BACKGROUND_RECONNECT_ATTEMPTS,
   BACKGROUND_RECONNECT_MAX_AGE_MS,
@@ -324,28 +323,5 @@ describe('serverRowNeedsRecovery', () => {
     expect(serverRowNeedsRecovery({ profile: ON, isOnline: true }, { profile: SYS, isOnline: true }, 'd1')).toBe(false);
     expect(serverRowNeedsRecovery({ profile: SYS, isOnline: true }, { profile: ON, isOnline: true }, 'd2')).toBe(false);
     expect(serverRowNeedsRecovery({ profile: SYS, isOnline: false }, { profile: PER, isOnline: false }, 'd1')).toBe(false);
-  });
-});
-
-describe('internetCameBack', () => {
-  const down = { isConnected: false, isInternetReachable: false };
-  const noInternet = { isConnected: true, isInternetReachable: false };
-  const up = { isConnected: true, isInternetReachable: true };
-  const unknown = { isConnected: true, isInternetReachable: null };
-
-  it('fires when the network or the internet comes back', () => {
-    expect(internetCameBack(down, up)).toBe(true);
-    // Common in Cuba: still on the network, but with no internet. Coming back counts.
-    expect(internetCameBack(noInternet, up)).toBe(true);
-    expect(internetCameBack(down, unknown)).toBe(true);
-  });
-  it('does not fire for the first reading or while nothing changed', () => {
-    expect(internetCameBack(null, up)).toBe(false);
-    expect(internetCameBack(up, up)).toBe(false);
-    expect(internetCameBack(unknown, up)).toBe(false);
-  });
-  it('does not fire when the connection is lost', () => {
-    expect(internetCameBack(up, noInternet)).toBe(false);
-    expect(internetCameBack(up, down)).toBe(false);
   });
 });

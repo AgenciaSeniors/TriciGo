@@ -424,12 +424,10 @@ describe('who may ask for shipments', { timeout: 30_000 }, () => {
     await waitFor(() => expect(box('Cora Díaz').checked).toBe(true));
     expect(screenText()).not.toContain(people('can_book_none'));
     const before = backend.requests.length;
-    backend.onPath('/rest/v1/corporate_employees', (req) => {
-      if (req.method === 'PATCH') { bookers = []; return json([{ id: uuid(3_001) }]); }
-      return query(req).has('can_book') ? json(bookers!.map((user_id) => ({ user_id }))) : restRowsResponse(req, [{ role: 'admin' }]);
-    });
+    backend.onPath('/rest/v1/rpc/corporate_open_rides', () => json({ to_cancel: 0, to_pay: 0 }));
+    backend.onPath('/rest/v1/rpc/remove_corporate_employee', () => { bookers = []; return json({ removed: true, to_cancel: 0, to_pay: 0 }); });
     await press(button(web('account.company_remove', { name: 'Cora Díaz' }))!);
-    await press(button(web('account.company_remove_confirm'))!);
+    await press(await waitFor(() => { const yes = button(web('account.company_remove_confirm')); expect(yes).toBeTruthy(); return yes!; }));
     await waitFor(() => expect(screenText()).toContain(people('can_book_none')));
     expect(backend.requests.length).toBeGreaterThan(before);
   });

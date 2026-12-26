@@ -97,6 +97,14 @@ beforeEach(async () => {
     if (roles[accountId] !== 'admin') return json({ code: '42501', message: 'not_corporate_admin' }, { status: 403 });
     return answer(req, accountId) ?? pageOf(req, people[accountId]!);
   });
+  // Nobody here has an open ride (00855); what the question says about rides is in companyMoney.
+  backend.onPath('/rest/v1/rpc/corporate_open_rides', () => json({ to_cancel: 0, to_pay: 0 }));
+  backend.onPath('/rest/v1/rpc/remove_corporate_employee', (req) => {
+    const { p_account_id, p_user_id } = req.body as { p_account_id: string; p_user_id: string };
+    const gone = people[p_account_id]!.filter((p) => p.user_id === p_user_id && p.is_active);
+    for (const person of gone) person.is_active = false;
+    return json(gone.length ? { removed: true, to_cancel: 0, to_pay: 0 } : { error: 'not_removed' });
+  });
   backend.onPath('/rest/v1/corporate_employees', (req) => {
     const accountId = eq(req, 'corporate_account_id');
     if (req.method === 'POST') {
@@ -111,11 +119,6 @@ beforeEach(async () => {
       const back = people[accountId]!.filter((p) => p.user_id === eq(req, 'user_id') && !p.is_active);
       for (const person of back) Object.assign(person, req.body);
       return json(back.map(({ full_name: _name, phone: _phone, ...row }) => row));
-    }
-    if (req.method === 'PATCH') {
-      const gone = people[accountId]!.filter((p) => p.user_id === eq(req, 'user_id'));
-      for (const person of gone) person.is_active = false;
-      return json(gone.map(({ id }) => ({ id })));
     }
     // user_id and added_by both point to users: PostgREST refuses an embed that does not name one.
     if (/\busers\(/.test(query(req).get('select') ?? '')) return json({ code: 'PGRST201', message: 'more than one relationship was found' }, { status: 300 });
