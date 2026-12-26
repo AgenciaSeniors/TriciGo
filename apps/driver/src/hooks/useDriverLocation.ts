@@ -3,7 +3,7 @@ import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import i18next from 'i18next';
-import { driverService, locationService, getOnlineStatus } from '@tricigo/api';
+import { driverService, getOnlineStatus } from '@tricigo/api';
 import { smoothHeading, mapLogger } from '@tricigo/utils';
 import {
   initLocationBuffer,
@@ -11,7 +11,6 @@ import {
   flushBuffer,
   newClientEventId,
 } from '@/services/locationBuffer';
-import type { BufferedLocation } from '@/services/locationBuffer';
 import {
   startBgLocationTracking,
   stopBgLocationTracking,
@@ -446,6 +445,7 @@ export function useDriverLocationTracking(
       rideId: string | null;
       onSent?: () => void;
       onFailed?: (err: unknown) => void;
+      onSkipped?: () => void;
     }): Promise<PositionWriteOutcome> => {
       const shift = shiftRef.current;
       const isCurrent = () => !disposedRef.current && shiftRef.current === shift;
@@ -477,6 +477,7 @@ export function useDriverLocationTracking(
         onSkipped: () => {
           console.warn('[GPS upload] position not sent: no session');
           notSent();
+          args.onSkipped?.();
         },
       });
     },
@@ -604,29 +605,9 @@ export function useDriverLocationTracking(
   // would freeze. The 5-second periodic flush retries the buffer
   // unconditionally — if the network is healthy now, samples drain.
   useEffect(() => {
-    const flushFn = (batch: BufferedLocation[]) => {
-      const rideLocations = batch.filter((b) => b.rideId != null);
-      if (rideLocations.length === 0) return Promise.resolve();
-      return locationService.bulkRecordRideLocations(
-        rideLocations.map((b) => ({
-          ride_id: b.rideId!,
-          driver_id: b.driverId,
-          latitude: b.latitude,
-          longitude: b.longitude,
-          heading: b.heading ?? undefined,
-          speed: b.speed ?? undefined,
-          accuracy: b.accuracy,
-          recorded_at: new Date(b.timestamp).toISOString(),
-          // 00537: id minted at capture; entries persisted by older builds
-          // may not have one — mint at flush so the row still carries an id.
-          client_event_id: b.clientEventId ?? newClientEventId(),
-        })),
-      );
-    };
-
     const tryFlush = () => {
       if (!driverIdRef.current) return;
-      flushBuffer(flushFn).catch(() => { /* best effort */ });
+      flushBuffer(driverIdRef.current).catch(() => { /* best effort */ });
     };
 
     const netUnsubscribe = NetInfo.addEventListener((state) => {
@@ -913,12 +894,26 @@ export function useDriverLocationTracking(
             // TG-77: through the app's writer, one write at a time. If a write
             // is still on its way, this sample waits, and a later arrival
             // replaces it (it is then not written at all).
+            // Kept for the 5-second flush (BUG-273 v2), also when it was skipped because the
+            // session could not be read (TG-477). Only a trip's points stay.
+            const keepForLater = () => bufferLocation({
+              latitude: pos.latitude,
+              longitude: pos.longitude,
+              heading: pos.heading,
+              speed: loc.coords.speed ?? null,
+              accuracy: loc.coords.accuracy ?? null,
+              timestamp: Date.now(),
+              rideId: activeRideId,
+              driverId: driverId!,
+              clientEventId: newClientEventId(),
+            });
             void writePosition({
               driverId: driverId!,
               pos,
               speed: loc.coords.speed ?? null,
               seq: sampleSeq,
               rideId: activeRideId,
+              onSkipped: keepForLater,
               onSent: () => {
                 mapLogger.gps({
                   event: 'upload_ok',
@@ -940,22 +935,7 @@ export function useDriverLocationTracking(
                   app: 'driver',
                   error: String((err as { message?: string })?.message ?? err),
                 });
-                if (activeRideId) {
-                  // Buffer the sample for later flush via 5-second
-                  // periodic retry (BUG-273 v2). The bulk endpoint will
-                  // re-insert into ride_location_events when network recovers.
-                  bufferLocation({
-                    latitude: pos.latitude,
-                    longitude: pos.longitude,
-                    heading: pos.heading,
-                    speed: loc.coords.speed ?? null,
-                    accuracy: loc.coords.accuracy ?? null,
-                    timestamp: Date.now(),
-                    rideId: activeRideId,
-                    driverId: driverId!,
-                    clientEventId: newClientEventId(),
-                  });
-                }
+                keepForLater();
               },
             });
 
