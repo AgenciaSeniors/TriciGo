@@ -107,6 +107,44 @@ describe('Help', () => {
       await i18n.changeLanguage('es');
     }
   });
+  it('in another language it asks again, and nothing of the one before stays or arrives late', async () => {
+    const reads: Array<{ language: string; arrive: () => void }> = [];
+    backend.onPath('/rest/v1/support_faqs', (request) => new Promise<Response>((resolve) => {
+      reads.push({ language: /question_(\w\w)/.exec(request.path)![1]!, arrive: () => resolve(json(FAQS)) });
+    }));
+    const asked = (...languages: string[]) => waitFor(() => expect(reads.map((read) => read.language)).toEqual(languages));
+    const speak = (language: string) => act(async () => { await i18n.changeLanguage(language); });
+    try {
+      await renderScreen(HelpScreen);
+      await asked('es');
+      // The app starts in Spanish and puts on the language of the driver a moment later.
+      await speak('en');
+      await asked('es', 'en');
+      await act(async () => { reads[0]!.arrive(); });
+      expect(screenText()).not.toContain('¿Para qué es mi saldo?');
+      await act(async () => { reads[1]!.arrive(); });
+      await waitFor(() => getButton('What is my balance for?'));
+      await speak('es');
+      expect(screenText()).not.toContain('What is my balance for?');
+      await asked('es', 'en', 'es');
+      await act(async () => { reads[2]!.arrive(); });
+      await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    } finally {
+      await speak('es');
+    }
+  });
+  it('the ones in another language do not cover for the ones that could not be read', async () => {
+    await renderScreen(HelpScreen);
+    await waitFor(() => getButton('¿Para qué es mi saldo?'));
+    backend.onPath('/rest/v1/support_faqs', () => { throw new TypeError('Network request failed'); });
+    await act(async () => { await i18n.changeLanguage('en'); });
+    try {
+      await waitFor(() => expect(screenText()).toContain(i18n.getFixedT('en', 'driver')('assistant.faqs_failed')));
+      expect(screenText()).not.toContain('¿Para qué es mi saldo?');
+    } finally {
+      await act(async () => { await i18n.changeLanguage('es'); });
+    }
+  });
   it('without them it says so and tries again; the contacts and the tickets stay', async () => {
     backend.onPath('/rest/v1/support_faqs', () => json({ code: 'PGRST205', message: 'Could not find the table' }, { status: 404 }));
     await renderScreen(HelpScreen);

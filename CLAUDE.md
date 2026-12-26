@@ -3807,7 +3807,7 @@ Cada mañana, cada cuenta con rol de panel (super_admin, admin, marketing) recib
 3. **NO confundir** con dato store-synced: lo que vive en `useAuthStore`/`useDriverStore` y se actualiza por `setUser`/realtime (ej. tier/level, nombre, rating del profile-tab del driver) ya es reactivo — no tocar.
 4. Excluir lectura de `AsyncStorage` local single-device (ej. auto-accept): no hay mutación externa, es otra sub-clase.
 
-**Fix canónico:** envolver el fetch existente en un `refetch` (`useCallback`) y llamar `useRefreshOnFocus(refetch)`. Mirar `apps/client/app/(tabs)/wallet.tsx` (useFocusEffect) y `apps/client/app/(tabs)/index.tsx` (#631) como referencia. Cambio mobile → **requiere rebuild de APK**. Estado del barrido + las pantallas migradas: `docs/AUDIT_DATA_FRESHNESS_2026-06-21.md`.
+**Fix canónico:** envolver el fetch existente en un `refetch` (`useCallback`) y llamar `useRefreshOnFocus(refetch)`. Mirar `apps/client/app/(tabs)/wallet.tsx` (useFocusEffect) y `apps/client/app/(tabs)/index.tsx` (#631) como referencia. Cambio mobile → **requiere rebuild de APK**. Estado del barrido + las pantallas migradas: `docs/AUDIT_DATA_FRESHNESS_2026-06-21.md`. **`useRefreshOnFocus` no vuelve a leer cuando solo cambia la función:** si lo que se lee depende de algo que cambia con la pantalla abierta (el idioma, un filtro), va en un componente con `key` de ese dato, así no queda en pantalla ni llega tarde lo del valor anterior (TG-38, preguntas de la Ayuda).
 
 ### Viaje que desaparece al reabrir la app del pasajero: un pedido de una sola vez al arrancar (2026-11-16)
 
