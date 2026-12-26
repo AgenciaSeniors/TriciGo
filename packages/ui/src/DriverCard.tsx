@@ -114,7 +114,7 @@ export function DriverCard({
           )}
 
           {vehiclePlate && (
-            <View className="self-start bg-neutral-100 rounded-lg px-3 py-1 mt-2">
+            <View className="self-start bg-neutral-100 dark:bg-cuban-dark-elev2 rounded-lg px-3 py-1 mt-2">
               <Text variant="label" color="accent">
                 {vehiclePlate}
               </Text>
