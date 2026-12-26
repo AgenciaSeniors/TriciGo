@@ -66,7 +66,7 @@ export function PhotoSlotRow({
       )}
       <View className="flex-1">
         <Text variant="body" color="primary">{label}</Text>
-        <Text variant="caption" color="primary" className="opacity-50">{status}</Text>
+        <Text variant="caption" color="secondary">{status}</Text>
         {slot.error ? (
           <Text variant="caption" style={{ color: colors.error.dark }}>{slot.error}</Text>
         ) : null}

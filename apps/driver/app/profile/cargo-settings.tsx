@@ -150,7 +150,7 @@ export default function CargoSettingsScreen() {
 
         {loadState === 'loading' ? (
           <View className="items-center py-20">
-            <Text variant="body" color="primary" className="opacity-50">...</Text>
+            <Text variant="body" color="secondary">...</Text>
           </View>
         ) : loadState === 'error' ? (
           <View className="items-center py-16 px-4">
@@ -201,7 +201,7 @@ export default function CargoSettingsScreen() {
                   {t('onboarding.cargo_dimensions', { defaultValue: 'Dimensiones máx. carga (cm)' })}
                 </Text>
               </View>
-              <Text variant="caption" color="primary" className="opacity-40 mb-2">
+              <Text variant="caption" color="secondary" className="mb-2">
                 {t('profile.dimensions_optional', { defaultValue: 'Opcional — ayuda a asignar envíos compatibles' })}
               </Text>
               <View className="flex-row gap-2">

@@ -437,19 +437,19 @@ export default function EditProfileScreen() {
                     ? driverProfile.rating_avg.toFixed(1)
                     : '--'}
                 </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('earnings.rating', { defaultValue: 'Tu calificación' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.status ? td(`common.status_${driverProfile.status}`, { defaultValue: driverProfile.status }) : '--'}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('common.status_label', { defaultValue: 'Estado' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.total_rides_completed ?? driverProfile.total_rides ?? 0}</Text>
-                <Text variant="caption" color="primary" className="opacity-50">
+                <Text variant="caption" color="secondary">
                   {td('trips_history.title', { defaultValue: 'Mis viajes' })}
                 </Text>
               </View>
@@ -488,7 +488,7 @@ export default function EditProfileScreen() {
                     ? td(VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.labelKey, { defaultValue: VEHICLE_TYPE_LABEL_KEYS[vehicle.type]!.label })
                     : vehicle.type}
                 </Text>
-                <Text variant="bodySmall" color="primary" className="opacity-50">
+                <Text variant="bodySmall" color="secondary">
                   {[vehicle.make, vehicle.model, vehicle.year > 0 && `(${vehicle.year})`].filter(Boolean).join(' ')}
                 </Text>
               </View>
@@ -525,7 +525,7 @@ export default function EditProfileScreen() {
                   </Text>
                 </View>
                 {(vehicle.max_cargo_length_cm || vehicle.max_cargo_width_cm || vehicle.max_cargo_height_cm) ? (
-                  <Text variant="caption" color="primary" className="opacity-40 mt-1 ml-1">
+                  <Text variant="caption" color="secondary" className="mt-1 ml-1">
                     {td('delivery.measures_cm', {
                       defaultValue: '{{length}} × {{width}} × {{height}} cm',
                       length: vehicle.max_cargo_length_cm ?? '-',
@@ -558,7 +558,7 @@ export default function EditProfileScreen() {
             <Text variant="body" color="primary">
               {td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
             </Text>
-            <Text variant="caption" color="primary" className="opacity-50 mt-1">
+            <Text variant="caption" color="secondary" className="mt-1">
               {td('profile.accepts_deliveries_desc', { defaultValue: 'Recibe pedidos de envío de paquetes' })}
             </Text>
           </View>

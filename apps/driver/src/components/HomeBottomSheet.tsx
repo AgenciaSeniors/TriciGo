@@ -40,7 +40,6 @@ import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { isLargeText } from '@tricigo/ui/largeText';
 import { SheetTopReporter } from './SheetTopReporter';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -60,6 +59,8 @@ import {
   HOME_CONNECTION_LINE,
   HOME_SUMMARY_LINES,
   homeAutoNavLayout,
+  HOME_ACTION,
+  homeActionsStacked,
   homeFooterHeight,
   homeSheetHeightAt,
   homeSheetMustShow,
@@ -256,18 +257,20 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   // the day's numbers and the action: the compact summary (and one row of actions on a break) where
   // the full one would push into the map reserve, and past that the map gives way.
   const reachableForSize = useOnlineStatus();
+  const { width: windowW, fontScale } = useWindowDimensions();
+  const text = { windowW, fontScale };
   const withLastRide = props.lastRideEarning != null;
   const compare = props.isOnline ? compareEarnings(props.todayEarnings?.amount ?? null, props.yesterdayEarnings?.amount ?? null) : null;
   const withComparison = compare?.symbol != null;
   const unread = homeTodayUnread(props.todayEarnings);
   const summaryVariant: HomeSummaryVariant = isDesktop ? 'full' : homeSummaryVariant({
-    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread,
+    containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread, text,
   });
   const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread);
   const mustShowH = homeSheetMustShow({
     summaryH: summaryShownH,
     footerH: footerH || homeFooterHeight({
-      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact',
+      isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact', text,
     }),
   });
   const points = useMemo(
@@ -1113,8 +1116,9 @@ function SheetStateAction({
   palette,
 }: SheetContentProps) {
   // Two buttons side by side cut "Desconectar" with the largest text of an iPhone.
-  const actionRow = isLargeText(useWindowDimensions().fontScale)
-    ? { row: styles.actionsLargeText, button: styles.footerActionLargeText }
+  const { width: windowW, fontScale } = useWindowDimensions();
+  const actionRow = homeActionsStacked({ windowW, fontScale }, isOnBreak)
+    ? { row: styles.actionsStacked, button: styles.footerActionStacked }
     : { row: styles.actionsInARow, button: styles.footerAction };
   const reachable = useOnlineStatus();
   const GLOW_CTA = {
@@ -1196,7 +1200,7 @@ function SheetStateAction({
           style={[actionRow.button, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
         >
           <Ionicons name="play" size={16} color={ON_ORANGE} />
-          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
+          <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, lineHeight: HOME_ACTION.line, marginLeft: 6 }}>
             {togglingBreak
               ? t('home.resuming', { defaultValue: 'Reanudando…' })
               : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
@@ -1210,7 +1214,7 @@ function SheetStateAction({
           style={[actionRow.button, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
         >
           <Ionicons name="power" size={16} color={STATE_DANGER} />
-          <RNText numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
+          <RNText numberOfLines={1} style={{ fontSize: 14, lineHeight: HOME_ACTION.line, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
             {t('home.disconnect', { defaultValue: 'Desconectar' })}
           </RNText>
         </Pressable>
@@ -1311,8 +1315,10 @@ function SheetStateAction({
       >
         <Ionicons name="pause" size={16} color={palette.ink.secondary} />
         <RNText
+          numberOfLines={1}
           style={{
             fontSize: 14,
+            lineHeight: HOME_ACTION.line,
             fontWeight: '600',
             color: palette.ink.secondary,
             marginLeft: 6,
@@ -1337,8 +1343,10 @@ function SheetStateAction({
       >
         <Ionicons name="power" size={16} color={STATE_DANGER} />
         <RNText
+          numberOfLines={1}
           style={{
             fontSize: 14,
+            lineHeight: HOME_ACTION.line,
             fontWeight: '600',
             // The red was 3.3:1 on this button: it stays in the icon, like on a break.
             color: palette.ink.primary,
@@ -1790,7 +1798,7 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingTop: 4,
   },
-  actionsInARow: { flexDirection: 'row', gap: 10 },
+  actionsInARow: { flexDirection: 'row', gap: HOME_ACTION.gap },
   footerAction: {
     flex: 1,
     flexDirection: 'row',
@@ -1799,17 +1807,15 @@ const styles = StyleSheet.create({
     height: 48,
     minHeight: 48,
   },
-  // Side by side while the words of both fit, and one under the other when they do not.
-  actionsLargeText: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  footerActionLargeText: {
-    flexGrow: 1,
-    minWidth: '45%',
+  // One under the other when the words of both do not fit (homeActionsStacked, which gives the height too).
+  actionsStacked: { gap: HOME_ACTION.gap },
+  footerActionStacked: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 48,
+    minHeight: HOME_ACTION.minH,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: HOME_ACTION.padV,
   },
   disabled: {
     opacity: 0.5,

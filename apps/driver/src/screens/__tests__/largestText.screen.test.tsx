@@ -61,19 +61,20 @@ beforeEach(async () => {
 });
 
 describe('the two buttons of the home', () => {
-  const wraps = () => getComputedStyle(getButton(tr('home.disconnect', D)).parentElement!).flexWrap;
+  const row = () => getComputedStyle(getButton(tr('home.disconnect', D)).parentElement!);
 
   it('stay side by side with normal text', async () => {
     await renderScreen(Home, home);
-    expect(wraps()).not.toBe('wrap');
+    expect(row().flexDirection).toBe('row');
   });
 
   it('go one under the other when large text needs it, and no button has a fixed height', async () => {
     phone.text = 2;
     await renderScreen(Home, home);
-    expect(wraps()).toBe('wrap');
+    // Never a row that wraps by itself: the sheet has to know its height before it is laid out.
+    expect(row().flexDirection).toBe('column');
+    expect(row().flexWrap).not.toBe('wrap');
     const button = getComputedStyle(getButton(tr('home.disconnect', D)));
-    expect(button.flexGrow).toBe('1');
     expect(button.height).not.toBe('48px');
     expect(button.minHeight).toBe('48px');
   });

@@ -237,7 +237,7 @@ export default function AddVehicleScreen() {
                 {t('vehicles.add_docs_title', { defaultValue: 'Documentos del vehículo' })}
               </Text>
             </View>
-            <Text variant="caption" color="primary" className="opacity-40 mb-4">
+            <Text variant="caption" color="secondary" className="mb-4">
               {hasLicense === false
                 ? t('vehicles.add_docs_subtitle_id_only', { defaultValue: 'Tu carné ya lo tenemos.' })
                 : t('vehicles.add_docs_subtitle', {

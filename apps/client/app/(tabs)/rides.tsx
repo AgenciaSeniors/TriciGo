@@ -47,8 +47,8 @@ const PAGE_SIZE = 20;
 // review: amber, not the red of a cancelled ride. Its text on the dark card
 // is a lighter amber (#B45309 there is 2.9:1; #FBBF24 is 8.6:1).
 const HISTORY_STATUS_COLORS: Record<RideHistoryStatus, { tint: string; text: string; textDark: string }> = {
-  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
-  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  completed: { tint: '#22C55E', text: '#166534', textDark: '#4ADE80' },
+  canceled: { tint: '#EF4444', text: '#B91C1C', textDark: '#FCA5A5' },
   disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
 };
 

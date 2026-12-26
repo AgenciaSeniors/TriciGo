@@ -304,7 +304,7 @@ export default function EditVehicleScreen() {
 
         {loading ? (
           <View className="items-center py-20">
-            <Text variant="body" color="primary" className="opacity-50">...</Text>
+            <Text variant="body" color="secondary">...</Text>
           </View>
         ) : (
           <>
@@ -324,7 +324,7 @@ export default function EditVehicleScreen() {
                   {t('profile.verification_photos', { defaultValue: 'Fotos de verificación' })}
                 </Text>
               </View>
-              <Text variant="caption" color="primary" className="opacity-40 mb-4">
+              <Text variant="caption" color="secondary" className="mb-4">
                 {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
               </Text>
 
