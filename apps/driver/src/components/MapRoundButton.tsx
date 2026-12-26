@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, View, type AccessibilityRole } from 'react-native';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { MAP_ORNAMENT_ROW_WIDTH, type MapThemeName } from '@tricigo/utils';
 
 interface MapRoundButtonProps {
@@ -26,7 +26,7 @@ const { black, orange, white } = colors.brand;
 /** What floats over the map. Solid: a tint takes the colour of whatever street is under it. */
 export const MAP_BUTTON_SURFACE = {
   light: { fill: white, border: colors.neutral[200], ink: black, quietInk: colors.neutral[600] },
-  dark: { fill: darkColors.card, border: colors.border.default, ink: white, quietInk: colors.neutral[300] },
+  dark: { fill: cubanDark.bg.elev1, border: colors.border.default, ink: white, quietInk: colors.neutral[300] },
 };
 
 /** From the edge of the screen, in line with the header over the map. */

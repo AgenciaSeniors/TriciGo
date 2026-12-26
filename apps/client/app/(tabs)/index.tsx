@@ -22,18 +22,20 @@ import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
-import { lastRideReturnTarget } from '@/lib/returnSuggestion';
+import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { partnerDiscountWins } from '@/lib/bookingDiscount';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { useMotoDeportivaStatus, useMotoDeportivaStore, isMotoDeportivaRequestable } from '@/hooks/useMotoDeportivaStatus';
 import { useBicycleDelivery } from '@/hooks/useBicycleDelivery';
 import { useSignupPromotion } from '@/hooks/useSignupPromotion';
+import { useHomeBookingData, useHomePromo } from '@/hooks/useHomePromo';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
@@ -47,6 +49,7 @@ import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { HomeLoadingState } from '@/components/HomeLoadingState';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { PromoCheckFailedLine } from '@/components/PromoCheckFailedLine';
 import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import { AddStopRow, BookingStopRows, canAddStop, needsNewStopSlot } from '@/components/BookingStopRows';
@@ -119,14 +122,14 @@ import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
-import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
+import { usePartnerDiscountRead } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { UnreadBadge } from '@/components/UnreadBadge';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
-import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -708,7 +711,7 @@ function WebSearchingState({
 
 // Web version of home screen — full booking flow matching tricigo.com
 function WebHomeScreen() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const user = useAuthStore((s) => s.user);
   const font = { fontFamily: 'Montserrat, system-ui, sans-serif' };
@@ -1205,6 +1208,7 @@ function WebHomeScreen() {
       } catch { /* proceed with original */ }
       if (scheduleKeyRef.current !== scheduleKey) return;
 
+      let keptEarlierBooking = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: activeSlug,
@@ -1272,6 +1276,7 @@ function WebHomeScreen() {
           setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
           return false;
         },
+        onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
@@ -1283,6 +1288,15 @@ function WebHomeScreen() {
         else {
           setIsScheduled(false);
           setScheduleDate('');
+        }
+        // The ride in "Viajes" is the one of the first try, with its discount (TG-84): say so, as the app does.
+        if (keptEarlierBooking) {
+          Toast.show({
+            type: 'success',
+            text1: t('common:schedule.done_title'),
+            text2: t('common:schedule.kept_first_msg', { when: formatScheduledAt(scheduledIso, i18n.language) }),
+            visibilityTime: 6000,
+          });
         }
         router.push('/(tabs)/rides');
         return;
@@ -2416,6 +2430,7 @@ function NativeHomeScreen() {
 
   const flowStep = useRideStore((s) => s.flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
+  const { activePromos, lastRide, homePromoCode } = useHomeBookingData(user?.id, flowStep === 'idle');
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
   const draft = useRideStore((s) => s.draft);
@@ -2524,7 +2539,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} />;
+    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -2569,7 +2584,7 @@ function NativeHomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <StepEnter style={{ flex: 1 }} shift={0} skip={!leftHomeRef.current}>
-        <IdleView topEdgeFree={topEdgeFree} />
+        <IdleView topEdgeFree={topEdgeFree} activePromos={activePromos} lastRide={lastRide} />
       </StepEnter>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
@@ -2589,7 +2604,11 @@ function NativeHomeScreen() {
 
 // ── Idle View ──────────────────────────────────────────────
 
-function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
+function IdleView({ topEdgeFree, activePromos, lastRide }: {
+  topEdgeFree: boolean;
+  activePromos: ActivePromotion[];
+  lastRide: LastRidePlaces | null | undefined;
+}) {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const draft = useRideStore((s) => s.draft);
@@ -2621,23 +2640,11 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   // Read with the balance (focus, foreground, reconnect); no dollars until a
   // rate is read, never the built-in constant (TG-111).
   const usdCupRate = useConfirmedUsdCupRate();
-  // Home content feed — promotions + blog posts + campañas shown on idle view
+  // Home content feed — blog posts + campaigns shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
-  const [activePromos, setActivePromos] = useState<ActivePromotion[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
   const [announcements, setAnnouncements] = useState<HomeAnnouncement[]>([]);
-  // Last completed ride — re-engagement card (¿Volver a [destino]?)
-  const [lastRide, setLastRide] = useState<{
-    id: string;
-    pickup_address: string;
-    dropoff_address: string;
-    pickup_location: { latitude: number; longitude: number } | null;
-    dropoff_location: { latitude: number; longitude: number } | null;
-    /** 00578 — restored into the new draft so the note is typed once. */
-    dropoff_notes?: string | null;
-    created_at: string;
-  } | null>(null);
   // TG-83: the card offers the way back to the last ride's origin when the
   // rider stands at its destination, and nothing when it would be a trip
   // too short to price. userCenter is [longitude, latitude].
@@ -2752,24 +2759,13 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   // (e.g. returning from /wallet) and when the app comes back to the foreground,
   // so an external credit (admin top-up, gift, ride payment) shows here too.
 
-  // Fetch home content feed — active promotions + recent blog posts.
+  // Fetch the recent blog posts and active announcements.
   // Both are best-effort; failures are silent (the home stays usable
   // without these sections). Fires once on mount, no realtime updates
   // (idle content doesn't change often enough to justify a subscription).
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        // The promotions table is admin-only under RLS (00321) — a direct
-        // .from('promotions') read returns 0 rows for customers, which kept
-        // this section permanently hidden. The SECURITY DEFINER RPC exposes
-        // only marketing-safe fields (mig 00476); [] when not yet deployed.
-        const promos = await promotionService.getActivePromotions(6);
-        if (!cancelled) setActivePromos(promos);
-      } catch (err) {
-        logger.warn('Failed to load promotions feed', { error: String(err) });
-      }
-
       try {
         const posts = await blogService.getPublishedPosts(0, 6);
         if (!cancelled) setBlogPosts(posts);
@@ -2787,40 +2783,6 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  // Last ride — fetch the most recent COMPLETED trip so we can show a
-  // "¿Volver a [destino]?" card. Re-engagement pattern from Uber Eats:
-  // most repeat trips are to the same handful of destinations, so a
-  // 1-tap shortcut to the last drop-off saves the user from typing.
-  useEffect(() => {
-    if (!user?.id) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await rideService.getRideHistoryFiltered({
-          userId: user.id,
-          page: 0,
-          pageSize: 1,
-          status: ['completed'],
-        });
-        if (cancelled || !data || data.length === 0) return;
-        const ride = data[0];
-        if (!ride) return;
-        setLastRide({
-          id: ride.id,
-          pickup_address: ride.pickup_address ?? '',
-          dropoff_address: ride.dropoff_address ?? '',
-          pickup_location: ride.pickup_location,
-          dropoff_location: ride.dropoff_location,
-          dropoff_notes: ride.dropoff_notes ?? null,
-          created_at: ride.created_at,
-        });
-      } catch (err) {
-        logger.warn('Failed to load last ride', { error: String(err) });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [user?.id]);
 
   // Fallback timeout for loading state
   useEffect(() => {
@@ -3265,7 +3227,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                       // Prefill the promo into the booking flow (the booking
                       // promo field reads useRideStore.promoCode). Was wrongly
                       // routing to /profile/referral (unrelated to promos).
-                      useRideStore.getState().setPromoCode(promo.code);
+                      useRideStore.getState().choosePromoCode(promo.code, 'link');
                       triggerSelection();
                       Alert.alert(
                         t('home.promo_ready_title', { defaultValue: 'Código listo' }),
@@ -3778,8 +3740,9 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker }: {
+function SelectingView({ openPicker, homePromoCode }: {
   openPicker: (state: PickerState | null) => void;
+  homePromoCode: string | null;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3845,10 +3808,10 @@ function SelectingView({ openPicker }: {
     pendingFares,
     error,
     promoCode,
-    promoResult,
     setPromoCode,
     fareEstimate,
   } = useRideStore();
+  const promoResult = useRideStore(promoResultOf);
   const isFareEstimating = useRideStore(isSelectedFarePending);
   const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
@@ -4003,10 +3966,12 @@ function SelectingView({ openPicker }: {
     // Only the first time both endpoints exist — not on every coordinate change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!draft.pickup && !!draft.dropoff]);
+  /** What the place at the destination takes off now, for a ride that is on its way (confirmRide). */
+  const partnerNowRef = useRef({ cup: 0, pending: false, unknown: false });
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    void confirmRide({ partnerDiscount: () => partnerNowRef.current });
   });
   const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4128,7 +4093,8 @@ function SelectingView({ openPicker }: {
       eligible: signupPromoEligible,
     });
     if (action === 'validate') void validatePromo({ auto: true });
-    else if (action === 'clear') setPromoResult(null);
+    // Only the discount goes: a refusal is about the code, and says why again on a ride it applies to.
+    else if (action === 'clear') useRideStore.getState().dropPromoDiscount();
   }, [promoCode, signupPromo?.code, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo, setPromoResult]);
   // TG-106: a code that was applied to a ride the rider cancelled comes back to
   // the next booking (cancelling released its use on the server) and is checked
@@ -4136,7 +4102,7 @@ function SelectingView({ openPicker }: {
   // code: only on a passenger ride the rider pays. On a delivery or a company
   // ride it stays in the field for the rider to apply or not. It never clears a
   // result: one there came from the rider's own tap.
-  const carriedPromoCode = useRideStore((st) => st.carriedPromoCode);
+  const carriedPromoCode = useRideStore((st) => (st.promoEntry.origin === 'carried' ? st.promoCode : null));
   const carriedIsSignupCode = !!signupPromo && isSignupPromoCode(carriedPromoCode ?? '', signupPromo.code);
   useEffect(() => {
     // The signup code has its own effect, above. Checking it here too undid that
@@ -4176,14 +4142,24 @@ function SelectingView({ openPicker }: {
   const shareDiscountCup = shareOn && sharePreview ? sharePreview.discount : 0;
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
-  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  // The discount can count more seats than a triciclo has (shared_ride_seats, in the panel): nobody asks for those.
+  const shareMaxOccupied = shareTerms ? Math.min(maxSharedOccupied(shareTerms), MAX_SEATS) : 3;
+  const homeCodeInField = useRideStore((s) => s.promoEntry.origin === 'home');
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const { discount: partnerDiscount, pending: partnerPending, unknown: partnerUnknown } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
-  const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
+  partnerNowRef.current = { cup: partnerDiscountCup, pending: partnerPending, unknown: partnerUnknown };
+  // Nobody said what the place takes off: the home's code would be spent for nothing if it is more, so
+  // it gives no discount and does not go, unless the rider asks for it. The line below says so (TG-467).
+  const codeWaitsForTap = useRideStore(promoIsAutomatic) && partnerUnknown && !!promoResult?.valid;
+  const promoDiscountCup = promoResult?.valid && !codeWaitsForTap ? (promoResult.discountAmount ?? 0) : 0;
+  // The home's code loses to a larger discount of the place and is not sent then, so the price
+  // waits for that answer (TG-84). A code the rider brought goes either way.
+  const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;
+  const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
+  const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
   const mixedWalletCup = Math.round(netCup * draft.walletRatio);
@@ -4250,6 +4226,16 @@ function SelectingView({ openPicker }: {
     selected: draft.serviceType,
     passengers: draft.passengerCount || 1,
   });
+  useHomePromo({
+    code: homePromoCode,
+    readyToPrefill: !!draft.pickup && !!draft.dropoff,
+    eligible: signupPromoEligible,
+    fareCup: defaultSelection === 'ready' && !isFareEstimating && fareEstimate
+      ? discountBaseCup(selectedEstimate)
+      : 0,
+    validatingPromo,
+    validatePromo,
+  });
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   // Includes 'waypoint' to match the existing UI branches that
@@ -4295,6 +4281,23 @@ function SelectingView({ openPicker }: {
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  // TG-467: a code that could not be checked sends to «Aplicar». Closed, it opens and comes into view;
+  // already open and scrolled away, it only comes back into view.
+  const showPromoField = useCallback(() => {
+    setPromoExpanded(true);
+    revealSection(sheetListRef.current, promoFieldRef.current, SHEET_LIST_FADE);
+  }, [sheetListRef, promoFieldRef]);
+  // The answer to a tap on «Aplicar» lands under the field, half behind the edge of the list. Only
+  // after a tap: a check the sheet makes by itself never moves the list.
+  const promoMessageRef = useRef<View>(null);
+  const [promoTapsAnswered, setPromoTapsAnswered] = useState(0);
+  const applyPromo = useCallback(async () => {
+    await validatePromo();
+    setPromoTapsAnswered((n) => n + 1);
+  }, [validatePromo]);
+  useEffect(() => {
+    if (promoTapsAnswered > 0) revealSection(sheetListRef.current, promoMessageRef.current, SHEET_LIST_FADE);
+  }, [promoTapsAnswered, sheetListRef]);
   const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -4403,7 +4406,7 @@ function SelectingView({ openPicker }: {
     if (draft.paymentMethod !== prevPaymentRef.current) {
       prevPaymentRef.current = draft.paymentMethod;
       const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      store.dropPromoDiscount();
       const fe = store.fareEstimate;
       if (fe) requestEstimate();
     }
@@ -4422,8 +4425,7 @@ function SelectingView({ openPicker }: {
   useEffect(() => {
     if (promoFareKey !== prevServiceRef.current) {
       prevServiceRef.current = promoFareKey;
-      const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      useRideStore.getState().dropPromoDiscount();
     }
   }, [promoFareKey]);
 
@@ -4554,7 +4556,7 @@ function SelectingView({ openPicker }: {
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     noRoom: defaultSelection === 'no_room',
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
-    estimating: isFareEstimating || defaultSelection === 'wait',
+    estimating: isFareEstimating || defaultSelection === 'wait' || waitsForPlace,
     isDelivery,
     deliveryComplete,
     deliveryVehicleChosen,
@@ -5515,7 +5517,7 @@ function SelectingView({ openPicker }: {
                     />
                   </View>
                   {/* Not while pricing: validatePromo drops a result whose estimate is in flight. */}
-                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => validatePromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
+                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => void applyPromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
                 </View>
                 {signupPromoBlocked && (
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 8 }}>
@@ -5527,12 +5529,13 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
-            {/* TG-106: an applied code is a line of the price below, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
-            {promoResult && !promoResult.valid && (
-              <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
-                {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
-              </Text>
+            {promoResult && !promoResult.valid && !signupPromoBlocked && (
+              <View ref={promoMessageRef} collapsable={false} style={{ marginBottom: 8 }}>
+                <Text variant="caption" style={{ color: mode === 'dark' ? '#fca5a5' : '#b91c1c' }} accessibilityLiveRegion="polite">
+                  {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
+                </Text>
+              </View>
             )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}
@@ -5622,7 +5625,7 @@ function SelectingView({ openPicker }: {
                       <FareLines
                         fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                         tricicoin={draft.paymentMethod === 'tricicoin'}
-                        discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                        discountFrom={placeWins ? partnerDiscount?.place_name
                           : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                         waitTerms={selectedEstimate.wait_terms}
                         scheduled={!!draft.scheduledAt}
@@ -5682,6 +5685,33 @@ function SelectingView({ openPicker }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
+          {/* The discount of the price on the button, once a code gives one: none for a trip with no price,
+              and the place's when it is larger, as in the fare box. */}
+          {selectedEstimate && !tooClose && promoDiscountCup > 0 && (
+            <Text
+              testID="fare-promo-line"
+              variant="caption"
+              style={{ color: tokens.ink.primary, marginTop: 4, fontWeight: '700', textAlign: 'center' }}
+              accessibilityLiveRegion="polite"
+            >
+              {placeWins
+                ? `${t('home.partner_discount_line', { place: partnerDiscount?.place_name ?? '', defaultValue: 'Descuento por ir a {{place}}' })}: −${formatFare(partnerDiscountCup)}`
+                : signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
+                ? t('ride.signup_promo_applied', {
+                    code: signupPromo.signupCode,
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
+                  })
+                : t('ride.promo_applied_line', {
+                    code: promoCode.trim().toUpperCase(),
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Código {{code}}: −{{amount}}',
+                  })}
+            </Text>
+          )}
+          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
+              where the sign-up code does not apply: «Aplicar» is off there. */}
+          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
