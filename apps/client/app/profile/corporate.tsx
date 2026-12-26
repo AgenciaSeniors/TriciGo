@@ -735,7 +735,8 @@ export default function CorporateProfileScreen() {
         const statusBadge = corporateStatusBadge(acc.status);
         return (
         <Card key={acc.id} variant="outlined" padding="lg" className="mb-4 mt-4">
-          <View className="flex-row items-center justify-between mb-3">
+          {/* With a large font, or a long name, the state goes under the name whole. */}
+          <View className="flex-row items-center justify-between mb-3" style={{ flexWrap: 'wrap', columnGap: 8, rowGap: 4 }}>
             <Text variant="h4">{acc.name}</Text>
             <StatusBadge
               label={t(statusBadge.labelKey, { defaultValue: statusBadge.label })}
