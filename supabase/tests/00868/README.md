@@ -5,10 +5,11 @@ The coordinator confirmed these live input bodies on 2026-12-26. No production c
 | Function | Before | After |
 | --- | --- | --- |
 | activate_scheduled_rides() | 0ff79fd76f372e4e333cf8e3e665368d | 34a8965310a0ff6a2c7648691b50935a |
-| admin_offer_ride_to_driver(uuid,uuid) | b4bbf3542f67842243038b95672f381f | bb3c4ba463ae1d2597d5739309b218db |
-| admin_assign_ride_to_driver(uuid,uuid,text) | 350bdb450f679d0a55b9d0fd172f6e6d | ff733c2c69ee95a431b869ff85384796 |
+| admin_offer_ride_to_driver(uuid,uuid) | b4bbf3542f67842243038b95672f381f | 16cd2952dee26b016d22993b2a5104ca |
+| admin_assign_ride_to_driver(uuid,uuid,text) | 350bdb450f679d0a55b9d0fd172f6e6d | 2b1508374c18d77b927ffcc4c2c0aaaf |
 | cancel_ride(uuid,text) | 8556a6474d9be344070b1ef4df06022d | 6ae1d33742d68692beb1b41468181be6 |
 | notify_scheduled_ride_riders() | 5bea9cbe662d1c7094ffdd5b3469e364 | 2a012e17d8642d6fed80745e6edcd0da |
+| tg_rides_validate_promo_discount() | 8c459d806f7778f67a785d77b0e717ac | 228846cc41a70e9115f241d1e88d404d |
 
 Unchanged dependencies, fenced by 00868:
 
@@ -27,14 +28,34 @@ bash supabase/tests/00868/run.sh none
 bash supabase/tests/00868/run.sh supabase/migrations/00868_scheduled_ride_reprice.sql
 ```
 
-The runner applies twice, rejects a mutation of each of the ten guarded bodies, and runs the behavior suite again with a CRLF copy. tests.sql exercises weather plus FX, snapshot parity and real completion, stops, the real partner discount, prepaid company rejection and charging, support-before-open idempotence, both notice directions and exact thresholds, forged cancellation reasons, the strict cancellation overload and pickup ending the exemption. Dispatch is a boundary probe that writes a real offer through the real push trigger; driver selection itself is unchanged and is not tested here.
+The runner applies twice, rejects a mutation of each of the eleven guarded bodies, and runs the behavior suite again with a CRLF copy. tests.sql exercises weather plus FX, snapshot parity and real completion, stops, the real partner discount, prepaid company rejection and charging, support-before-open idempotence, both notice directions and exact thresholds, forged cancellation reasons, the strict cancellation overload and pickup ending the exemption. Dispatch is a boundary probe that writes a real offer through the real push trigger; driver selection itself is unchanged and is not tested here.
 
 The base is 00816's real payment and pricing scaffold, with that migration applied. Input bodies are reconstructed from repository migrations by build-fixtures.mjs, which checks confirmed input md5 values and computes the output hashes. The scaffold executes the original relevant SQL patches before 00868 checks those inputs again. The rehearsal then applies the real 00821 and 00867. The real 00795 waypoint body, 00775 weather reader, prepaid gate and company completion body are used. No external service is contacted.
+
+## Review regressions after 309d375a8
+
+The promotion fixture reconstructs the 00674 body with the exact seat-cap change of 00861.
+The scaffold verifies its live input md5, `8c459d806f7778f67a785d77b0e717ac`, and 10,020 characters.
+00868 patches it in place, preserving an accepted promotion use only for the matching ride's reprice;
+percentage and fixed amounts still follow the new fare. The booked partner survives offer expiry.
+The real 00658 cancellation rollback returns both the use and its phone claim. Source attachment
+uses the real 00665/00674 triggers; phone identity storage and the source lookups are isolated probes.
+No phone identity algorithm or source-selection eligibility is tested here.
+
+New SQL regressions cover percentage/fixed coupons becoming expired, inactive or first-ride-ineligible
+between booking and opening, typed/signup/apology origins, clear weather and rain, fixed-discount
+capping, an unaccepted coupon and a flag for a different ride. Apology coupons are never first-ride-only
+(00674). They also cover an expired partner offer, the separate stop ceiling, the real 00813 bay helper,
+an above-ceiling bay fare, insufficient driver funds, a simulated assignment race, and suppressed or
+withdrawn support writes. Failed support actions roll back the price, snapshot and repriced marker;
+opening later still uses that later weather. Eleven negative md5 tests, reapplication and CRLF remain.
+The revised `_reprice_scheduled_ride(uuid)` body is `53628532728415ce7a134b70678a1d1d`.
+These additions require the coordinator's PostgreSQL 16 run; no SQL was executed in this sandbox.
 
 ## Local validation and integration handoff
 
 On 2026-12-26, TypeScript exited 0 for packages/api, packages/utils, apps/client and apps/web.
-The fixture builder confirmed the five patched input bodies and reconstructed their output hashes.
+The fixture builder confirmed the six patched input bodies and reconstructed their output hashes.
 The scaffold executes the exact relevant patch calls from 00739 and 00753 and the admin-offer
 patch row/loop from 00861, then applies the real 00821 to the assignment. These reconstructed
 bodies are checked again by 00868's fences. Neither SQL rehearsal was executed in this sandbox:

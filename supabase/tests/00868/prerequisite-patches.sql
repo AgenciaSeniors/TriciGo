@@ -165,7 +165,7 @@ $new$    'driver_cancellation', v_dc  -- 00726
             ELSE '{}'::jsonb END;$new$]);
 
 
-DO $patch$
+DO $fn$
 DECLARE
   r     record;
   v_def text;
@@ -195,4 +195,4 @@ $t$])
     END LOOP;
     EXECUTE v_def;
   END LOOP;
-END $patch$;
+END $fn$;

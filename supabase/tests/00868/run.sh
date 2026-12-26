@@ -34,7 +34,7 @@ if [ "$MIG" != none ]; then
  # Each md5 fence must independently reject an unknown body, atomically.
  while IFS= read -r fn; do
   fresh
-  db -c "SET ROLE postgres; DO \$x\$ DECLARE p regprocedure := '$fn'; s text; BEGIN SELECT prosrc INTO s FROM pg_proc WHERE oid=p; EXECUTE replace(pg_get_functiondef(p),s,E'-- unreviewed body\n'||s); END \$x\$;" >/dev/null || exit 2
+  db -c "SET ROLE postgres; DO \$fn\$ DECLARE p regprocedure := '$fn'; s text; BEGIN SELECT prosrc INTO s FROM pg_proc WHERE oid=p; EXECUTE replace(pg_get_functiondef(p),s,E'-- unreviewed body\n'||s); END \$fn\$;" >/dev/null || exit 2
   if apply "$MIG"; then echo "FAIL unknown body accepted: $fn"; exit 1; fi
   grep -q '00868: .*unknown body' "$TMP/apply" || { cat "$TMP/apply"; echo "FAIL wrong rejection: $fn"; exit 1; }
   [ "$(db -c "SELECT to_regclass('public.scheduled_ride_quotes') IS NULL" | tr -d '\r')" = t ] || { echo "FAIL partial migration: $fn"; exit 1; }
@@ -49,6 +49,7 @@ public.cancel_ride(uuid,text,public.ride_status,uuid,timestamptz)
 public.recalc_ride_estimate_with_waypoints(uuid)
 public._write_ride_estimate_snapshot(public.rides,boolean)
 public.get_weather_surge()
+public.tg_rides_validate_promo_discount()
 FUNCTIONS
  # A Windows copy must leave the same bodies and pass all behavior checks.
  fresh

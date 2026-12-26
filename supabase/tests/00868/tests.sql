@@ -1,12 +1,13 @@
 -- TG-90: every scenario uses the real price, waypoint, discount and completion bodies.
 CREATE FUNCTION rehearsal.t(name text,ok boolean,detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS
  $$ INSERT INTO rehearsal._t_fail SELECT name,detail WHERE ok IS NOT TRUE $$;
-CREATE FUNCTION rehearsal.book(fare integer DEFAULT 2000,declared numeric DEFAULT 1,at_time timestamptz DEFAULT now()+interval '10 minutes')
+CREATE FUNCTION rehearsal.book(fare integer DEFAULT 2000,declared numeric DEFAULT 1,at_time timestamptz DEFAULT now()+interval '10 minutes',
+ p_promo uuid DEFAULT NULL,p_customer uuid DEFAULT 'a0000000-0000-4000-8000-000000000002')
  RETURNS uuid LANGUAGE plpgsql AS $$ DECLARE id uuid; BEGIN
  INSERT INTO public.rides(customer_id,service_type,pickup_location,dropoff_location,estimated_distance_m,estimated_duration_s,
-  estimated_fare_cup,estimated_fare_trc,surge_multiplier,is_scheduled,scheduled_at,exchange_rate_usd_cup)
- VALUES('a0000000-0000-4000-8000-000000000002','moto_standard','POINT(-82.3597 23.1352)','POINT(-82.3830 23.1415)',3200,700,
-  fare,fare,declared,true,at_time,1000) RETURNING rides.id INTO id; RETURN id; END $$;
+  estimated_fare_cup,estimated_fare_trc,surge_multiplier,is_scheduled,scheduled_at,exchange_rate_usd_cup,promo_code_id)
+ VALUES(p_customer,'moto_standard','POINT(-82.3597 23.1352)','POINT(-82.3830 23.1415)',3200,700,
+  fare,fare,declared,true,at_time,1000,p_promo) RETURNING rides.id INTO id; RETURN id; END $$;
 CREATE FUNCTION rehearsal.config(k text,v jsonb) RETURNS void LANGUAGE sql AS
  $$ INSERT INTO public.platform_config VALUES(k,v) ON CONFLICT(key) DO UPDATE SET value=excluded.value $$;
 CREATE FUNCTION rehearsal.finish(id uuid) RETURNS jsonb LANGUAGE plpgsql AS $$ DECLARE j jsonb; BEGIN
@@ -265,3 +266,215 @@ BEGIN
   SELECT 1 FROM public.scheduled_ride_notices n JOIN scheduled_quote_later_requests q ON q.ride_id=n.ride_id WHERE n.kind='price_changed'));
  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
 END $later_requests$;
+
+-- Review regressions: preserve the accepted use, not the promotion's later eligibility.
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; other uuid; promo uuid; rider uuid; kind text; invalidation text; source text; weather numeric;
+ expected_discount integer; answer jsonb; label text; outside_dropped boolean;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('test_fx','1000'); PERFORM rehearsal.config('weather_surge_enabled','true');
+ DELETE FROM public.platform_config WHERE key='weather_manual_surge_until';
+ FOREACH kind IN ARRAY ARRAY['percentage_discount','fixed_discount'] LOOP
+  FOREACH invalidation IN ARRAY ARRAY['expired','disabled','first_ride'] LOOP
+   FOREACH source IN ARRAY ARRAY['typed','apology','signup'] LOOP
+    IF source='apology' AND invalidation='first_ride' THEN CONTINUE; END IF;  -- 00674: apology coupons are for any ride.
+    FOREACH weather IN ARRAY ARRAY[1,1.7]::numeric[] LOOP
+     label:='P1 '||kind||' / '||invalidation||' / '||source||' / weather '||weather;
+     rider:=gen_random_uuid(); promo:=gen_random_uuid();
+     INSERT INTO public.users(id) VALUES(rider); INSERT INTO public.customer_profiles(user_id) VALUES(rider);
+     INSERT INTO public.promotions(id,type,discount_percent,discount_fixed_cup,first_ride_only,grant_only)
+      VALUES(promo,kind,50,1000,invalidation='first_ride',source='apology');
+     IF source='apology' THEN
+      INSERT INTO public.promotion_grants VALUES(promo,rider,'missed_ride');
+      PERFORM rehearsal.config('test_granted_promotion',to_jsonb(promo::text));
+     ELSIF source='signup' THEN
+      PERFORM rehearsal.config('test_signup_promotion',to_jsonb(promo::text));
+     END IF;
+     PERFORM rehearsal.config('weather_surge_multiplier','1');
+     PERFORM set_config('request.jwt.claim.sub',rider::text,true);
+     PERFORM set_config('role','authenticated',true);
+     id:=rehearsal.book(2000,1,now()+interval '10 minutes',CASE WHEN source='typed' THEN promo ELSE NULL END,rider);
+     PERFORM set_config('role','none',true); PERFORM set_config('request.jwt.claim.sub','',true);
+     DELETE FROM public.platform_config WHERE key IN ('test_granted_promotion','test_signup_promotion');
+     PERFORM rehearsal.t(label||' is accepted at booking',
+      (SELECT promo_code_id=promo AND discount_amount_cup=1000 FROM public.rides WHERE rides.id=id)
+      AND (SELECT count(*)=1 FROM public.promotion_uses WHERE ride_id=id));
+     IF invalidation='expired' THEN UPDATE public.promotions SET valid_until=now()-interval '1 second' WHERE promotions.id=promo;
+     ELSIF invalidation='disabled' THEN UPDATE public.promotions SET is_active=false WHERE promotions.id=promo;
+     ELSE
+      other:=rehearsal.book(2000,1,now()+interval '1 hour',NULL,rider);
+      UPDATE public.rides SET status='completed' WHERE rides.id=other;
+     END IF;
+     PERFORM rehearsal.config('weather_surge_multiplier',to_jsonb(weather));
+     PERFORM public._reprice_scheduled_ride(id);
+     expected_discount:=CASE WHEN kind='percentage_discount' THEN round(2000*weather*0.5)::integer ELSE 1000 END;
+     PERFORM rehearsal.t(label||' keeps the accepted coupon and reprices only its amount',
+      (SELECT promo_code_id=promo AND estimated_fare_cup=round(2000*weather) AND discount_amount_cup=expected_discount FROM public.rides WHERE rides.id=id));
+     PERFORM rehearsal.t(label||' consumes no extra use or phone claim',
+      (SELECT current_uses=1 FROM public.promotions WHERE promotions.id=promo)
+      AND (SELECT count(*)=1 FROM public.promotion_uses WHERE ride_id=id)
+      AND (SELECT count(*)=1 FROM public.test_reward_claim_calls WHERE ride_id=id)
+      AND (SELECT count(*)=1 FROM public.reward_claims WHERE ride_id=id AND released_at IS NULL));
+     IF weather=1 THEN
+      PERFORM public._notify_scheduled_price_changes();
+      PERFORM rehearsal.t(label||' keeps the payable price without a false notice',
+       (SELECT scheduled_quoted_fare_cup=1000 AND scheduled_repriced_fare_cup=1000 FROM public.rides WHERE rides.id=id)
+       AND (SELECT NOT notice_required AND NOT free_cancel FROM public.scheduled_ride_quotes WHERE ride_id=id)
+       AND NOT EXISTS(SELECT 1 FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed'));
+     END IF;
+     PERFORM set_config('request.jwt.claim.sub',rider::text,true);
+     answer:=public.cancel_ride(id,'changed_plans');
+     PERFORM set_config('request.jwt.claim.sub','',true);
+     PERFORM rehearsal.t(label||' returns the use and phone claim on cancellation',
+      (answer->>'success')::boolean AND NOT EXISTS(SELECT 1 FROM public.promotion_uses WHERE ride_id=id)
+      AND (SELECT current_uses=0 FROM public.promotions WHERE promotions.id=promo)
+      AND (SELECT released_at IS NOT NULL FROM public.reward_claims WHERE ride_id=id),answer::text);
+    END LOOP;
+   END LOOP;
+  END LOOP;
+ END LOOP;
+ -- A fixed discount must never exceed the smaller repriced fare.
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); PERFORM rehearsal.config('test_fx','1000');
+ promo:=gen_random_uuid(); INSERT INTO public.promotions(id,type,discount_fixed_cup) VALUES(promo,'fixed_discount',1000);
+ id:=rehearsal.book(2000,1,now()+interval '10 minutes',promo);
+ UPDATE public.promotions SET is_active=false WHERE promotions.id=promo;
+ PERFORM rehearsal.config('test_fx','250'); PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('P1 fixed coupon is capped at the new fare',
+  (SELECT promo_code_id=promo AND estimated_fare_cup=580 AND discount_amount_cup=580 FROM public.rides WHERE rides.id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- An unaccepted coupon, even with the matching transaction flag, gets no exemption.
+ PERFORM rehearsal.config('test_fx','1000'); promo:=gen_random_uuid();
+ INSERT INTO public.promotions(id,type,discount_percent,is_active) VALUES(promo,'percentage_discount',50,false);
+ id:=rehearsal.book(2000,1,now()+interval '10 minutes',promo);
+ PERFORM set_config('app.scheduled_reprice',id::text,true); PERFORM set_config('app.force_discount_recompute','1',true);
+ UPDATE public.rides SET promo_code_id=promo,discount_amount_cup=1000 WHERE rides.id=id;
+ PERFORM set_config('app.scheduled_reprice','',true); PERFORM set_config('app.force_discount_recompute','',true);
+ PERFORM public._reprice_scheduled_ride(id);
+ PERFORM rehearsal.t('P1 no accepted use means no coupon preservation',
+  (SELECT promo_code_id IS NULL AND discount_amount_cup=0 FROM public.rides WHERE rides.id=id)
+  AND NOT EXISTS(SELECT 1 FROM public.promotion_uses WHERE ride_id=id)
+  AND NOT EXISTS(SELECT 1 FROM public.test_reward_claim_calls WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- A flag for a different ride must retain the original validator's behavior.
+ promo:=gen_random_uuid(); INSERT INTO public.promotions(id,type,discount_percent) VALUES(promo,'percentage_discount',50);
+ id:=rehearsal.book(2000,1,now()+interval '10 minutes',promo);
+ UPDATE public.promotions SET is_active=false WHERE promotions.id=promo;
+ BEGIN
+  PERFORM set_config('app.scheduled_reprice',gen_random_uuid()::text,true);
+  PERFORM set_config('app.force_discount_recompute','1',true);
+  UPDATE public.rides SET discount_amount_cup=discount_amount_cup WHERE rides.id=id;
+  SELECT promo_code_id IS NULL INTO outside_dropped FROM public.rides WHERE rides.id=id;
+  RAISE SQLSTATE 'P0869';
+ EXCEPTION WHEN SQLSTATE 'P0869' THEN NULL;
+ END;
+ PERFORM rehearsal.t('P1 another ride flag does not bypass eligibility',outside_dropped);
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- The booked partner discount also survives its offer being disabled or expiring.
+ FOREACH weather IN ARRAY ARRAY[1,1.7]::numeric[] LOOP
+  promo:=gen_random_uuid();
+  INSERT INTO public.partner_places VALUES(promo,10,true,NULL,'POINT(-82.3830 23.1415)',100);
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book();
+  UPDATE public.partner_places SET is_active=false,valid_until=now()-interval '1 second' WHERE partner_places.id=promo;
+  PERFORM rehearsal.config('weather_surge_multiplier',to_jsonb(weather)); PERFORM public._reprice_scheduled_ride(id);
+  PERFORM rehearsal.t('P1 booked partner survives offer expiry / weather '||weather,
+   (SELECT partner_place_id=promo AND partner_discount_cup=round(2000*weather*0.1)
+    AND discount_amount_cup=round(2000*weather*0.1) FROM public.rides WHERE rides.id=id));
+  IF weather=1 THEN PERFORM rehearsal.t('P1 unchanged partner price has no notice',
+   (SELECT NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)); END IF;
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id; DELETE FROM public.partner_places WHERE partner_places.id=promo;
+ END LOOP;
+END $fn$;
+
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; price integer; r public.rides; answer jsonb; saved_balance integer; fault text; ceiling numeric;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); PERFORM rehearsal.config('test_fx','1000');
+ -- A 500 m ride with a stop about 11 km away: the server prices the detour separately.
+ id:=rehearsal.book(800);
+ UPDATE public.rides SET pickup_location='POINT(-82.36 23.1352)',dropoff_location='POINT(-82.355 23.1352)',estimated_distance_m=500 WHERE rides.id=id;
+ UPDATE public.ride_pricing_snapshots SET booked_distance_m=500,pre_waypoints_distance_m=500 WHERE ride_id=id;
+ INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(id,0,'POINT(-82.47 23.1352)');
+ PERFORM rehearsal.config('weather_surge_multiplier','2');
+ BEGIN
+  PERFORM public._reprice_scheduled_ride(id);
+ EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('P2-01 long stop reprice succeeds',false,SQLERRM);
+ END;
+ SELECT estimated_fare_cup INTO price FROM public.rides WHERE rides.id=id;
+ PERFORM rehearsal.t('P2-01 base x2 plus the server stop surcharge',
+  price=1600+(SELECT surcharge_cup FROM public._waypoint_pricing(id))
+  AND (SELECT pre_waypoints_total=1600 AND total=price FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate')
+  AND (SELECT repriced_at IS NOT NULL AND reason='weather_and_exchange_rate' FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- Same two banks as the real 00813 rehearsal: about 600 m apart, 20.256 km of road.
+ INSERT INTO public.feature_flags VALUES('vehicle_routes_enabled',true);
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2994);
+ UPDATE public.rides SET pickup_location='POINT(-82.35868 23.14555)',dropoff_location='POINT(-82.35621 23.15072)',
+  estimated_distance_m=20256,estimated_duration_s=1577 WHERE rides.id=id;
+ PERFORM rehearsal.t('P2-02 the real bay helper expands this ceiling',
+  (SELECT 2*public._vehicle_bay_detour_km(service_type,pickup_location,dropoff_location)>ST_Distance(pickup_location,dropoff_location)/1000*4+5 FROM public.rides WHERE rides.id=id));
+ PERFORM rehearsal.config('weather_surge_multiplier','2');
+ BEGIN
+  PERFORM public._reprice_scheduled_ride(id);
+ EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('P2-02 bay reprice succeeds',false,SQLERRM);
+ END;
+ PERFORM rehearsal.t('P2-02 honest bay fare reprices at x2',
+  (SELECT estimated_fare_cup=5988 FROM public.rides WHERE rides.id=id)
+  AND (SELECT repriced_at IS NOT NULL FROM public.scheduled_ride_quotes WHERE ride_id=id));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- The bay allowance does not remove the ceiling.
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book();
+ UPDATE public.rides SET pickup_location='POINT(-82.35868 23.14555)',dropoff_location='POINT(-82.35621 23.15072)',estimated_fare_cup=100000,estimated_fare_trc=100000 WHERE rides.id=id;
+ BEGIN
+  PERFORM public._reprice_scheduled_ride(id);
+  PERFORM rehearsal.t('P2-02 above-ceiling bay fare is refused',false);
+ EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.t('P2-02 above-ceiling bay fare is refused',SQLERRM='scheduled_fare_above_ceiling',SQLERRM);
+ END;
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ DELETE FROM public.feature_flags WHERE key='vehicle_routes_enabled';
+ -- Late support refusals must roll back the price, snapshot, projections and once-only marker.
+ SELECT balance INTO saved_balance FROM public.wallet_accounts WHERE user_id='a0000000-0000-4000-8000-000000000001' AND account_type='tricicoin';
+ FOREACH fault IN ARRAY ARRAY['balance','race','suppressed'] LOOP
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2000,1,now()+interval '1 hour');
+  PERFORM rehearsal.config('weather_surge_multiplier','1.7');
+  UPDATE public.wallet_accounts SET balance=CASE WHEN fault='balance' THEN 0 ELSE 10000 END WHERE user_id='a0000000-0000-4000-8000-000000000001' AND account_type='tricicoin';
+  PERFORM set_config('rehearsal.assignment_guard',fault,true);
+  PERFORM set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000009',true);
+  answer:=public.admin_assign_ride_to_driver(id,'d0000000-0000-4000-8000-000000000001','review regression');
+  PERFORM set_config('request.jwt.claim.sub','',true); PERFORM set_config('rehearsal.assignment_guard','',true);
+  PERFORM rehearsal.t('P2-03 refused assignment keeps the reprice available / '||fault,
+   answer->>'error'=CASE fault WHEN 'balance' THEN 'insufficient_balance' WHEN 'race' THEN 'busy' ELSE 'ride_not_searching' END
+   AND (SELECT estimated_fare_cup=2000 AND scheduled_repriced_fare_cup IS NULL AND NOT scheduled_notified FROM public.rides WHERE rides.id=id)
+   AND (SELECT repriced_at IS NULL AND NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)
+   AND (SELECT total=2000 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'),answer::text);
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); UPDATE public.rides SET scheduled_at=now()+interval '10 minutes' WHERE rides.id=id;
+  PERFORM public.activate_scheduled_rides(); PERFORM public._notify_scheduled_price_changes();
+  PERFORM rehearsal.t('P2-03 opening later uses clear weather and has no notice / '||fault,
+   (SELECT estimated_fare_cup=2000 AND scheduled_notified FROM public.rides WHERE rides.id=id)
+   AND (SELECT repriced_fare_cup=2000 AND NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)
+   AND NOT EXISTS(SELECT 1 FROM public.scheduled_ride_notices WHERE ride_id=id AND kind='price_changed'));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+ UPDATE public.wallet_accounts SET balance=saved_balance WHERE user_id='a0000000-0000-4000-8000-000000000001' AND account_type='tricicoin';
+ FOREACH fault IN ARRAY ARRAY['withdrawn','suppressed'] LOOP
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2000,1,now()+interval '1 hour');
+  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM set_config('rehearsal.offer_guard',fault,true);
+  PERFORM set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000009',true);
+  answer:=public.admin_offer_ride_to_driver(id,'d0000000-0000-4000-8000-000000000001');
+  PERFORM set_config('request.jwt.claim.sub','',true); PERFORM set_config('rehearsal.offer_guard','',true);
+  PERFORM rehearsal.t('P2-03 no usable support offer means no consumed reprice / '||fault,
+   answer ? 'error' AND (SELECT estimated_fare_cup=2000 AND scheduled_repriced_fare_cup IS NULL FROM public.rides WHERE rides.id=id)
+   AND (SELECT repriced_at IS NULL AND NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id)
+   AND NOT EXISTS(SELECT 1 FROM public.ride_offers WHERE ride_id=id)
+   AND NOT EXISTS(SELECT 1 FROM public.test_http_calls WHERE body->'data'->>'ride_id'=id::text),answer::text);
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); UPDATE public.rides SET scheduled_at=now()+interval '10 minutes' WHERE rides.id=id;
+  PERFORM public.activate_scheduled_rides();
+  PERFORM rehearsal.t('P2-03 search after a refused offer reprices at clear weather / '||fault,
+   (SELECT repriced_fare_cup=2000 AND NOT notice_required FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+END $fn$;

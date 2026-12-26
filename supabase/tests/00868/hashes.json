@@ -7,12 +7,12 @@
   [
     "admin_offer_ride_to_driver(uuid,uuid)",
     "b4bbf3542f67842243038b95672f381f",
-    "bb3c4ba463ae1d2597d5739309b218db"
+    "16cd2952dee26b016d22993b2a5104ca"
   ],
   [
     "admin_assign_ride_to_driver(uuid,uuid,text)",
     "350bdb450f679d0a55b9d0fd172f6e6d",
-    "ff733c2c69ee95a431b869ff85384796"
+    "2b1508374c18d77b927ffcc4c2c0aaaf"
   ],
   [
     "cancel_ride(uuid,text)",
@@ -23,5 +23,10 @@
     "notify_scheduled_ride_riders()",
     "5bea9cbe662d1c7094ffdd5b3469e364",
     "2a012e17d8642d6fed80745e6edcd0da"
+  ],
+  [
+    "tg_rides_validate_promo_discount()",
+    "8c459d806f7778f67a785d77b0e717ac",
+    "228846cc41a70e9115f241d1e88d404d"
   ]
 ]

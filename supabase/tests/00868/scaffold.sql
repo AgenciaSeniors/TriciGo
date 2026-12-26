@@ -71,6 +71,34 @@ CREATE OR REPLACE FUNCTION public._zone_fare_minimum(p_service text,p_mode text,
 CREATE FUNCTION public.test_inbox_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
  IF current_setting('rehearsal.inbox_down',true)='1' THEN RAISE EXCEPTION 'inbox unavailable'; END IF; RETURN NEW; END $$;
 CREATE TRIGGER test_inbox_failure BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.test_inbox_failure();
+-- Synthetic promotion/phone storage; the validator and cancellation rollback bodies are real.
+CREATE TABLE public.feature_flags(key text PRIMARY KEY,value boolean NOT NULL DEFAULT false);
+CREATE TABLE public.promotions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),code text,type text NOT NULL,
+ discount_percent numeric,discount_fixed_cup integer,is_active boolean NOT NULL DEFAULT true,
+ valid_from timestamptz NOT NULL DEFAULT now()-interval '1 day',valid_until timestamptz,
+ max_uses integer,current_uses integer NOT NULL DEFAULT 0,first_ride_only boolean NOT NULL DEFAULT false,
+ grant_only boolean NOT NULL DEFAULT false,CHECK(NOT grant_only OR NOT first_ride_only));
+CREATE TABLE public.promotion_uses(promotion_id uuid REFERENCES public.promotions(id),user_id uuid,ride_id uuid,
+ UNIQUE(promotion_id,user_id));
+CREATE TABLE public.promotion_grants(promotion_id uuid,user_id uuid,source text);
+CREATE TABLE public.reward_claims(user_id uuid,claim text,ride_id uuid,released_at timestamptz,PRIMARY KEY(user_id,claim));
+CREATE TABLE public.test_reward_claim_calls(user_id uuid,claim text,ride_id uuid);
+CREATE FUNCTION public._claim_reward(p_user uuid,p_claim text,p_ride uuid) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE claimed uuid;
+BEGIN
+ INSERT INTO public.test_reward_claim_calls VALUES(p_user,p_claim,p_ride);
+ INSERT INTO public.reward_claims VALUES(p_user,p_claim,p_ride,NULL)
+  ON CONFLICT(user_id,claim) DO UPDATE SET ride_id=excluded.ride_id,released_at=NULL
+   WHERE reward_claims.released_at IS NOT NULL RETURNING ride_id INTO claimed;
+ RETURN CASE WHEN claimed IS NOT NULL THEN 'claimed' ELSE 'taken' END;
+END $fn$;
+-- Source lookups are boundaries; the actual booking-source triggers run under the rider role.
+CREATE FUNCTION public._my_signup_promotion_id() RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT (value #>> '{}')::uuid FROM public.platform_config WHERE key='test_signup_promotion' $$;
+CREATE FUNCTION public._my_granted_promotion_id() RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT (value #>> '{}')::uuid FROM public.platform_config WHERE key='test_granted_promotion' $$;
+CREATE TABLE public.admin_promo_audit_log(admin_user_id uuid,ride_id uuid,customer_id uuid,promo_code_id uuid,
+ discount_amount_cup_supplied integer,estimated_fare_cup integer,notes text);
 \ir live-bodies.sql
 \ir dependencies.sql
 -- The grants of production, which 00821 checks.
@@ -89,6 +117,19 @@ ALTER TABLE public.rides ADD COLUMN shared_ride boolean DEFAULT false,ADD COLUMN
 CREATE TABLE public.partner_places(id uuid,discount_percent numeric,is_active boolean,valid_until timestamptz,location geography,radius_m numeric);
 CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 \ir promo.sql
+DO $fn$ BEGIN
+ IF (SELECT md5(replace(prosrc,chr(13),''))<>'8c459d806f7778f67a785d77b0e717ac' OR length(replace(prosrc,chr(13),''))<>10020
+      FROM pg_proc WHERE oid='public.tg_rides_validate_promo_discount()'::regprocedure) THEN
+  RAISE EXCEPTION '00868 scaffold: promotion validator is not the live 00861 body';
+ END IF;
+END $fn$;
+REVOKE ALL ON FUNCTION public.tg_rides_validate_promo_discount() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.tg_rides_validate_promo_discount() TO service_role;
+\ir promotion-dependencies.sql
+CREATE TRIGGER rides_signup_promo BEFORE INSERT ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_signup_promo();
+CREATE TRIGGER rides_promo_grant BEFORE INSERT ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_promo_grant();
+CREATE TRIGGER tg_rides_rollback_promo_on_cancel AFTER UPDATE ON public.rides FOR EACH ROW
+ WHEN(NEW.status='canceled' AND OLD.status IS DISTINCT FROM 'canceled') EXECUTE FUNCTION public.tg_rides_rollback_promo_on_cancel();
 CREATE TRIGGER rides_validate_promo_discount BEFORE INSERT OR UPDATE OF discount_amount_cup,shared_ride,corporate_account_id ON public.rides
  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_promo_discount();
 \ir corporate.sql
@@ -97,6 +138,24 @@ CREATE TRIGGER trg_corporate_ride_completion AFTER UPDATE ON public.rides FOR EA
  EXECUTE FUNCTION public.handle_corporate_ride_completion();
 CREATE TRIGGER trg_corporate_check BEFORE INSERT OR UPDATE OF estimated_fare_trc ON public.rides
  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_corporate();
+CREATE FUNCTION public.test_support_assignment_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+ IF NEW.driver_id IS DISTINCT FROM OLD.driver_id THEN
+  IF current_setting('rehearsal.assignment_guard',true)='race' THEN
+   RAISE unique_violation USING MESSAGE='rides_one_active_per_driver';
+  ELSIF current_setting('rehearsal.assignment_guard',true)='suppressed' THEN RETURN NULL;
+  END IF;
+ END IF;
+ RETURN NEW;
+END $fn$;
+CREATE TRIGGER test_support_assignment_guard BEFORE UPDATE OF driver_id ON public.rides FOR EACH ROW EXECUTE FUNCTION public.test_support_assignment_guard();
+CREATE FUNCTION public.test_support_offer_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+ IF current_setting('rehearsal.offer_guard',true)='withdrawn' THEN NEW.withdrawn_at:=now(); END IF;
+ IF current_setting('rehearsal.offer_guard',true)='suppressed' THEN RETURN NULL; END IF;
+ RETURN NEW;
+END $fn$;
+CREATE TRIGGER test_support_offer_guard BEFORE INSERT OR UPDATE ON public.ride_offers FOR EACH ROW EXECUTE FUNCTION public.test_support_offer_guard();
 CREATE TRIGGER trg_notify_driver_new_offer AFTER INSERT ON public.ride_offers FOR EACH ROW EXECUTE FUNCTION public.notify_driver_new_offer();
 -- Dispatch is deliberately a boundary probe: it observes the final persisted price and writes a real
 -- offer, whose real notify_driver_new_offer trigger sends the push. 00868 does not change dispatch.
