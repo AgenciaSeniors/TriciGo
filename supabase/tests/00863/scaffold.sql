@@ -21,6 +21,15 @@ CREATE UNIQUE INDEX rides_one_active_per_customer_slot ON public.rides (customer
   WHERE status IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
     AND NOT (COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false));
 
+-- 00299: a ride is born with the contract of its price. Only what the recalc of the stops reads.
+CREATE FUNCTION public.tg_rides_create_estimate_snapshot() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $$
+BEGIN
+  INSERT INTO ride_pricing_snapshots (ride_id, snapshot_type, subtotal, total) VALUES (NEW.id, 'estimate', NEW.estimated_fare_cup, NEW.estimated_fare_cup);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_rides_create_estimate_snapshot AFTER INSERT ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_create_estimate_snapshot();
+
 CREATE TABLE public.outbox (id bigserial PRIMARY KEY, kind text NOT NULL, target uuid, detail text);
 
 -- 00123, as production has it.

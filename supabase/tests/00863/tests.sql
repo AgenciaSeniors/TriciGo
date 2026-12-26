@@ -136,12 +136,13 @@ SELECT rehearsal.sent('w2', 'ana', :'stop');
 SELECT rehearsal.sent('w3', 'ana', replace(:'stop', ', 0, ''POINT', ', 1, ''POINT'));
 SELECT rehearsal.is_so('W1 a stop that arrives again is one stop, and the fare stays', (SELECT count(*) = 1 FROM public.ride_waypoints)
   AND (SELECT estimated_fare_cup = :fare FROM public.rides WHERE id = 'c0000000-0000-4000-8000-000000000001'), rehearsal.a('w2')::text || rehearsal.a('w3')::text);
-SELECT rehearsal.is_so('W2 it is answered without an error', rehearsal.a('w2') = '[]' AND rehearsal.a('w3') = '[]', rehearsal.a('w2')::text || rehearsal.a('w3')::text);
+SELECT rehearsal.is_so('W2 it is answered with the stop, in its place', rehearsal.id('w1') = rehearsal.id('w2') AND rehearsal.id('w1') = rehearsal.id('w3')
+  AND rehearsal.a('w3') -> 0 ->> 'sort_order' = '0', rehearsal.a('w2')::text || rehearsal.a('w3')::text);
 SELECT rehearsal.sent('w4', 'ana', 'INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES
   (''c0000000-0000-4000-8000-000000000001'', 1, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000001'', 2, ''POINT(-82.37 23.136)'', ''Parque Central'')');
 SELECT rehearsal.is_so('W3 going back to a place later in the trip is a stop', rehearsal.rows('w4') = 2 AND (SELECT count(*) = 3 FROM public.ride_waypoints), rehearsal.a('w4')::text);
 SELECT rehearsal.sent('w5', 'ana', replace(:'stop', ', 0, ''POINT', ', 2, ''POINT'));
-SELECT rehearsal.is_so('W4 the last stop again with the ride full: one stop, no "too many stops"', rehearsal.a('w5') = '[]' AND (SELECT count(*) = 3 FROM public.ride_waypoints), rehearsal.a('w5')::text);
+SELECT rehearsal.is_so('W4 the last stop again with the ride full: one stop, no "too many stops"', rehearsal.id('w5') = (rehearsal.a('w4') -> 1 ->> 'id')::uuid AND (SELECT count(*) = 3 FROM public.ride_waypoints), rehearsal.a('w5')::text);
 SELECT rehearsal.sent('w6', 'ana', replace(replace(:'stop', ', 0, ''POINT', ', 3, ''POINT'), 'Parque Central', 'Malecón'));
 SELECT rehearsal.is_so('W5 a fourth stop is still refused', rehearsal.a('w6') ->> 'details' = 'waypoint_limit', rehearsal.a('w6')::text);
 -- Two equal stops of the same booking are what the rider asked for.
@@ -152,6 +153,12 @@ SELECT rehearsal.sent('w9', 'beto', 'INSERT INTO public.ride_waypoints (ride_id,
   (''c0000000-0000-4000-8000-000000000002'', 0, ''POINT(-82.38 23.136)'', ''Coppelia''), (''c0000000-0000-4000-8000-000000000002'', 1, ''POINT(-82.38 23.136)'', ''Coppelia'')');
 SELECT rehearsal.is_so('W6 the stops of a booking that arrive again are not added again', rehearsal.rows('w8') = 2
   AND (SELECT count(*) = 2 FROM public.ride_waypoints WHERE ride_id = 'c0000000-0000-4000-8000-000000000002'), rehearsal.a('w9')::text);
+SELECT rehearsal.is_so('W8 each one keeps its id and its position', (SELECT jsonb_agg(x -> 'id' ORDER BY x -> 'sort_order') FROM jsonb_array_elements(rehearsal.a('w8')) x)
+  = (SELECT jsonb_agg(w.id ORDER BY w.sort_order) FROM public.ride_waypoints w WHERE w.ride_id = 'c0000000-0000-4000-8000-000000000002'), rehearsal.a('w9')::text);
+UPDATE public.ride_waypoints SET arrived_at = now() WHERE id = (rehearsal.a('w8') -> 1 ->> 'id')::uuid;
+SELECT rehearsal.sent('w11', 'beto', replace(replace(replace(:'stop', '000001', '000002'), ', 0, ''POINT(-82.37 23.136)''', ', 2, ''POINT(-82.38 23.136)'''), 'Parque Central', 'Coppelia'));
+SELECT rehearsal.is_so('W9 a stop where the driver already was stays as it is', (SELECT arrived_at IS NOT NULL FROM public.ride_waypoints WHERE id = (rehearsal.a('w8') -> 1 ->> 'id')::uuid)
+  AND rehearsal.id('w11') IS NOT NULL, rehearsal.a('w11')::text);
 SELECT rehearsal.sent('w10', 'beto', :'stop');
 SELECT rehearsal.is_so('W7 nobody adds a stop to another person''s ride', rehearsal.a('w10') ? 'code', rehearsal.a('w10')::text);
 
@@ -180,5 +187,5 @@ INSERT INTO public.lost_items (ride_id, reporter_id, description) VALUES (rehear
 INSERT INTO public.lost_items (ride_id, reporter_id, description) VALUES (rehearsal.ride(5), rehearsal.person('ana'), 'De soporte');
 SELECT rehearsal.is_so('O1 a write of the server keeps its two rows', count(*) = 2, count(*)::text) FROM public.lost_items WHERE description = 'De soporte';
 SELECT rehearsal.is_so('O2 every row that was joined left a line, and nothing failed',
-  count(*) FILTER (WHERE outcome = 'joined') = 7 AND count(*) FILTER (WHERE outcome <> 'joined') = 0,
+  count(*) FILTER (WHERE outcome = 'joined') = 12 AND count(*) FILTER (WHERE outcome <> 'joined') = 0,
   string_agg(outcome || ' ' || (metadata ->> 'table') || coalesce(' ' || (metadata ->> 'error'), ''), ', ')) FROM public.rpc_attempt_log WHERE rpc_name = 'same_row_again';

@@ -19,13 +19,13 @@
 --   2. A ride. The id of a ride that this person already booked is answered as such before any other
 --      rule, so the app that keeps the id (2.0.0) finds its ride instead of "you already have a ride".
 --      The same scheduled ride again within two minutes is not booked twice.
---   3. A stop that is already in the ride is not added again.
+--   3. The same stop of a ride, in the same position or right after itself, is the stop that is there.
 --   4. register_corporate_account (the fleet form, and the company form of the 1.8.1): the same company
 --      from the same person within ten minutes is the account that is already waiting.
 --
--- HOW 1 WORKS: a BEFORE INSERT trigger cannot answer with another row, so it takes the first row out
+-- HOW 1 AND 3 WORK: a BEFORE INSERT trigger cannot answer with another row, so it takes the first row out
 --   and lets the new one in with its id and created_at. Everything else in them is equal, by
---   definition. It fires last, when the other triggers have written what they write. It takes nothing
+--   definition. In 1 it fires last, when the other triggers have written what they write, it takes nothing
 --   out if another table points to that row, and any error in it lets the insert go on as before.
 --
 -- ORDER: after 00814, whose trigger fires first on rides. Before or after the app and the two Edge
@@ -198,23 +198,36 @@ CREATE OR REPLACE FUNCTION public.tg_ride_waypoints_repeated()
  SECURITY DEFINER
  SET search_path TO 'pg_catalog'
 AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_id  uuid;
+  v_order integer;
 BEGIN
-  IF auth.uid() IS NULL THEN
+  IF v_uid IS NULL THEN
     RETURN NEW;
   END IF;
   -- The ride first, as the guard of 00814 locks it, so the stops read below are the ones that stay.
-  PERFORM 1 FROM public.rides r WHERE r.id = NEW.ride_id AND r.customer_id = auth.uid() FOR NO KEY UPDATE;
+  PERFORM 1 FROM public.rides r WHERE r.id = NEW.ride_id AND r.customer_id = v_uid FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RETURN NEW;
   END IF;
   -- The same place in the same position is a repeat. Right after itself too: that is where the 1.8.1
-  -- puts it when the person tries again. created_at leaves out the stops of this same booking.
-  IF EXISTS (
-    SELECT 1 FROM public.ride_waypoints w
-     WHERE w.ride_id = NEW.ride_id AND w.id <> NEW.id AND w.created_at < now()
-       AND w.sort_order IN (NEW.sort_order, NEW.sort_order - 1)
-       AND w.location::text = NEW.location::text AND w.address IS NOT DISTINCT FROM NEW.address) THEN
-    RETURN NULL;
+  -- puts it when the person tries again. created_at leaves out the stops of this same booking, and a
+  -- stop where the driver already was is not touched.
+  SELECT w.id, w.sort_order INTO v_id, v_order FROM public.ride_waypoints w
+   WHERE w.ride_id = NEW.ride_id AND w.id <> NEW.id AND w.created_at < now()
+     AND w.sort_order IN (NEW.sort_order, NEW.sort_order - 1)
+     AND w.location::text = NEW.location::text AND w.address IS NOT DISTINCT FROM NEW.address
+     AND w.arrived_at IS NULL AND w.departed_at IS NULL
+   ORDER BY w.sort_order DESC LIMIT 1;
+  IF v_id IS NOT NULL THEN
+    -- As in 1: the first one goes out and this one comes in with its id and its position. The fare is
+    -- worked out from all the stops each time, so it ends as it was. If the guard refuses the stop, all
+    -- of this is undone.
+    DELETE FROM public.ride_waypoints WHERE id = v_id;
+    NEW.id := v_id;
+    NEW.sort_order := v_order;
+    PERFORM public.log_rpc_attempt('same_row_again', v_uid, v_id, 'joined', jsonb_build_object('table', TG_TABLE_NAME));
   END IF;
   RETURN NEW;
 END;
@@ -223,7 +236,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.tg_ride_waypoints_repeated() FROM PUBLIC, anon, authenticated;
 
 COMMENT ON FUNCTION public.tg_ride_waypoints_repeated() IS
-  '00863 (TG-499): a stop that is already in the ride is not added again. Fires before trg_ride_waypoints_client_guard, which would answer that the ride is full.';
+  '00863 (TG-499): a stop that is already in the ride is that stop. Fires before trg_ride_waypoints_client_guard, which would answer that the ride is full.';
 
 CREATE OR REPLACE TRIGGER ride_waypoints_repeated BEFORE INSERT ON public.ride_waypoints
   FOR EACH ROW EXECUTE FUNCTION public.tg_ride_waypoints_repeated();

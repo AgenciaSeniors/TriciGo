@@ -49,7 +49,7 @@ answer to the first one, not an error.
 |---|---|---|
 | Scheduled ride | One ride per copy: it does not count as an active ride. Several drivers at the same door | The same ride within 2 minutes is not booked again, and the message says where it is. With the id of the 2.0.0, the app gets its ride |
 | Ride for now | One ride (unique index), but the app heard "you already have a ride" | The id goes first, and `createRide` reads its own ride back |
-| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times; the driver has to mark each one | One stop |
+| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times; the driver has to mark each one | One stop, with its id. The fare and the distance stay the same (checked with the recalc of 00795) |
 | Lost item | Several reports, and a push to the driver for each one | One report, one push |
 | Safety report, SOS | Several cases for the team | One case. An SOS is never refused |
 | `broadcast-emergency` (SMS of an SOS) | The copy got a 429 and the app said that no contact was told, with the SMS already out | It answers with the contacts that were texted (Edge Function) |

@@ -73,7 +73,7 @@ races() {
              EXIT WHEN v; PERFORM pg_sleep(0.05);
            END LOOP; END \$f\$;
          CREATE FUNCTION rehearsal.write(p text) RETURNS text LANGUAGE plpgsql AS \$f\$
-         DECLARE v text; BEGIN EXECUTE p || ' RETURNING id' INTO v; RETURN coalesce(v, 'nothing');
+         DECLARE v text; BEGIN EXECUTE p || ' RETURNING id' INTO v; RETURN v;
          EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END \$f\$;
          DELETE FROM public.ride_waypoints;
          UPDATE public.rides SET status = 'canceled' WHERE scheduled_at IS NOT NULL" >/dev/null || exit 2
@@ -88,7 +88,7 @@ races() {
   expect "R3 a scheduled ride sent twice at once is one ride" "$(answer ride.b | cut -d: -f1) $(one "SELECT count(*) FROM public.rides WHERE pickup_address = 'Uno'")" "P0001 Ese viaje ya quedó programado 1"
   stop="rehearsal.write(\$q\$INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES ('c0000000-0000-4000-8000-000000000001', 0, 'POINT(-82.37 23.136)', 'Parque')\$q\$)"
   race stop COMMIT "$stop"
-  expect "R4 a stop sent twice at once is one stop" "$(answer stop.b) $(one "SELECT count(*) FROM public.ride_waypoints")" "nothing 1"
+  expect "R4 a stop sent twice at once is one stop" "$(answer stop.b) $(one "SELECT count(*) FROM public.ride_waypoints")" "$(answer stop.a) 1"
   company="public.register_corporate_account('a0000000-0000-4000-8000-0000000000a1', 'Flota de noche', '+5355550001') ->> 'id'"
   race company COMMIT "$company"
   expect "R5 a company sent twice at once is one account" "$(answer company.b) $(one "SELECT count(*) FROM public.corporate_accounts WHERE name = 'Flota de noche'")" "$(answer company.a) 1"
