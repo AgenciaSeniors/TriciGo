@@ -12,8 +12,8 @@ let pending: Array<(answer: Answer) => void>;
 let queries: string[];
 let clock: number;
 let configRate: number | null = null;
-/** What the row in force at a date answers, and the date that was asked. */
-let inForce: Answer;
+/** What the row in force at a date answers (the first is for the booking, the second for the charge), and the dates asked. */
+let inForce: Answer[];
 let askedAt: string[];
 
 function from(table: string) {
@@ -23,7 +23,7 @@ function from(table: string) {
     lte: (column: string, at: string) => { askedAt.push(`${table}.${column} <= ${at}`); return builder; },
     order: (column: string, { ascending }: { ascending: boolean }) => { askedAt.push(`${column} ${ascending ? 'asc' : 'desc'}`); return builder; },
     limit: () => builder,
-    maybeSingle: async () => inForce,
+    maybeSingle: async () => inForce.shift() ?? { data: null, error: null },
     single: (): Promise<Answer> => {
       queries.push(table);
       if (table !== 'exchange_rates') {
@@ -57,7 +57,7 @@ beforeEach(() => {
   configRate = null;
   queries = [];
   askedAt = [];
-  inForce = { data: null, error: null };
+  inForce = [];
   clock = 1_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
   rpc.mockClear();
@@ -138,9 +138,12 @@ describe('exchangeRateService.getConfirmedRate (TG-489)', () => {
   });
 });
 
-// A ride keeps the number and not where it came from: the row in force when it was made says it.
-describe('exchangeRateService.wasRateFromElToque (TG-489)', () => {
+// A ride keeps the number and not where it came from: the rows in force when it was made and when it
+// was charged say it. It takes the one of the booking, or the one of the charge if that one was old.
+describe('exchangeRateService.wasRideRateFromElToque (TG-489)', () => {
   const at = '2026-12-20T15:00:00Z';
+  const paidAt = '2026-12-20T15:10:00Z';
+  const ride = { exchange_rate_usd_cup: 520, created_at: at, completed_at: null };
 
   it.each([
     ['elTOQUE, by its API', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
@@ -150,14 +153,35 @@ describe('exchangeRateService.wasRateFromElToque (TG-489)', () => {
     ['elTOQUE, with another number', { usd_cup_rate: 521, source: 'eltoque_api' }, false],
     ['none', null, false],
   ])('the row in force is of %s', async (_whose, row, expected) => {
-    inForce = { data: row, error: null };
-    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(expected);
+    inForce = [{ data: row, error: null }];
+    await expect(exchangeRateService.wasRideRateFromElToque(ride)).resolves.toBe(expected);
     expect(askedAt).toEqual([`exchange_rates.created_at <= ${at}`, 'created_at desc']);
   });
 
+  const theirs = (rate: number) => ({ usd_cup_rate: rate, source: 'eltoque_api' });
+  const typed = (rate: number) => ({ usd_cup_rate: rate, source: 'manual' });
+  it.each([
+    ['the one of the booking, and the same one was in force when it was charged', theirs(520), theirs(520), true],
+    ['the one of the booking, and another one came before it was charged', theirs(520), theirs(530), true],
+    ['the one of the charge, because the one of the booking was old', theirs(500), theirs(520), true],
+    ['the one of the charge, after an old one of an admin', typed(500), theirs(520), true],
+    ['of either, and an admin typed the same number in between', theirs(520), typed(520), false],
+    ['of either, and the first was of an admin', typed(520), theirs(520), false],
+    ['of neither', theirs(500), theirs(530), false],
+  ])('of a charged ride it can be %s', async (_which, booked, charged, expected) => {
+    inForce = [{ data: booked, error: null }, { data: charged, error: null }];
+    await expect(exchangeRateService.wasRideRateFromElToque({ ...ride, completed_at: paidAt })).resolves.toBe(expected);
+    expect(askedAt.filter((q) => q.includes('<='))).toEqual([`exchange_rates.created_at <= ${at}`, `exchange_rates.created_at <= ${paidAt}`]);
+  });
+
+  it('is not theirs when only one of the two can be read', async () => {
+    inForce = [{ data: theirs(520), error: null }, { data: null, error: { code: '08006', message: 'network down' } }];
+    await expect(exchangeRateService.wasRideRateFromElToque({ ...ride, completed_at: paidAt })).resolves.toBe(false);
+  });
+
   it('is not theirs when it cannot be read', async () => {
-    inForce = { data: null, error: { code: '08006', message: 'network down' } };
-    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(false);
+    inForce = [{ data: null, error: { code: '08006', message: 'network down' } }];
+    await expect(exchangeRateService.wasRideRateFromElToque(ride)).resolves.toBe(false);
   });
 });
 

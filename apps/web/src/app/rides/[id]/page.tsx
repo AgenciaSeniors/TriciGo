@@ -214,11 +214,11 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
   useEffect(() => {
     if (!ride || !isUsableUsdCupRate(ride.exchange_rate_usd_cup)) return;
     let cancelled = false;
-    void exchangeRateService.wasRateFromElToque(ride.exchange_rate_usd_cup, ride.created_at)
+    void exchangeRateService.wasRideRateFromElToque(ride)
       .then((theirs) => { if (!cancelled) setElToqueRide(theirs ? ride.id : null); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ride?.id, ride?.exchange_rate_usd_cup]);
+  }, [ride?.id, ride?.exchange_rate_usd_cup, ride?.completed_at]);
 
   // Fetch dispute + lost-item status (parity con el detalle móvil, que los
   // carga para viajes completed/disputed y completed respectivamente).

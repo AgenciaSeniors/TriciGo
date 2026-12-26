@@ -390,7 +390,7 @@ function NativeTripsScreen() {
   useRefreshOnFocus(refetchTrips);
   // TG-102: one rate per screen. Every card's dollar figure uses this one read of
   // today's confirmed rate (the wallet's source), never each ride's stored rate.
-  const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedRate);
+  const [usdCupRate, refreshUsdCupRate, rateFromElToque] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedRate);
   useRefreshOnFocus(refreshUsdCupRate);
   // R1-03: a profile that arrives after the screen mounted loads the trips (effect above) but the
   // focus already ran with no profile: read the rate when the profile id changes, not on mount.
@@ -458,6 +458,9 @@ function NativeTripsScreen() {
   }, [readTrips, refreshUsdCupRate]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
+  // elTOQUE's terms ask to be named: once in the list, under the first dollars its rate gives (TG-489).
+  const sourceTripId = rateFromElToque
+    ? trips.find((trip) => !isPaidTrip(trip) && rideCharge(trip).kind !== 'not_charged')?.id : undefined;
   const renderItem = useCallback(({ item }: { item: PaidTrip }) => {
     // A disputed trip was paid when it completed: it shows its earnings like a
     // completed one, with its own pill.
@@ -636,6 +639,9 @@ function NativeTripsScreen() {
                 {primaryUsd !== null && charge.kind !== 'not_charged' && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
                 </Text>}
+                {primaryUsd !== null && item.id === sourceTripId && <Text style={{ color: palette.ink.secondary, fontSize: 11, marginTop: 2 }}>
+                  {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                </Text>}
               </>
             )}
           </View>
@@ -669,7 +675,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel, usdCupRate]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel, usdCupRate, sourceTripId]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([

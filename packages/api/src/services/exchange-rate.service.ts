@@ -96,20 +96,26 @@ export const exchangeRateService = {
   },
 
   /**
-   * Whether a rate kept with a ride is elTOQUE's. The ride keeps the number and not its source, so it
-   * is the row in force when the ride was made that says it (00774 copies it from there). False when
-   * that row has another number, was typed by an admin or cannot be read: never named by guessing.
+   * Whether the rate kept with a ride is elTOQUE's. The ride keeps the number and not its source, and it
+   * takes it when it is made (00774) or, if the rate was too old then, when it is charged
+   * (`complete_ride_and_pay`). So it is elTOQUE's when every one of those two rows with that number is.
+   * False when none has it, one was typed by an admin or cannot be read: never named by guessing.
    */
-  async wasRateFromElToque(rate: number, at: string): Promise<boolean> {
+  async wasRideRateFromElToque(ride: { exchange_rate_usd_cup: number | null; created_at: string; completed_at: string | null }): Promise<boolean> {
     try {
-      const { data, error } = await getSupabaseClient()
-        .from('exchange_rates')
-        .select('usd_cup_rate, source')
-        .lte('created_at', at)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      return !error && !!data && Number(data.usd_cup_rate) === Number(rate) && isElToqueSource(data.source);
+      const rows = await Promise.all([ride.created_at, ride.completed_at].filter((at) => at !== null).map(async (at) => {
+        const { data, error } = await getSupabaseClient()
+          .from('exchange_rates')
+          .select('usd_cup_rate, source')
+          .lte('created_at', at)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+        return data;
+      }));
+      const taken = rows.filter((row) => row && Number(row.usd_cup_rate) === Number(ride.exchange_rate_usd_cup));
+      return taken.length > 0 && taken.every((row) => isElToqueSource(row!.source));
     } catch {
       return false;
     }
