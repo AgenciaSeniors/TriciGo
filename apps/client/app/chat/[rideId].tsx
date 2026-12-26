@@ -295,7 +295,7 @@ export default function ChatScreen() {
                 : undefined
             }
             onBack={() => router.back()}
-            className="mb-0"
+            marginBottom={0}
             rightAction={
               driverUserId ? (
                 <Pressable

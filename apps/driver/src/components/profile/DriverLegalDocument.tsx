@@ -70,7 +70,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
             title={headerTitle}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
         </View>
 

@@ -23,8 +23,8 @@ export interface ProfileScreenHeaderProps {
    * usually pass `t('common.back')` or equivalent.
    */
   backAccessibilityLabel?: string;
-  /** Extra utility classes appended to the outer row. */
-  className?: string;
+  /** Space under the header; see `ScreenHeader`. */
+  marginBottom?: number;
 }
 
 export function ProfileScreenHeader({
@@ -32,7 +32,7 @@ export function ProfileScreenHeader({
   onBack,
   rightSlot,
   backAccessibilityLabel,
-  className,
+  marginBottom,
 }: ProfileScreenHeaderProps) {
   return (
     <ScreenHeader
@@ -40,7 +40,7 @@ export function ProfileScreenHeader({
       onBack={onBack}
       rightAction={rightSlot}
       backLabel={backAccessibilityLabel}
-      className={className}
+      marginBottom={marginBottom}
     />
   );
 }

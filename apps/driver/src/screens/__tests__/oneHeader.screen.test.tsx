@@ -34,4 +34,10 @@ describe('ProfileScreenHeader', () => {
     const button = getButton('Atrás');
     expect((button.parentElement as HTMLElement).contains(getByText('Editar'))).toBe(true);
   });
+
+  // Codex on #1609: `className="mb-4"` lost to the header's own 24 pt, and the screen never got the space it asked for.
+  it.each([[undefined, 24], [14, 14], [0, 0]])('with marginBottom %s it leaves %s pt under it', async (marginBottom, space) => {
+    await renderScreen(ProfileScreenHeader, { title: 'Contactos', onBack: () => undefined, marginBottom });
+    expect(pt(getButton('Volver').parentElement!.parentElement!.style.marginBottom)).toBe(space);
+  });
 });

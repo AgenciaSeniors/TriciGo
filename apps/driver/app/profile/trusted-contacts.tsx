@@ -140,7 +140,7 @@ function ContactList({ userId }: { userId?: string }) {
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
           <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); loadContacts(); }} />
         </View>
@@ -161,7 +161,7 @@ function ContactList({ userId }: { userId?: string }) {
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">

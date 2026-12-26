@@ -14,7 +14,6 @@ export interface ScreenHeaderProps {
   subtitle?: string;
   onBack?: () => void;
   rightAction?: React.ReactNode;
-  className?: string;
   /** Use on dark backgrounds — renders white text and translucent back button */
   light?: boolean;
   /**
@@ -26,8 +25,8 @@ export interface ScreenHeaderProps {
   /** Back button label for screen readers; «Volver» by default. */
   backLabel?: string;
   /**
-   * Space under the header, 24 pt by default. Inline: a `mb-*` class passed in
-   * `className` loses to the default by NativeWind's stylesheet order.
+   * Space under the header, 24 pt by default. There is no `className`: a `mb-*`
+   * class loses to this inline one, and nobody notices.
    */
   marginBottom?: number;
   /**
@@ -84,7 +83,6 @@ export function ScreenHeader({
   subtitle,
   onBack,
   rightAction,
-  className,
   light,
   onLight,
   backLabel,
@@ -97,7 +95,7 @@ export function ScreenHeader({
   const isDark = colorScheme === 'dark' && !onLight;
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
-    <View className={className} style={{ marginBottom }}>
+    <View style={{ marginBottom }}>
       <View style={LINE}>
         {onBack && (
           <Pressable
