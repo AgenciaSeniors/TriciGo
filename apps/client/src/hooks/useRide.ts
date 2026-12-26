@@ -804,6 +804,8 @@ export function useRideActions() {
         // rider occupies.
         share_ride: d.serviceType === 'triciclo_basico' ? d.shareRide : false,
         declared_passengers: d.shareRide && d.serviceType === 'triciclo_basico' ? d.passengerCount : undefined,
+        // TG-478: how many people travel; the driver sees it when it is more than one.
+        passenger_count: isDelivery ? undefined : d.passengerCount || 1,
         // Mixed payment: forward the rider's wallet/cash split. Without this
         // the ride is stored with wallet_ratio=0 (server default) → the
         // wallet portion is 0, complete_ride_and_pay charges everything as

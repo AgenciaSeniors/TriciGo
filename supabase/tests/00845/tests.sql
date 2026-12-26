@@ -46,6 +46,9 @@ BEGIN
     format('SELECT public.admin_set_business_pilot(%L, true, ''Otro negocio'')', d) || ' ;; ' || ok1 || ' ;; ' || format(cr, d, 100000, 'Transfer 0001-AB', 'Recibo 17'), 'P0001:payment_reference_used');
   PERFORM rehearsal.t('C20 with an old rate nobody credits', eva, NULL,
     'UPDATE public.exchange_rates SET fetched_at = now() - interval ''25 hours'' RETURNING 1 ;; ' || ok1, 'P0001:fx_unavailable');
+  PERFORM rehearsal.t('C26 but a credit already given is answered again', eva, NULL,
+    ok1 || ' ;; UPDATE public.exchange_rates SET fetched_at = now() - interval ''25 hours'' RETURNING 1 ;; ' ||
+    format('SELECT r->>''repeated'' || ''/'' || (r->>''balance_cup'') || ''/'' || (SELECT count(*) FROM public.ledger_entries) FROM (SELECT public.admin_credit_business(%L, 100000, ''Transfer 0001-AB'', ''Recibo 17'') r) x', a), 'true/100000/1');
   PERFORM rehearsal.t('C21 a zero too many is refused', eva, 'authenticated', format(cr, a, 10000001, 'Transfer 0001', 'Recibo 17'), 'P0001:invalid_amount');
   PERFORM rehearsal.t('C24 and a balance the nightly job could not raise', eva, NULL,
     ok1 || format(' ;; UPDATE public.wallet_accounts SET balance = 999999995 WHERE corporate_account_id = %L RETURNING 1 ;; ', a) || format(cr, a, 10, 'Transfer 0002', 'Recibo 18'), 'P0001:invalid_amount');

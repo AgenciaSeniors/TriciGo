@@ -168,25 +168,31 @@ BEGIN
       MESSAGE = 'No puedes acreditar saldo a una empresa a la que perteneces.', DETAIL = 'self_action';
   END IF;
 
-  -- The balance follows the dollar: without a rate of today the credit would buy the wrong dollars.
-  v_rate := public.get_fresh_exchange_rate();
-  IF v_rate IS NULL OR v_rate <= 0 THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001',
-      MESSAGE = 'No hay una tasa del dólar de hoy. Espera a que se actualice y vuelve a intentarlo.',
-      DETAIL = 'fx_unavailable';
-  END IF;
-
   v_wallet := public._business_wallet(p_account_id, 'corporate_cash');
 
-  -- The reference decides who credits: a second call waits here for the first one to finish.
-  INSERT INTO public.business_credits
-    (corporate_account_id, amount_cup, exchange_rate, payment_reference, payment_reference_key, receipt, ledger_transaction_id, credited_by)
-  VALUES (p_account_id, p_amount_cup, v_rate, v_reference, v_key, v_receipt, v_tx, v_uid)
-  ON CONFLICT (payment_reference_key) DO NOTHING
-  RETURNING * INTO v_credit;
-
+  -- A payment that was credited is answered with its credit, whatever the rate is now.
+  SELECT * INTO v_credit FROM public.business_credits c WHERE c.payment_reference_key = v_key;
   IF v_credit.id IS NULL THEN
-    SELECT * INTO v_credit FROM public.business_credits c WHERE c.payment_reference_key = v_key;
+    -- The balance follows the dollar: without a rate of today the credit would buy the wrong dollars.
+    v_rate := public.get_fresh_exchange_rate();
+    IF v_rate IS NULL OR v_rate <= 0 THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'No hay una tasa del dólar de hoy. Espera a que se actualice y vuelve a intentarlo.',
+        DETAIL = 'fx_unavailable';
+    END IF;
+
+    -- The reference decides who credits: a second call waits here for the first one to finish.
+    INSERT INTO public.business_credits
+      (corporate_account_id, amount_cup, exchange_rate, payment_reference, payment_reference_key, receipt, ledger_transaction_id, credited_by)
+    VALUES (p_account_id, p_amount_cup, v_rate, v_reference, v_key, v_receipt, v_tx, v_uid)
+    ON CONFLICT (payment_reference_key) DO NOTHING
+    RETURNING * INTO v_credit;
+    IF v_credit.id IS NULL THEN
+      SELECT * INTO v_credit FROM public.business_credits c WHERE c.payment_reference_key = v_key;
+    END IF;
+  END IF;
+
+  IF v_credit.ledger_transaction_id IS DISTINCT FROM v_tx THEN
     IF v_credit.corporate_account_id IS DISTINCT FROM p_account_id OR v_credit.amount_cup IS DISTINCT FROM p_amount_cup THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001',
         MESSAGE = 'Esa referencia de pago ya se usó para otro crédito.', DETAIL = 'payment_reference_used';

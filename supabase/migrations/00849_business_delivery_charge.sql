@@ -234,8 +234,8 @@ DECLARE
   v_def  text;
 BEGIN
   FOR v_fn, v_old, v_new, v_at, v_add IN VALUES
-    -- The charge to the creator's wallet (00447).
-    ('public.handle_corporate_ride_completion()'::regprocedure, 'c1cbad89d4fdb57bfde52269d1670580', '2f1333559c752757ab2aecb2d9f827b1',
+    -- The charge to the creator's wallet: production's body, the one of 00447 without its comments (00678).
+    ('public.handle_corporate_ride_completion()'::regprocedure, 'b9aad3bb14cd7a3f25ff0f64a35b2d89', '73c7f2e42f5dc91f366e832b59b24f3a',
      '  IF NEW.status <> ''completed'' OR OLD.status = ''completed'' THEN RETURN NEW; END IF;' || chr(10), c_skip || chr(10)),
     -- The extra 5 % of a delivery (00419).
     ('public.apply_cargo_completion_bonus()'::regprocedure, '991f6bcc78d8d93849792c5d2134cde6', '3c8bded6de02111e5b5e069379a0c8f4',

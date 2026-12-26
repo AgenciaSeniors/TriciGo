@@ -469,6 +469,14 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
     expect(stepActionBackground('secondary')).toBe('');
   });
 
+  it('says how many people to pick up when it is more than one (TG-478)', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted', { passenger_count: 3 }) });
+    await renderScreen(DriverTripView);
+    expect(screenText()).toContain('3 pasajeros');
+    await setRide('accepted', { passenger_count: 1 });
+    expect(screenText()).not.toContain('pasajeros');
+  });
+
   it('without a driver position, arrival is available but never highlighted as nearby', async () => {
     useDriverRideStore.setState({ activeTrip: ride('in_progress') });
     await renderScreen(DriverTripView);
@@ -1444,6 +1452,29 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     });
     expect(screenText()).not.toContain('Second guest');
     expect(screenText()).not.toContain(label('call_requester'));
+  });
+});
+
+// TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
+// never sits on the right column of round buttons when the sheet rises.
+describe('driver home recenter button side (TG-110 m2 B6)', () => {
+  const recenter = () => getButton(tr('map.recenter', D));
+  it.each([['left', '16px', ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
+    await renderScreen(() => (
+      <RideMapView
+        height={800}
+        driverLocation={{ latitude: 23.1357, longitude: -82.3666 }}
+        followMode={false}
+        onRecenter={() => undefined}
+        recenterBottom={500}
+        recenterSide={side}
+      />
+    ));
+    // The button comes with the map (TG-8): over its cover there is nothing to recenter.
+    await act(async () => { mapSignals.styleReady?.(); mapSignals.frameReady?.(); });
+    await waitFor(() => expect(recenter().style.bottom).toBe('500px'), WAIT_MS);
+    expect(recenter().style.left).toBe(left);
+    expect(recenter().style.right).toBe(right);
   });
 });
 

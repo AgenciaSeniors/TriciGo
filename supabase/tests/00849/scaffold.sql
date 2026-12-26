@@ -1,12 +1,12 @@
 -- Scaffold of the 00849 rehearsal: the one of 00848 with that migration applied (company A with 100,000 CUP at
--- 1,000 per dollar, the real complete_ride_and_pay), the charge of 00447 and the bonus of 00414 and 00419 with
+-- 1,000 per dollar, the real complete_ride_and_pay), the charge that runs in production and the bonus of 00414 and 00419 with
 -- their triggers, and Fede as a driver. run.sh stands in this folder, so awk finds the migrations.
 \ir ../00848/scaffold.sql
 SET SESSION AUTHORIZATION tricigo_owner;
 \ir ../../migrations/00848_book_business_delivery.sql
 ALTER TABLE public.corporate_rides ADD COLUMN ride_id uuid NOT NULL REFERENCES public.rides(id), ADD COLUMN employee_user_id uuid NOT NULL REFERENCES public.users(id),
   ADD CONSTRAINT corporate_rides_fare_trc_nonneg CHECK (fare_trc >= 0);
-\set f `awk '/^CREATE OR REPLACE FUNCTION public.handle_corporate_ride_completion\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../../migrations/00447_*.sql`
+\set f `awk '/^CREATE OR REPLACE FUNCTION public.handle_corporate_ride_completion\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../00831/company-charge.sql`
 :f
 \set f `awk '/^CREATE OR REPLACE FUNCTION public.apply_cargo_bonus\(/ { on = 1 } on { print } on && /^\$[a-z]*\$;/ { exit }' ../../migrations/00414_*.sql`
 :f
@@ -22,7 +22,7 @@ DO $same$
 BEGIN
   IF (SELECT string_agg(md5(prosrc), ',' ORDER BY proname COLLATE "C") FROM pg_proc WHERE pronamespace = 'public'::regnamespace
         AND proname IN ('apply_cargo_bonus', 'apply_cargo_completion_bonus', 'handle_corporate_ride_completion'))
-     <> 'c078e28ed656d79d11ec0a64b629f398,991f6bcc78d8d93849792c5d2134cde6,c1cbad89d4fdb57bfde52269d1670580' THEN
+     <> 'c078e28ed656d79d11ec0a64b629f398,991f6bcc78d8d93849792c5d2134cde6,b9aad3bb14cd7a3f25ff0f64a35b2d89' THEN
     RAISE EXCEPTION 'scaffold: not the production bodies';
   END IF;
 END
