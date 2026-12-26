@@ -45,6 +45,7 @@
     "apps/client/src/hooks/useDynamicOfflineMap.ts",
     "apps/client/src/hooks/useLocateMe.ts",
     "apps/client/src/hooks/useMapDetail.ts",
+    "apps/client/src/hooks/useMapRest.ts",
     "apps/client/src/hooks/useNearbyVehicles.ts",
     "apps/client/src/hooks/useNotifications.ts",
     "apps/client/src/hooks/useNotificationPermission.ts",

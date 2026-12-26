@@ -10,13 +10,14 @@
 // asks React Native for. The rest is checked on a device.
 // ============================================================
 
-import { act, createElement, forwardRef, type ComponentType } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Keyboard, TextInput } from 'react-native';
+import { act, createElement, forwardRef, useImperativeHandle, useLayoutEffect, type ComponentType } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessibilityInfo, Keyboard, TextInput } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { clearPoiCaches } from '@tricigo/utils';
 import { getByText, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { useAuthStore } from '@/stores/auth.store';
@@ -27,13 +28,40 @@ const { setFakeLocation } = Location as unknown as { setFakeLocation(latitude: n
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+
+/**
+ * The full-screen list on Android, which jsdom does not lay out: how tall its box and what is in it
+ * are, where it is, and who moved it. ReactScrollView.onLayoutChange puts a list that got shorter
+ * than where it was at its new end, in that same frame: that is a jump.
+ */
+const phone = vi.hoisted(() => ({
+  box: 700, inside: 640, y: 0, jumps: [] as number[],
+  asked: [] as Array<{ y: number; animated: boolean }>,
+  props: {} as Record<string, ((event: unknown) => void) | undefined>,
+  room: 0,
+  content() { return Math.max(this.box, this.inside + this.room); },
+  end() { return this.content() - this.box; },
+  event() { return { nativeEvent: { contentOffset: { x: 0, y: this.y }, contentSize: { width: 360, height: this.content() }, layoutMeasurement: { width: 360, height: this.box } } }; },
+}));
 vi.mock('react-native', async (original) => {
   const rn = await original<typeof import('react-native')>();
   // react-native-web writes dataSet as data-* attributes of the element that scrolls.
-  const ScrollView = forwardRef<unknown, Record<string, unknown>>((props, ref) =>
-    createElement(rn.ScrollView as unknown as ComponentType<Record<string, unknown>>, {
-      ...props, ref, dataSet: { list: props.horizontal ? 'row' : 'column', taps: String(props.keyboardShouldPersistTaps ?? 'never') },
-    }));
+  const plain = (props: Record<string, unknown>, ref: unknown) => createElement(rn.ScrollView as unknown as ComponentType<Record<string, unknown>>, {
+    ...props, ref, dataSet: { list: props.horizontal ? 'row' : 'column', taps: String(props.keyboardShouldPersistTaps ?? 'never') },
+  });
+  const SearchPanel = forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+    useImperativeHandle(ref, () => ({ scrollTo: (to: { y: number; animated: boolean }) => phone.asked.push(to) }));
+    phone.props = props as never;
+    phone.room = rn.StyleSheet.flatten(props.contentContainerStyle as never as { paddingBottom?: number })?.paddingBottom ?? 0;
+    useLayoutEffect(() => {
+      if (phone.y <= phone.end()) return;
+      phone.jumps.push(phone.y - phone.end());
+      phone.y = phone.end();
+    });
+    return plain(props, null);
+  });
+  const ScrollView = forwardRef<unknown, Record<string, unknown>>((props, ref) => (
+    props.onMomentumScrollEnd ? createElement(SearchPanel, { ...props, ref } as never) : plain(props, ref)));
   return { ...rn, ScrollView };
 });
 
@@ -101,9 +129,8 @@ describe('the address search with the keyboard open', { timeout: 30_000 }, () =>
     getByText('Patio Colonial');
   });
 
-  // Seen on Android with five results: the list ended behind the keyboard, but it was shorter than
-  // the screen, so it did not slide and the keyboard stayed.
-  it('on Android the list gets the height of the keyboard at its end, only while it is open', async () => {
+  /** The search open on an Android, with its field focused and a keyboard that `keyboard` opens and closes. */
+  async function onAndroid(check: (keyboard: (name: 'keyboardDidShow' | 'keyboardDidHide') => Promise<void>) => Promise<void>) {
     const heard = new Map<string, Set<(event: unknown) => void>>();
     const listen = vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: (event: unknown) => void) => {
       const all = heard.get(name) ?? new Set();
@@ -114,29 +141,117 @@ describe('the address search with the keyboard open', { timeout: 30_000 }, () =>
     const input = TextInput as unknown as { State: unknown };
     const state = input.State;
     input.State = { currentlyFocusedInput: () => (document.activeElement instanceof HTMLInputElement ? document.activeElement : null) };
-    const keyboard = (name: string) => act(async () => {
-      heard.get(name)?.forEach((tell) => tell({ endCoordinates: { screenX: 0, screenY: 501, width: 360, height: 275 } }));
-    });
+    Object.assign(phone, { box: 700, inside: 640, y: 0, jumps: [], asked: [] });
     try {
       await renderScreen(HomeScreen);
       await waitFor(() => getByText('¿A dónde vamos hoy?'));
       await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
       await waitFor(() => getByText('Buscar cerca'));
       await act(async () => getField('¿A dónde vas?').focus());
-      const room = () => {
-        const content = listsAround(getByText('Buscar cerca'))[0]!.firstElementChild as HTMLElement;
-        return parseFloat(getComputedStyle(content).paddingBottom) || 0;
-      };
-
-      expect(room()).toBe(0);
-      await keyboard('keyboardDidShow');
-      expect(room()).toBeGreaterThanOrEqual(275);
-      await keyboard('keyboardDidHide');
-      expect(room()).toBe(0);
+      await check((name) => act(async () => {
+        heard.get(name)?.forEach((tell) => tell({ endCoordinates: { screenX: 0, screenY: 501, width: 360, height: 275 } }));
+      }));
     } finally {
       listen.mockRestore();
       input.State = state;
     }
+  }
+
+  // Seen on Android with five results: the list ended behind the keyboard, but it was shorter than
+  // the screen, so it did not slide and the keyboard stayed.
+  it('on Android the list gets the height of the keyboard at its end, only while it is open', () => onAndroid(async (keyboard) => {
+    const room = () => {
+      const content = listsAround(getByText('Buscar cerca'))[0]!.firstElementChild as HTMLElement;
+      return parseFloat(getComputedStyle(content).paddingBottom) || 0;
+    };
+    expect(room()).toBe(0);
+    await keyboard('keyboardDidShow');
+    expect(room()).toBeGreaterThanOrEqual(275);
+    await keyboard('keyboardDidHide');
+    expect(room()).toBe(0);
+  }));
+
+  // Seen on the emulator: the list slid 156 points, and when the keyboard finished closing under the
+  // finger it was back at the top in one frame.
+  describe('on Android, sliding it closes the keyboard and the list never jumps', () => {
+    const withReducedMotion = async (reduced: boolean) => {
+      resetMotionForTests();
+      vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+      await act(async () => startMotion());
+    };
+    beforeEach(() => withReducedMotion(false));
+    afterEach(() => { resetMotionForTests(); vi.restoreAllMocks(); });
+    const tell = (name: string) => act(async () => { phone.props[name]?.(phone.event()); });
+    const slideTo = async (y: number) => { phone.y = y; await tell('onScroll'); };
+    /** What scrollTo does, frame by frame, and the end it tells. */
+    const goWhereAsked = async (to: { y: number }) => {
+      for (const y of [(phone.y + to.y) / 2, to.y]) await slideTo(y);
+      await tell('onMomentumScrollEnd');
+    };
+
+    it('it stays under the finger, and goes back on its own when the finger lets go', () => onAndroid(async (keyboard) => {
+      await keyboard('keyboardDidShow');
+      await tell('onScrollBeginDrag');
+      await slideTo(156);
+      await keyboard('keyboardDidHide');
+      expect({ y: phone.y, jumps: phone.jumps, asked: phone.asked }).toEqual({ y: 156, jumps: [], asked: [] });
+      await tell('onScrollEndDrag');
+      expect(phone.asked).toEqual([]); // It may still be moving.
+      await tell('onMomentumScrollEnd');
+      expect(phone.asked).toEqual([{ y: 0, animated: true }]);
+      await goWhereAsked(phone.asked[0]!);
+      expect({ y: phone.y, jumps: phone.jumps, asked: phone.asked.length, room: phone.room }).toEqual({ y: 0, jumps: [], asked: 1, room: 0 });
+    }));
+
+    it('a list longer than the screen goes back only to its own end', () => onAndroid(async (keyboard) => {
+      phone.inside = 800;
+      const end = 100;
+      await keyboard('keyboardDidShow');
+      await tell('onScrollBeginDrag');
+      await slideTo(end + 90);
+      await tell('onScrollEndDrag');
+      await tell('onMomentumScrollEnd');
+      // A quick finger is gone before the keyboard.
+      expect(phone.asked).toEqual([]);
+      await keyboard('keyboardDidHide');
+      expect(phone.asked).toEqual([{ y: end, animated: true }]);
+      await goWhereAsked(phone.asked[0]!);
+      expect({ y: phone.y, jumps: phone.jumps, room: phone.room }).toEqual({ y: end, jumps: [], room: 0 });
+    }));
+
+    it('a finger that catches it on its way back is not fought, nor one that brought it back itself', () => onAndroid(async (keyboard) => {
+      await keyboard('keyboardDidShow');
+      await tell('onScrollBeginDrag');
+      await slideTo(156);
+      await keyboard('keyboardDidHide');
+      await tell('onScrollEndDrag');
+      await tell('onMomentumScrollEnd');
+      await slideTo(80);
+      // The finger stops the way back, which tells its end.
+      await tell('onMomentumScrollEnd');
+      await tell('onScrollBeginDrag');
+      await tell('onMomentumScrollEnd');
+      expect(phone.asked).toHaveLength(1);
+      await slideTo(0);
+      expect({ jumps: phone.jumps, room: phone.room }).toEqual({ jumps: [], room: 0 });
+      await tell('onScrollEndDrag');
+      await tell('onMomentumScrollEnd');
+      expect(phone.asked).toHaveLength(1);
+    }));
+
+    it('with "reduce motion" it goes back without the slide, once the finger lets go', async () => {
+      await withReducedMotion(true);
+      await onAndroid(async (keyboard) => {
+        await keyboard('keyboardDidShow');
+        await tell('onScrollBeginDrag');
+        await slideTo(156);
+        await keyboard('keyboardDidHide');
+        expect(phone.jumps).toEqual([]);
+        await tell('onScrollEndDrag');
+        await tell('onMomentumScrollEnd');
+        expect(phone.asked).toEqual([{ y: 0, animated: false }]);
+      });
+    });
   });
 
   it('the first tap reaches a result, a popular place and a place with a discount', async () => {

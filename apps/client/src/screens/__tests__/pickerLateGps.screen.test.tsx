@@ -4,6 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { act } from 'react';
+import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -56,12 +57,14 @@ describe('the picker', () => {
     expect(mapStandIn.setCamera).toEqual([]);
   });
 
-  it('a GPS that never answers: the button can be tapped again', async () => {
+  it('a GPS that never answers: it says so, and the button can be tapped again', async () => {
     vi.useFakeTimers();
     await open({ initialLocation: { latitude: 23.1352, longitude: -82.3597 } });
     await finishStyle();
     await press(getButton(tr('ride.center_on_me', { ns: 'rider' })));
     await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
     expect(isDisabled(getButton(tr('ride.center_on_me', { ns: 'rider' })))).toBe(false);
+    // The map did not move, and without a word it looked as if that was where the rider is.
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toEqual([tr('ride.location_error', { ns: 'rider' })]);
   });
 });

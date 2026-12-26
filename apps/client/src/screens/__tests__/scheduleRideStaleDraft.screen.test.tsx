@@ -127,9 +127,10 @@ function holdStep(step: Step) {
     useRideStore.getState().setPaymentMethod(step === 'mixed balance' ? 'mixed' : 'tricicoin');
     backend.onPath('/rest/v1/wallet_accounts', (req: FakeRequest) => g.hold(() => restRowsResponse(req, [WALLET])));
   } else if (step === 'company budget') {
-    useRideStore.setState((s) => ({ draft: { ...s.draft, paymentMethod: 'corporate', corporateAccountId: ACCOUNT_ID } }));
+    useRideStore.getState().setCorporateAccount({ id: ACCOUNT_ID, name: 'Empresa' });
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ role: 'employee', corporate_account_id: ACCOUNT_ID, corporate_accounts: { id: ACCOUNT_ID, name: 'Empresa', status: 'approved' } }]));
     backend.onPath('/rest/v1/corporate_accounts', (req: FakeRequest) =>
-      g.hold(() => restRowsResponse(req, [{ id: ACCOUNT_ID, monthly_budget_trc: 0, current_month_spent: 0 }])));
+      g.hold(() => restRowsResponse(req, [{ id: ACCOUNT_ID, status: 'approved', monthly_budget_trc: 0, current_month_spent: 0 }])));
   } else if (step === 'caller check') {
     // Round 2 of the cross-review: createRide asks GoTrue who is booking (requireCallerId)
     // before its INSERT. The confirmation checked the schedule before that call, not after.
@@ -146,6 +147,9 @@ function holdStep(step: Step) {
       address: 'Detectando dirección...',
       location: { latitude: s.draft.pickup!.location.latitude + 0.003 * unseenPoint, longitude: s.draft.pickup!.location.longitude },
     } } }));
+    // The phone is there too: with the rider somewhere else, the tap asks about the pickup (TG-355).
+    const { draft, noteLatestPosition } = useRideStore.getState();
+    noteLatestPosition({ ...draft.pickup!.location, measuredAt: Date.now() });
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () =>
       g.hold(() => json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }])));
   }
@@ -211,7 +215,7 @@ describe('rider app, the schedule changes while the confirmation checks (TG-90 B
     expect(inserts()).toHaveLength(0);
   }, 30000);
 
-  it.each(['tricicoin balance', 'caller check'] as Step[])('control: with the schedule unchanged the held %s still books', async (step) => {
+  it.each(['tricicoin balance', 'company budget', 'caller check'] as Step[])('control: with the schedule unchanged the held %s still books', async (step) => {
     await openBookingSheet();
     await turnOnAtThreeInTheMorning();
     const book = await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/));

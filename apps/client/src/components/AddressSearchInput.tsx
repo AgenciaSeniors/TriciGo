@@ -26,6 +26,7 @@ import type { PredictedDestination } from '@tricigo/utils';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
+import { lastKnownFix, newFix } from '@/lib/latestPosition';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
@@ -102,7 +103,8 @@ interface AddressSearchInputProps {
   onSelect: (
     address: string,
     location: GeoPoint,
-    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string },
+    /** `fromGps`: "Usar mi ubicación". It is where the phone was, not a place the rider named (TG-355). */
+    meta?: { confirmPin?: boolean; zoneLike?: boolean; notes?: string; fromGps?: boolean },
   ) => void;
   /** User's saved locations from customer profile */
   savedLocations?: SavedLocation[];
@@ -244,9 +246,9 @@ function AddressSearchInputInner({
       try {
         const { status } = await Location.getForegroundPermissionsAsync();
         if (status !== 'granted' || cancelled) return;
-        let pos = await Location.getLastKnownPositionAsync();
+        let pos = await lastKnownFix();
         if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
         const latitude = pos.coords.latitude;
@@ -770,7 +772,7 @@ function AddressSearchInputInner({
         setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
+      const pos = await newFix({
         accuracy: Location.Accuracy.Balanced,
       });
       const address = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
@@ -788,6 +790,7 @@ function AddressSearchInputInner({
         address
           ?? (nearPreset ? `Cerca de ${nearPreset.label}` : `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`),
         gpsPoint,
+        { fromGps: true },
       );
     } catch {
       if (gen === selectGenRef.current) setGeocodeError(t('home.geocode_error', { defaultValue: 'No se pudo obtener la dirección. Intenta escribirla manualmente.' }));

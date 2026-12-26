@@ -25,9 +25,9 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, corporateService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isPromoOutdated, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -54,7 +54,9 @@ import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
 import { usePickupFromGps } from '@/hooks/usePickupFromGps';
+import { lastKnownFix, newFix, useLatestPosition } from '@/lib/latestPosition';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
+import { SearchPanelList } from '@/components/SearchPanelList';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { refreshHomeBadge } from '@/lib/notificationReads';
@@ -81,6 +83,8 @@ import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory,
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
+import { PayerChoice } from '@/components/PayerChoice';
+import { corporatePayerProblem } from '@/lib/corporatePayer';
 import { rideService } from '@tricigo/api/services/ride';
 import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText, withoutPlacesShown } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
@@ -2415,6 +2419,8 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  // TG-355: where the phone is now, to know at "Solicitar" if the rider is still at the pickup.
+  useLatestPosition(flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
@@ -2429,6 +2435,13 @@ function NativeHomeScreen() {
   // confirmation, "Elegir en el mapa", long-press, place tap, "Ajustar") says
   // explicitly what it wants — see PickerState.
   const [picker, setPicker] = useState<PickerState | null>(null);
+  /** The booking sheet is built again when the map closes, and that is the same booking going on. Any
+   *  other sheet is another one, and a code used in the previous one is not applied to it (TG-355). */
+  const [backFromMap, setBackFromMap] = useState(false);
+  const closePicker = () => { setBackFromMap(true); setPicker(null); };
+  useEffect(() => { if (flowStep !== 'selecting') setBackFromMap(false); }, [flowStep]);
+  // Kept here for the same reason: the companies the rider works for do not go away while the map is open.
+  const companies = useCorporateAccounts({ readOnMount: false });
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
   // while a picker overlay is open, force-close it. Without this, the
@@ -2503,11 +2516,11 @@ function NativeHomeScreen() {
             initialAddress={pickerInitialAddress(picker, draftEndpoint?.address)}
             seeded={!!picker.seed || picker.keepAddress}
             confirmPrompt={picker.confirm}
-            confirmHint={picker.zoneHint ? 'zone' : null}
+            confirmHint={picker.oldPickup ? 'old_pickup' : picker.zoneHint ? 'zone' : null}
             counterpart={counterpart}
             topInset={topEdgeFree ? undefined : 0}
             onConfirm={(address, location) => {
-              if (!isValidCoordinate(location.latitude, location.longitude)) { setPicker(null); return; }
+              if (!isValidCoordinate(location.latitude, location.longitude)) { closePicker(); return; }
               // Adjusting the pin does not discard the note the rider wrote.
               if (isPickupPicker) {
                 setPickup(address, location, draft.pickup?.notes);
@@ -2517,14 +2530,14 @@ function NativeHomeScreen() {
               } else {
                 setDropoff(address, location, draft.dropoff?.notes);
               }
-              setPicker(null);
+              closePicker();
             }}
-            onClose={() => setPicker(null)}
+            onClose={closePicker}
           />
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} />;
+    return <SelectingView openPicker={setPicker} backFromMap={backFromMap} companies={companies} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -2598,7 +2611,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const setDropoff = useRideStore((s) => s.setDropoff);
-  const setPickup = useRideStore((s) => s.setPickup);
+  const setAutomaticPickup = useRideStore((s) => s.setAutomaticPickup);
   const prefetchedPickup = useRideStore((s) => s.prefetchedPickup);
   const setPrefetchedPickup = useRideStore((s) => s.setPrefetchedPickup);
   // Sticky-serviceType fix: setServiceType fixes the slug the user tapped in
@@ -2680,10 +2693,11 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
           setLocationDenied(true);
           return;
         }
-        // Try cached position first, fall back to fresh GPS
-        let pos = await Location.getLastKnownPositionAsync();
+        // Try cached position first, fall back to fresh GPS. The cached one can be hours old: the
+        // pickup it writes is marked automatic, and "Solicitar" asks about it (TG-355).
+        let pos = await lastKnownFix();
         if (!pos) {
-          pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          pos = await newFix({ accuracy: Location.Accuracy.Balanced });
         }
         if (!pos || cancelled) return;
 
@@ -2692,7 +2706,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
         if (accuracy > 100) {
           // Try fresh GPS with higher accuracy
           try {
-            const freshPos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+            const freshPos = await newFix({ accuracy: Location.Accuracy.High });
             if (freshPos && (freshPos.coords.accuracy ?? 999) < 100) pos = freshPos;
           } catch { /* use what we have */ }
         }
@@ -2710,7 +2724,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
           if (cancelled) return;
           setPrefetchedPickup({ address, location: loc });
           // The home screen can remount while a restored booking waits to be resumed.
-          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+          if (!useRideStore.getState().bookingStep) setAutomaticPickup(address, loc);
         };
 
         // Show placeholder while geocoding resolves
@@ -2734,7 +2748,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [setPrefetchedPickup, setPickup]);
+  }, [setPrefetchedPickup, setAutomaticPickup]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -2881,7 +2895,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
     try {
       // Use prefetched pickup if available (instant, no GPS wait)
       if (prefetchedPickup) {
-        setPickup(prefetchedPickup.address, prefetchedPickup.location);
+        setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
         setDropoff(pred.address, { latitude: pred.latitude, longitude: pred.longitude });
         resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
         setFlowStep('selecting');
@@ -2894,9 +2908,9 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
         handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const pos = await newFix({ accuracy: Location.Accuracy.Balanced });
       const pickupAddress = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-      setPickup(
+      setAutomaticPickup(
         pickupAddress ?? `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
         { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
       );
@@ -2907,7 +2921,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
       // Fallback: just go to selecting view with dropoff only
       handleRecentTap({ address: pred.address, latitude: pred.latitude, longitude: pred.longitude });
     }
-  }, [handleRecentTap, setPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
+  }, [handleRecentTap, setAutomaticPickup, setDropoff, resetServiceSelection, setFlowStep, prefetchedPickup]);
 
   const insets = useSafeAreaInsets();
 
@@ -2949,7 +2963,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
     // Auto-fill pickup if we have the prefetched current location —
     // one-tap-book behavior, same as handleOneTapPrediction.
     if (prefetchedPickup) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
     setDropoff(usableStoredAddress(raw.address, raw), { latitude: raw.latitude, longitude: raw.longitude });
     resetServiceSelection(); // passenger trip — never inherit a stuck mensajería mode
@@ -3364,7 +3378,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                     case 'book':
                       // '/(tabs)?service=mensajeria' → preselect mensajería;
                       // plain '/(tabs)' → normal trip (don't inherit a stuck mode).
-                      if (action.service) setServiceType(action.service);
+                      if (action.service) { useRideStore.getState().setCorporateAccount(null); setServiceType(action.service); }
                       else resetServiceSelection();
                       setFlowStep('selecting');
                       break;
@@ -3586,6 +3600,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                 // button just opened SelectingView with whatever serviceType was
                 // left over (e.g. a previous mensajería order). Now the tapped
                 // slug is the source of truth.
+                useRideStore.getState().setCorporateAccount(null); // a company is chosen on each trip (TG-486)
                 setServiceType(slug);
                 setFlowStep('selecting');
               }}
@@ -3725,6 +3740,8 @@ interface PickerState {
   keepAddress: boolean;
   /** The point is a ZONE result: ask to move the pin to the exact spot. */
   zoneHint?: boolean;
+  /** Opened by "Solicitar" on a pickup the app wrote from an old GPS reading (TG-355). */
+  oldPickup?: boolean;
 }
 
 function isValidCoordinate(lat: number, lng: number): boolean {
@@ -3775,8 +3792,10 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker }: {
+function SelectingView({ openPicker, backFromMap, companies }: {
   openPicker: (state: PickerState | null) => void;
+  backFromMap: boolean;
+  companies: ReturnType<typeof useCorporateAccounts>;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3817,6 +3836,7 @@ function SelectingView({ openPicker }: {
     prefetchedPickup,
     allFareEstimates,
     setPickup,
+    setAutomaticPickup,
     setDropoff,
     swapPickupDropoff,
     setServiceType,
@@ -3824,7 +3844,6 @@ function SelectingView({ openPicker }: {
     setDeliveryField,
     setPassengerCount,
     setShareRide,
-    setCorporateAccount,
     setWalletRatio,
     setScheduledAt,
     setFlowStep,
@@ -3877,7 +3896,7 @@ function SelectingView({ openPicker }: {
   // If the selected service is Moto Deportiva and it stops being requestable
   // (poll), fall back to the regular moto selection.
   // The server also rejects it for company-paid and scheduled rides.
-  const motoModeBlocked = !!draft.corporateAccountId || !!draft.scheduledAt;
+  const motoModeBlocked = !!draft.corporateAccount || !!draft.scheduledAt;
   useEffect(() => {
     if (draft.serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) {
       setServiceType('moto_standard');
@@ -3915,7 +3934,27 @@ function SelectingView({ openPicker }: {
     [userCenter],
   );
   const { predictions } = useDestinationPredictions(userCenterLatLng);
-  const { accounts: corporateAccounts } = useCorporateAccounts();
+  const payer = draft.corporateAccount;
+  const forSomeoneElse = useRideStore((s) => !!s.draft.guest || !!s.motoReplacement?.guestRequired);
+  // Read again when the rider comes back, chooses a company, or one says no: what it allows may have changed.
+  const refetchCompanies = companies.refetch;
+  useRefreshOnFocus(refetchCompanies);
+  const corporateRefusal = useRideStore((s) => s.corporateRefusal);
+  const corporatePilotIds = useRideStore((s) => s.corporatePilotIds);
+  // Only the administrators of a company may read its balance. For anyone else the server says it when
+  // they ask for the ride.
+  const [payerBalance, setPayerBalance] = useState<{ accountId: string; free: number } | null>(null);
+  const payerId = payer?.id;
+  useEffect(() => { if (payerId) refetchCompanies(); }, [payerId, corporateRefusal, refetchCompanies]);
+  const refetchPayerBalance = useCallback(() => {
+    if (!payerId) return;
+    corporateService.readFreeBalance(payerId).then((free) => {
+      // An answer that comes late is about a company that is not the chosen one any more.
+      if (useRideStore.getState().draft.corporateAccount?.id === payerId) setPayerBalance(free === null ? null : { accountId: payerId, free });
+    }).catch(() => {});
+  }, [payerId]);
+  useEffect(() => { refetchPayerBalance(); }, [refetchPayerBalance]);
+  useRefreshOnFocus(refetchPayerBalance);
   const setEndpointAddress = useRideStore((s) => s.setEndpointAddress);
   const setPickupNotes = useRideStore((s) => s.setPickupNotes);
   const setDropoffNotes = useRideStore((s) => s.setDropoffNotes);
@@ -3997,7 +4036,13 @@ function SelectingView({ openPicker }: {
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    void confirmRide((pickup) => openPicker({
+      target: 'pickup',
+      confirm: true,
+      oldPickup: true,
+      seed: pickup.location,
+      keepAddress: !isPlaceholderAddress(pickup.address),
+    }));
   });
   const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4104,7 +4149,7 @@ function SelectingView({ openPicker }: {
   const signupPromoFareCup = isFareEstimating || !fareEstimate
     ? 0
     : (selectedEstimate?.estimated_fare_cup ?? 0);
-  const signupPromoEligible = draft.serviceType !== 'mensajeria' && !draft.corporateAccountId;
+  const signupPromoEligible = draft.serviceType !== 'mensajeria' && !payer;
   // The field holds the signup code on a ride it doesn't apply to: "Aplicar"
   // is disabled and a caption says why (the effect below clears its result).
   const signupPromoBlocked =
@@ -4168,11 +4213,11 @@ function SelectingView({ openPicker }: {
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
   const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  const promoDiscountCup = promoResult?.valid && !payer ? (promoResult.discountAmount ?? 0) : 0;
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const partnerDiscount = usePartnerDiscount(payer ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
   const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
@@ -4451,10 +4496,13 @@ function SelectingView({ openPicker }: {
   useEffect(() => {
     if (!prefetchedPickup) return;
     const currentPickup = useRideStore.getState().draft.pickup;
-    if (!currentPickup || (currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
-      setPickup(prefetchedPickup.address, prefetchedPickup.location);
+    // TG-355: only the address of that same point is brought. Another point stays, also when its
+    // address is only a coordinate: the rider chose it, or it is where they are now.
+    if (!currentPickup || (currentPickup.automatic && coordsEqual(currentPickup.location, prefetchedPickup.location)
+      && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
+      setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
-  }, [prefetchedPickup, setPickup]);
+  }, [prefetchedPickup, setAutomaticPickup]);
 
   // When the home screen did not finish locating the rider (a quick tap, or
   // no GPS fix yet), keep looking from here. Runs after the effect above, so
@@ -4473,12 +4521,31 @@ function SelectingView({ openPicker }: {
   // Do NOT gate on !isFareEstimating: if route changes mid-flight, we'd skip and never retry
   // (isFareEstimating is not in deps, so returning to false doesn't re-run the effect).
   const waypointLocationKey = draft.waypoints.map((w) => w.location ? `${w.location.latitude},${w.location.longitude}` : 'null').join('|');
+  const justMountedRef = useRef(true);
   useEffect(() => {
+    const justMounted = justMountedRef.current;
+    justMountedRef.current = false;
     if (draft.pickup?.location && draft.dropoff?.location) {
-      requestEstimate();
+      // TG-355: this form is mounted again when the map closes. A code already applied stays, and is
+      // checked again if the fare changed (promoOutdated).
+      if (justMounted && backFromMap && useRideStore.getState().promoResult?.valid) void refreshEstimate();
+      else requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
+
+  // The code's result was kept through a new price that changed the fare its discount comes from (the
+  // 60 s re-price below, or this sheet coming back from the map): the code is checked again. Until
+  // then the button waits, so nothing is requested with the discount of another fare (TG-355).
+  // It reads the store as the effects above leave it: one asks for a new price, which is waited for,
+  // and another drops the result of a vehicle that is not the chosen one any more.
+  const promoOutdated = useRideStore(isPromoOutdated);
+  useEffect(() => {
+    if (validatingPromo) return;
+    const now = useRideStore.getState();
+    if (isPromoOutdated(now) && !isSelectedFarePending(now)) void validatePromo({ auto: true });
+  }, [promoOutdated, isFareEstimating, validatingPromo, validatePromo]);
+  const checkingPromo = validatingPromo || (promoOutdated && !!promoResult?.valid);
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -4652,6 +4719,16 @@ function SelectingView({ openPicker }: {
     : ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
     ? (error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' }))
     : null;
+  // TG-486: the company that pays may not pay this ride. It is said here, before the request. The kind
+  // of ride does not wait for its price. What does not turn the button off gives way to what does: a tap
+  // that failed (no connection), and the package not written yet.
+  const payerSays = online && !tooClose && !fareProblem
+    ? corporatePayerProblem({
+      payer, accounts: companies.accounts, loaded: companies.loaded, pilotIds: corporatePilotIds, refusal: corporateRefusal, balance: payerBalance,
+      ride: { serviceType: selectedFareSlug(draft), isDelivery, fareCup: grossCup, discounted: totalDiscountCup > 0, at: draft.scheduledAt?.getTime() ?? serverNowMs() },
+    }, t)
+    : null;
+  const payerProblem = payerSays?.blocks || (!error && ctaState.kind !== 'complete_delivery') ? payerSays : null;
 
   return (
     <View ref={rootRef} style={{ flex: 1 }} onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}>
@@ -4892,14 +4969,7 @@ function SelectingView({ openPicker }: {
 
       {/* Fullscreen search panel — opens when user taps an address input */}
       {searchingField && (
-        <ScrollView
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
-          // «Buscar cerca» is behind the keyboard: sliding the list closes it. Android slides only
-          // a list longer than its box, so it gets the height of the keyboard at the end.
-          contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1, paddingBottom: searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0 }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
+        <SearchPanelList keyboard={searchKeyboard > 0 ? searchKeyboard + insets.bottom : 0} paddingTop={topInset + 8} backgroundColor={tokens.bg.paper}>
           {/* Header: back arrow + field label */}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
             <Pressable onPress={() => setSearchingField(null)} accessibilityRole="button" accessibilityLabel={t('back', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
@@ -4926,7 +4996,9 @@ function SelectingView({ openPicker }: {
                 : t('ride.where_to', { defaultValue: '¿A dónde vas?' })}
             onSelect={(address, location, meta) => {
               if (searchingField === 'pickup') {
-                setPickup(address, location, meta?.notes);
+                // "Usar mi ubicación" says "where I am": if they walk away afterwards, it is asked about.
+                if (meta?.fromGps) setAutomaticPickup(address, location);
+                else setPickup(address, location, meta?.notes);
                 // Same 00537 rule as the dropoff branch below: a street or a
                 // ZONE result asks the rider to confirm the pin. This branch
                 // used to ignore the flag, so a zone picked as PICKUP was
@@ -4966,7 +5038,7 @@ function SelectingView({ openPicker }: {
               if (target) openPicker({ target, confirm: false, keepAddress: false });
             }}
           />
-        </ScrollView>
+        </SearchPanelList>
       )}
 
       {/* Route distance/duration badge (floating above bottom panel)
@@ -5355,7 +5427,11 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
-            {/* Payment method selector */}
+            {/* TG-486: a company never pays the ride of another person. */}
+            {!forSomeoneElse && <PayerChoice accounts={companies.accounts} />}
+
+            {/* How the rider pays, when the ride is theirs. */}
+            {!payer && (<>
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
               {(['cash', 'tricicoin', 'mixed'] as const).map((method) => {
@@ -5446,6 +5522,12 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
+            </>)}
+            {payer && promoCode.trim() !== '' && (
+              <Text variant="caption" color="secondary" style={{ marginBottom: 8 }}>
+                {t('corporate.promo_kept', { code: promoCode.trim().toUpperCase() })}
+              </Text>
+            )}
             {/* TG-106: an applied code is a line of the price below, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && (
@@ -5471,7 +5553,10 @@ function SelectingView({ openPicker }: {
                     </Text>
                     <Text variant="caption" color="tertiary">
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
-                      {keepsFare && draft.shareRide ? noAmount
+                      {/* What it saves is the company's when the company pays: the price already shows it. */}
+                      {payer
+                        ? t('corporate.share_desc')
+                        : keepsFare && draft.shareRide ? noAmount
                         : draft.shareRide && sharePreview && sharePreview.discount > 0
                         ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
                         : !draft.shareRide && sharePreview && sharePreview.discount > 0
@@ -5561,6 +5646,14 @@ function SelectingView({ openPicker }: {
           </View>
           {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {/* TG-486: who pays is always by the button when it is not the rider, whatever part of the list is in
+              view. Why the company would not, below, names it already: with large letters there is no room for both. */}
+          {payer && !payerProblem && (
+            <View testID="payer-line" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 8 }}>
+              <Ionicons name="business-outline" size={16} color={tokens.ink.secondary} />
+              <Text variant="caption" style={{ flexShrink: 1, fontWeight: '600', color: tokens.ink.primary }} numberOfLines={2}>{t('corporate.riding_as', { company: payer.name })}</Text>
+            </View>
+          )}
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
@@ -5577,6 +5670,10 @@ function SelectingView({ openPicker }: {
             // the button below tries again (not outside Cuba).
             <Text testID="fare-problem" variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {fareProblem}
+            </Text>
+          ) : payerProblem ? (
+            <Text testID="payer-problem" variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {payerProblem.text}
             </Text>
           ) : ctaState.kind === 'request' && error
             && !(walletShort && !noticeInList && error === walletShortText) ? (
@@ -5597,8 +5694,8 @@ function SelectingView({ openPicker }: {
             label={ctaLabel}
             price={ctaPrice}
             onPress={onPressCta}
-            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
-            disabled={!online || ctaState.disabled}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || checkingPromo}
+            disabled={!online || ctaState.disabled || !!payerProblem?.blocks}
           />
           </View>
         </View>
@@ -6082,6 +6179,9 @@ function SearchingView() {
           />
         );
       })()}
+      {activeRide?.payment_method === 'corporate' && (
+        <Text variant="caption" style={{ marginTop: -4, marginBottom: 8, textAlign: 'center', fontWeight: '600' }}>{t('corporate.paid_by_company')}</Text>
+      )}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}

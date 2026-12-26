@@ -1,0 +1,814 @@
+// ============================================================
+// TG-355: "Solicitar" never sends a car to an old GPS position without asking.
+//
+// The home reads the position once, when it mounts, with whatever the phone knew last, and that
+// becomes the pickup. A rider who opened the app at El Capitolio and books from Miramar was offered
+// El Capitolio, with no warning. Eduardo's option A: the tap on "Solicitar" opens the map on that
+// pickup, the rider confirms it, and nothing replaces it by itself.
+//
+// The home, the store, useRide and the confirmation map run for real, against a fake backend and a
+// fake phone. Only Mapbox is a stand-in (./mapStandIn): it draws when the test says so.
+// ============================================================
+
+import { act } from 'react';
+import { AccessibilityInfo, Animated, AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import Toast from 'react-native-toast-message';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
+import { cleanupScreens, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { finishStyle, mapStandIn, moveCamera, resetMapStandIn } from './mapStandIn';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { useRideActions } from '@/hooks/useRide';
+import HomeScreen from '../../../app/(tabs)/index';
+
+type Point = { latitude: number; longitude: number };
+type Fix = { coords: Point & { accuracy: number }; timestamp: number };
+
+const map = vi.hoisted(() => ({
+  dragPickup: undefined as undefined | ((lng: number, lat: number) => void),
+}));
+
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: ({ onPickupDragEnd }: { onPickupDragEnd?: (lng: number, lat: number) => void }) => {
+    map.dragPickup = onPickupDragEnd;
+    return null;
+  },
+  default: () => null,
+}));
+vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+vi.mock('@/lib/mapbox', async (original) =>
+  (await import('./mapStandIn')).mapboxModule(await original<Record<string, unknown>>()));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba',
+  role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null,
+} as const;
+const RIDE_ID = '33333333-3333-4333-8333-333333333333';
+const REQUEST = 'Solicitar viaje Triciclo · 1,250 CUP';
+const QUESTION = 'Puede que ya no estés aquí: confirma el punto de recogida';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
+/** 90 m from CAPITOLIO: the same place for whoever is waiting for a car. */
+const ACROSS_THE_STREET = { latitude: 23.1360, longitude: -82.3597 };
+/** 8 km away. */
+const MIRAMAR = { latitude: 23.1120, longitude: -82.4320 };
+
+const fix = (point: Point, ageMs = 0): Fix => ({ coords: { ...point, accuracy: 10 }, timestamp: Date.now() - ageMs });
+const never = () => new Promise<never>(() => undefined);
+
+/** What the phone answers. `last` is the OS cache, `now` a new measurement. */
+const phone = {
+  last: null as Fix | null,
+  now: (): Promise<Fix> => never(),
+};
+
+let backend: FakeSupabase;
+
+beforeEach(async () => {
+  resetMapStandIn();
+  map.dragPickup = undefined;
+  phone.last = null;
+  phone.now = never;
+  vi.mocked(Location.getLastKnownPositionAsync).mockImplementation((async (options?: { maxAge?: number }) => {
+    const { last } = phone;
+    return last && Date.now() - last.timestamp <= (options?.maxAge ?? Infinity) ? last : null;
+  }) as never);
+  vi.mocked(Location.getCurrentPositionAsync).mockImplementation((() => phone.now()) as never);
+  vi.mocked(Location.watchPositionAsync).mockImplementation((async (_options: unknown, onFix: (pos: Fix) => void) => {
+    void phone.now().then(onFix, () => undefined);
+    return { remove: () => undefined };
+  }) as never);
+
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () =>
+    json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]));
+  backend.onPath('/rest/v1/rpc/lookup_nearest_poi_ranked', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () => json([{
+    vehicle_type: 'moto', max_weight_kg: 20, max_length_cm: 60, max_width_cm: 40, max_height_cm: 40,
+    accepted_categories: ['documentos'], available_count: 1,
+  }]));
+  backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => {
+    const { p_code, p_fare_amount } = req.body as { p_code: string; p_fare_amount: number };
+    return json({ valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', code: p_code, type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
+  });
+  backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{
+      id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: 1250, max_passengers: 4,
+    }] : []);
+  });
+  backend.onPath('/rest/v1/rides', (req) => {
+    if (req.method !== 'POST') return emptyRestResponse(req);
+    return json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 });
+  });
+  await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
+  useRideStore.getState().resetAll();
+  useRideStore.setState({ guestRidesEnabled: false });
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+
+const inserts = (): FakeRequest[] => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+const draft = () => useRideStore.getState().draft;
+const pickup = () => draft().pickup;
+const sleep = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+const mapsOpen = () => document.querySelectorAll('[data-testid="picker-pin"]').length;
+const mapIsOpen = () => mapsOpen() > 0;
+/** Where the map opened. */
+const openedAt = () => (mapStandIn.cameras.at(-1)!.defaultSettings as { centerCoordinate: [number, number] }).centerCoordinate;
+
+/** Home → search → Hotel Nacional → the price. */
+async function book({ render = true, price = REQUEST as string | RegExp } = {}) {
+  if (render) await renderScreen(HomeScreen);
+  await waitFor(() => getByText('¿A dónde vamos hoy?'));
+  // The pickup is on the home before the rider looks for the destination.
+  await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+  await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+  await waitFor(() => getByText('Lugares populares'));
+  await press(getByText('Hotel Nacional'));
+  await waitFor(() => getButton(price));
+}
+
+const request = async (name: string | RegExp = REQUEST) => press(await waitFor(() => getButton(name)));
+const confirmButton = () => getButton(/^Confirmar (ubicación|de todos modos)$/);
+/** The style is on the phone and the map can be seen. */
+async function drawMap() {
+  await finishStyle();
+  await waitFor(() => expect(document.querySelector('[data-testid="map-veil"]')).toBeNull());
+}
+const confirmOnMap = async () => {
+  await drawMap();
+  await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+  await press(confirmButton());
+};
+/** The rider drags the map until this point is under the pin, and it stops there. */
+async function dragTo(point: Point) {
+  mapStandIn.center = [point.longitude, point.latitude];
+  await moveCamera({ zoom: 17, center: mapStandIn.center });
+  await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
+}
+const locate = async () => press(getButton('Centrar en mi ubicación'));
+/** The first "Ajustar en el mapa": the pickup's. */
+const openMapOfPickup = async () => press(document.querySelector<HTMLElement>('[aria-label="Ajustar en el mapa"]')!);
+const closeMap = async () => press(document.querySelector<HTMLElement>('[data-icon="Ionicons:arrow-back"]')!);
+
+async function expectQuestion() {
+  await waitFor(() => expect(screenText()).toContain(QUESTION));
+  expect(mapIsOpen()).toBe(true);
+  expect(inserts()).toHaveLength(0);
+}
+
+async function expectRequested(point: Point = CAPITOLIO) {
+  await waitFor(() => expect(inserts()).toHaveLength(1));
+  expect(screenText()).not.toContain(QUESTION);
+  const { pickup_location } = inserts()[0]!.body as { pickup_location: string };
+  expect(pickup_location).toContain(`${point.longitude} ${point.latitude}`);
+}
+
+/** The rider leaves the app and comes back to it. */
+async function comeBackToTheApp(listeners: Array<(state: string) => void>) {
+  await act(async () => { for (const listener of [...listeners]) listener('active'); });
+}
+
+describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
+  it('the rider moved: the map opens on that pickup and nothing is requested', async () => {
+    const said = vi.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(MIRAMAR);
+    await book();
+    await request();
+
+    await expectQuestion();
+    expect(said.mock.calls).toEqual([[QUESTION]]);
+    // On the pickup that was going to be sent, which nothing replaced.
+    expect(openedAt()).toEqual([CAPITOLIO.longitude, CAPITOLIO.latitude]);
+    expect(pickup()?.location).toEqual(CAPITOLIO);
+  });
+
+  it('no new reading: an old position alone is not enough', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+  });
+
+  it('a recent reading of the same place: requested, no question', async () => {
+    phone.last = fix(CAPITOLIO, 30_000);
+    await book();
+    await request();
+    await expectRequested();
+  });
+
+  it('an old reading, and the phone is still there: requested, no question', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(ACROSS_THE_STREET);
+    await book();
+    await request();
+    await expectRequested();
+  });
+
+  it('a pickup chosen in the search is never asked about', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(MIRAMAR);
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+      id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
+      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+    }]));
+    await book();
+    await press(getByText(pickup()!.address));
+    await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
+    await press(await waitFor(() => getByText('Coppelia')));
+    await request();
+    await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
+
+  it('"Usar mi ubicación" is where the phone was: still there it is not asked about, somewhere else it is', async () => {
+    phone.last = fix(MIRAMAR, HOUR);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    await press(getByText(pickup()!.address));
+    await press(await waitFor(() => getByText('Usar mi ubicación')));
+    await waitFor(() => expect(pickup()?.location).toEqual(CAPITOLIO));
+    await waitFor(() => getButton(REQUEST));
+
+    // The form stays open while the rider goes away: the phone says where they are now.
+    const { noteLatestPosition } = useRideStore.getState();
+    await act(async () => { noteLatestPosition({ ...MIRAMAR, measuredAt: Date.now() }); });
+    await request();
+    await expectQuestion();
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    await act(async () => { noteLatestPosition({ ...ACROSS_THE_STREET, measuredAt: Date.now() }); });
+    await request();
+    await expectRequested();
+  });
+
+  it('a pickup pin the rider dragged is never asked about', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(MIRAMAR);
+    await book();
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () =>
+      json([{ main_street: 'Zulueta', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' }]));
+    await act(async () => { map.dragPickup!(-82.3610, 23.1370); });
+    // Its street arrives later, and it would land in the next case.
+    await waitFor(() => expect(pickup()?.address).toContain('Zulueta'));
+    await request();
+    await expectRequested({ latitude: 23.1370, longitude: -82.361 });
+  });
+
+  it('swapped with the destination: the pickup is the one the rider chose; swapped back, it asks', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(MIRAMAR);
+    await book();
+    const swap = () => press(getButton('Intercambiar recogida y destino'));
+    await swap();
+    await swap();
+    await request();
+    await expectQuestion();
+
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    await swap();
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect((inserts()[0]!.body as { pickup_address: string }).pickup_address).toContain('Hotel Nacional');
+  });
+
+  it('two taps in a row open one map and request nothing', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    const button = getButton(REQUEST);
+    await act(async () => { button.click(); button.click(); });
+    await expectQuestion();
+    await sleep(100);
+    expect(inserts()).toHaveLength(0);
+    expect(mapsOpen()).toBe(1);
+  });
+});
+
+describe('the answer on the map', { timeout: 30_000 }, () => {
+  it('confirmed: the next tap requests it, also after a late reading from another place', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    const answers: Array<(pos: Fix) => void> = [];
+    phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+    await book();
+    await request();
+    await expectQuestion();
+    const address = pickup()!.address;
+    await confirmOnMap();
+    await waitFor(() => getButton(REQUEST));
+    // Confirming is not requesting.
+    expect(inserts()).toHaveLength(0);
+
+    await act(async () => { for (const answer of answers) answer(fix(MIRAMAR)); });
+    await request();
+    await expectRequested();
+    expect((inserts()[0]!.body as { pickup_address: string }).pickup_address).toBe(address);
+  });
+
+  it('moved before confirming: the fare is asked again and the new point is sent', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    const quotes = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums')).length;
+    const before = quotes();
+    await drawMap();
+    await dragTo({ latitude: 23.1330, longitude: -82.365 });
+    await press(confirmButton());
+
+    await waitFor(() => expect(pickup()?.location).toEqual({ latitude: 23.1330, longitude: -82.365 }));
+    await waitFor(() => expect(quotes()).toBeGreaterThan(before));
+    await request();
+    await expectRequested({ latitude: 23.1330, longitude: -82.365 });
+  });
+
+  it('closed: nothing changes, and the next tap asks again', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    const before = pickup();
+    await request();
+    await expectQuestion();
+    await closeMap();
+
+    await waitFor(() => getButton(REQUEST));
+    expect(pickup()).toEqual(before);
+    expect(mapIsOpen()).toBe(false);
+    await request();
+    await expectQuestion();
+  });
+
+  it('confirmed, then the booking is discarded and made again with the same data: it asks again', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    await confirmOnMap();
+    await waitFor(() => getButton(REQUEST));
+
+    await press(getButton('Cerrar'));
+    await book({ render: false });
+    await request();
+    await expectQuestion();
+  });
+
+  it('a confirmed point without an address is not replaced by the old reading', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    // Far from any street and place the app knows: the address is the coordinate itself.
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    const open = { latitude: 22.65, longitude: -81.9 };
+    await drawMap();
+    await dragTo(open);
+    await press(confirmButton());
+
+    await waitFor(() => expect(mapIsOpen()).toBe(false), 15_000);
+    await sleep(100);
+    expect(pickup()?.location).toEqual(open);
+  });
+
+  it('keeps the promo code already applied, and sends its discount', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    const discounted = 'Solicitar viaje Triciclo · 1,125 CUP';
+    await request(discounted);
+    await expectQuestion();
+    await confirmOnMap();
+
+    await request(discounted);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ promo_code_id: '44444444-4444-4444-8444-444444444444' });
+  });
+
+  it('"Centrar en mi ubicación" goes to where the phone is now, not to the old reading', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    phone.now = async () => fix(MIRAMAR);
+    await locate();
+    await waitFor(() => expect(mapStandIn.setCamera.at(-1)).toMatchObject({ centerCoordinate: [MIRAMAR.longitude, MIRAMAR.latitude] }));
+  });
+});
+
+// Codex, first round of TG-355: the four ways the first version could still send the wrong thing.
+describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
+  const ask = async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+  };
+
+  // "Confirmar" opens where the finger was tapping "Solicitar": a second tap answered for the rider.
+  it('"Confirmar" is off until the map can be seen, and taps on it answer nothing', async () => {
+    await ask();
+    expect(isDisabled(confirmButton())).toBe(true);
+    // An animation ends at once in the tests. This one takes its time, as on the phone.
+    const fades: Array<() => void> = [];
+    const timing = vi.spyOn(Animated, 'timing').mockImplementation(() => ({
+      start: (done?: (result: { finished: boolean }) => void) => { fades.push(() => done?.({ finished: true })); },
+      stop: () => undefined,
+      reset: () => undefined,
+    }) as never);
+    await finishStyle();
+    // The address is written and the style is there, under the veil that covers the map.
+    await sleep(500);
+    expect(document.querySelector('[data-testid="map-veil"]')).not.toBeNull();
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    await sleep(50);
+    expect(mapIsOpen()).toBe(true);
+    expect(pickup()?.automatic).toBe(true);
+
+    await act(async () => { for (const end of fades) end(); });
+    timing.mockRestore();
+    await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
+    await press(confirmButton());
+    await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+  });
+
+  it('with no street on the map and no address yet, there is nothing to judge by: it waits for one of the two', async () => {
+    await ask();
+    // The address of the point does not come, and the streets of the map have not either.
+    let answer!: () => void;
+    const late = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', async () => { await late; return json([]); });
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    act(() => { useRideStore.setState((s) => ({ draft: { ...s.draft, pickup: { ...s.draft.pickup!, location: { latitude: 23.1290, longitude: -82.3520 } } } })); });
+    await waitFor(() => expect(isDisabled(getButton(REQUEST))).toBe(false));
+    await request();
+    await drawMap();
+    await sleep(400);
+    expect(isDisabled(confirmButton())).toBe(true);
+    // The streets are down: the map says it is idle.
+    await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    expect(isDisabled(confirmButton())).toBe(false);
+    await act(async () => { answer(); });
+  });
+
+  it('a point with no street near, on a map whose streets do not come, can be confirmed all the same', async () => {
+    phone.last = fix({ latitude: 22.65, longitude: -81.9 }, HOUR);
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pickup()).not.toBeNull());
+    await act(async () => {
+      const { draft: d } = useRideStore.getState();
+      useRideStore.setState({ flowStep: 'selecting', draft: { ...d, dropoff: { address: 'Playa Larga', location: { latitude: 22.70, longitude: -81.95 } } } });
+    });
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false), 15_000);
+    await request(/^Solicitar viaje/);
+    await drawMap();
+    // The button offers it once the address is known not to exist: it cannot stay off saying so.
+    await waitFor(() => expect(isDisabled(getButton('Confirmar de todos modos'))).toBe(false), 15_000);
+  });
+
+  it('a map that does not load says the other way to choose the pickup, and that way requests', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await ask();
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(isDisabled(confirmButton())).toBe(true);
+    expect(screenText()).toContain('Vuelve y escribe la recogida en el buscador.');
+    await closeMap();
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+      id: 2, name: 'Coppelia', display_name: 'Coppelia', address: 'Calle 23, Vedado', latitude: 23.1390, longitude: -82.3600,
+      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+    }]));
+    await waitFor(() => getButton(REQUEST));
+    await press(getByText(pickup()!.address));
+    await typeInto(await waitFor(() => getField('Punto de recogida')), 'Coppelia');
+    await press(await waitFor(() => getByText('Coppelia')));
+    await request();
+    await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
+});
+
+describe('"Centrar en mi ubicación" is a reading like any other', { timeout: 30_000 }, () => {
+  it('on the booking map it says the rider moved: "Solicitar" asks', async () => {
+    phone.last = fix(CAPITOLIO, 30_000);
+    await book();
+    // A moment ago the phone was at the pickup. The button measures it somewhere else.
+    phone.last = null;
+    phone.now = async () => fix(MIRAMAR);
+    await locate();
+    await waitFor(() => expect(isDisabled(getButton('Centrar en mi ubicación'))).toBe(false));
+    await request();
+    await expectQuestion();
+  });
+
+  it('on the question it says the rider is still there: closed, the next tap requests', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    phone.now = async () => fix(ACROSS_THE_STREET);
+    await locate();
+    await waitFor(() => expect(mapStandIn.setCamera).toHaveLength(1));
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    await request();
+    await expectRequested();
+  });
+
+  it('a phone that answers after the button gave up still counts', async () => {
+    phone.last = fix(CAPITOLIO, 30_000);
+    await book();
+    phone.last = null;
+    let answer!: (pos: Fix) => void;
+    phone.now = () => new Promise<Fix>((resolve) => { answer = resolve; });
+    await locate();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    // The rider goes on: the button is still turning when the answer comes.
+    await openMapOfPickup();
+    await act(async () => { answer(fix(MIRAMAR)); });
+    await closeMap();
+    await waitFor(() => getButton(REQUEST));
+    await request();
+    await expectQuestion();
+  });
+});
+
+describe('the discount belongs to the fare it was computed for', { timeout: 30_000 }, () => {
+  /** A price that depends on the distance, so another pickup is another fare. */
+  const priceByDistance = () => backend.onPath('/rest/v1/service_type_configs', (req) => {
+    const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+    return restRowsResponse(req, slug ? [{
+      id: slug, slug, is_active: true, base_fare_cup: 0, per_km_rate_cup: 1000, per_minute_rate_cup: 0, min_fare_cup: 1250, max_passengers: 4,
+    }] : []);
+  });
+  const fare = () => useRideStore.getState().fareEstimate?.estimated_fare_cup;
+  const discount = () => useRideStore.getState().promoResult?.discountAmount;
+  const priceShown = () => Number(/([\d,]+) CUP/.exec(getButton(/^Solicitar viaje/).getAttribute('aria-label') ?? getButton(/^Solicitar viaje/).textContent ?? '')?.[1]?.replace(/,/g, ''));
+
+  it('the map is opened again while the code is checked: the discount left is the one of the new fare', async () => {
+    priceByDistance();
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book({ price: /^Solicitar viaje Triciclo/ });
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(discount()).toBeGreaterThan(0));
+    const first = { fare: fare()!, discount: discount()! };
+    expect(first.discount).toBe(Math.floor(first.fare * 0.1));
+
+    // From now on the answer about the code does not come until the test says so.
+    const checks: number[] = [];
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', async (req) => {
+      const { p_fare_amount } = req.body as { p_fare_amount: number };
+      checks.push(p_fare_amount);
+      await answered;
+      return json({ valid: true, promotion_id: '44444444-4444-4444-8444-444444444444', code: 'AMIGO10', type: 'percentage', discount_amount: Math.floor(p_fare_amount * 0.1) });
+    });
+    await request(/^Solicitar viaje Triciclo/);
+    await expectQuestion();
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => expect(checks).toHaveLength(1));
+    const second = fare()!;
+    expect(second).toBeGreaterThan(first.fare + 500);
+
+    // The code is still being checked, and the rider opens the map again and closes it.
+    await openMapOfPickup();
+    await waitFor(() => expect(mapIsOpen()).toBe(true));
+    await closeMap();
+    await waitFor(() => expect(fare()).toBe(second));
+    // Nothing can be requested with the other fare's discount.
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje|^Actualizando/))).toBe(true));
+    await waitFor(() => expect(checks).toEqual([second, second]));
+    await act(async () => { answer(); });
+
+    await waitFor(() => expect(discount()).toBe(Math.floor(second * 0.1)));
+    await waitFor(() => expect(priceShown()).toBe(second - Math.floor(second * 0.1)));
+    await request(/^Solicitar viaje Triciclo/);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: second, discount_amount_cup: Math.floor(second * 0.1) });
+  });
+});
+
+describe('a code and the booking it was applied to', { timeout: 30_000 }, () => {
+  const DISCOUNTED = 'Solicitar viaje Triciclo · 1,125 CUP';
+  const PROMO = '44444444-4444-4444-8444-444444444444';
+  async function applyCode() {
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton(DISCOUNTED));
+  }
+
+  // Review of TG-355: the sheet took every new booking for one coming back from the map, and showed a
+  // discount that was already spent. The server drops it, and the rider paid more than what they saw.
+  it('used in one ride, it is not applied by itself to the next booking of the same trip', async () => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    await confirmOnMap();
+    phone.now = async () => fix(CAPITOLIO);
+    await request(DISCOUNTED);
+    await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
+    expect(inserts()[0]!.body).toMatchObject({ promo_code_id: PROMO });
+
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'already_used' }));
+    await act(async () => {
+      const { activeRide, updateRideFromRealtime } = useRideStore.getState();
+      updateRideFromRealtime({ ...activeRide!, status: 'completed', driver_id: '55555555-5555-4555-8555-555555555555', updated_at: new Date(Date.now() + 1000).toISOString() } as never);
+    });
+    await act(async () => { useRideStore.getState().dismissRide(RIDE_ID); });
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    expect((inserts()[1]!.body as { promo_code_id?: string }).promo_code_id ?? null).toBeNull();
+  });
+
+  it('that could not be checked again says so, not that it is wrong, and asks the whole price', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await applyCode();
+    await request(DISCOUNTED);
+    await expectQuestion();
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ id: slug, slug, is_active: true, base_fare_cup: 0, per_km_rate_cup: 1000, per_minute_rate_cup: 0, min_fare_cup: 1250, max_passengers: 4 }] : []);
+    });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => { throw new TypeError('Network request failed'); });
+    await drawMap();
+    await dragTo({ latitude: 23.1200, longitude: -82.3500 });
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar el código. Vuelve a aplicarlo.'));
+    expect(screenText()).not.toContain('Código inválido');
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje Triciclo/))).toBe(false));
+    expect(useRideStore.getState().promoResult?.valid).toBe(false);
+  });
+
+  it('with a discount of another fare, asking for the ride sends nothing, whoever asks', async () => {
+    // The button is off then. This is the last door, for any other way of getting to it.
+    let actions!: ReturnType<typeof useRideActions>;
+    const Probe = () => { actions = useRideActions(); return null; };
+    phone.last = fix(CAPITOLIO, 1000);
+    await book();
+    await cleanupScreens();
+    useRideStore.setState({ promoCode: 'AMIGO10', promoResult: { valid: true, discountAmount: 300, fareCup: 3000, promotionId: PROMO } });
+    await renderScreen(Probe);
+    await act(async () => { await actions.confirmRide(); });
+    expect(inserts()).toHaveLength(0);
+    expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toContain('Espera, validando código...');
+
+    useRideStore.setState({ promoResult: { valid: true, discountAmount: 125, fareCup: 1250, promotionId: PROMO } });
+    await act(async () => { await actions.confirmRide(); });
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+  });
+});
+
+describe('what the app knows about where the phone is', { timeout: 30_000 }, () => {
+  it('a slow answer that measured an older position does not replace a newer one', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    const answers: Array<(pos: Fix) => void> = [];
+    phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+    await book();
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(2));
+    const [first, ...later] = answers;
+    await act(async () => { for (const answer of later) answer(fix(CAPITOLIO)); });
+    await act(async () => { first!(fix(MIRAMAR, 1000)); });
+    await request();
+    await expectRequested();
+  });
+
+  it('reads it again when the app comes back to the front, and never asks for permission then', async () => {
+    const listeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.push(listener);
+      return { remove: () => { listeners.splice(listeners.indexOf(listener), 1); } };
+    }) as never);
+    phone.last = fix(CAPITOLIO, 1000);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    vi.mocked(Location.requestForegroundPermissionsAsync).mockClear();
+
+    phone.last = null;
+    phone.now = async () => fix(MIRAMAR);
+    await comeBackToTheApp(listeners);
+    await request();
+    await expectQuestion();
+    expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it('a phone whose clock is an hour ahead of the GPS is not asked every time', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectRequested();
+  });
+
+  it('with no position at first, the pickup still fills in by itself', async () => {
+    let locate!: (pos: Fix) => void;
+    const located = new Promise<Fix>((resolve) => { locate = resolve; });
+    phone.now = () => located;
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([{
+      id: 1, name: 'Hotel Nacional', display_name: 'Hotel Nacional', address: 'Calle O esq. 21, Vedado', latitude: 23.1375, longitude: -82.3964,
+      category: 'landmark', tricigo_category: 'landmark', distance_m: null,
+    }]));
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await typeInto(await waitFor(() => getField('¿A dónde vas?')), 'Hotel Nacional');
+    await press(await waitFor(() => getByText('Hotel Nacional')));
+    await waitFor(() => expect(draft().dropoff?.address).toContain('Hotel Nacional'));
+    expect(pickup()).toBeNull();
+
+    await act(async () => { locate(fix(CAPITOLIO)); });
+    await waitFor(() => getButton(REQUEST));
+    // The app wrote it: like any other, it is asked about when it gets old.
+    expect(pickup()?.automatic).toBe(true);
+    await request();
+    await expectRequested();
+  });
+});
+
+describe('every kind of booking', { timeout: 30_000 }, () => {
+  it('a booking opened without a pickup takes the one the app found, and asks too', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+    await act(async () => {
+      const { draft: d } = useRideStore.getState();
+      useRideStore.setState({ flowStep: 'selecting', draft: { ...d, pickup: null, dropoff: { address: 'Hotel Nacional, Calle O esq. 21, Vedado', location: { latitude: 23.1428, longitude: -82.3829 } } } });
+    });
+    await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+    await request();
+    await expectQuestion();
+  });
+
+  it('one tap on a recent place asks too', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await AsyncStorage.setItem('@tricigo/recent_addresses', JSON.stringify([
+      { address: 'Calle 23 e/ L y M, Plaza de la Revolución', latitude: 23.1390, longitude: -82.3830, timestamp: Date.now() - HOUR },
+    ]));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(pickup()?.address).toContain('Prado'));
+    await press(await waitFor(() => getByText('Calle 23 e/ L y M, Plaza de la Revolución')));
+    await request();
+    await expectQuestion();
+  });
+
+  it('a ride for later asks too', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await act(async () => { useRideStore.getState().setScheduledAt(new Date(Date.now() + 3 * HOUR)); });
+    await request(/^Programar Triciclo/);
+    await expectQuestion();
+  });
+
+  it('a package asks too', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await press(getButton(/^Mensajería/));
+    await waitFor(() => getByText('Datos del envío'));
+    await press(getButton('Moto'));
+    await typeInto(getField('Nombre'), 'Ana Pérez');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
+    await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
+    await request(/^Solicitar envío/);
+    await expectQuestion();
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'))).toHaveLength(0);
+  });
+
+  it.each([
+    ['es', QUESTION],
+    ['en', 'You may no longer be here: confirm the pickup point'],
+    ['pt', 'Talvez você não esteja mais aqui: confirme o ponto de embarque'],
+  ])('asks in %s', async (language, sentence) => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    await act(async () => { await i18n.changeLanguage(language); });
+    expect(screenText()).toContain(sentence);
+  });
+});
