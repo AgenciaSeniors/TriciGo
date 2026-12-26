@@ -3,9 +3,9 @@
 // returned after its balance was spent, and what arrives (TG-493). The server opens the payment only
 // when those numbers, at the exchange rate of the payment, were on screen.
 // ============================================================
-import { type AnchorHTMLAttributes } from 'react';
+import { act, type AnchorHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.mock('next/navigation', () => ({
@@ -89,6 +89,21 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(notice.textContent).toMatch(/Te llegan 22,000 TriciCoin\..*Si estás de acuerdo, continúa con el pago\./);
     expect(screenText()).not.toContain('Actualiza la app');
     expect(payments()).toHaveLength(1);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 22000 } });
+  });
+
+  it('what the server refused with is newer than what was read when the form opened', async () => {
+    let read!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => new Promise<Response>((resolve) => { read = resolve; }));
+    answers(3000, 500);
+    await open();
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(screenText()).toContain('Te llegan 22,000 TriciCoin.'));
+    await act(async () => read(json(0)));
+    await flush();
+    expect(screenText()).toContain('Te llegan 22,000 TriciCoin.');
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(2));
     expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 22000 } });

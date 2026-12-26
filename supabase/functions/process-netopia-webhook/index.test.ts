@@ -350,7 +350,22 @@ describe('process-netopia-webhook paid path', () => {
       log.mockRestore();
     });
 
+    // Only riders pay it with their next recharge (00860). The wallet of the others already shows what was taken.
     it.each([
+      { recharge_type: 'tricicoin' }, { recharge_type: 'driver_quota' }, { recharge_type: 'customer', corporate_account_id: 'c0000000-0000-4000-8000-000000000001' },
+    ])('of a refund whose rest cannot be read, to a driver or a company: %j', async (who) => {
+      seed('completed');
+      Object.assign(db.intents.get(ORDER)!, who);
+      db.leftError = TIMEOUT;
+      net.mockImplementation(async (input: unknown) => new Response(
+        String(input).includes('/operation/status') ? JSON.stringify({ payment: { status: 8 } }) : '{}', { status: 200 }));
+      expect((await handler(paidIpn({ status: 8 }))).status).toBe(200);
+      expect(body()).toBe('Tu recarga de 15,400 CUP fue reembolsada. Si tienes dudas, escríbenos a soporte@tricigo.com.');
+    });
+
+    it.each([
+      [{ shortfall_cup: 9000, shortfall_recovered_cup: 9000 }, 'Tu recarga de 15,400 CUP fue reembolsada. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
+      [{ shortfall_cup: 9000, shortfall_recovered_cup: 4000 }, 'Tu recarga de 15,400 CUP fue reembolsada. Ya habías usado 5,000 CUP: se descuentan de tu próxima recarga. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
       [{ shortfall_cup: null }, 'Tu recarga de 15,400 CUP fue reembolsada. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
       [{ shortfall_cup: 9000 }, 'Tu recarga de 15,400 CUP fue reembolsada. Ya habías usado 9,000 CUP: se descuentan de tu próxima recarga. Si tienes dudas, escríbenos a soporte@tricigo.com.'],
     ])('of a refund that left %j', async (writes, text) => {

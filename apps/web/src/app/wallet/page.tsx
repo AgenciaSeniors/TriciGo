@@ -30,6 +30,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { CardCountrySelect, useAccountCardCountry } from '@/components/CardCountrySelect';
 import { FormField } from '@/components/FormField';
@@ -171,7 +172,7 @@ function WalletView({ userId }: { userId: string }) {
   const { t } = useTranslation('web');
 
   // ── Wallet state ──
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
   const wallet = useWebWallet(userId, refreshUsdRate);
   const { balance, accountId, history, month, provider: providerConfig, reload: reloadWallet } = wallet;
 
@@ -201,15 +202,17 @@ function WalletView({ userId }: { userId: string }) {
   // Read each time the form shows: a recharge may just have covered them.
   const [shortfall, setShortfall] = useState(0);
   const [shortfallAsked, setShortfallAsked] = useState(false);
+  // Counts the readings: only the last one is shown, and none after an answer of the server that says it.
+  const shortfallRead = useRef(0);
   // The rate of the last answer of the server, if the one read here was another or could not be read.
   const [quotedRate, setQuotedRate] = useState<number | null>(null);
   useEffect(() => {
     if (!userId || rechargeStep !== 'amount') return;
-    let cancelled = false;
+    const read = ++shortfallRead.current;
     setShortfallAsked(false);
     setQuotedRate(null);
-    void paymentService.getRechargeShortfall().then((cup) => { if (!cancelled && cup !== null) setShortfall(cup); });
-    return () => { cancelled = true; };
+    void paymentService.getRechargeShortfall().then((cup) => { if (read === shortfallRead.current && cup !== null) setShortfall(cup); });
+    return () => { shortfallRead.current++; };
   }, [userId, rechargeStep]);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
@@ -368,6 +371,7 @@ function WalletView({ userId }: { userId: string }) {
     } catch (err) {
       // Something is owed that this page had not said (TG-493): now it does, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
+        shortfallRead.current++;
         setShortfall(err.owedCup);
         setQuotedRate(err.exchangeRate);
         setShortfallAsked(true);
@@ -409,6 +413,21 @@ function WalletView({ userId }: { userId: string }) {
   // (00778). It is not what the person spent: a shared or company ride counts whole.
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
+  // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
+  // shows none, and then they are the ones of the month or of the movements. The movements of a wallet
+  // that moved to dollars take the rate of that day, and nobody kept where it came from.
+  const movementsRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
+  /** The dollars said of a movement, or 0: an FX row says none, and "≈ $0.00" says nothing. */
+  const movementUsd = (movement: WalletMovement): number => {
+    if (movement.kind === 'fx' || !isUsableUsdCupRate(movementsRate)) return 0;
+    const usd = Math.abs(movement.net_amount) / movementsRate;
+    return usd >= 0.005 ? usd : 0;
+  };
+  const rateSourceAt = !rateFromElToque ? null
+    : balanceUsdLine ? 'balance'
+    : monthRides > 0 && monthValue != null ? 'month'
+    : !isUsableUsdCupRate(balance?.migrationRate) && history.items.some((movement) => movementUsd(movement) > 0) ? 'movements'
+    : null;
 
   const movementsFailed = (
     <WebEmptyState
@@ -498,6 +517,7 @@ function WalletView({ userId }: { userId: string }) {
                   {balanceUsdLine}
                 </p>
               )}
+              {rateSourceAt === 'balance' && <RateSource style={{ color: 'inherit', opacity: 0.85 }} />}
               {wallet.failed && (
                 <p role="status" style={{ fontSize: '0.8rem', margin: '0.5rem 0 0' }}>{t('rider:home.balance_last_known')}</p>
               )}
@@ -848,6 +868,7 @@ function WalletView({ userId }: { userId: string }) {
                 </div>
               ))}
             </div>
+            {rateSourceAt === 'month' && <RateSource style={{ marginTop: '0.4rem' }} />}
           </div>
         )}
 
@@ -942,6 +963,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
+          {rateSourceAt === 'movements' && <RateSource style={{ marginBottom: '0.5rem' }} />}
           {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {
@@ -958,11 +980,10 @@ function WalletView({ userId }: { userId: string }) {
                 // FX rows preserve USD value by design: never show a USD gain/loss. The rest
                 // take the rate of the migration if there is one, otherwise today's (parity
                 // with the mobile wallet), and say nothing of a value that rounds to $0.00.
-                const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
+                const usdValue = movementUsd(movement);
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
-                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                  : usdValue > 0 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
                 const small: CSSProperties = { fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' };
                 const details = (
                   <>

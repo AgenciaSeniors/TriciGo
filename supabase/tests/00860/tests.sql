@@ -253,6 +253,36 @@ SELECT pg_temp.eq(format('T12 recharges at 1000 and %s, the number %s returned a
     pg_temp.against_control(k, s, r, n, m, c), 'the same')
   FROM generate_series(1, 2) k, unnest(ARRAY['1010', '960']) s, unnest(ARRAY['1000', '1010', '975']) r, unnest(ARRAY[false, true]) n, (VALUES (0, 0), (7000, 0), (7000, 20000)) v(m, c);
 
+-- A driver and a company with a recharge returned after spending 35,000 of it, and then another one, smaller, equal or
+-- bigger than that debt, that comes back untouched: they owe the same 35,000, and the exchange rate pays none of it.
+CREATE FUNCTION pg_temp.bonus(p_user text, p_cup integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_txn uuid; v_wallet record;
+BEGIN
+  SELECT id, balance INTO STRICT v_wallet FROM public.wallet_accounts WHERE user_id = stub.id(p_user);
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'promo_credit', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_wallet.id, p_cup, v_wallet.balance + p_cup);
+  UPDATE public.wallet_accounts SET balance = balance + p_cup WHERE id = v_wallet.id;
+END $$;
+CREATE FUNCTION pg_temp.second_return(p_usd integer, p_promo integer, p_rate text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE w record; v text;
+BEGIN
+  INSERT INTO public.corporate_accounts VALUES (stub.id('company 2'), stub.id('camila'));
+  FOR w IN SELECT * FROM (VALUES ('delfina', 'tricicoin'), ('camila', 'corporate_cash')) v(who, kind) LOOP
+    PERFORM stub.wallet(w.who, 0, 0, w.kind), stub.recharge('first ' || w.who, w.who, 40, CASE w.who WHEN 'delfina' THEN 'tricicoin' ELSE 'customer' END),
+            stub.recharge('second ' || w.who, w.who, p_usd, CASE w.who WHEN 'delfina' THEN 'tricicoin' ELSE 'customer' END);
+    UPDATE public.payment_intents SET corporate_account_id = stub.id('company 2') WHERE user_id = stub.id('camila');
+    PERFORM set_config('app.test_rate', '1000', false), stub.paid('first ' || w.who), stub.spend(w.who, 35000), stub.returned('first ' || w.who);
+    IF p_promo > 0 THEN PERFORM pg_temp.bonus(w.who, p_promo); END IF;
+    PERFORM stub.paid('second ' || w.who), set_config('app.test_rate', p_rate, false), stub.returned('second ' || w.who);
+  END LOOP;
+  SELECT string_agg(b.balance::text, ' ') || ' ' || (SELECT count(*) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
+      WHERE t.type = 'fx_revaluation' AND e.account_id = ANY (array_agg(b.id)) AND p_rate = '1000') INTO v
+    FROM public.wallet_accounts b WHERE b.user_id IN (stub.id('delfina'), stub.id('camila'));
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+SELECT pg_temp.eq(format('T14 a debt of 35,000, then %s dollars that come back at %s, promotion %s', u, r, m), pg_temp.second_return(u, m, r), format('%1$s %1$s 0', m - 35000))
+  FROM unnest(ARRAY[20, 35, 60]) u, unnest(ARRAY['1000', '1010', '960']) r, unnest(ARRAY[0, 5000, 50000]) m;
+
 -- One peso that was owed, covered and owed again: it is not a rounding.
 SELECT stub.owes('one', 'old one', 40, 39999), stub.recharge('new one', 'one', 40), pg_temp.agree('new one', 1);
 SELECT pg_temp.eq('G13 one peso of a returned recharge was spent', stub.balance('one') || ' ' || pg_temp.owed('one'), '0 1');

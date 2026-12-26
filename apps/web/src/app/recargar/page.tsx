@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getSupabaseClient, useFeatureFlagState } from '@tricigo/api';
+import { getSupabaseClient, isElToqueSource, useFeatureFlagState } from '@tricigo/api';
 import {
   checkRechargeAmount,
   computeRechargeFeeUsd,
@@ -11,6 +11,7 @@ import {
   RECHARGE_FEE_PCT,
   RECHARGE_LIMITS,
 } from '@tricigo/utils';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { CardCountrySelect } from '@/components/CardCountrySelect';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
@@ -61,8 +62,10 @@ export default function RechargePage() {
   const [email, setEmail] = useState('');
   // The payer's, which nothing on this page says: the phone is of the person who receives (TG-491).
   const [cardCountry, setCardCountry] = useState<string | null>(null);
-  const [rate, setRate] = useState<number | null>(null);
-  const [rateAgeH, setRateAgeH] = useState<number | null>(null);
+  // The rate, whose it is and its age: always the three of the same answer.
+  const [quote, setQuote] = useState<{ rate: number; fromElToque: boolean; ageH: number | null } | null>(null);
+  const rate = quote?.rate ?? null;
+  const rateAgeH = quote?.ageH ?? null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState<Field | null>(null);
@@ -87,15 +90,19 @@ export default function RechargePage() {
   // rate older than 24h, so the age is not cosmetic — it predicts whether paying
   // will work at all.
   useEffect(() => {
+    let canceled = false;
     (async () => {
       const { data } = await getSupabaseClient()
-        .from('exchange_rates').select('usd_cup_rate, fetched_at').eq('is_current', true).single();
-      if (data?.usd_cup_rate) setRate(Number(data.usd_cup_rate));
-      if (data?.fetched_at) {
+        .from('exchange_rates').select('usd_cup_rate, fetched_at, source').eq('is_current', true).single();
+      if (canceled || !data?.usd_cup_rate) return;
+      setQuote({
+        rate: Number(data.usd_cup_rate),
+        fromElToque: isElToqueSource(data.source),
         // Math.abs: a clock-skewed future timestamp reads as stale, never as fresh.
-        setRateAgeH(Math.abs(Date.now() - new Date(data.fetched_at as string).getTime()) / 3_600_000);
-      }
+        ageH: data.fetched_at ? Math.abs(Date.now() - new Date(data.fetched_at as string).getTime()) / 3_600_000 : null,
+      });
     })();
+    return () => { canceled = true; };
   }, []);
 
   // Active payment provider — admin switch (platform_config is anon-readable via
@@ -429,6 +436,7 @@ export default function RechargePage() {
             value={rate ? `${rate.toLocaleString('es-CU')} CUP / USD` : '—'}
             hint={rate && rateAge ? t('recharge.rate_updated', { ago: rateAge }) : undefined}
           />
+          {quote?.fromElToque && <RateSource style={{ marginBottom: '0.3rem' }} />}
           <SummaryRow label={t('recharge.fee')} value={fee} />
           <SummaryRow label={t('recharge.total')} value={total} bold />
           <div style={{ height: 1, background: 'var(--border-light)', margin: '0.65rem 0' }} />

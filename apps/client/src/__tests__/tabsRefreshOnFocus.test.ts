@@ -123,7 +123,7 @@ vi.mock('@/utils/vehicleImages', () => ({ vehicleSelectionImages: {} }));
 
 vi.mock('@tricigo/api/services/ride', () => ({ rideService: rideApi }));
 vi.mock('@tricigo/api/services/wallet', () => ({ walletService: walletApi }));
-vi.mock('@tricigo/api/services/exchange-rate', () => ({ exchangeRateService: { getUsdCupRate: vi.fn(async () => 500), getConfirmedUsdCupRate: vi.fn(async () => 500) } }));
+vi.mock('@tricigo/api/services/exchange-rate', () => ({ exchangeRateService: { getUsdCupRate: vi.fn(async () => 500), getConfirmedUsdCupRate: vi.fn(async () => 500), getConfirmedRate: vi.fn(async () => ({ rate: 500, fromElToque: true })) } }));
 vi.mock('@tricigo/api/services/payment', () => ({ paymentService: paymentApi }));
 
 import { focusScreen, appComesToForeground, resetScreenStubs, USER_ID } from './tabScreenStubs';

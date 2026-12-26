@@ -41,17 +41,21 @@ export function useLogout() {
   const resetDriver = useDriverStore((s) => s.reset);
   const resetOnboarding = useOnboardingStore((s) => s.reset);
 
-  return useCallback(async () => {
-    await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
+  /** Whether they signed out: without an answer of the server, the session stays. */
+  return useCallback(async (): Promise<boolean> => {
+    // Whose session it is, also while its account could not be read (TG-501).
+    const account = () => { const { user, sessionUserId } = useAuthStore.getState(); return sessionUserId ?? user?.id; };
+    await removePushTokenBeforeLogout(account());
     try {
       await authService.signOut();
     } catch {
       // Keep the stores consistent with the session Supabase retained.
-      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
-      return;
+      restorePushRegistrationAfterLogoutFailure(account());
+      return false;
     }
     resetAuth();
     resetDriver();
     resetOnboarding();
+    return true;
   }, [resetAuth, resetDriver, resetOnboarding]);
 }
