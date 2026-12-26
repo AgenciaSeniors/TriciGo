@@ -290,6 +290,7 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
     backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
       ? json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 })
       : emptyRestResponse(req));
+    await sleep(1_200); // the button ignores a second tap for a second
     await request();
     await waitFor(() => expect(inserts()).toHaveLength(2));
     expect(mapIsOpen()).toBe(false);
@@ -783,9 +784,7 @@ describe('"Cambiar a Moto" after minutes without a driver', { timeout: 30_000 },
     if (chosen) {
       await waitFor(() => expect(inserts()).toHaveLength(2));
       expect(mapIsOpen()).toBe(false);
-      expect((inserts()[1]!.body as { pickup_latitude: number; pickup_longitude: number })).toMatchObject({
-        pickup_latitude: at.latitude, pickup_longitude: at.longitude,
-      });
+      expect(inserts()[1]!.body).toMatchObject({ pickup_location: `POINT(${at.longitude} ${at.latitude})` });
     } else {
       await waitFor(() => expect(screenText()).toContain(QUESTION));
       expect(mapIsOpen()).toBe(true);
@@ -1283,6 +1282,8 @@ describe('with several rides, a pickup confirmed on the map is good for one', { 
       s.setDropoff('Miramar', MIRAMAR);
       s.forgetLatestPosition();
     });
+    await sleep(1_200); // the button ignores a second tap for a second
+    await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false));
     await request(/^Solicitar viaje/);
     await waitFor(() => expect(screenText()).toContain(QUESTION));
     expect(openedAt()).toEqual([CAPITOLIO.longitude, CAPITOLIO.latitude]);
