@@ -26,7 +26,7 @@ import {
   withoutCubanCode,
   type OtpCountdown,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 const loginPhoto = require('../../assets/login-hero.jpg');
@@ -246,7 +246,6 @@ export default function LoginScreen() {
               value={phone}
               onChangeText={handlePhoneChange}
               variant="dark"
-              autoFocus
               accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
             />
             <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
@@ -262,6 +261,7 @@ export default function LoginScreen() {
               onPress={handleSendCode}
               loading={loading}
               disabled={phone.length < 7 || loading || blocked !== null}
+              forceDark
               fullWidth
               size="lg"
               className="mt-3"
@@ -294,12 +294,12 @@ export default function LoginScreen() {
                 the white HIG variant on the dark background. */}
             <View className="gap-3">
               <Pressable
-                className="flex-row items-center justify-center gap-2 rounded-2xl bg-[#1a1a2e] border border-white/[0.12] active:bg-[#252540] min-h-[52px]"
+                className="flex-row items-center justify-center gap-2 rounded-2xl bg-cuban-dark-elev1 border border-white/[0.12] active:bg-cuban-dark-elev2 min-h-[52px]"
                 style={{ opacity: social.working && social.working !== 'google' ? 0.5 : 1 }}
                 disabled={social.working !== null || loading}
                 onPress={() => { void social.start('google'); }}
                 accessibilityRole="button"
-                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.sign_in_google', { defaultValue: 'Iniciar sesión con Google' })}
+                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'google' }}
               >
                 <Ionicons name="logo-google" size={20} color="#4285F4" />
@@ -331,7 +331,7 @@ export default function LoginScreen() {
                       borderRadius: 16,
                       borderWidth: 1,
                       borderColor: 'rgba(255,255,255,0.12)',
-                      backgroundColor: pressed ? '#252540' : '#1a1a2e',
+                      backgroundColor: pressed ? cubanDark.bg.elev2 : cubanDark.bg.elev1,
                     }}
                   >
                     <Ionicons name="mail-outline" size={20} color={colors.brand.orange} />
@@ -348,7 +348,7 @@ export default function LoginScreen() {
                 disabled={social.working !== null || loading}
                 onPress={() => { void social.start('apple'); }}
                 accessibilityRole="button"
-                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.sign_in_apple', { defaultValue: 'Iniciar sesión con Apple' })}
+                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}
                 accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'apple' }}
               >
                 <Ionicons name="logo-apple" size={20} color="#000" />

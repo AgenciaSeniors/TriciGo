@@ -82,6 +82,9 @@ describe('the address search with the keyboard open', { timeout: 30_000 }, () =>
     await waitFor(() => getByText('Buscar cerca'));
 
     const field = getField('¿A dónde vas?');
+    // The search takes the keyboard by itself 150 ms after it opens (scheduleAutoFocus). On a busy
+    // machine that came after the slide, and the field had the cursor again.
+    await waitFor(() => expect(document.activeElement).toBe(field));
     const [list] = listsAround(getByText('Buscar cerca'));
     await slideWithTheKeyboardOpen(field, list!);
     expect(document.activeElement).not.toBe(field);

@@ -43,7 +43,7 @@ export type AuthLinkOutcome = AuthCallbackOutcome | AuthCallbackErrorDecision;
  *  Apple sheet (it can take seconds on a slow network), and how it ended. */
 export type AuthLinkWork =
   | { active: true; attempt: string }
-  | { active: false; attempt: string; signedIn: boolean };
+  | { active: false; attempt: string; signedIn: boolean; /** What broke it, when nobody explained it yet. */ error?: unknown };
 const workListeners = new Set<(work: AuthLinkWork) => void>();
 /** Those sessions, by attempt. Out of the login on purpose: it can close and open again meanwhile, and
  *  with its buttons on, a second account could sign in and the first one would then take its place. */
@@ -132,13 +132,17 @@ export function openSession(attempt: string, open: () => Promise<AuthCallbackOut
 async function openAndTell(attempt: string, open: () => Promise<AuthCallbackOutcome>): Promise<AuthCallbackOutcome> {
   workListeners.forEach((listener) => listener({ active: true, attempt }));
   let signedIn = false;
+  let error: unknown;
   try {
     const outcome = await open();
     signedIn = outcome === 'signed_in' || outcome === 'already_signed_in';
     return outcome;
+  } catch (err) {
+    error = err;
+    throw err;
   } finally {
     opening.delete(attempt);
-    workListeners.forEach((listener) => listener({ active: false, attempt, signedIn }));
+    workListeners.forEach((listener) => listener({ active: false, attempt, signedIn, error }));
   }
 }
 
