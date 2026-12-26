@@ -29,7 +29,13 @@ vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platfo
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
 const HAVANA = { latitude: 23.1136, longitude: -82.3666 };
-const fix = (coords = HAVANA, ahead = 0) => ({ coords, timestamp: Date.now() + ahead });
+// Each measurement has its own date: two of the same millisecond are the same one for the app, and a fast
+// computer gave a test the one of the test before.
+let lastDate = 0;
+const fix = (coords = HAVANA, ahead = 0) => {
+  lastDate = Math.max(Date.now(), lastDate + 1);
+  return { coords, timestamp: lastDate + ahead };
+};
 
 beforeEach(() => {
   vi.clearAllMocks();

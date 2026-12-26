@@ -569,6 +569,14 @@ export function ConfirmLocationScreen({
       return moved ? at : cachedFallback;
     });
   }, [cachedFallback]);
+  // A load builds the map again, and its camera opens where the pin was. Read once per camera, as Mapbox does:
+  // a later render says nothing new about where it opened.
+  const openedRef = useRef<{ load: number; opening: [number, number]; at: [number, number] }>({ load, opening, at: opening });
+  if (openedRef.current.opening !== opening) openedRef.current = { load, opening, at: opening };
+  else if (openedRef.current.load !== load) {
+    const { longitude, latitude } = centerRef.current;
+    openedRef.current = { load, opening, at: placedRef.current ? [longitude, latitude] : opening };
+  }
 
   if (!MapboxGL) {
     return (
@@ -679,7 +687,7 @@ export function ConfirmLocationScreen({
           ref={cameraRef}
           key={`cam-${opening[0].toFixed(4)},${opening[1].toFixed(4)}`}
           defaultSettings={{
-            centerCoordinate: placedRef.current ? [centerRef.current.longitude, centerRef.current.latitude] : opening,
+            centerCoordinate: openedRef.current.at,
             zoomLevel: pickerZoomFor(!!seeded),
           }}
         />
