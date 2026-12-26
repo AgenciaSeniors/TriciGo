@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
@@ -27,10 +28,10 @@ import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
-import { ErrorState } from '@tricigo/ui/ErrorState';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
-import { useRideStops } from '@/hooks/useRideStops';
+import { useRideStops, useStopPoints } from '@/hooks/useRideStops';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
@@ -63,6 +64,7 @@ function RideDetail() {
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
   const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
+  const waypointLocations = useStopPoints(stops);
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -118,12 +120,14 @@ function RideDetail() {
       setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
     }
   }, []);
-  const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
+  /** The trail the map draws, with the ride it is of. */
+  const [trail, setTrail] = useState<{ rideId: string; points: { latitude: number; longitude: number }[] | null } | null>(null);
   const [loading, setLoading] = useState(true);
   // P34: the read got no answer. That is not a ride that does not exist.
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
+  const askedFor = useRef<string | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -154,6 +158,14 @@ function RideDetail() {
     const readSeq = lostReadSeq;
     const proof = deliveryRead;
     setDelivery(null);
+    // Nothing of the ride before is shown as this one's while it is read, or if it cannot be.
+    // The same ride asked for again keeps its page, with its button turning.
+    if (askedFor.current !== id) {
+      askedFor.current = id;
+      setLoading(true);
+      setLoadFailed(false);
+    }
+    setRide((held) => (held?.id === id ? held : null));
 
     async function load() {
       try {
@@ -186,24 +198,6 @@ function RideDetail() {
           if (rideData?.id === id && rideData.ride_mode === 'cargo') {
             void readDelivery(id);
           }
-
-          // Fetch route location events for completed rides
-          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
-            try {
-              const events = await locationService.getRideLocationEvents(id);
-              // TG-82: the trip part of the trail, framed by the pickup and
-              // dropoff pins, with only drawable points.
-              if (!cancelled) {
-                setRouteCoords(buildRideDetailRoute(
-                  rideData.pickup_location,
-                  rideData.dropoff_location,
-                  events as RideLocationEvent[],
-                ));
-              }
-            } catch {
-              // Silently fail — route data is optional
-            }
-          }
         }
       } catch (err) {
         // An error of the server is an object: String() says nothing of it.
@@ -222,6 +216,7 @@ function RideDetail() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      lastRead.current++;
       proof.current = null;
     };
   }, [id, attempt, readLostItem, readDelivery]);
@@ -246,6 +241,19 @@ function RideDetail() {
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
+  // TG-82: the trip part of the trail, framed by the pickup and dropoff pins, with only drawable points.
+  const trailEnds = ride?.id === id && (rideStatus === 'completed' || rideStatus === 'canceled') ? ride : null;
+  const hasTrail = trailEnds !== null;
+  useEffect(() => {
+    if (!id || !trailEnds) return;
+    return askUntilAnswered(
+      () => locationService.getRideLocationEvents(id),
+      (events) => setTrail({ rideId: id, points: buildRideDetailRoute(trailEnds.pickup_location, trailEnds.dropoff_location, events as RideLocationEvent[]) }),
+    );
+    // A ride that is over does not move: read again, it brings the same ends in a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasTrail]);
+  const routeCoords = trail?.rideId === id ? trail.points : null;
   const driverUserId = ride?.driver_user_id ?? null;
   const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
   const { checkAgain: checkReviewAgain } = review;
@@ -419,6 +427,7 @@ function RideDetail() {
           pickupLocation={ride.pickup_location}
           dropoffLocation={ride.dropoff_location}
           routeCoordinates={routeCoords}
+          waypointLocations={waypointLocations}
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />

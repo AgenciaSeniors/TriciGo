@@ -10,6 +10,8 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, rideFareBreakdown, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -17,7 +19,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { sendReviewOrQueue } from '@tricigo/api/lib/offlineMutations';
-import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { checkTip, giveTip, rideService, serverRefused, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService, type TipOutcome } from '@tricigo/api';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { useKeptReview } from '@tricigo/api/hooks/useKeptReview';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -37,10 +39,14 @@ import { Motion, PopIn, useMotionLevel } from '@tricigo/ui/motion';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
-import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { tipKeeper } from '@/lib/tipKeeper';
+import { RIDE_PANEL_END_MARGIN, rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+import { tabBarHeight } from '@/lib/tabBar';
 import type { RideSplit } from '@tricigo/types';
 
 const LIST_TOP_PADDING = 32;
+/** How often the ride is read again while nobody knows how its tip ended. */
+const TIP_RECHECK_MS = 15_000;
 
 // Fallback tags in case DB fetch fails
 const FALLBACK_POSITIVE_TAGS = [
@@ -95,6 +101,12 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
   );
 }
 
+/**
+ * Under the amount of a tip come its preview and "Dar propina", 111 points with the usual letter.
+ * With only the amount in view, the button right under it was "Listo", which leaves without the tip.
+ */
+const UNDER_THE_TIP = 124;
+
 export function RideCompleteView() {
   const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
@@ -146,8 +158,27 @@ export function RideCompleteView() {
   const listRef = useRef<ScrollView>(null);
   const listContentRef = useRef<View>(null);
   useRevealFocusedField(listRef, listContentRef);
+  // TG-479: on Android "Enviar calificación" stayed under the keyboard. The buttons are not in the
+  // list, so the whole view ends over it: the list gets shorter and they stay right under it. The
+  // view ends on the tab bar, which the keyboard covers too, and Android leaves the navigation bar out.
+  const keyboard = useAndroidKeyboardInset(listContentRef);
+  const covered = keyboard + insets.bottom - tabBarHeight('completed', 'index', insets.bottom);
+  const endPadding = rideFlowContentEndPadding(insets.bottom);
+  const viewEnd = keyboard > 0 ? Math.max(endPadding, covered + RIDE_PANEL_END_MARGIN) : endPadding;
+  const revealField = useAndroidFieldReveal(listRef, listContentRef, keyboard > 0 ? 0 : null, UNDER_THE_TIP);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
+  // `sendingTip` arrives with the next render: a second tap before it would send another tip.
+  const tipping = useRef(false);
+  // Sent, and nobody knows how it ended: it is not offered again (giveTip.ts). `checked`: nor after asking.
+  const [tipUnknown, setTipUnknown] = useState<false | 'lost' | 'checked'>(false);
+  const [tipNote, setTipNote] = useState<'again' | 'storage' | null>(null);
+  // The answer can arrive once the rider rated or left, and then only a toast can say it.
+  const tipCardShown = useRef(true);
+  useEffect(() => {
+    tipCardShown.current = !submitted;
+    return () => { tipCardShown.current = false; };
+  }, [submitted]);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   // BUG-291: gate the download button while the PDF is generating so
@@ -290,6 +321,78 @@ export function RideCompleteView() {
     ? (selectedRating >= 4 ? positiveTags : negativeTags).slice(0, 3)
     : [];
 
+  const settleTip = (rideId: string, outcome: TipOutcome, unknown: 'lost' | 'checked' = 'lost') => {
+    // Somebody else can sign in on this phone while the answer is on its way.
+    const sameAccount = () => useAuthStore.getState().user?.id === userId;
+    if (!sameAccount()) return;
+    setTipUnknown(outcome.kind === 'unknown' ? (outcome.read ? unknown : 'lost') : false);
+    setTipNote(outcome.kind === 'again' || outcome.kind === 'storage' ? outcome.kind : null);
+    if (outcome.kind !== 'given') {
+      const { kind } = outcome;
+      if (kind === 'balance') Toast.show({ type: 'error', text1: t('ride.tip_no_balance') });
+      // What the server says is in English.
+      else if (kind === 'failed' && serverRefused(outcome.error)) Toast.show({ type: 'error', text1: t('ride.tip_failed') });
+      else if (kind === 'failed') Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(outcome.error, t) });
+      else if (!tipCardShown.current && kind === 'storage') Toast.show({ type: 'error', text1: t('ride.tip_failed') });
+      else if (!tipCardShown.current && kind !== 'open') Toast.show({ type: 'info', text1: t('ride.tip_unknown_title'), text2: t('ride.tip_check_wallet') });
+      else if (kind === 'unknown' && unknown === 'checked' && !outcome.read) Toast.show({ type: 'error', text1: t('common.error'), text2: t('common:errors.network') });
+      return;
+    }
+    setTipSent(true);
+    if (outcome.amount !== null) addConfirmedTip(rideId, outcome.amount);
+    if (!outcome.charged && outcome.amount !== null) {
+      Toast.show({ type: 'info', text1: t('ride.tip_already_sent'), text2: t('ride.tip_already_sent_detail', { amount: formatTRC(outcome.amount) }) });
+      return;
+    }
+    // The total shows what the ride has on the server: until 00818 another device can tip at the same time.
+    rideService.getRideTip(rideId).then((total) => { if (sameAccount()) addConfirmedTip(rideId, total); }).catch(() => undefined);
+    setShowTipConfetti(true);
+    triggerHaptic('success');
+    // U3.3: Tip thank-you animation (shrink → grow → settle)
+    Animated.sequence([
+      Motion.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
+      Motion.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
+      Motion.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
+    ]).start();
+    Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
+  };
+
+  // Not for a ride that already has its tip: the one whose answer was lost shows up when the ride is read
+  // again, also after closing the app.
+  const takesTip = !!activeRide && activeRide.payment_method !== 'cash' && !((activeRide.tip_amount ?? 0) > 0);
+  // Back on the ride after closing the app, or this screen, with a tip on its way.
+  useEffect(() => {
+    if (!activeRide?.id || !takesTip) return;
+    const rideId = activeRide.id;
+    let alive = true;
+    const busy = () => !alive || tipping.current;
+    void (async () => {
+      const keeper = tipKeeper();
+      if ((await keeper.read(rideId)) !== 'sent' || busy()) return;
+      setTipUnknown('lost');
+      const outcome = await checkTip(rideId, keeper);
+      if (!busy()) settleTip(rideId, outcome);
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the ride it opens with
+  }, [activeRide?.id]);
+
+  // It can land later, or the connection can come back.
+  const tipWaits = takesTip && !tipSent && (!!tipUnknown || tipNote === 'again');
+  useEffect(() => {
+    if (!activeRide?.id || !tipWaits) return;
+    const rideId = activeRide.id;
+    let alive = true;
+    const timer = setInterval(() => {
+      void checkTip(rideId, tipKeeper()).then((outcome) => {
+        const news = outcome.kind === 'given' || (!!tipUnknown && outcome.kind !== 'unknown');
+        if (alive && !tipping.current && news) settleTip(rideId, outcome);
+      });
+    }, TIP_RECHECK_MS);
+    return () => { alive = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settleTip is new on every render
+  }, [activeRide?.id, tipWaits, tipUnknown]);
+
   // Submit-success bounce animation. Hook must run before any early-return
   // to satisfy rules-of-hooks; activeRide guard is checked just below.
   useEffect(() => {
@@ -343,32 +446,30 @@ export function RideCompleteView() {
   const tipConfirmAmount = (customTipOpen || !showTipPctChips) ? tipCustomAmount : (selectedTipAmount ?? 0);
   const tipConfirmValid = tipConfirmAmount > 0 && tipConfirmAmount <= RIDE_CONFIG.MAX_TIP_AMOUNT;
 
-  const handleTip = async (amount: number) => {
+  const runTip = async (action: () => Promise<TipOutcome>, unknown?: 'checked') => {
+    if (tipping.current) return;
+    tipping.current = true;
+    setSendingTip(true);
+    setTipNote(null);
+    try {
+      settleTip(activeRide.id, await action(), unknown);
+    } finally {
+      tipping.current = false;
+      setSendingTip(false);
+    }
+  };
+
+  const seeWallet = <Button title={t('ride.tip_see_wallet')} variant="ghost" size="md" fullWidth onPress={() => router.push('/(tabs)/wallet')} className="mt-1" />;
+
+  const handleTip = (amount: number) => {
     if (!userId || !activeRide) return;
     // X2.5: Validate tip amount
     if (amount <= 0 || amount > RIDE_CONFIG.MAX_TIP_AMOUNT) {
       Toast.show({ type: 'error', text1: t('errors.invalid_tip', { ns: 'common', defaultValue: 'Monto de propina inválido' }) });
       return;
     }
-    setSendingTip(true);
-    try {
-      await rideService.addTip(activeRide.id, userId, amount);
-      addConfirmedTip(activeRide.id, amount);
-      setTipSent(true);
-      setShowTipConfetti(true);
-      triggerHaptic('success');
-      // U3.3: Tip thank-you animation (shrink → grow → settle)
-      Animated.sequence([
-        Motion.spring(tipScaleAnim, { toValue: 0.9, friction: 5, useNativeDriver: true }),
-        Motion.spring(tipScaleAnim, { toValue: 1.1, friction: 5, useNativeDriver: true }),
-        Motion.spring(tipScaleAnim, { toValue: 1, friction: 5, useNativeDriver: true }),
-      ]).start();
-      Toast.show({ type: 'success', text1: t('ride.tip_sent_confirmation') });
-    } catch (err) {
-      Toast.show({ type: 'error', text1: t('common.error'), text2: getErrorMessage(err) });
-    } finally {
-      setSendingTip(false);
-    }
+    const rideId = activeRide.id;
+    void runTip(() => giveTip({ rideId, userId, amount }, tipKeeper()));
   };
 
   const handleSubmitReview = async () => {
@@ -594,7 +695,7 @@ export function RideCompleteView() {
 
   return (
     <View
-      style={{ flex: 1, paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+      style={{ flex: 1, paddingBottom: viewEnd }}
       // The screen leaves the home indicator to its content (TG-71), so the
       // actions end with that inset plus a margin and "Listo" is never cut.
       testID="ride-complete-content"
@@ -614,6 +715,7 @@ export function RideCompleteView() {
       }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
+      onFocus={revealField}
       showsVerticalScrollIndicator={false}
       testID="ride-complete-scroll"
     >
@@ -915,8 +1017,27 @@ export function RideCompleteView() {
                TRC amount off the fare and a single primary CTA always
                carries the exact amount, so the rider sees what they're
                about to add before it's charged. */}
-          {activeRide.payment_method !== 'cash' && !tipSent && (
-            <View className="w-full mb-4">
+          {takesTip && !tipSent && tipUnknown && (
+            <View className="w-full mb-4 items-center">
+              <Text variant="bodySmall" className="text-center font-semibold">{t('ride.tip_unknown_title')}</Text>
+              <Text variant="bodySmall" color="secondary" className="text-center mt-1" accessibilityLiveRegion="polite">
+                {t(tipUnknown === 'checked' ? 'ride.tip_not_yet' : 'ride.tip_unknown')}
+              </Text>
+              <Button
+                title={t('ride.tip_check')}
+                variant="outline"
+                size="md"
+                fullWidth
+                loading={sendingTip}
+                disabled={sendingTip}
+                onPress={() => { void runTip(() => checkTip(activeRide.id, tipKeeper()), 'checked'); }}
+                className="mt-3"
+              />
+              {seeWallet}
+            </View>
+          )}
+          {takesTip && !tipSent && !tipUnknown && (
+            <View className="w-full mb-4" onLayout={revealField}>
               <Text variant="bodySmall" color="secondary" className="text-center">
                 {t('ride.tip_title')}
               </Text>
@@ -1019,6 +1140,13 @@ export function RideCompleteView() {
                   className="mt-3"
                 />
               )}
+              {tipNote && (
+                // The inks of an error in Input: the red of `error` is 3.8:1 here.
+                <Text variant="bodySmall" className="text-center mt-2" style={{ color: isDark ? '#FCA5A5' : colors.error.dark }} accessibilityLiveRegion="polite">
+                  {t(tipNote === 'again' ? 'ride.tip_again' : 'ride.tip_no_storage')}
+                </Text>
+              )}
+              {tipNote === 'again' && seeWallet}
             </View>
           )}
           {/* U3.3: Tip thank-you animated badge */}

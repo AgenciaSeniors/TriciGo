@@ -1,0 +1,165 @@
+// ============================================================
+// Writing a comment at the end of a ride, on an Android phone (TG-479).
+//
+// Seen on the emulator at 360 dp: with the keyboard open, "Enviar calificación" stayed under it. The
+// buttons are not in the list, so no scroll could bring them up. Now the whole view ends over the
+// keyboard: the buttons stay right under the list, and the list shows the field being typed in. The
+// view ends on the tab bar, which the keyboard covers too: counting it twice left an empty band.
+// ============================================================
+
+import { resolve } from 'node:path';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { fakeKeyboard, KEYBOARD_HEIGHT, layOutField, layoutChanged, listOf, NAVIGATION_BAR, pagesWithTheirOwnList, roomAtTheEnd, type FakeKeyboard } from '@tricigo/screen-test/android-keyboard';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { RIDE_PANEL_END_MARGIN } from '@/lib/rideFlowLayout';
+import { tabBarHeight } from '@/lib/tabBar';
+import { RideCompleteView } from '@/components/RideCompleteView';
+
+const t = (key: string, options: Record<string, unknown> = {}) => tr(key, { ns: 'rider', ...options });
+
+const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer', level: 'bronce', is_active: true };
+const RIDE = {
+  id: '44444444-4444-4444-8444-444444444444',
+  customer_id: RIDER.id,
+  driver_id: '55555555-5555-4555-8555-555555555555',
+  service_type: 'moto_standard',
+  status: 'completed',
+  payment_method: 'cash',
+  ride_mode: 'passenger',
+  pickup_location: { latitude: 23.1357, longitude: -82.3597 },
+  pickup_address: 'El Capitolio, Prado',
+  dropoff_location: { latitude: 23.1434, longitude: -82.3808 },
+  dropoff_address: 'Hotel Nacional, Calle O',
+  estimated_fare_cup: 1544,
+  estimated_distance_m: 4700,
+  estimated_duration_s: 780,
+  final_fare_cup: 1544,
+  actual_distance_m: 4700,
+  actual_duration_s: 780,
+  tip_amount: 0,
+  cancellation_fee_cup: 0,
+  cancellation_fee_trc: 0,
+  completed_at: new Date().toISOString(),
+  created_at: new Date().toISOString(),
+};
+const DRIVER = { driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'Ana Pérez', driver_rating: 4.9, driver_total_rides: 120, vehicle_type: 'moto', vehicle_plate: 'QA-0141' };
+
+const END = RIDE_PANEL_END_MARGIN + NAVIGATION_BAR;
+/** The keyboard starts 275 + 48 points up the screen, and the view ends on a bar of 60 + 48. */
+const END_WITH_KEYBOARD = 275 - 60 + RIDE_PANEL_END_MARGIN;
+/** With the keyboard open: what is left of the screen for the list, over the buttons. */
+const LIST = { listTop: 24, listHeight: 313 };
+/** What the list holds starts under its paddingTop. */
+const START = 32;
+/** Under the comment, or under the amount of a tip: its preview and "Dar propina". */
+const UNDER_THE_FIELD = 124;
+
+let backend: FakeSupabase;
+let keyboard: FakeKeyboard;
+
+const endOfTheView = () => parseFloat(document.querySelector<HTMLElement>('[data-testid="ride-complete-content"]')!.style.paddingBottom);
+
+/** The summary with three stars, which open the comment. */
+async function rate() {
+  await renderScreen(RideCompleteView);
+  await press(document.querySelector<HTMLElement>(`[role="radio"][aria-label="${t('ride.rate_stars_other', { count: 3 })}"]`)!);
+  return getField(t('ride.your_comment'));
+}
+
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+  useRideStore.getState().setActiveRide(RIDE as never);
+  useRideStore.getState().setRideWithDriver({ ...RIDE, ...DRIVER } as never);
+  useRideStore.getState().setFlowStep('completed');
+});
+afterEach(() => { keyboard.restore(); });
+
+it('it is the only page of the app that does this in a list of its own', () => {
+  keyboard = fakeKeyboard();
+  // Another one needs its own test, with its own list.
+  expect(pagesWithTheirOwnList(resolve(__dirname, '../../..'))).toEqual(['src/components/RideCompleteView.tsx']);
+});
+
+describe('Android', { timeout: 30_000 }, () => {
+  beforeEach(() => { keyboard = fakeKeyboard(); });
+
+  it('"Enviar calificación" is over the keyboard while the comment is typed', async () => {
+    const field = await rate();
+    expect(endOfTheView()).toBe(END);
+    await keyboard.open(field);
+    expect(endOfTheView()).toBe(END_WITH_KEYBOARD);
+    // The buttons end 24 points over it, as they do over the bar.
+    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
+    expect(bar + endOfTheView()).toBe(KEYBOARD_HEIGHT + NAVIGATION_BAR + RIDE_PANEL_END_MARGIN);
+    // The buttons are the last thing of the view, and not in the list, which gets no room of its own.
+    const view = document.querySelector('[data-testid="ride-complete-content"]')!;
+    expect(view.lastElementChild!.contains(getButton(t('ride.submit_review')))).toBe(true);
+    expect(roomAtTheEnd(listOf(field))).toBe(16);
+
+    await keyboard.close();
+    expect(endOfTheView()).toBe(END);
+  });
+
+  it('and the comment shows whole in the shorter list', async () => {
+    const field = await rate();
+    const scrollTo = layOutField(field, { ...LIST, top: 740, height: 80 });
+    await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    expect(scrollTo.mock.calls).toEqual([[{ y: START + 740 + 80 + UNDER_THE_FIELD - LIST.listHeight, animated: true }]]);
+
+    scrollTo.mockClear();
+    await act(async () => { field.focus(); });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+  });
+
+  it('the amount of a tip shows with its "Dar propina", so "Listo" is not the next button', async () => {
+    // A ride paid in cash has no tip.
+    const byWallet = { ...RIDE, payment_method: 'tricicoin' };
+    useRideStore.getState().setActiveRide(byWallet as never);
+    useRideStore.getState().setRideWithDriver({ ...byWallet, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    await press(getButton(t('ride.tip_custom')));
+    const field = getField(t('ride.tip_custom_placeholder'));
+    const scrollTo = layOutField(field, { ...LIST, top: 500, height: 24 });
+    await keyboard.open(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+
+    // With the first digit, the preview and the button come right under it: 13 + 16 + 22 + 12 + 48
+    // points. Before it the list may end higher, and Android stops there.
+    await typeInto(field, '500');
+    expect(listOf(field).contains(getButton(`${t('ride.tip_confirm')} · 500 TriciCoin`))).toBe(true);
+    scrollTo.mockClear();
+    await layoutChanged(field);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled(), 2000);
+    const endOfTheList = scrollTo.mock.calls[0]![0].y + LIST.listHeight;
+    expect(endOfTheList).toBeGreaterThanOrEqual(START + 500 + 24 + 111);
+    // The amount itself stays in view.
+    expect(scrollTo.mock.calls[0]![0].y).toBeLessThanOrEqual(START + 500);
+  });
+
+  it('the keyboard of a window over the summary moves nothing', async () => {
+    await rate();
+    await keyboard.open(document.body.appendChild(document.createElement('input')));
+    expect(endOfTheView()).toBe(END);
+  });
+});
+
+it('iOS stays as it was', { timeout: 30_000 }, async () => {
+  keyboard = fakeKeyboard('ios');
+  const field = await rate();
+  // The one of the list, from before (TG-150).
+  expect(keyboard.heard()).toEqual({ keyboardDidShow: 1, keyboardDidHide: 1, keyboardWillHide: 1 });
+  await keyboard.open(field);
+  expect(endOfTheView()).toBe(END);
+  expect(roomAtTheEnd(listOf(field))).toBe(16);
+});

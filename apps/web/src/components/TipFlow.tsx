@@ -6,12 +6,11 @@
  *
  * Renders percentage presets (10/15/20%) computed off the ride fare —
  * each chip shows the resulting TRC amount — plus an "Otro monto"
- * field with a live formatted preview. Calls
- * `rideService.addTip(rideId, userId, amount)` with the amount in
- * WHOLE TRC (1 TRC = 1 CUP), the unit the ledger stores and the
- * `add_tip` RPC expects. (The old version multiplied the custom value
- * by 100 — a leftover from the retired TRC-cents model — which charged
- * 100× what the user typed.)
+ * field with a live formatted preview. Calls `giveTip`, which the app
+ * uses too, with the amount in WHOLE TRC (1 TRC = 1 CUP), the unit the
+ * ledger stores and the `add_tip` RPC expects. (The old version
+ * multiplied the custom value by 100 — a leftover from the retired
+ * TRC-cents model — which charged 100× what the user typed.)
  *
  * Visibility constraints (decided by the parent — pass `visible` only
  * when they're all true):
@@ -21,11 +20,9 @@
  */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getSupabaseClient, rideService } from '@tricigo/api';
+import { browserTipKeeper, checkTip, giveTip, type TipOutcome } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
-import { type Turn, forgetTipSent, isTipDone, isTipUnanswered, rememberTipDone, rememberTipSent, sendInTurn } from '@/lib/tipAttempt';
-import { serverRefused } from '@/lib/serverVerdict';
 import { useOneAtATime } from '@/lib/useOneAtATime';
 import { FormButton, FormField, FormMessage } from './FormField';
 import { Button } from './ui/Button';
@@ -33,6 +30,8 @@ import './tip-flow.css';
 
 // Mirror of `MAX_TIP_AMOUNT` in packages/utils/src/ride-config.ts (whole TRC).
 const MAX_TIP_AMOUNT = 100_000;
+/** How often it looks again while nobody knows how the tip ended, or the page has not read it yet. */
+const RECHECK_MS = 15_000;
 
 export interface TipFlowProps {
   rideId: string;
@@ -45,21 +44,14 @@ export interface TipFlowProps {
   onTipSubmitted?: () => void;
 }
 
-/** What the ride already has as a tip. It throws when it cannot be read. */
-async function tipOnRide(rideId: string): Promise<number> {
-  const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
-  if (error) throw error;
-  return Number(data.tip_amount) || 0;
-}
-
 export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProps) {
   const { t } = useTranslation('web');
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<'amount' | 'balance' | 'failed' | 'storage' | null>(null);
-  // Sent, and nobody knows how it ended: it is never offered again from here (lib/tipAttempt.ts).
-  const [unanswered, setUnanswered] = useState(() => isTipUnanswered(rideId));
+  const [error, setError] = useState<'amount' | 'balance' | 'failed' | 'storage' | 'again' | 'offline' | null>(null);
+  // Sent, and nobody knows how it ended: it is not offered again from here (giveTip.ts).
+  const [unanswered, setUnanswered] = useState(() => browserTipKeeper.read(rideId) === 'sent');
   const [notYet, setNotYet] = useState(false);
-  const [success, setSuccess] = useState(() => isTipDone(rideId));
+  const [given, setGiven] = useState<{ from: number | null } | null>(() => (browserTipKeeper.read(rideId) === 'done' ? { from: null } : null));
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState('');
 
@@ -67,104 +59,72 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
   const customAmount = parseInt(customValue || '0', 10) || 0;
 
   const oneAtATime = useOneAtATime();
-  const thank = () => {
-    rememberTipDone(rideId);
-    setSuccess(true);
-    // Give the user a beat to see the "Gracias" badge before the
-    // parent refetches and unmounts us.
-    setTimeout(() => onTipSubmitted?.(), 1200);
+  const settle = (outcome: TipOutcome) => {
+    if (outcome.kind === 'given') {
+      const from = outcome.charged ? null : outcome.amount;
+      setGiven({ from });
+      // The parent reads the ride again, and with it the total and the receipt: this goes away then. The
+      // one that was there from before needs more time to be read.
+      setTimeout(() => onTipSubmitted?.(), from === null ? 1200 : 4000);
+      return;
+    }
+    setUnanswered(outcome.kind === 'unknown');
+    setError(outcome.kind === 'unknown' || outcome.kind === 'open' ? null : outcome.kind);
   };
-  /** A tip on the ride proves that it went out. None proves nothing: it may still be on its way. */
-  const wentOut = async () => {
-    const onRide = await tipOnRide(rideId).catch((err: unknown) => {
-      console.error('[TipFlow] the tip could not be read back:', err);
-      return 0;
-    });
-    // Or another tab was told so meanwhile.
-    return onRide > 0 || isTipDone(rideId);
-  };
-  const check = () => oneAtATime(async () => {
+  const run = (action: () => Promise<TipOutcome>, after?: (outcome: TipOutcome) => void) => oneAtATime(async () => {
     setSending(true);
-    if (await wentOut()) thank();
-    // Another tab sent it, and the server refused it there.
-    else if (!isTipUnanswered(rideId)) setUnanswered(false);
-    else setNotYet(true);
-    setSending(false);
+    setError(null);
+    try {
+      const outcome = await action();
+      settle(outcome);
+      after?.(outcome);
+    } finally {
+      setSending(false);
+    }
+  });
+  const check = () => run(() => checkTip(rideId, browserTipKeeper), (outcome) => {
+    if (outcome.kind !== 'unknown') return;
+    setNotYet(outcome.read);
+    if (!outcome.read) setError('offline');
   });
   // Back on the page after closing it: maybe the ride has it already.
   useEffect(() => {
     if (!unanswered) return;
     let alive = true;
-    void wentOut().then((out) => { if (alive && out) thank(); });
+    void checkTip(rideId, browserTipKeeper).then((outcome) => { if (alive) settle(outcome); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the ride it opens with
   }, []);
-  const submit = (amount: number) => oneAtATime(async () => {
+  // It can land later, or the connection can come back. With the tip given, the parent takes this away once
+  // it reads it: while this is here, its read failed.
+  const waits = unanswered || error === 'again';
+  useEffect(() => {
+    if (!given && !waits) return;
+    let alive = true;
+    const timer = setInterval(() => {
+      if (given) onTipSubmitted?.();
+      else void checkTip(rideId, browserTipKeeper).then((outcome) => {
+        if (alive && (outcome.kind === 'given' || (unanswered && outcome.kind !== 'unknown'))) settle(outcome);
+      });
+    }, RECHECK_MS);
+    return () => { alive = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settle and the parent's function are new on every render
+  }, [given, waits, unanswered]);
+  const submit = (amount: number) => {
     if (amount <= 0 || amount > MAX_TIP_AMOUNT) {
       setError('amount');
       return;
     }
-    setSending(true);
-    setError(null);
-    try {
-      if (!(await sendInTurn(rideId, (turn) => send(amount, turn)))) setError('failed');
-    } finally {
-      setSending(false);
-    }
-  });
-  /** In the turn of this tab: nobody else sends a tip of this ride until it ends. */
-  const send = async (amount: number, turn: () => Turn) => {
-    try {
-      // This page can be older than a tip given from another tab or from the app.
-      let already: number;
-      try {
-        already = await tipOnRide(rideId);
-      } catch (err) {
-        console.error('[TipFlow] the ride could not be read before the tip:', err);
-        setError('failed');
-        return;
-      }
-      // What another tab did before. The mark goes right before the tip: a page closed while it read the
-      // ride leaves none behind.
-      if (already > 0 || isTipDone(rideId)) {
-        thank();
-        return;
-      }
-      if (isTipUnanswered(rideId)) {
-        setUnanswered(true);
-        return;
-      }
-      const whose = turn();
-      if (whose === 'other') {
-        setError('failed');
-        return;
-      }
-      if (whose === 'unknown' || !rememberTipSent(rideId)) {
-        setError('storage');
-        return;
-      }
-      await rideService.addTip(rideId, userId, amount);
-      thank();
-    } catch (err) {
-      // What the server says is for the log, in English and about its tables.
-      console.error('[TipFlow] add_tip failed:', err);
-      if (serverRefused(err)) {
-        forgetTipSent(rideId);
-        const { code, message = '' } = err as { code?: string; message?: string };
-        if (code === 'TIP_NO_BALANCE' || /insufficient balance/i.test(message)) setError('balance');
-        // Or it says no because the ride got its tip from the app while this one was on its way.
-        else if (await wentOut()) thank();
-        else setError('failed');
-      } else if (await wentOut()) {
-        thank();
-      } else {
-        setUnanswered(true);
-      }
-    }
+    void run(() => giveTip({ rideId, userId, amount }, browserTipKeeper));
   };
 
-  if (success) {
-    return <div className="tip-flow"><h2 role="status">{t('ride.thanks_tip', { defaultValue: 'Gracias por tu propina' })}</h2></div>;
+  if (given) {
+    return (
+      <div className="tip-flow" role="status">
+        <h2>{given.from === null ? t('ride.thanks_tip', { defaultValue: 'Gracias por tu propina' }) : t('rider:ride.tip_already_sent')}</h2>
+        {given.from !== null && <p>{t('rider:ride.tip_already_sent_detail', { amount: formatTRC(given.from) })}</p>}
+      </div>
+    );
   }
 
   if (unanswered) {
@@ -176,6 +136,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
           <Button wide disabled={sending} busy={sending} onClick={check}>{t('ride.tip_check')}</Button>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
+        {error === 'offline' && <FormMessage tone="error">{t('common:errors.network')}</FormMessage>}
       </section>
     );
   }
@@ -234,9 +195,9 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
       )}
 
       {error === 'storage' && <FormMessage tone="error">{t('ride.tip_no_storage')}</FormMessage>}
-      {error === 'balance' && (
+      {(error === 'balance' || error === 'again') && (
         <div className="tip-flow-check">
-          <FormMessage tone="error">{t('ride.tip_balance')}</FormMessage>
+          <FormMessage tone="error">{error === 'again' ? t('rider:ride.tip_again') : t('ride.tip_balance')}</FormMessage>
           <Link href="/wallet">{t('ride.tip_see_wallet')}</Link>
         </div>
       )}
