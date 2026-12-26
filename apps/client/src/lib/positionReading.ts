@@ -34,8 +34,8 @@ export interface PositionReading extends GeoPoint {
 export const isPrecise = ({ accuracy }: { accuracy?: number | null }) => (accuracy ?? 0) <= PICKUP_NEAR_M;
 
 /**
- * What the phone answered to the question of `askedAt`, or null when it says nothing: a point that is not one,
- * or one that can be off by more than PICKUP_NEAR_M. A phone with only its approximate location goes on
+ * What the phone answered to the question of `askedAt`, or null when it does not say where the rider is: a point
+ * that is not one, or one that can be off by more than PICKUP_NEAR_M (it can still say they moved, `noteHint`). A phone with only its approximate location goes on
  * giving the same point after the rider walked away, as if they were still there.
  */
 export function positionReading(

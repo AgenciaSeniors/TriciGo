@@ -139,21 +139,40 @@ const MOVED_M = 50;
 const isAwayFrom = (place: { latitude: number; longitude: number }, said: Coords): boolean =>
   haversineDistance(place, said) > Math.max(MOVED_M, said.accuracy ?? 0);
 
-/** The last one that arrived without asking (`noteUnaskedFix`), and when. */
-let unasked: { coords: Coords; at: number } | null = null;
+/**
+ * The last thing the phone said that is not enough to know where the rider is: nobody knows how old it is, or it
+ * can be off by too much. It is enough to know where they may no longer be. `at`: when it was asked, or arrived.
+ */
+let hint: { coords: Coords; at: number } | null = null;
 
-/** Tells "Solicitar" what the phone answered. */
+/** Away from the position the app knows, and not older than it, that one is not sure either: asked again. */
+function noteHint(coords: Coords, at: number): void {
+  if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude) || (hint && hint.at > at)) return;
+  hint = { coords, at };
+  const { latestPosition, forgetLatestPosition } = useRideStore.getState();
+  if (!latestPosition || latestPosition.askedAt > at || !isAwayFrom(latestPosition, coords)) return;
+  forgetLatestPosition();
+  void refreshLatestPosition();
+}
+
+/** Tells "Solicitar" what the phone answered: where the rider is, or only where they may no longer be. */
 export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
-  if (!fix || !isNewFix(fix, question)) return;
+  if (!fix) return;
+  const isNew = isNewFix(fix, question);
   const { askedAt } = firstTime(fix, question).question;
-  const { latestPosition, noteLatestPosition } = useRideStore.getState();
-  // Asked before the ride being shared said the rider is somewhere else: it can have been measured before they
-  // moved. Asked again only for a question of before, or an iPhone that repeats its answer would be asked forever.
-  if (unasked && askedAt < unasked.at && isAwayFrom(fix.coords, unasked.coords)) {
-    if (!latestPosition && question.askedAt < unasked.at) void refreshLatestPosition();
+  const reading = isNew ? positionReading(fix, askedAt) : null;
+  if (!reading) {
+    noteHint(fix.coords, askedAt);
     return;
   }
-  noteLatestPosition(positionReading(fix, askedAt));
+  const { latestPosition, noteLatestPosition } = useRideStore.getState();
+  // Asked before the hint, it can have been measured before the rider moved. Asked again only for a question of
+  // before, or an iPhone that repeats its answer would be asked forever.
+  if (hint && askedAt < hint.at && isAwayFrom(reading, hint.coords)) {
+    if (!latestPosition && question.askedAt < hint.at) void refreshLatestPosition();
+    return;
+  }
+  noteLatestPosition(reading);
 }
 
 /**
@@ -167,15 +186,10 @@ export function isDatedLongAgo(fix: Location.LocationObject, askedOn: number): b
 
 /**
  * One that arrives without asking: a ride in search shares its rider's position while they book another one.
- * Nobody knows how old it is, so it does not say where the rider is. Away from the one the app knows, that one
- * is not sure either: it goes, and the phone is asked again. Nor is what was asked before it (`noteNewFix`).
+ * Nobody knows how old it is, so it does not say where the rider is.
  */
 export function noteUnaskedFix({ coords }: Pick<Location.LocationObject, 'coords'>): void {
-  unasked = { coords, at: performance.now() };
-  const { latestPosition, forgetLatestPosition } = useRideStore.getState();
-  if (!latestPosition || !isAwayFrom(latestPosition, coords)) return;
-  forgetLatestPosition();
-  void refreshLatestPosition();
+  noteHint(coords, performance.now());
 }
 
 /** Where the phone was in the last two minutes, if the app knows. */

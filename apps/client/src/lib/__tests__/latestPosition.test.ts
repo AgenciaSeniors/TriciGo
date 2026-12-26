@@ -453,3 +453,51 @@ describe('a position that arrives without asking, from the ride being shared', (
     });
   });
 });
+
+// Codex, 15th review: a new answer 445 m away, off by 200 m, was thrown away, and the position of before went on.
+describe('an answer that is not enough to say where the rider is', () => {
+  const at = (metres: number, accuracy: number, ageMs = 0) => ({
+    coords: { latitude: CAPITOLIO.latitude + metres / 111_195, longitude: CAPITOLIO.longitude, accuracy }, timestamp: Date.now() - ageMs + (measured += 1) / 1_000,
+  }) as never;
+  const knownBefore = () => { store.latestPosition = { ...CAPITOLIO, askedAt: performance.now() - 60_000 }; };
+
+  it('imprecise, and away by more than that: the one of before goes, and the phone is asked again', async () => {
+    knownBefore();
+    phone.current.mockResolvedValue(fix());
+    noteNewFix(at(445, 200), await askNow());
+    expect(store.forgetLatestPosition).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(store.noteLatestPosition).toHaveBeenCalledTimes(1));
+  });
+
+  it('of an age nobody knows, and away: the same', async () => {
+    phone.os = 'ios';
+    hasOneStored();
+    knownBefore();
+    noteNewFix(at(445, 20, 30_000), await askNow());
+    expect(store.forgetLatestPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['within what it can be off', 180, 200], ['at the same place', 0, 2_000]])('%s, the one of before stays', async (_, metres, accuracy) => {
+    knownBefore();
+    noteNewFix(at(metres, accuracy), await askNow());
+    expect(store.forgetLatestPosition).not.toHaveBeenCalled();
+    expect(phone.current).not.toHaveBeenCalled();
+  });
+
+  it('asked before the one the app knows, it says nothing about it', async () => {
+    const question = await askNow();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    store.latestPosition = { ...CAPITOLIO, askedAt: performance.now() };
+    noteNewFix(at(445, 200), question);
+    expect(store.forgetLatestPosition).not.toHaveBeenCalled();
+  });
+
+  it('a phone that only gives its approximate location is asked again once, not forever', async () => {
+    knownBefore();
+    store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });
+    phone.current.mockImplementation(async () => at(445, 200));
+    noteNewFix(at(445, 200), await askNow());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(phone.current).toHaveBeenCalledTimes(1);
+  });
+});

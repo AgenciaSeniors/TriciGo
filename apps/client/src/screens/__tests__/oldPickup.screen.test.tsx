@@ -1672,6 +1672,22 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     await expectQuestion();
   });
 
+  // Codex, 15th review: 445 m away and off by 200 m, it does not say where the rider is, but not there.
+  it.each([['asked last, the position of before is not enough', 1, true], ['asked first, a precise one of later is', 0, false]])(
+    'an imprecise answer from far, %s', async (_, imprecise, asks) => {
+      phone.last = fix(CAPITOLIO, HOUR);
+      const answers: Array<(pos: Fix) => void> = [];
+      phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+      await book();
+      await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(2));
+      const far = fix({ ...CAPITOLIO, latitude: CAPITOLIO.latitude + 0.004 });
+      await act(async () => { answers[1 - imprecise]!(fix(CAPITOLIO)); });
+      await act(async () => { answers[imprecise]!({ ...far, coords: { ...far.coords, accuracy: 200 } }); });
+      await request();
+      if (asks) await expectQuestion();
+      else await expectRequested();
+    });
+
   it('reads it again when the app comes back to the front, and never asks for permission then', async () => {
     const listeners: Array<(state: string) => void> = [];
     vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
