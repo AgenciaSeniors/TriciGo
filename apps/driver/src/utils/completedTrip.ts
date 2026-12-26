@@ -17,6 +17,7 @@ export function withServerCompletion(
   local: Ride & WithCommission,
   row: (Partial<Ride> & WithCommission) | null | undefined,
 ): Ride & WithCommission {
+  const commission = row?.commission_amount ?? local.commission_amount;
   return {
     ...local,
     status: 'completed',
@@ -31,6 +32,12 @@ export function withServerCompletion(
     completed_at: row?.completed_at ?? local.completed_at,
     // The distance the rider was not charged for: TripCompleteView explains it to the driver.
     excess_distance_uncharged_m: row?.excess_distance_uncharged_m ?? local.excess_distance_uncharged_m,
-    commission_amount: row?.commission_amount ?? local.commission_amount,
+    // TG-110 m2 B3: a tip the rider added after payment is on the row read back; the home's last
+    // earning counts it. The local value stays only when the row does not carry the field (the
+    // complete_ride_and_pay answer does not); an explicit null from the server means no tip.
+    tip_amount: row && row.tip_amount !== undefined ? row.tip_amount : local.tip_amount,
+    // Kept across later reads of the row, which never have it: the close and the home's "+2.210 CUP"
+    // use it (TG-109, TG-110 B1). Without it the home shows nothing rather than an estimate.
+    ...(commission != null ? { commission_amount: commission } : {}),
   };
 }
