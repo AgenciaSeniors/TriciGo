@@ -1,20 +1,22 @@
 // ============================================================
 // TriciGo — SearchingDriverMarkers
-// Renders animated avatar markers for drivers reviewing the
-// ride request on the native Mapbox map.
+// The drivers who are looking at the ride, on the map of the search: their face,
+// or the moto over the orange glow in a Moto Deportiva ride (TG-66).
 // ============================================================
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
-import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
-import { formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
+import { getMotionLevel, Motion } from '@tricigo/ui/motion';
+import { formatRating, driverMarkerLook, MAP_THEME, type MapThemeName } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
 import type { SearchingDriverPresence } from '@tricigo/types';
+import { isFinitePoint } from '@/lib/mapGeometry';
 import { getMapboxGL, toLngLat as toCoord } from '@/lib/mapbox';
-import { MOTO_DEPORTIVA_GLOW_IMAGE, markerVehicleImage } from './mapMarkerImages';
+import { MOTO_DEPORTIVA_GLOW_IMAGE } from './mapMarkerImages';
+import { FLOOR } from './map/mapStyle';
+import { VEHICLE_ICON_LAYOUT, vehicleMarker } from './map/vehicleMarker';
 
 interface SearchingDriverMarkersProps {
   drivers: SearchingDriverPresence[];
@@ -22,14 +24,8 @@ interface SearchingDriverMarkersProps {
   /** The ride's driver marker type. A Moto Deportiva ride shows its pilots
    *  as the moto over the orange glow instead of avatars (TG-66). */
   markerType?: string;
-  /** The map style finished loading; layers mounted earlier lose their
-   *  paint (see RideMapView). Only the Moto Deportiva markers need it. */
-  styleReady?: boolean;
+  theme?: MapThemeName;
 }
-
-/** Same size as RideMapView's driver marker, so the pilot does not change
- *  size when the ride is accepted. */
-const DRIVER_ICON_SIZE = 0.85;
 
 /** Individual driver marker with entry/exit animations */
 function DriverMarker({
@@ -37,220 +33,136 @@ function DriverMarker({
   isAccepted,
   index,
   hasAcceptedDriver,
+  theme,
 }: {
   driver: SearchingDriverPresence;
   isAccepted: boolean;
   index: number;
   hasAcceptedDriver: boolean;
+  theme: MapThemeName;
 }) {
   const MapboxGL = getMapboxGL();
   const { t } = useTranslation('rider');
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
   const exitRan = useRef(false);
-  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    if (still) {
-      fadeAnim.setValue(1);
-      scaleAnim.setValue(1);
-      return;
-    }
-    // Staggered entry animation: fade-in + scale-up with index-based delay
-    const entryDelay = index * 80;
-    const timer = setTimeout(() => {
-      Animated.parallel([
-        Motion.timing(fadeAnim, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Motion.spring(scaleAnim, {
-          toValue: 1,
-          friction: 6,
-          tension: 80,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, entryDelay);
-
-    // Pulsing border animation
-    const pulse = Motion.loop(
-      Animated.sequence([
-        Motion.timing(pulseAnim, {
-          toValue: 1.15,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-        Motion.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    pulse.start();
-
+    // One after the other: fade in and grow.
+    const entry = Animated.parallel([
+      Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+      Motion.spring(scaleAnim, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
+    ]);
+    const timer = setTimeout(() => entry.start(), getMotionLevel() === 'full' ? index * 80 : 0);
     return () => {
       clearTimeout(timer);
-      pulse.stop();
+      entry.stop();
     };
-  }, [fadeAnim, scaleAnim, pulseAnim, index, still]);
+    // Where it was in the list when it came in: leaving the list does not replay it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fadeAnim, scaleAnim]);
 
-  // Exit/highlight animation when a driver is accepted
+  // Somebody accepted: that one stays, and the others leave.
   useEffect(() => {
-    if (!hasAcceptedDriver || exitRan.current) return;
-    exitRan.current = true;
-
-    if (isAccepted) {
-      // Accepted driver: highlight pulse — scale to 1.2 then spring back to 1
-      Animated.sequence([
-        Motion.spring(scaleAnim, {
-          toValue: 1.2,
-          damping: 12,
-          stiffness: 250,
-          useNativeDriver: true,
-        }),
-        Motion.spring(scaleAnim, {
-          toValue: 1,
-          damping: 20,
-          stiffness: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      // Non-accepted drivers: fade out + scale down
-      Animated.parallel([
-        Motion.timing(fadeAnim, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Motion.timing(scaleAnim, {
-          toValue: 0.3,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]).start();
+    if (!hasAcceptedDriver) {
+      // That accept was lost (another one had the ride, or nobody): they are looking at it again.
+      if (exitRan.current) {
+        exitRan.current = false;
+        Animated.parallel([
+          Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+          Motion.timing(scaleAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+        ]).start();
+      }
+      return;
     }
+    if (exitRan.current) return;
+    exitRan.current = true;
+    if (isAccepted) {
+      Animated.sequence([
+        Motion.spring(scaleAnim, { toValue: 1.2, damping: 12, stiffness: 250, useNativeDriver: true }),
+        Motion.spring(scaleAnim, { toValue: 1, damping: 20, stiffness: 200, useNativeDriver: true }),
+      ]).start();
+      return;
+    }
+    Animated.parallel([
+      Motion.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
+      Motion.timing(scaleAnim, { toValue: 0.3, duration: 300, useNativeDriver: true }),
+    ]).start();
   }, [hasAcceptedDriver, isAccepted, fadeAnim, scaleAnim]);
 
-  if (!MapboxGL) return null;
+  if (!MapboxGL || !isFinitePoint(driver.location)) return null;
 
-  const coordinate = toCoord(driver.location);
-  if (!Number.isFinite(coordinate[0]) || !Number.isFinite(coordinate[1])) {
-    return null;
-  }
-
-  const borderColor = isAccepted ? colors.success.DEFAULT : colors.brand.orange;
+  const { pickup, route } = MAP_THEME[theme];
 
   return (
-    <MapboxGL.PointAnnotation
-      id={`searching-driver-${driver.driverId}`}
-      coordinate={coordinate}
-    >
-      <Animated.View
-        style={{
-          opacity: fadeAnim,
-          transform: [{ scale: Animated.multiply(scaleAnim, pulseAnim) }],
-        }}
-      >
-        <View style={[styles.markerContainer, { borderColor }]}>
-          <Avatar uri={driver.avatarUrl} name={driver.name} size={31} decorative />
+    // A MarkerView, not a PointAnnotation: that one keeps on Android the picture of the first
+    // frame, and the first frame of these is transparent and at half its size.
+    <MapboxGL.MarkerView id={`searching-driver-${driver.driverId}`} coordinate={toCoord(driver.location)} allowOverlap>
+      <Animated.View pointerEvents="none" style={{ opacity: fadeAnim, transform: [{ scale: scaleAnim }] }}>
+        <View style={[styles.face, { borderColor: isAccepted ? route.center : pickup.rim, backgroundColor: pickup.disc }]}>
+          <Avatar uri={driver.avatarUrl} name={driver.name} size={36} decorative />
         </View>
-        {/* Small rating badge below */}
-        <View style={styles.ratingBadge}>
-          <Text style={styles.ratingText}>
+        <View style={[styles.rating, { backgroundColor: pickup.disc, borderColor: pickup.rim }]}>
+          <Text variant="badge" maxFontSizeMultiplier={1.2} style={{ color: pickup.dot }}>
             {formatRating(driver.rating, t('rating_new', { ns: 'common', defaultValue: 'Nuevo' }))}
           </Text>
         </View>
       </Animated.View>
-    </MapboxGL.PointAnnotation>
+    </MapboxGL.MarkerView>
   );
 }
 
 /**
  * Moto Deportiva pilots reviewing the ride: the moto over the soft orange
- * glow, the marker the rider then follows (TG-66). Drawn with layers, not
- * PointAnnotation views: a view sits above the whole map, and the glow has
- * to sit under the street labels and the route. Once a pilot accepts, only
- * that one stays. Presence carries no heading, so the moto points north.
+ * glow, the marker the rider then follows (TG-66). Drawn with layers: a
+ * view sits above the whole map, and the glow has to sit under the street
+ * names and the route. Once a pilot accepts, only that one stays. Presence
+ * carries no heading, so the moto points north.
  */
 function MotoDeportivaSearchMarkers({
   drivers,
   acceptedDriverId,
-  styleReady,
 }: {
   drivers: SearchingDriverPresence[];
   acceptedDriverId: string | null;
-  styleReady: boolean;
 }) {
   const MapboxGL = getMapboxGL();
-  const look = driverMarkerLook('moto_deportiva');
+  // The size the one who accepts will have, so nothing jumps.
+  const marker = vehicleMarker('moto_deportiva', 'trip');
   const shape = useMemo(() => ({
     type: 'FeatureCollection' as const,
     features: drivers
-      .filter((d) => acceptedDriverId === null || d.driverId === acceptedDriverId)
-      .map((d) => toCoord(d.location))
-      .filter((coordinate) => Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
-      .map((coordinate) => ({
+      .filter((d) => (acceptedDriverId === null || d.driverId === acceptedDriverId) && isFinitePoint(d.location))
+      .map((d) => ({
         type: 'Feature' as const,
-        geometry: { type: 'Point' as const, coordinates: coordinate },
+        geometry: { type: 'Point' as const, coordinates: toCoord(d.location) },
         properties: {},
       })),
   }), [drivers, acceptedDriverId]);
 
-  if (!MapboxGL || !styleReady || shape.features.length === 0) return null;
-  const iconSize = DRIVER_ICON_SIZE * look.scale;
-
+  if (!MapboxGL || shape.features.length === 0) return null;
   return (
     <MapboxGL.ShapeSource id="searching-moto-deportiva" shape={shape}>
       <MapboxGL.SymbolLayer
         id="searching-moto-deportiva-glow"
-        belowLayerID={MAP_STYLE_FIRST_LABEL_LAYER_ID}
-        style={{
-          iconImage: MOTO_DEPORTIVA_GLOW_IMAGE,
-          iconSize,
-          iconAllowOverlap: true,
-          iconIgnorePlacement: true,
-          iconAnchor: 'center',
-          iconRotationAlignment: 'map',
-          iconPitchAlignment: 'map',
-        }}
+        belowLayerID={FLOOR.ground}
+        style={{ ...VEHICLE_ICON_LAYOUT, iconIgnorePlacement: true, iconImage: MOTO_DEPORTIVA_GLOW_IMAGE, iconSize: marker.iconSize }}
       />
       <MapboxGL.SymbolLayer
         id="searching-moto-deportiva-icon"
-        style={{
-          iconImage: markerVehicleImage('moto_deportiva'),
-          iconSize,
-          iconAllowOverlap: true,
-          iconAnchor: 'center',
-          iconRotationAlignment: 'map',
-          iconPitchAlignment: 'map',
-        }}
+        belowLayerID={FLOOR.vehicle}
+        style={{ ...VEHICLE_ICON_LAYOUT, iconImage: marker.image, iconSize: marker.iconSize }}
       />
     </MapboxGL.ShapeSource>
   );
 }
 
-export function SearchingDriverMarkers({
-  drivers,
-  acceptedDriverId,
-  markerType,
-  styleReady = false,
-}: SearchingDriverMarkersProps) {
-  const MapboxGL = getMapboxGL();
-  if (!MapboxGL || drivers.length === 0) return null;
+/** Mount it once the map's style is loaded, like everything else on the map. */
+export function SearchingDriverMarkers({ drivers, acceptedDriverId, markerType, theme = 'light' }: SearchingDriverMarkersProps) {
+  if (!getMapboxGL() || drivers.length === 0) return null;
 
   if (driverMarkerLook(markerType).glow) {
-    return (
-      <MotoDeportivaSearchMarkers
-        drivers={drivers}
-        acceptedDriverId={acceptedDriverId}
-        styleReady={styleReady}
-      />
-    );
+    return <MotoDeportivaSearchMarkers drivers={drivers} acceptedDriverId={acceptedDriverId} />;
   }
 
   return (
@@ -262,6 +174,7 @@ export function SearchingDriverMarkers({
           index={index}
           isAccepted={driver.driverId === acceptedDriverId}
           hasAcceptedDriver={acceptedDriverId !== null}
+          theme={theme}
         />
       ))}
     </>
@@ -269,34 +182,21 @@ export function SearchingDriverMarkers({
 }
 
 const styles = StyleSheet.create({
-  markerContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2.5,
+  face: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 3,
     overflow: 'hidden',
-    backgroundColor: colors.neutral[800],
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
   },
-  ratingBadge: {
-    position: 'absolute',
-    bottom: -6,
+  rating: {
     alignSelf: 'center',
-    backgroundColor: colors.neutral[900],
-    paddingHorizontal: 4,
+    marginTop: -7,
+    paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 6,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: colors.neutral[700],
-  },
-  ratingText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '600',
   },
 });

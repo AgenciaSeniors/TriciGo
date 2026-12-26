@@ -32,7 +32,9 @@ export function StepEnter({ children, style, shift, skip = false }: StepEnterPro
       toValue: 1,
       duration: start.ms,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      // Not the native driver. On a slow phone the guard below cuts an animation that has not ended,
+      // and a native one answers later with the value it had: the home stayed blank after a trip.
+      useNativeDriver: false,
     });
     animation.start();
     // A trip panel can never stay invisible because an animation got lost.

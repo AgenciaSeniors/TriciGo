@@ -13,8 +13,8 @@
  *      the receiver sees nothing until reload.
  *   2. **Offline outgoing queue** (localStorage). When the user types
  *      while offline (or while the server is unreachable), the message
- *      is queued + the bubble shows as "pendiente". On `online` event,
- *      the queue is drained.
+ *      is queued + the bubble shows as "pendiente". components/ChatOutbox
+ *      sends it from any page (TG-471); this hook only watches the queue.
  *   3. **Typing indicators** (broadcast, debounced 2s send / 3s clear).
  *
  * Adapter notes:
@@ -23,12 +23,12 @@
  *   - Toast in mobile → caller decides (we surface a `pendingCount`).
  */
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { AppError, chatService, createChatQueue, isFinalChatSendError, type ChatQueueObserver } from '@tricigo/api';
+import { AppError, chatService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { ChatMessage } from '@tricigo/types';
-import { addChatMessage } from '@tricigo/utils';
+import { addChatMessage, pendingChatBubble, settlePendingBubble, withPendingBubbles } from '@tricigo/utils';
+import { chatQueue } from '@/lib/chatOutbox';
 
-const QUEUE_KEY = 'tricigo_chat_outgoing_queue';
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_DEBOUNCE_MS = 2000;
 const POLL_INTERVAL_MS = 8000;
@@ -38,15 +38,6 @@ export type ChatMessageUI = ChatMessage & {
   _pending?: boolean;
   _failed?: boolean;
 };
-
-// The rules (one entry per message, one drain for all mounted hooks, only the
-// signed-in account's messages) live in createChatQueue, shared with the two apps.
-const chatQueue = createChatQueue(QUEUE_KEY, {
-  keys: () => Object.keys(window.localStorage),
-  getItem: (key) => window.localStorage.getItem(key),
-  setItem: (key, value) => window.localStorage.setItem(key, value),
-  removeItem: (key) => window.localStorage.removeItem(key),
-});
 
 export interface UseChatResult {
   messages: ChatMessageUI[];
@@ -91,7 +82,7 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
       .getMessages(rideId)
       .then((rows) => {
         if (cancelled) return;
-        setMessages(rows);
+        setMessages((shown) => withPendingBubbles<ChatMessageUI>(rows, shown, rideId, userId));
         setLoading(false);
       })
       .catch(() => {
@@ -141,76 +132,34 @@ export function useChat(rideId: string | undefined, userId: string | null): UseC
     };
   }, [rideId, userId]);
 
-  // ── Drain offline queue: on mount AND on the `online` event ──
-  // The browser's 'online' only fires on an offline→online TRANSITION within
-  // the same session: a page that loads already-online with a non-empty queue
-  // (user sent without signal, closed the tab, reopened later) never received
-  // it, so queued messages sat in localStorage forever. Draining on mount
-  // closes that gap.
+  // ── What waits on this browser for this ride, and what became of it ──
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const observer: ChatQueueObserver = (item, msg) => {
-      // The queue is global; echo only into this mounted ride's thread.
-      if (item.rideId !== rideId) return;
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.id !== item.localId);
-        return msg ? addChatMessage(without, msg) : without;
-      });
-    };
-    const stopObserving = chatQueue.observe(observer);
-    const drain = () => { void chatQueue.drain(); };
-    if (navigator.onLine) drain();
-    window.addEventListener('online', drain);
-    return () => {
-      stopObserving();
-      window.removeEventListener('online', drain);
-    };
-  }, [rideId, userId]);
+    if (!rideId || !userId) return;
+    return chatQueue.watch(rideId, userId, {
+      onPending: (items) => setMessages((prev) => items.map(pendingChatBubble).reduce<ChatMessageUI[]>(addChatMessage, prev)),
+      onSent: (item, message) => setMessages((prev) => settlePendingBubble<ChatMessageUI>(prev, item.localId, message)),
+      // The server gives the same answer on every retry: drop the bubble, say why.
+      onRejected: (item, reason) => {
+        setMessages((prev) => prev.filter((m) => m.id !== item.localId));
+        setSendError(reason instanceof AppError ? reason.message : t('chat.send_failed', { defaultValue: 'No se pudo enviar el mensaje.' }));
+      },
+    });
+  }, [rideId, userId, t]);
 
-  // ── Send (optimistic + queue on failure) ──
+  // ── Send: the bubble first, then the queue saves it here and sends it ──
   const sendMessage = useCallback(async (body: string) => {
     if (!rideId || !userId || !body.trim()) return;
-    const trimmed = body.trim();
-    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const item = {
+      localId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      rideId,
+      senderId: userId,
+      body: body.trim(),
+      queuedAt: Date.now(),
+    };
     setSendError(null);
-
-    // Optimistic insert.
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: localId,
-        ride_id: rideId,
-        sender_id: userId,
-        body: trimmed,
-        created_at: new Date().toISOString(),
-        _pending: true,
-      },
-    ]);
-
-    try {
-      const msg = await chatService.sendMessage(rideId, userId, trimmed, localId);
-      setMessages((prev) => {
-        const without = prev.filter((m) => m.id !== localId);
-        return addChatMessage(without, msg);
-      });
-    } catch (err) {
-      // The server gives the same answer on every retry: drop the bubble, say why.
-      if (isFinalChatSendError(err) && (await chatQueue.isSignedIn(userId))) {
-        setMessages((prev) => prev.filter((m) => m.id !== localId));
-        setSendError(err instanceof AppError ? err.message : t('chat.send_failed', { defaultValue: 'No se pudo enviar el mensaje.' }));
-        return;
-      }
-      await chatQueue.enqueue({
-        localId,
-        rideId,
-        senderId: userId,
-        body: trimmed,
-        queuedAt: Date.now(),
-      });
-      // Keep the bubble visible with _pending so the user knows it's queued.
-      setMessages((prev) => prev.map((m) => (m.id === localId ? { ...m, _pending: true } : m)));
-    }
-  }, [rideId, userId, t]);
+    setMessages((prev) => [...prev, pendingChatBubble(item)]);
+    await chatQueue.send(item);
+  }, [rideId, userId]);
 
   // ── Typing broadcast (debounced 2s) ──
   const notifyTyping = useCallback(() => {

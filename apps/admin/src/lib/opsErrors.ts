@@ -71,6 +71,8 @@ const CODES = new Set([
   // 00726
   'not_found',
   'DRIVER_CANCELLATIONS_UNAVAILABLE',
+  // 00812
+  'CORPORATE_REQUEST_DECIDED',
   // Service types and zones: the server answered an update without the row (RLS, or the row is gone).
   'NOTHING_WRITTEN',
 ]);
@@ -79,7 +81,7 @@ const CODES = new Set([
 const STALE_CODES = new Set([
   'ticket_changed', 'incident_changed', 'review_changed', 'lost_item_changed', 'dispute_changed',
   'already_assigned', 'already_escalated', 'escalation_closed', 'amount_changed', 'already_resolved',
-  'missed_rider_changed', 'vehicle_changed',
+  'missed_rider_changed', 'vehicle_changed', 'account_changed', 'CORPORATE_REQUEST_DECIDED',
 ]);
 
 /** The admin.json key of an ops refusal, or null for any other error. */
@@ -92,6 +94,15 @@ export function opsErrorKey(err: unknown): string | null {
 export function opsErrorMessage(err: unknown, t: (key: string) => string): string {
   const key = opsErrorKey(err);
   return key ? t(key) : getErrorMessage(err);
+}
+
+/**
+ * Whether the server answered with an error, so it wrote nothing. Without a code (a lost connection,
+ * a gateway that gave up waiting) there is no knowing, and the page has to read again.
+ */
+export function wasRefused(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' && code !== '' && code !== 'NETWORK_ERROR';
 }
 
 /** Whether a failed action means the row changed meanwhile, so the page should reload it. */
