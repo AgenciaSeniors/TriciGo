@@ -415,6 +415,7 @@ function SharedTrip({ token }: { token: string }) {
             driverLng={driverLocation?.lng}
             driverHeading={driverLocation?.heading ?? undefined}
             vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            service={ride.service_type}
             waypoints={ride.waypoints}
             rideStatus={ride.status}
             style={{ width: '100%', height: '100%', borderRadius: 0 }}

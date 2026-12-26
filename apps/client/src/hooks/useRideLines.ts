@@ -17,11 +17,13 @@ interface RideLinesInput {
   /** Every stop of the trip, and the ones the driver has not reached. */
   stops: GeoPoint[];
   pendingStops: GeoPoint[];
+  /** The ride's: some vehicles may not use all of the car's route (TG-89). */
+  service: string | null | undefined;
 }
 
-export function useRideLines({ pickup, dropoff, status, driver, stops, pendingStops }: RideLinesInput) {
+export function useRideLines({ pickup, dropoff, status, driver, stops, pendingStops, service }: RideLinesInput) {
   // Pickup → stops → dropoff. Asked again when a stop is added.
-  const plan = useRoutePolyline(pickup, dropoff, stops);
+  const plan = useRoutePolyline(pickup, dropoff, stops, service);
 
   /**
    * BUG-279 — live driver→dropoff polyline that follows the driver's
@@ -49,7 +51,7 @@ export function useRideLines({ pickup, dropoff, status, driver, stops, pendingSt
    * the dropoff and a newly added stop never appeared on the map.
    */
   const travelling = status === 'in_progress' || status === 'arrived_at_destination';
-  const live = useLiveDriverRoute(driver, dropoff, travelling, pendingStops);
+  const live = useLiveDriverRoute(driver, dropoff, travelling, pendingStops, service);
 
   // The polyline we hand to the map: live during the trip, static otherwise.
   // Each route knows the stops it was asked for. While the live one still skips
@@ -60,7 +62,7 @@ export function useRideLines({ pickup, dropoff, status, driver, stops, pendingSt
   );
   const trip = travelling ? pickTripRoute(live, planned, stops, pendingStops) : planned;
 
-  const approach = useDriverToPickupRoute(driver, pickup, status);
+  const approach = useDriverToPickupRoute(driver, pickup, status, service);
   // A length planned through other stops is another trip's.
-  return { trip, approach, plannedDistanceM: sameStops(plan.stops, stops) ? plan.distanceM : null };
+  return { trip, approach, plannedDistanceM: sameStops(plan.stops, stops) ? plan.distanceM : null, goesAround: plan.goesAround };
 }

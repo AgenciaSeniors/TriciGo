@@ -15,16 +15,16 @@ import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsB
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, quoteFareBreakdown, fitsPassengers, noRoomReason, maxSharedOccupied, shareRideDiscount, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, usableStoredAddress, estimateForRideMode, formatDistance } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, ShareRideTerms, StreetLine, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
+import { rideService, fetchCarRoute, routeForVehicle, routeOfQuote, isRideTooFarError, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
 import { useMotoDeportivaStatus, isMotoDeportivaRequestable, refreshMotoDeportivaStatus } from '../../hooks/useMotoDeportivaStatus';
 import { trackPromoApplied, trackRideRequested } from '../../lib/rideEvents';
-import { fetchRoute, reverseGeocode } from '../../services/geoService';
+import { reverseGeocode, type RouteResult } from '../../services/geoService';
 import { useAuth } from '../providers';
 import { AddressAutocomplete, type PickedAddressResult } from '@/components/AddressAutocomplete';
 import { SplitInviteBanner } from '@/components/SplitInviteBanner';
@@ -205,6 +205,7 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   const [allEstimates, setAllEstimates] = useState<Record<string, FareEstimate | null>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
+  const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
   const selectedEstimate = serviceType === 'mensajeria'
     // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
     ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
@@ -242,9 +243,9 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   // reset, a restored draft) ends the GPS fills still in flight.
   const locationGenRef = useRef(0);
   const { shownAddress, shownName } = useShownAddress();
-  const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null);
+  /** What the map asked for: the car's route and this vehicle's. The one of the price is the one shown (TG-89). */
+  const [askedRoute, setAskedRoute] = useState<{ own: RouteResult; car: RouteResult | null } | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
-  const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
   /* ─── Center pin state (for BookingMap) ─── */
   const [centerAddress, setCenterAddress] = useState<string | null>(null);
@@ -753,30 +754,46 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
   }
 
   /* ─── Route: through the stops, in order (F31) ─── */
+  const routeTripRef = useRef('');
+  /** The car's route of this trip: another vehicle starts from it instead of asking again. */
+  const carRouteRef = useRef<{ trip: string; route: Promise<RouteResult | null> } | null>(null);
   useEffect(() => {
-    setRouteCoords(null);
-    setRouteInfo(null);
+    // Another vehicle on the same trip (TG-89) keeps the line drawn until its own answers.
+    const trip = JSON.stringify([pickup, ...waypoints, dropoff].map((p) => p && [p.latitude, p.longitude]));
+    const sameTrip = trip === routeTripRef.current;
+    routeTripRef.current = trip;
+    if (!sameTrip) {
+      setAskedRoute(null);
+    }
     if (!pickup || !dropoff) {
       setRouteLoading(false);
       return;
     }
     // A newer pickup, destination or stop drops this answer.
     let current = true;
-    setRouteLoading(true);
+    if (!sameTrip) setRouteLoading(true);
     const points = [pickup, ...waypoints, dropoff].map((p) => ({ lat: p.latitude, lng: p.longitude }));
-    (points.length > 2 ? fetchMultiStopRoute(points) : fetchRoute(points[0]!, points[1]!))
-      .then((result) => {
-        if (!current || !result) return;
-        setRouteCoords(result.coordinates);
-        // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
-        const shown = plausibleRoute(result, [pickup, ...waypoints, dropoff]);
-        setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
+    const asked = carRouteRef.current?.trip === trip ? carRouteRef.current : { trip, route: fetchCarRoute(points).catch(() => null) };
+    carRouteRef.current = asked;
+    asked.route
+      .then(async (carRoute) => {
+        if (!carRoute && carRouteRef.current === asked) carRouteRef.current = null; // a failure is asked again
+        const own = current ? await routeForVehicle(carRoute, points, routeService) : null;
+        if (current && own) setAskedRoute({ own, car: carRoute });
       })
       .catch(() => { /* the map draws straight lines */ })
       .finally(() => { if (current) setRouteLoading(false); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints]);
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, routeService]);
+  const [routeCoords, routeInfo] = useMemo(() => {
+    if (!pickup || !dropoff) return [null, null];
+    const through = [pickup, ...waypoints, dropoff];
+    const route = routeOfQuote(selectedEstimate, through.map((p) => ({ lat: p.latitude, lng: p.longitude })), askedRoute?.own ?? null, askedRoute?.car ?? null);
+    // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+    return route ? [route.coordinates, plausibleRoute(route, through)] : [null, null];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude, waypoints, selectedEstimate, askedRoute]);
 
   /* ─── Map handlers ─── */
   /**
@@ -2201,6 +2218,17 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                   isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~${formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)}` : null,
                 ].filter(Boolean).join(' · ')}
               </p>
+              {/* TG-89: this vehicle may not use all of the car's route. */}
+              {selectedEstimate.vehicle_route && (
+                <p data-testid="vehicle-route-note" style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {selectedEstimate.vehicle_route.status === 'avoided'
+                    ? t('book.route_goes_around', {
+                      place: selectedEstimate.vehicle_route.place,
+                      distance: formatDistance(selectedEstimate.estimated_distance_m),
+                    })
+                    : t('book.route_may_be_longer', { place: selectedEstimate.vehicle_route.place })}
+                </p>
+              )}
               {/* TG-36: what the price is made of and why, in the words of the receipt (D14, 00725). */}
               <div>
                 <FareLines
