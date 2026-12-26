@@ -240,8 +240,6 @@
     "driver_tagline": "Seu app para dirigir em Cuba",
     "login_required": "Entre para ver seu saldo TriciCoin",
     "phone_input_label": "Número de telefone",
-    "sign_in_google": "Entrar com o Google",
-    "sign_in_apple": "Entrar com a Apple",
     "saving": "Salvando...",
     "not_you_sign_out": "Não é você? Sair",
     "oauth_provider_error": "O login com o provedor não foi concluído. Tente novamente.",

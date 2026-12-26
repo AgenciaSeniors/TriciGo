@@ -68,6 +68,7 @@ import { ridePassengers } from '@/utils/ridePassengers';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
 import { driverPaymentView, expectedFareFigure, spokenFigure } from '@/utils/driverPayment';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -268,6 +269,9 @@ function IncomingRideCardInner({
 
   // The synchronous ref coalesces taps; the server offer clock keeps running during the request.
   const [accepting, setAccepting] = useState(false);
+  // «Aceptar viaje» cannot be tapped: no signal, or the last accept has no answer yet.
+  const acceptOff = !accepting && (!reachable || (!!notice && !notice.verified));
+  const off = buttonDisabledColors.dark;
   const acceptingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => () => { mountedRef.current = false; }, []);
@@ -587,7 +591,8 @@ function IncomingRideCardInner({
           </RNText>
         ) : null}
 
-        {/* ── META LINE: trip stats + rating en una sola tira ── */}
+        {/* ── META LINE: trip stats + rating en una sola tira ──
+             The spaces inside a figure do not break: at 360 dp «4.2» and «KM» were on different lines. */}
         <RNText style={{
           ...midnightEmber.text.meta,
           color: midnightEmber.map.text.secondary,
@@ -613,11 +618,12 @@ function IncomingRideCardInner({
                 })
               : null,
             riderRating != null
-              ? `★ ${riderRating.toFixed(1)}`
+              ? `★\u00a0${riderRating.toFixed(1)}`
               : null,
           ]
             .filter(Boolean)
-            .join('  •  ')}
+            .join('  •  ')
+            .replace(/(\d) (?=\S)/g, '$1\u00a0')}
         </RNText>
 
         {/* ── Pickup → Dropoff en superficie anidada (route block) ── */}
@@ -838,12 +844,14 @@ function IncomingRideCardInner({
             </RNText>
           </Pressable>
 
-          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1. */}
+          {/* Accept primary con glow. Dark label: white on this orange is 3.3:1.
+              Off (no signal, or an accept to check) it is grey like every other button: in full
+              orange it looked ready to tap (TG-113). While it accepts it keeps its colour. */}
           <Pressable
             style={{
               flexGrow: 1000,
               flexShrink: 1,
-              backgroundColor: midnightEmber.accent[500],
+              backgroundColor: acceptOff ? off.fill : midnightEmber.accent[500],
               borderRadius: midnightEmber.radius.card,
               paddingVertical: 8,
               minHeight: 52,
@@ -851,13 +859,13 @@ function IncomingRideCardInner({
               justifyContent: 'center',
               flexDirection: 'row',
               gap: 8,
-              ...midnightEmber.shadow.glow,
+              ...(acceptOff ? null : midnightEmber.shadow.glow),
               opacity: accepting ? 0.75 : 1,
             }}
             onPress={handleAccept}
-            disabled={accepting || !reachable || !!notice && !notice.verified}
+            disabled={accepting || acceptOff}
             accessibilityRole="button"
-            accessibilityState={{ disabled: accepting || !reachable || !!notice && !notice.verified, busy: accepting }}
+            accessibilityState={{ disabled: accepting || acceptOff, busy: accepting }}
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
@@ -866,13 +874,13 @@ function IncomingRideCardInner({
           >
             {accepting
               ? <ActivityIndicator size="small" color={midnightEmber.map.text.inverse} style={{ flexShrink: 0, marginHorizontal: -1 }} />
-              : <Ionicons name="checkmark" size={18} color={midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
+              : <Ionicons name="checkmark" size={18} color={acceptOff ? off.label : midnightEmber.map.text.inverse} style={{ flexShrink: 0 }} />}
             <RNText
               // While it accepts, the shorter label keeps the width of the one tapped, so the buttons stay where they were.
               onLayout={(e) => { if (!accepting) acceptLabelWidth.current = e.nativeEvent.layout.width; }}
               style={{
                 ...midnightEmber.text.buttonLg,
-                color: midnightEmber.map.text.inverse,
+                color: acceptOff ? off.label : midnightEmber.map.text.inverse,
                 flexShrink: 1,
                 minWidth: accepting ? acceptLabelWidth.current : 0,
                 textAlign: 'center',

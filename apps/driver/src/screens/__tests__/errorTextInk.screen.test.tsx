@@ -60,7 +60,7 @@ vi.mock('nativewind', () => ({
   vars: (v: Record<string, string>) => v,
 }));
 
-const SCREEN_DARK = parseColor('#0d0d1a')!;
+const SCREEN_DARK = parseColor('#0a0e1a')!;
 const WHITE = parseColor('#FFFFFF')!;
 const SCHEMES: Scheme[] = ['light', 'dark'];
 
