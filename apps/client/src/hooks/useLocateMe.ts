@@ -14,8 +14,11 @@ import { getFreshPosition } from '@/lib/userLocation';
  *
  * Failures are deliberately quiet past the permission prompt: the map keeps
  * showing wherever it already was, which is a usable state.
+ *
+ * `moves` counts what the rider did to the map: a position that comes after they
+ * moved it themselves does not take it away from there (TG-8).
  */
-export function useLocateMe(onFix: (lng: number, lat: number) => void) {
+export function useLocateMe(onFix: (lng: number, lat: number) => void, moves?: () => number) {
   const { t } = useTranslation('rider');
   const [isLocating, setIsLocating] = useState(false);
   const mountedRef = useRef(true);
@@ -36,15 +39,16 @@ export function useLocateMe(onFix: (lng: number, lat: number) => void) {
         Alert.alert(t('ride.location_off_title'), t('ride.location_off_body'));
         return;
       }
+      const before = moves?.();
       const pos = await getFreshPosition();
-      if (!pos || !mountedRef.current) return;
+      if (!pos || !mountedRef.current || moves?.() !== before) return;
       onFix(pos.longitude, pos.latitude);
     } catch {
       /* silent — the map keeps its current position */
     } finally {
       if (mountedRef.current) setIsLocating(false);
     }
-  }, [isLocating, onFix, t]);
+  }, [isLocating, onFix, moves, t]);
 
   return { locate, isLocating };
 }

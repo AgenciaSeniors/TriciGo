@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
@@ -18,7 +19,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideAmountFormatter, rideAmountsInTriciCoin, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -27,10 +28,10 @@ import type { RideWithDriver, RideLocationEvent, RideDispute, LostItem } from '@
 import { RideMapView } from '@/components/RideMapView';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
-import { ErrorState } from '@tricigo/ui/ErrorState';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
-import { useRideStops } from '@/hooks/useRideStops';
+import { useRideStops, useStopPoints } from '@/hooks/useRideStops';
+import { askUntilAnswered } from '@/lib/askUntilAnswered';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
@@ -63,6 +64,7 @@ function RideDetail() {
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
   const stops = useRideStops(id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
+  const waypointLocations = useStopPoints(stops);
 
   const STATUS_LABEL: Record<string, string> = {
     searching: t('ride.searching_driver'),
@@ -118,12 +120,14 @@ function RideDetail() {
       setLostRead((held) => (mode === 'refresh' && held.state === 'loaded' ? held : { state: 'failed' }));
     }
   }, []);
-  const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
+  /** The trail the map draws, with the ride it is of. */
+  const [trail, setTrail] = useState<{ rideId: string; points: { latitude: number; longitude: number }[] | null } | null>(null);
   const [loading, setLoading] = useState(true);
   // P34: the read got no answer. That is not a ride that does not exist.
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
+  const askedFor = useRef<string | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -154,6 +158,14 @@ function RideDetail() {
     const readSeq = lostReadSeq;
     const proof = deliveryRead;
     setDelivery(null);
+    // Nothing of the ride before is shown as this one's while it is read, or if it cannot be.
+    // The same ride asked for again keeps its page, with its button turning.
+    if (askedFor.current !== id) {
+      askedFor.current = id;
+      setLoading(true);
+      setLoadFailed(false);
+    }
+    setRide((held) => (held?.id === id ? held : null));
 
     async function load() {
       try {
@@ -186,24 +198,6 @@ function RideDetail() {
           if (rideData?.id === id && rideData.ride_mode === 'cargo') {
             void readDelivery(id);
           }
-
-          // Fetch route location events for completed rides
-          if (rideData && (rideData.status === 'completed' || rideData.status === 'canceled')) {
-            try {
-              const events = await locationService.getRideLocationEvents(id);
-              // TG-82: the trip part of the trail, framed by the pickup and
-              // dropoff pins, with only drawable points.
-              if (!cancelled) {
-                setRouteCoords(buildRideDetailRoute(
-                  rideData.pickup_location,
-                  rideData.dropoff_location,
-                  events as RideLocationEvent[],
-                ));
-              }
-            } catch {
-              // Silently fail — route data is optional
-            }
-          }
         }
       } catch (err) {
         // An error of the server is an object: String() says nothing of it.
@@ -222,6 +216,7 @@ function RideDetail() {
       cancelled = true;
       // An answer for the ride this screen no longer shows never lands.
       readSeq.current++;
+      lastRead.current++;
       proof.current = null;
     };
   }, [id, attempt, readLostItem, readDelivery]);
@@ -246,6 +241,19 @@ function RideDetail() {
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
+  // TG-82: the trip part of the trail, framed by the pickup and dropoff pins, with only drawable points.
+  const trailEnds = ride?.id === id && (rideStatus === 'completed' || rideStatus === 'canceled') ? ride : null;
+  const hasTrail = trailEnds !== null;
+  useEffect(() => {
+    if (!id || !trailEnds) return;
+    return askUntilAnswered(
+      () => locationService.getRideLocationEvents(id),
+      (events) => setTrail({ rideId: id, points: buildRideDetailRoute(trailEnds.pickup_location, trailEnds.dropoff_location, events as RideLocationEvent[]) }),
+    );
+    // A ride that is over does not move: read again, it brings the same ends in a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, hasTrail]);
+  const routeCoords = trail?.rideId === id ? trail.points : null;
   const driverUserId = ride?.driver_user_id ?? null;
   const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
   const { checkAgain: checkReviewAgain } = review;
@@ -333,11 +341,9 @@ function RideDetail() {
   const splitFare = settledSplitFare(ride, splitRows ?? []);
   // What the requester paid from the wallet and in cash; with invitees, their own part only.
   const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
-  // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
-  // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
-  // the currency — that's why cash rides were shown as "TRC". Mirror
-  // rides.tsx and RideCompleteView.
-  const showTrc = ride.payment_method === 'tricicoin';
+  // TG-102: the CUP number in the ride's unit, as on every other screen of the ride. Never
+  // final_fare_trc: rides completed before 00379 hold USD cents there (466 for 4,568 CUP).
+  const fmtAmount = rideAmountFormatter(ride);
   const paymentLabel = ride.payment_method === 'corporate' ? t('payment.corporate_account') : t(`payment.${ride.payment_method}`, { defaultValue: 'TropiPay' });
   const isCompleted = ride.status === 'completed';
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
@@ -419,6 +425,7 @@ function RideDetail() {
           pickupLocation={ride.pickup_location}
           dropoffLocation={ride.dropoff_location}
           routeCoordinates={routeCoords}
+          waypointLocations={waypointLocations}
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
@@ -549,27 +556,29 @@ function RideDetail() {
               nobody paid has none (TG-123). */}
           {fare.lines.length > 0 && (
             <>
-              <FareLines fare={fare} tricicoin={showTrc && !ride.is_split} always />
+              <FareLines fare={fare} tricicoin={rideAmountsInTriciCoin(ride)} always />
               <View className="h-px bg-neutral-200 dark:bg-cuban-dark-border my-3" />
             </>
           )}
           <View className="flex-row justify-between items-end">
-            <Text variant="h4">
+            {/* TG-102 R1-04: the label gives way so the total keeps its line. */}
+            <Text variant="h4" style={{ flexShrink: 1, marginRight: 8 }}>
               {fare.kind === 'not_charged' ? tc('ride_charge.not_charged')
                 : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
                 : splitFare ? t('ride.split_your_share')
                 : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
                 : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
-            {fare.kind !== 'not_charged' && <View className="items-end">
-              <Text variant="h3" color="accent">
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
-                  : showTrc ? formatTRC(fareCup) : formatCUP(fareCup)}
+            {fare.kind !== 'not_charged' && <View className="items-end" style={{ flexShrink: 0, maxWidth: '65%' }}>
+              {/* TG-102 R1-04: one line; on a narrow phone or with large text it shrinks to fit
+                  instead of breaking the value from its unit. */}
+              <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : fmtAmount(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
-                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
-                    en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
+                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`,
+                    en USD-cents en los viajes legados (antes de 00379) \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
                   : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
               </Text>}

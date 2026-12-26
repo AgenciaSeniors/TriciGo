@@ -8,7 +8,7 @@ import {
   fareRaiseCardState,
   fareRaiseEligible,
   fareRaiseOptions,
-  formatCUP,
+  formatRideAmount,
   type FareRaiseConfig,
   riderExpectedFareCup,
   searchStartedAtMs,
@@ -74,7 +74,8 @@ export function FareRaiseCard({ ride, onRaised, onShown, justMoved }: FareRaiseC
 
   const options = fareRaiseOptions({ fareCup: ride.estimated_fare_cup, raisePct, raiseCup }, config);
   // What the rider pays: the server raises the fare before the discount and leaves the discount as it was (TG-36).
-  const pays = (fareCup: number) => formatCUP(riderExpectedFareCup({ ...ride, estimated_fare_cup: fareCup }));
+  // In the ride's unit, as the price on this same screen (TG-102).
+  const pays = (fareCup: number) => formatRideAmount(ride, riderExpectedFareCup({ ...ride, estimated_fare_cup: fareCup }));
 
   const onRaise = async (stepPct: number) => {
     if (justMoved?.()) return;

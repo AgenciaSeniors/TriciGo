@@ -209,3 +209,36 @@ it('TG199 skips dependent lookups for the previous filter after a late page', as
   expectAccount('request', true, 1);
   expect(isDisabled(next())).toBe(true);
 });
+
+// TG-251: the contact of a rejected company is erased (00812). A blank phone alone does not say that.
+describe('the contact in the directory', () => {
+  const contactOf = (id: string) => {
+    const row = Array.from(document.querySelectorAll('tbody tr')).find(tr => tr.textContent?.startsWith('Sample ' + id));
+    expect(row, id).toBeDefined();
+    return row!.querySelectorAll('td')[1]!.textContent;
+  };
+
+  it('says "Borrado" only for a company whose decision erased it', async () => {
+    const contact = (phone: string, email: string | null) => ({ contact_phone: phone, contact_email: email });
+    serve(backend, 'corporate_accounts', [
+      { ...company('normal', 'pending'), ...contact('+5351234567', 'a@example.invalid') },
+      { ...company('mail', 'pending'), ...contact('', 'solo@example.invalid') },
+      { ...company('blank', 'pending'), ...contact('', null) },
+      { ...company('open'), ...contact('', null) },
+      { ...company('erased', 'rejected'), ...contact('', null) },
+      // Rejected before 00812 was applied.
+      { ...company('kept', 'rejected'), ...contact('+5357654321', null) },
+      { ...company('denied', 'rejected'), ...contact('', null) },
+      { ...company('flag', 'rejected', true), ...contact('', null) },
+    ]);
+    await renderScreen(Businesses);
+    expect(contactOf('normal')).toBe('+5351234567');
+    expect(contactOf('mail')).toBe('solo@example.invalid');
+    expect(contactOf('blank')).toBe('—');
+    expect(contactOf('open')).toBe('—');
+    expect(contactOf('erased')).toBe('Borrado');
+    expect(contactOf('kept')).toBe('+5357654321');
+    expect(contactOf('denied')).toBe('—');
+    expect(contactOf('flag')).toBe('—');
+  });
+});

@@ -39,9 +39,12 @@ import {
   getRelativeDay,
   formatTime,
   riderChargedTotal,
+  rideCharge,
+  useWalletExchangeRate,
   readErrorKey,
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
+import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
 import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
@@ -385,9 +388,24 @@ function NativeTripsScreen() {
     readTrips(key === selectionKey && rows.length > 0 && !error ? 'quiet' : 'replace');
   }, [readTrips, selectionKey, error]);
   useRefreshOnFocus(refetchTrips);
-
-  // Retry reads the first page right away (the focus guard does not apply).
-  const retryTrips = useCallback(() => { readTrips('replace'); }, [readTrips]);
+  // TG-102: one rate per screen. Every card's dollar figure uses this one read of
+  // today's confirmed rate (the wallet's source), never each ride's stored rate.
+  const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedUsdCupRate);
+  useRefreshOnFocus(refreshUsdCupRate);
+  // R1-03: a profile that arrives after the screen mounted loads the trips (effect above) but the
+  // focus already ran with no profile: read the rate when the profile id changes, not on mount.
+  const rateProfileRef = useRef(driverProfileId);
+  useEffect(() => {
+    if (rateProfileRef.current === driverProfileId) return;
+    rateProfileRef.current = driverProfileId;
+    refreshUsdCupRate();
+  }, [driverProfileId, refreshUsdCupRate]);
+  // Retry reads the first page right away (the focus guard does not apply), and
+  // "Reintentar" reads today's rate again with the trips (TG-102 R1-03).
+  const retryTrips = useCallback(() => {
+    readTrips('replace');
+    refreshUsdCupRate();
+  }, [readTrips, refreshUsdCupRate]);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     setFilters(newFilters);
@@ -433,7 +451,11 @@ function NativeTripsScreen() {
     return () => clearTimeout(timer);
   }, [moreFailed]);
 
-  const onRefresh = useCallback(() => { readTrips('refresh'); }, [readTrips]);
+  // Pull-to-refresh reads the rate again too (TG-102 R1-03).
+  const onRefresh = useCallback(() => {
+    readTrips('refresh');
+    refreshUsdCupRate();
+  }, [readTrips, refreshUsdCupRate]);
 
   // ── Trip card render (Cuban Modern) ────────────────────────────────
   const renderItem = useCallback(({ item }: { item: PaidTrip }) => {
@@ -442,10 +464,18 @@ function NativeTripsScreen() {
     const isCompleted = isPaidTrip(item);
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : null;
-    const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
-    const rate = item.exchange_rate_usd_cup;
-    const primaryUsd = isUsableUsdCupRate(rate) ? chargedCup / rate : null;
+    // What a trip that was not paid says is rideCharge's, as its detail (TG-123): its cancellation fee,
+    // or that nothing was charged, never the estimate as if it had been.
+    const charge = rideCharge(item);
+    const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
+    const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
+    // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail (driverRideUnit).
+    const unpaidText = charge.kind === 'not_charged'
+      ? t('common:ride_charge.not_charged')
+      : charge.kind === 'cancellation_fee'
+        ? `${t('common:ride_charge.cancellation_fee')}: ${driverRideAmount(item, charge.cup)}`
+        : driverRideAmount(item, charge.cup);
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
@@ -459,7 +489,7 @@ function NativeTripsScreen() {
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : driverRideAmount(item, netEarningsCup))
-            : driverRideAmount(item, chargedCup)
+            : unpaidText
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -601,9 +631,9 @@ function NativeTripsScreen() {
                     ...TABULAR,
                   }}
                 >
-                  {driverRideAmount(item, chargedCup)}
+                  {unpaidText}
                 </Text>
-                {primaryUsd !== null && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
+                {primaryUsd !== null && charge.kind !== 'not_charged' && <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                   ≈ {formatUSDWithCode(primaryUsd)}
                 </Text>}
               </>
@@ -639,7 +669,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel, usdCupRate]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([
@@ -833,11 +863,10 @@ function NativeTripsScreen() {
               }
               ListFooterComponent={
                 moreError && !loadingMore ? (
-                  <EmptyState
-                    compact
-                    icon="cloud-offline-outline"
-                    title={t(moreError)}
-                    action={{ label: t('common.retry', { defaultValue: 'Reintentar' }), onPress: loadMore }}
+                  <ErrorState
+                    title={t('trips_history.error_title')}
+                    description={t(moreError)}
+                    onRetry={loadMore}
                   />
                 ) : hasMore && trips.length > 0 ? (
                   <View style={{ paddingHorizontal: 16, marginTop: 8, marginBottom: 24 }}>

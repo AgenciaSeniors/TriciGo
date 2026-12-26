@@ -65,15 +65,18 @@ type ProgressState = {
   progressPercent: number;
   distanceRemainingM: number | null;
   routeTravelledFraction: number | null;
+  /** The line that share was measured on. */
+  travelledLine: GeoPoint[] | null;
 };
 
-const EMPTY_PROGRESS: ProgressState = { progressPercent: 0, distanceRemainingM: null, routeTravelledFraction: null };
+const EMPTY_PROGRESS: ProgressState = { progressPercent: 0, distanceRemainingM: null, routeTravelledFraction: null, travelledLine: null };
 
 /** The previous state when nothing changed, so a re-render with equal values does not loop. */
 function sameProgress(prev: ProgressState, next: ProgressState): ProgressState {
   return prev.progressPercent === next.progressPercent
     && prev.distanceRemainingM === next.distanceRemainingM
     && prev.routeTravelledFraction === next.routeTravelledFraction
+    && prev.travelledLine === next.travelledLine
     ? prev
     : next;
 }
@@ -229,6 +232,7 @@ export function useTripProgress({
         progressPercent: 100,
         distanceRemainingM: 0,
         routeTravelledFraction: routeCoordinates ? 1 : null,
+        travelledLine: routeCoordinates,
       }));
       return;
     }
@@ -283,6 +287,7 @@ export function useTripProgress({
       progressPercent: Math.round(bar.percent * 10) / 10,
       distanceRemainingM: estimate.remainingM,
       routeTravelledFraction,
+      travelledLine: routeCoordinates,
     }));
   }, [isActive, arrived, estimate, positionEstimate, trip, routeCoordinates, totalDistanceM, driverLocation, pendingStops]);
 
@@ -303,8 +308,10 @@ export function useTripProgress({
       distanceRemainingKm: remainingM != null ? (remainingM / 1000).toFixed(1) : null,
       etaMinutes: scaledEta,
       arrivalTime: scaledEta != null && scaledEta > 0 ? formatArrivalTime(scaledEta) : null,
-      routeTravelledFraction: progress.routeTravelledFraction,
+      // A new line is measured after it is drawn. Until then the share is the one of the line
+      // before, and said of this one it hid the way to a stop just added (TG-8).
+      routeTravelledFraction: progress.travelledLine === routeCoordinates ? progress.routeTravelledFraction : null,
       isActive: true,
     };
-  }, [isActive, arrived, progress, etaMinutes, totalDistanceM]);
+  }, [isActive, arrived, progress, etaMinutes, totalDistanceM, routeCoordinates]);
 }
