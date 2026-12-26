@@ -38,8 +38,12 @@ let backend: FakeSupabase;
 const ONCE = /Este ajuste ya había llegado y se hizo una sola vez\. Balance después de ese ajuste: 1,500 (TRC|CUP)\. Si querías otro igual, vuelve a enviarlo\./;
 /** What moved, in order. */
 let moved: Record<string, unknown>[];
-/** The answers of the next sends do not come back: it was 'done', it 'never' arrived, or it was done and the page still 'waits'. */
-let lose: ('done' | 'never' | 'waits')[];
+/** The answers of the next sends do not come back: it was 'done', it 'never' arrived, or it was done and the page still 'waits'.
+ *  Or they do later, when `release` says: the send 'arrives late' to the server, or is 'answered late'. */
+let lose: ('done' | 'never' | 'waits' | 'arrives late' | 'answered late')[];
+let late: (() => void)[];
+const later = () => new Promise<void>((resolve) => { late.push(resolve); });
+const release = async (nth: number) => { late[nth]!(); await flush(); };
 
 const sent = (rpc: string) => backend.requests.filter((r) => r.path.endsWith(`/rpc/${rpc}`)).map((r) => r.body as Record<string, unknown>);
 const ids = (rpc: string) => sent(rpc).map((body) => body.p_request_id);
@@ -47,10 +51,11 @@ const noAnswer = () => Promise.reject(new TypeError('Failed to fetch'));
 
 function serveOnce(rpc: string, answer: () => object) {
   const receipts = new Map<unknown, { asked: string; answer: object }>();
-  backend.onPath(`/rest/v1/rpc/${rpc}_keyed`, (req) => {
+  backend.onPath(`/rest/v1/rpc/${rpc}_keyed`, async (req) => {
     const { p_request_id: id, ...asked } = req.body as Record<string, unknown>;
     const lost = lose.shift();
     if (lost === 'never') return noAnswer();
+    if (lost === 'arrives late') await later();
     const first = receipts.get(id);
     if (first && first.asked !== JSON.stringify(asked)) return json({ code: 'P0001', message: DONE, details: 'money_key_reused', hint: null }, { status: 400 });
     if (!first) {
@@ -58,7 +63,8 @@ function serveOnce(rpc: string, answer: () => object) {
       receipts.set(id, { asked: JSON.stringify(asked), answer: answer() });
     }
     if (lost === 'waits') return new Promise<Response>(() => {});
-    return lost ? noAnswer() : json({ ...receipts.get(id)!.answer, ...(first && { repeated: true }) });
+    if (lost === 'answered late') await later();
+    return lost === 'done' ? noAnswer() : json({ ...receipts.get(id)!.answer, ...(first && { repeated: true }) });
   });
 }
 
@@ -66,6 +72,7 @@ beforeEach(async () => {
   sessionStorage.clear();
   moved = [];
   lose = [];
+  late = [];
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -146,6 +153,57 @@ describe.each([
     await waitFor(() => expect(dialog()).toBeNull());
     expect(moved).toHaveLength(1);
     expect(screenText()).toMatch(ONCE);
+  });
+
+  describe('left while it waits, and sent again from the page opened after', () => {
+    const send = async (amount = '500') => {
+      const before = ids('admin_adjust_wallet_keyed').length;
+      await open();
+      await openAdjust();
+      await fill(amount);
+      await press(getButton('Confirmar ajuste'));
+      await waitFor(() => expect(ids('admin_adjust_wallet_keyed')).toHaveLength(before + 1));
+    };
+
+    it.each([
+      { order: 'the first answer comes with the second page open', answers: async () => { await release(0); await cleanupScreens(); } },
+      { order: 'the first answer comes with no page open', answers: async () => { await cleanupScreens(); await release(0); } },
+      { order: 'both come with no page open, the last one first', answers: async () => { await cleanupScreens(); await release(1); await release(0); } },
+    ])('$order: the third time moves nothing either', async ({ answers }) => {
+      lose = ['answered late', 'answered late'];
+      await send();
+      await cleanupScreens();
+      await send();
+      await answers();
+      await send();
+      await waitFor(() => expect(dialog()).toBeNull());
+      expect(screenText()).toMatch(ONCE);
+      expect(moved).toHaveLength(1);
+      expect(new Set(ids('admin_adjust_wallet_keyed')).size).toBe(1);
+    });
+
+    it.each([
+      { what: 'an answer', first: 'answered late' as const, amount: '500' },
+      // It gets to the server after the second one, which asked for something else with the same id.
+      { what: 'a refusal', first: 'arrives late' as const, amount: '600' },
+    ])('$what of the first page never frees the id of a later adjustment', async ({ first, amount }) => {
+      lose = [first];
+      await send('500');
+      await cleanupScreens();
+      await send(amount); // Answered, with its window open: the next one is another adjustment.
+      await waitFor(() => expect(dialog()).toBeNull());
+      expect(moved).toHaveLength(1);
+      await cleanupScreens();
+      lose = ['answered late'];
+      await send('700');
+      expect(moved).toHaveLength(2);
+      await release(0);
+      await cleanupScreens();
+      await send('700');
+      await waitFor(() => expect(dialog()).toBeNull());
+      expect(moved).toHaveLength(2);
+      expect(new Set(ids('admin_adjust_wallet_keyed')).size).toBe(2);
+    });
   });
 
   it('with its answer lost, the balance behind the window is read again', async () => {

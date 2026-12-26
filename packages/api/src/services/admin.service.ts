@@ -2693,7 +2693,8 @@ export const adminService = {
       requestId,
     );
 
-    // Fire-and-forget business email notification
+    // Fire-and-forget business email notification. After a repeat too: the first answer may have been lost, and
+    // its notification with it. The function sends each movement once.
     void this.notifyBusinessMovement(done.transaction_id, 'admin_adjustment').catch(() => { /* silent — non-critical */ });
 
     return done;
