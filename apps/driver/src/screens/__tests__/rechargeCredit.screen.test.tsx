@@ -254,11 +254,19 @@ describe('driver recharge: no CUP without a usable rate', () => {
 // English, and a toast shows one line. The rider's top-up already warned before paying (TG-102).
 describe('driver recharge: from Cuba', () => {
   const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+  const SUPPORT = 'Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.';
+  /** The switch of tricigo.com/recargar, as the server answers it. */
+  const relativesPage = (answer: (req: FakeRequest) => ReturnType<typeof json> | Promise<ReturnType<typeof json>>) =>
+    backend.onPath('/rest/v1/feature_flags', (req) => (req.path.includes('diaspora_recharge_enabled') ? answer(req) : emptyRestResponse(req)));
+  // useFeatureFlag keeps an answer for 5 minutes: each test starts after the one before.
+  const realNow = Date.now;
+  let later = 0;
 
-  it('says before paying who can pay, and explains the refusal in a dialog', async () => {
-    vi.mocked(Alert.alert).mockClear();
-    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
-    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  beforeEach(async () => {
+    later += 6 * 60_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later);
+    await backend.signIn(DRIVER);
+    relativesPage((req) => restRowsResponse(req, [{ value: true }]));
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     // create-netopia-payment-intent for a card paid from Cuba, as it answers.
     backend.onFunction('create-netopia-payment-intent', () => json({
@@ -266,10 +274,35 @@ describe('driver recharge: from Cuba', () => {
       error: 'region_unsupported',
       detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
     }, { status: 451 }));
+  });
+
+  /** Support is the way out, in the notice, in its link and in the dialog of the refusal. */
+  async function sendsToSupport() {
+    vi.mocked(Alert.alert).mockClear();
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    openURL.mockClear();
+    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    expect(screenText()).toContain(SUPPORT);
+    expect(screenText()).not.toContain('tricigo.com/recargar');
+    const support = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === 'Escribir a soporte');
+    await press(support!);
+    expect(push).toHaveBeenCalledWith('/profile/help');
+    expect(openURL).not.toHaveBeenCalled();
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó', 'No se puede pagar con tarjeta desde tu país. Escribe a soporte para recargar tu saldo de trabajo.',
+    ), WAIT);
+  }
+
+  it('says before paying who can pay, and explains the refusal in a dialog', async () => {
+    vi.mocked(Alert.alert).mockClear();
+    const toast = vi.spyOn(Toast, 'show').mockImplementation(() => {});
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await renderScreen(RechargeScreen);
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
-
-    expect(screenText()).toContain(NOTICE);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
     expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
     const relatives = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]'))
       .find((el) => el.textContent === 'Abrir la página para familiares');
@@ -289,25 +322,38 @@ describe('driver recharge: from Cuba', () => {
   // Cross-review c6, R1-01: the payment of a relative goes to the wallet of the account's role. An
   // admin with an approved driver profile keeps that role, and the money would land as a passenger.
   it.each(['admin', 'super_admin', undefined] as const)('an account with the role %s is sent to support, before and after the refusal', async (role) => {
-    vi.mocked(Alert.alert).mockClear();
-    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
-    openURL.mockClear();
-    const push = vi.spyOn(router, 'push').mockImplementation(() => {});
     useAuthStore.getState().setUser({ ...DRIVER, role } as never);
-    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
-    backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'region_unsupported', detail: 'x' }, { status: 451 }));
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(screenText()).toContain('Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.'), WAIT);
-    expect(screenText()).not.toContain('tricigo.com/recargar');
-    const support = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]')).find((el) => el.textContent === 'Escribir a soporte');
-    await press(support!);
-    expect(push).toHaveBeenCalledWith('/profile/help');
-    expect(openURL).not.toHaveBeenCalled();
-    await typeInto(getField(AMOUNT_FIELD), '20');
-    await press(getButton('Pagar con tarjeta'));
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
-      'El pago no se completó', 'No se puede pagar con tarjeta desde tu país. Escribe a soporte para recargar tu saldo de trabajo.',
-    ), WAIT);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await sendsToSupport();
+  });
+
+  // Cross-review c7, R1-01: that page only takes a Cuban mobile, and puts +53 before what is typed. It
+  // looked for +5312025550123 when the driver's number is +12025550123.
+  it.each(['+12025550123', '+34600000000', '', null, undefined] as const)('with the number %s, which that page cannot find, support', async (phone) => {
+    useAuthStore.getState().setUser({ ...DRIVER, phone } as never);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await sendsToSupport();
+  });
+
+  it('a mobile of the new prefixes (+536) can be paid by a relative', async () => {
+    useAuthStore.getState().setUser({ ...DRIVER, phone: '+5363000002' } as never);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
+  });
+
+  // Cross-review c7, R1-02: the page can be switched off, and then it shows no form.
+  it.each([
+    ['is off', (req: FakeRequest) => restRowsResponse(req, [{ value: false }])],
+    ['cannot be read', () => json({ message: 'timeout' }, { status: 500 })],
+    ['has no row', (req: FakeRequest) => emptyRestResponse(req)],
+    ['is still being read', () => new Promise<ReturnType<typeof json>>(() => {})],
+  ] as const)('support when the switch of that page %s', async (_name, answer) => {
+    relativesPage(answer);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await sendsToSupport();
   });
 
   it('any other failure still says so in a toast', async () => {
