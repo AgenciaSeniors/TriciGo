@@ -54,8 +54,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     let limit = Infinity;
     // or('a.eq.true,b.eq.true'), the only form the handler uses.
     let anyTrue: string[] = [];
+    const since: Array<[string, string]> = [];
     const matches = (row: Row) =>
       call.filters.every(([key, value]) => row[key] === value) &&
+      since.every(([key, value]) => String(row[key]) >= value) &&
       (anyTrue.length === 0 || anyTrue.some((key) => row[key] === true));
     const result = () => {
       db.queries.push(structuredClone(call));
@@ -71,6 +73,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       eq: (key: string, value: unknown) => {
         call.filters.push([key, value]);
+        return q;
+      },
+      gte: (key: string, value: string) => {
+        since.push([key, value]);
         return q;
       },
       or: (expr: string) => {
@@ -266,8 +272,11 @@ describe('broadcast-emergency handler', () => {
   it.each(['broadcast-emergency:000', 'broadcast-emergency:day:'])(
     'enforces the %s limit',
     async (bucket) => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date(NOW) });
       blocked(bucket);
-      await error(await sos(), 429, 'Too many requests. Try again later.');
+      const pending = sos();
+      await vi.advanceTimersByTimeAsync(37_000);
+      await error(await pending, 429, 'Too many requests. Try again later.');
       expect(sent).toEqual([]);
       expect(limiter.rateLimit).toHaveBeenCalledWith(
         `broadcast-emergency:${USER}`,
@@ -385,5 +394,108 @@ describe('broadcast-emergency handler', () => {
     expect(sent[0].body.body).toBe(
       'EMERGENCIA TriciGo: Ana M. necesita ayuda. Mapa: https://maps.google.com/?q=23.10000,-82.30000',
     );
+  });
+});
+
+// TG-499: one tap can arrive twice, and the app hears the answer to the second one.
+describe('an SOS that arrives twice', () => {
+  // The limiter counts by minutes of the clock: it is 12:00:30, so this one began at 12:00:00.
+  const line = (over: Row = {}): Row => ({
+    user_id: USER, event_type: 'emergency_broadcast', status: 'sent', phone: '+5355550101',
+    created_at: '2026-12-04T12:00:02.000Z', ...over,
+  });
+  const second = { id: 'second', user_id: USER, auto_share: false, is_emergency: true, phone: '+5355550106' };
+  const secondLine = (over: Row = {}) => line({ phone: '+5355550106', created_at: '2026-12-04T12:01:01.000Z', ...over });
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'], now: new Date('2026-12-04T12:00:30.000Z') });
+    logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    limiter.rateLimit.mockImplementation(async (key: string) => ({
+      allowed: key !== `broadcast-emergency:${USER}`, retryAfterMs: 30_000,
+    }));
+    db.rows.sms_log = [];
+  });
+
+  it('answers with the contacts the first one texted, and texts nobody again', async () => {
+    db.rows.sms_log = [line()];
+    const response = await sos();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, contacts_notified: 1, repeated: true });
+    expect(sent).toEqual([]);
+  });
+
+  it('waits for every contact, also the ones that are only for emergencies', async () => {
+    db.rows.trusted_contacts.push(second);
+    db.rows.sms_log = [line()];
+    const answered = vi.fn();
+    const pending = sos().then((r) => { answered(); return r; });
+    // One SMS can take half a minute: the second provider is tried when the first does not answer.
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(answered).not.toHaveBeenCalled();
+    db.rows.sms_log.push(secondLine());
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await (await pending).json()).toMatchObject({ contacts_notified: 2 });
+  });
+
+  it('stops waiting, and says how many it knows of', async () => {
+    db.rows.trusted_contacts.push(second);
+    db.rows.sms_log = [line()];
+    const pending = sos();
+    await vi.advanceTimersByTimeAsync(37_000);
+    expect(await (await pending).json()).toMatchObject({ contacts_notified: 1 });
+  });
+
+  it('counts each contact once', async () => {
+    db.rows.trusted_contacts.push(second);
+    db.rows.sms_log = [line(), line(), secondLine({ status: 'failed' })];
+    expect(await (await sos()).json()).toMatchObject({ contacts_notified: 1 });
+  });
+
+  it.each([
+    ['the SMS failed', line({ status: 'failed' })],
+    ['the SMS is of the SOS of the minute before', line({ created_at: '2026-12-04T11:59:58.000Z' })],
+    ['the SMS is of another person', line({ user_id: OTHER })],
+    ['the SMS is of a ride', line({ event_type: 'ride_completed_contact' })],
+  ])('still says that nobody was reached when %s', async (_case, row) => {
+    db.rows.sms_log = [row];
+    const pending = sos();
+    await vi.advanceTimersByTimeAsync(37_000);
+    await error(await pending, 429, 'Too many requests. Try again later.');
+  });
+
+  it('does not take the SMS of the minute before for the ones on their way', async () => {
+    db.rows.sms_log = [line({ status: 'failed', created_at: '2026-12-04T11:59:58.000Z' })];
+    const pending = sos();
+    await vi.advanceTimersByTimeAsync(1_000);
+    db.rows.sms_log.push(line({ created_at: '2026-12-04T12:00:31.000Z' }));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await (await pending).json()).toMatchObject({ contacts_notified: 1 });
+  });
+
+  it('says the same as the first one when there is nobody to tell', async () => {
+    db.rows.trusted_contacts = [];
+    const repeated = await sos();
+    limiter.rateLimit.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    const first = await sos();
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toEqual(await first.json());
+  });
+
+  it('answers with the SMS it can see when the contacts cannot be read', async () => {
+    db.rows.sms_log = [line()];
+    db.down = 'trusted_contacts';
+    expect(await (await sos()).json()).toMatchObject({ contacts_notified: 1 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('contacts not read'), 'timeout');
+  });
+
+  it('keeps what it saw when a later read fails', async () => {
+    db.rows.trusted_contacts.push(second);
+    db.rows.sms_log = [line()];
+    const pending = sos();
+    await vi.advanceTimersByTimeAsync(1_000);
+    db.down = 'sms_log';
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(await (await pending).json()).toMatchObject({ contacts_notified: 1 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('SMS not read'), 'timeout');
   });
 });
