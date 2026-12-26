@@ -4,12 +4,11 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, fareRaiseService, getSupabaseClient, serverNowMs } from '@tricigo/api';
+import { AppError, fareRaiseService, getSupabaseClient, serverNowMs, serverRefused } from '@tricigo/api';
 import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, riderExpectedFareCup, searchStartedAtMs, type FareRaiseConfig } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 import { TrackNotice } from '../TrackNotice';
 import { useOneAtATime } from '@/lib/useOneAtATime';
-import { serverRefused } from '@/lib/serverVerdict';
 
 interface Props {
   ride: Ride;
