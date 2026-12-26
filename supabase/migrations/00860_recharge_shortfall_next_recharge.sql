@@ -244,7 +244,7 @@ $p$]);
 --     backed, or took them from a promotion or from another recharge, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '8ca6046befa000e3cdb2ade505426558', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '7e4d5b020fb87292f993e96659c03d7d', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -255,15 +255,17 @@ $p$  v_shortfall integer := 0;
   v_covered integer;     -- 00860
   v_worth integer;       -- 00860
   v_fx record;           -- 00860
+  v_by_dollars boolean;  -- 00860
 BEGIN
 $p$,
 $p$  v_orig_usd_cents := COALESCE(v_intent.amount_usd * 100,$p$,
-$p$  v_orig_usd_cents := COALESCE(
-                               -- 00860: what this recharge put behind the wallet of a rider.
+$p$  v_by_dollars := v_account_type = 'customer_cash';  -- 00860: only riders. 00862 does it for drivers and companies too.
+  v_orig_usd_cents := COALESCE(
+                               -- 00860: what this recharge put behind the wallet.
                                (SELECT COALESCE((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric,
                                                 v_intent.amount_cup / NULLIF((SELECT er.usd_cup_rate FROM exchange_rates er
                                                   WHERE er.created_at <= lt.created_at ORDER BY er.created_at DESC LIMIT 1), 0) * 100)
-                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id AND v_account_type = 'customer_cash'),
+                                  FROM ledger_transactions lt WHERE lt.id = v_intent.transaction_id AND v_by_dollars),
                                v_intent.amount_usd * 100,$p$,
 $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
   IF v_account_type = 'customer_cash' AND v_debit_cup > GREATEST(v_bal_before, 0) THEN
@@ -275,13 +277,13 @@ $p$  SELECT balance INTO v_bal_before FROM wallet_accounts WHERE id = v_account_
   END IF;
 $p$,
 $p$  -- 00860: the night locks the reserve of the exchange rate first, and then the wallets.
-  IF v_account_type = 'customer_cash' THEN
+  IF v_by_dollars THEN
     SELECT id, balance INTO v_fx FROM wallet_accounts
      WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
   END IF;
   SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
     FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
-  IF v_account_type = 'customer_cash' THEN
+  IF v_by_dollars THEN
     v_rate_today := COALESCE(v_rate_today, public.get_current_exchange_rate());
     -- 00860: up to date with the rate of now, as revalue_anchored_wallets does at night.
     v_worth := ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked;
@@ -328,7 +330,7 @@ $p$  IF v_shortfall > 0 THEN
            updated_at = NOW()
      WHERE id = v_account_id;
     PERFORM$p$,
-$p$  IF v_account_type = 'customer_cash' THEN
+$p$  IF v_by_dollars THEN
     -- 00860: the same that anchor_directives says, also when the movement is of 0 and the trigger does not read it.
     UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
   END IF;
