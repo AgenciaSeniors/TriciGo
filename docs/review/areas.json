@@ -38,6 +38,7 @@
     "apps/client/src/services/recentAddresses.ts",
     "apps/client/src/hooks/useAndroidBack.ts",
     "apps/client/src/hooks/useAnimatedVehicles.ts",
+    "apps/client/src/hooks/useAreaDriverBand.ts",
     "apps/client/src/hooks/useBicycleDelivery.ts",
     "apps/client/src/hooks/useConnectivity.ts",
     "apps/client/src/hooks/useDeliveryVehicles.ts",
