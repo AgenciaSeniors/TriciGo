@@ -227,7 +227,7 @@ function WebWalletScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Recharge state
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id so each recharge
   // txn can render a "Descargar comprobante" button.
@@ -553,7 +553,7 @@ function WebWalletScreen() {
             )
           ) : (
             <View className="mb-6">
-              {exchangeRateService.isRateFromElToque(exchangeRate)
+              {rateFromElToque
                 && movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) && (
                 <RateSource color={colors.neutral[500]} style={{ marginBottom: 4 }} />
               )}
@@ -842,7 +842,7 @@ function NativeWalletScreen() {
   // Processing guard to prevent double-submit across all wallet actions
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -1514,7 +1514,7 @@ function NativeWalletScreen() {
   const heldUsd = isUsableUsdCupRate(exchangeRate) ? trcToUsd(balance.held, exchangeRate) : 0;
   // elTOQUE's terms ask to be named: once in the page, under the first dollars it prices (TG-489).
   // With no balance those are the held ones, or the ones of the movements.
-  const rateSourceAt = !exchangeRateService.isRateFromElToque(exchangeRate) ? null
+  const rateSourceAt = !rateFromElToque ? null
     : balanceKind !== 'unknown' && heroSubtitle ? 'balance'
     : heldUsd >= 0.005 ? 'held'
     : movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) ? 'movements'
@@ -1989,7 +1989,7 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>}
-                {cupCredited !== null && exchangeRateService.isRateFromElToque(exchangeRate) && (
+                {cupCredited !== null && rateFromElToque && (
                   <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
                     {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
                   </Text>

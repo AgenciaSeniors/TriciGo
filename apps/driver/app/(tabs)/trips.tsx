@@ -390,7 +390,7 @@ function NativeTripsScreen() {
   useRefreshOnFocus(refetchTrips);
   // TG-102: one rate per screen. Every card's dollar figure uses this one read of
   // today's confirmed rate (the wallet's source), never each ride's stored rate.
-  const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedUsdCupRate);
+  const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedRate);
   useRefreshOnFocus(refreshUsdCupRate);
   // R1-03: a profile that arrives after the screen mounted loads the trips (effect above) but the
   // focus already ran with no profile: read the rate when the profile id changes, not on mount.

@@ -167,7 +167,7 @@ function WalletView({ userId }: { userId: string }) {
   const { t } = useTranslation('web');
 
   // ── Wallet state ──
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
   const wallet = useWebWallet(userId, refreshUsdRate);
   const { balance, accountId, history, month, provider: providerConfig, reload: reloadWallet } = wallet;
 
@@ -379,7 +379,7 @@ function WalletView({ userId }: { userId: string }) {
     const usd = Math.abs(movement.net_amount) / movementsRate;
     return usd >= 0.005 ? usd : 0;
   };
-  const rateSourceAt = !exchangeRateService.isRateFromElToque(exchangeRate) ? null
+  const rateSourceAt = !rateFromElToque ? null
     : balanceUsdLine ? 'balance'
     : monthRides > 0 && monthValue != null ? 'month'
     : !isUsableUsdCupRate(balance?.migrationRate) && history.items.some((movement) => movementUsd(movement) > 0) ? 'movements'

@@ -639,6 +639,22 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     },
   );
 
+  // The trips tab can read the same number later from somebody else (review of #2159, v3).
+  it.each([['manual', 'eltoque_api', 0], ['eltoque_api', 'manual', 1]])(
+    'a rate of %s stays so when another screen reads the same number of %s', async (mine, theirs, times) => {
+      serve(mine);
+      await renderScreen(WalletScreen);
+      await waitFor(() => getByText('≈ $5.48'));
+      await settle();
+      serve(theirs);
+      expect(await exchangeRateService.getConfirmedRate()).toEqual({ rate: 980, fromElToque: theirs === 'eltoque_api' });
+      // The sheet makes the page draw again, with the rate it already had.
+      await press(getButton('Recargar'));
+      await waitFor(() => expect(screenText()).toContain('980 CUP/USD'));
+      expect(queryAllByText(SOURCE)).toHaveLength(times * 2);
+    },
+  );
+
   // The balance shows no dollars, and something else in the page does (review of #2159, B2).
   const serveNoBalance = (held: number, rows: object[], source = 'eltoque_api') => {
     serve(source, 0);

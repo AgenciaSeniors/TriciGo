@@ -19,10 +19,9 @@ let cacheTimestamp = 0;
 // Whether cachedRate was read (exchange_rates or the admin's fallback setting)
 // rather than taken from the built-in DEFAULT_EXCHANGE_RATE (TG-111).
 let cachedRateConfirmed = false;
-// Whether each rate read was elTOQUE's (see isElToqueSource), from the newest read that got it. By
-// its number and not by the cache: a screen can still show a rate that a newer read replaced, and
-// two reads at once can end with one rate on the screen and the other in the cache (TG-489).
-const sourceOfRate = new Map<number, { seq: number; fromElToque: boolean }>();
+// Whether cachedRate is elTOQUE's (see isElToqueSource). Every read answers with the rate and this
+// together, and the screen keeps both: the same number can come later from somebody else (TG-489).
+let cachedRateFromElToque = false;
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 // Reads can answer out of order: a slow answer can arrive after a newer one
 // (TG-111). Each read that goes to the server takes a number when it starts,
@@ -48,6 +47,12 @@ export const MAX_USD_CUP_RATE = 5000;
  */
 export const isElToqueSource = (source: unknown): boolean =>
   typeof source === 'string' && source.startsWith('eltoque');
+
+/** A rate that was read, and whose it is: a screen that shows an elTOQUE rate names them. */
+export interface ConfirmedRate {
+  rate: number;
+  fromElToque: boolean;
+}
 
 export const exchangeRateService = {
   /**
@@ -84,9 +89,10 @@ export const exchangeRateService = {
     return confirmed ? rate : null;
   },
 
-  /** Whether this rate, the one a screen shows, is elTOQUE's: then the screen names them. */
-  isRateFromElToque(rate: number | null | undefined): boolean {
-    return rate != null && sourceOfRate.get(rate)?.fromElToque === true;
+  /** The same rate with its source, for a screen that has to name it. */
+  async getConfirmedRate(): Promise<ConfirmedRate | null> {
+    const { rate, confirmed, fromElToque } = await readUsdCupRate(true);
+    return confirmed ? { rate, fromElToque } : null;
   },
 
   /**
@@ -169,8 +175,8 @@ export const exchangeRateService = {
     cachedRate = usdCupRate;
     cacheTimestamp = Date.now();
     cachedRateConfirmed = true;
+    cachedRateFromElToque = false;
     writtenSeq = ++readSeq;
-    sourceOfRate.set(usdCupRate, { seq: writtenSeq, fromElToque: false });
   },
 
   /**
@@ -205,6 +211,7 @@ export const exchangeRateService = {
     cachedRate = null;
     cacheTimestamp = 0;
     cachedRateConfirmed = false;
+    cachedRateFromElToque = false;
     writtenSeq = ++readSeq;
   },
 };
@@ -212,18 +219,22 @@ export const exchangeRateService = {
 const isRate = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+interface RateRead extends ConfirmedRate {
+  confirmed: boolean;
+}
+
 /**
- * The rate and whether it was read. A cached constant is not reused when the
+ * The rate, whether it was read and whose it is. A cached constant is not reused when the
  * caller needs a read rate: it tries the server again.
  */
-async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number; confirmed: boolean }> {
+async function readUsdCupRate(requireConfirmed: boolean): Promise<RateRead> {
   const now = Date.now();
   if (
     cachedRate !== null
     && now - cacheTimestamp < CACHE_TTL_MS
     && (cachedRateConfirmed || !requireConfirmed)
   ) {
-    return { rate: cachedRate, confirmed: cachedRateConfirmed };
+    return { rate: cachedRate, confirmed: cachedRateConfirmed, fromElToque: cachedRateFromElToque };
   }
 
   const seq = ++readSeq;
@@ -248,9 +259,9 @@ async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number
     // Nothing read.
   }
 
-  // Nothing read now: a rate read earlier stays the best known one.
+  // Nothing read now: a rate read earlier stays the best known one, with its source.
   if (cachedRate !== null && cachedRateConfirmed) {
-    return remember(cachedRate, true, false, now, seq, false);
+    return remember(cachedRate, true, cachedRateFromElToque, now, seq, false);
   }
   return remember(DEFAULT_EXCHANGE_RATE, false, false, now, seq, false);
 }
@@ -268,13 +279,13 @@ function remember(
   at: number,
   seq: number,
   fromServer = true,
-): { rate: number; confirmed: boolean } {
-  if (fromServer && seq > (sourceOfRate.get(rate)?.seq ?? 0)) sourceOfRate.set(rate, { seq, fromElToque });
+): RateRead {
   if (seq > writtenSeq) {
     if (fromServer) writtenSeq = seq;
     cachedRate = rate;
     cacheTimestamp = at;
     cachedRateConfirmed = confirmed;
+    cachedRateFromElToque = fromElToque;
   }
-  return { rate, confirmed };
+  return { rate, confirmed, fromElToque };
 }
