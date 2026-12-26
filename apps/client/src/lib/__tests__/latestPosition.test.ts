@@ -181,7 +181,8 @@ describe('a position measured before the question', () => {
   it.each([['back', -HOUR], ['forward', HOUR]])(
     'on iOS, one that was of another moment the first time is not new when the hour goes %s', async (_way, change) => {
       phone.os = 'ios';
-      const [uptime, date] = [performance.now(), Date.now() + 9 * HOUR + change];
+      // Far from the dates of the other cases: the app knows a measurement by its date, to the millisecond.
+      const [uptime, date] = [performance.now(), Date.now() + 20 * HOUR + change];
       const now = vi.spyOn(performance, 'now').mockReturnValue(uptime);
       const hour = vi.spyOn(Date, 'now').mockReturnValue(date);
       const dated = (timestamp: number) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp }) as never;
