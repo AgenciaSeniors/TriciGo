@@ -80,9 +80,12 @@ function expectNotConfirmed() {
   expect(document.querySelector(`[placeholder="${REPLY}"]`)).toBeNull();
 }
 
-// The header gives the subject two lines, and it can have 100 characters (cross review of TG-104, round 4).
-it('lets the whole subject be read, however long, with the reply at hand', async () => {
-  const subject = 'Necesito revisar el cobro del viaje del martes porque pagué dos veces en efectivo';
+// The header gives a long subject two lines, and it can have 100 characters: it goes on the page too. A short one can
+// also need more than two, by its letters and the text size, so nothing limits it (cross review of TG-104).
+it.each([
+  'Necesito revisar el cobro del viaje del martes porque pagué dos veces en efectivo',
+  'REEMBOLSO NO PROCESADO',
+])('lets the whole subject be read, with the reply at hand: %s', async (subject) => {
   const whole = () => Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
     .filter((el) => el.textContent === subject && !el.style.webkitLineClamp && getComputedStyle(el).webkitLineClamp !== '2').length;
   ticket = { ...ticket, subject };

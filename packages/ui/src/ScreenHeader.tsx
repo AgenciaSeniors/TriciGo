@@ -51,8 +51,9 @@ const backButtonColors = {
 // children function, as CLAUDE.md recommends for Pressable.
 export const HEADER_BACK_SIZE = 44;
 export const HEADER_TITLE_INSET = 52;
-// A title has two lines. On a 320 dp phone with large text they take about 24 characters: a longer text that somebody
-// wrote (the subject of a ticket) also goes whole on the page.
+// A title has two lines when it is longer than this. A text that somebody wrote (the subject of a ticket) then also
+// goes whole on the page. A shorter one has every line it needs: how many depends on its letters and on the text size
+// («REEMBOLSO NO PROCESADO» takes three on a 320 dp phone with large text), and nothing else says it whole.
 export const HEADER_TITLE_FITS = 24;
 // Beside the back button a 320 dp phone leaves 228 dp for the title. At the title's usual limit
 // (1.6) the longest words, «Configuración» or «Notificaciones», need up to 264 dp and break in two.
@@ -109,7 +110,7 @@ export function ScreenHeader({
           <ScreenTitle
             inverse={light}
             onLight={onLight}
-            numberOfLines={2}
+            numberOfLines={title.length > HEADER_TITLE_FITS ? 2 : undefined}
             {...(onBack && width < NARROW_WINDOW ? NARROW_TITLE_SCALE : null)}
           >
             {title}
