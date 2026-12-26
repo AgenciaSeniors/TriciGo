@@ -42,9 +42,13 @@ function hidden(code: string): string[] {
   const attribute = (tag: ts.JsxOpeningLikeElement, name: string) =>
     tag.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(source) === name);
   const touchable = (tag: ts.JsxOpeningLikeElement) => TOUCH.test(tag.tagName.getText(source)) || !!attribute(tag, 'onPress');
+  // Hidden from a screen reader for sure: the Switch of a row that is itself the switch.
+  const silent = (tag: ts.JsxOpeningLikeElement) => {
+    const hides = attribute(tag, 'accessibilityElementsHidden');
+    return !!hides && (!hides.initializer || /^\{\s*true\s*\}$/.test(hides.initializer.getText(source)));
+  };
   const inside = (node: ts.Node): string | undefined => {
-    // Hidden from a screen reader: the Switch of a row that is itself the switch.
-    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && touchable(node) && !attribute(node, 'accessibilityElementsHidden')) return node.tagName.getText(source);
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && touchable(node) && !silent(node)) return node.tagName.getText(source);
     return ts.forEachChild(node, inside);
   };
   const drawsChildren = (node: ts.Node): boolean =>
@@ -73,6 +77,9 @@ describe('what is read as one piece', () => {
     ['<View accessible={!ride}>{more && <Button title="b" />}</View>', ['1: View > Button']],
     ['<View accessible {...props}>{children}</View>', ['1: View > children']],
     ['<View accessible><Text onPress={call}>+53</Text></View>', ['1: View > Text']],
+    ['<View accessible><Button title="Call" accessibilityElementsHidden={false} /></View>', ['1: View > Button']],
+    ['<View accessible><Button title="Call" accessibilityElementsHidden={busy} /></View>', ['1: View > Button']],
+    ['<View accessible><Switch accessibilityElementsHidden={true} /></View>', []],
     ['<Row accessible onPress={go}><Text>a</Text><Pressable onPress={open} /></Row>', ['1: Row > Pressable']],
     ['<View accessible={false}><Button title="b" /></View>', []],
     ['<View><View accessible><Text>a</Text></View><Button title="b" /></View>', []],
