@@ -1,5 +1,5 @@
-import { fetchMultiStopRoute } from '@tricigo/utils';
-import { fetchRoute, type RouteResult } from '../../../services/geoService';
+import { fetchVehicleRoute } from '@tricigo/api';
+import type { RouteResult } from '../../../services/geoService';
 
 /** A point as the router takes it. */
 export interface WayPoint { lat: number; lng: number }
@@ -12,6 +12,6 @@ export const pointsOf = (key: string): WayPoint[] => key.split('|').filter(Boole
   return { lat: lat!, lng: lng! };
 });
 
-/** The route from the first point to the last one, by all the others. */
-export const routeThrough = (points: readonly WayPoint[]): Promise<RouteResult | null> =>
-  (points.length > 2 ? fetchMultiStopRoute([...points]) : fetchRoute(points[0]!, points[1]!));
+/** The route from the first point to the last one, by all the others, for the vehicle of the ride (TG-89). */
+export const routeThrough = (points: readonly WayPoint[], service: string | null | undefined): Promise<RouteResult | null> =>
+  fetchVehicleRoute([...points], service);

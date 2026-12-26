@@ -43,10 +43,13 @@ vi.mock('@tricigo/utils', async () => {
     ...geo,
     ...nav,
     ...leg,
-    fetchNavigationRoute: (from: { lat: number; lng: number }, to: { lat: number; lng: number }) =>
-      fetchNavigationRoute(from, to),
   };
 });
+// TG-89: the hook asks @tricigo/api, which asks for the vehicle's route.
+vi.mock('@tricigo/api', () => ({
+  fetchVehicleNavigationRoute: (points: { lat: number; lng: number }[]) =>
+    fetchNavigationRoute(points[0]!, points.at(-1)!),
+}));
 
 import * as Speech from 'expo-speech';
 import { useInAppNavigation, type UseInAppNavigationReturn } from '../useInAppNavigation';

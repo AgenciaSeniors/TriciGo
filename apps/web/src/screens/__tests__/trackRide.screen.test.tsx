@@ -38,7 +38,7 @@ vi.mock('next/link', () => ({
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 // Nine minutes from the driver to wherever the page asks.
-vi.mock('@/services/geoService', () => ({ fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
+vi.mock('@tricigo/utils', async (original) => ({ ...(await original<object>()), fetchRoute: async () => ({ coordinates: [], distance_m: 2000, duration_s: 540 }) }));
 
 const events = vi.hoisted(() => ({ trackRideCanceled: vi.fn(), trackRideRated: vi.fn() }));
 vi.mock('@/lib/rideEvents', () => events);
