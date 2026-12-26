@@ -148,6 +148,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   const data: Record<string, Answer> = {
     get_admin_dashboard_metrics: METRICS,
     ops_vehicles_to_review: 4,
+    // A count: PostgREST answers it in a header.
+    panel_ride_disputes: () => ({ body: [], headers: { 'Content-Range': '*/3' } }),
     admin_support_waiting_rides_v2: waitingRides(waiting),
     service_type_configs: SERVICES,
     zones: ZONES,
@@ -161,8 +163,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
     const name = url.pathname.split('/').pop()!;
     const answer = data[name];
     if (typeof answer === 'function') {
-      const { status = 200, body } = await (answer as () => Promise<{ status?: number; body: unknown }>)();
-      return route.fulfill({ status, json: body });
+      const { status = 200, body, headers } = await (answer as () => Promise<{ status?: number; body: unknown; headers?: Record<string, string> }>)();
+      return route.fulfill({ status, json: body, headers });
     }
     return route.fulfill({ json: answer ?? [] });
   });
