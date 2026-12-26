@@ -33,6 +33,11 @@ describe('the request', () => {
     // Parameters that this API does not take.
     for (const name of ['n', 'user', 'frequency_penalty', 'logit_bias', 'top_logprobs']) expect(body).not.toHaveProperty(name);
   });
+  it('any function of the list is "required" for them: with "auto" the model writes the name by hand, and gets it wrong', async () => {
+    const fetchImpl = ok({ content: 'Hola' });
+    await ask(fetchImpl as unknown as typeof fetch, { force: 'any' });
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]!.body)).tool_choice).toBe('required');
+  });
   it('lets the model choose when nothing is forced, and turns off the reasoning of Qwen', async () => {
     const fetchImpl = ok({ content: 'Hola' });
     await ask(fetchImpl as unknown as typeof fetch, {}, 'qwen3.6-35b-a3b');
@@ -48,7 +53,8 @@ describe('the answer', () => {
     const fetchImpl = ok({ content: null, tool_calls: [{ function: { name: 'mi_saldo', arguments: { a: 1 } } }, { id: 'x', function: { name: 'responder', arguments: '{"texto":"Hola"}' } }, { function: {} }] });
     expect(await ask(fetchImpl as unknown as typeof fetch)).toEqual({
       content: '', inputTokens: 100, outputTokens: 20,
-      toolCalls: [{ id: 'call_0', name: 'mi_saldo', arguments: '{"a":1}' }, { id: 'x', name: 'responder', arguments: '{"texto":"Hola"}' }],
+      // Nine letters and digits: Mistral refuses any other id that comes back.
+      toolCalls: [{ id: 'call00000', name: 'mi_saldo', arguments: '{"a":1}' }, { id: 'x', name: 'responder', arguments: '{"texto":"Hola"}' }],
     });
   });
   it('leaves out what the model thinks aloud', async () => {
@@ -119,7 +125,7 @@ describe('an account that the provider turns away', () => {
   });
   it.each(Object.keys(MODELS))('what is set aside is the size of all that is sent (%s)', async (model) => {
     const messages = [{ role: 'user' as const, content: 'ñandú 🛺' }];
-    for (const force of [undefined, 'responder'] as const) {
+    for (const force of [undefined, 'any', 'responder'] as const) {
       const fetchImpl = ok({ content: 'Hola' });
       await ask(fetchImpl as unknown as typeof fetch, { messages, force }, model);
       expect(requestSize(messages, TOOLS, model)).toBeGreaterThanOrEqual(weight(String(fetchImpl.mock.calls[0]![1]!.body)));

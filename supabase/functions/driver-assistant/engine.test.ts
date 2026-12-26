@@ -36,7 +36,9 @@ function run(replies: Reply[], account: Partial<Record<AccountTool, unknown>> = 
     return account[tool] ?? null;
   });
   const timeLeft = () => times.shift() ?? 20_000;
-  return runTurn(input(changes), { complete, readAccount, timeLeft }).then((result) => ({ result, requests, readAccount }));
+  const pauses: number[] = [];
+  const pause = async (ms: number) => { pauses.push(ms); };
+  return runTurn(input(changes), { complete, readAccount, timeLeft, pause }).then((result) => ({ result, requests, readAccount, pauses }));
 }
 
 const PROPOSAL = (action: Action | null) => (action === null ? 'none' : action.type);
@@ -128,6 +130,18 @@ describe('what a driver reads is ours, whatever the model writes', () => {
   it('an opening alone is not an answer, unless it was a hello or a thank you', async () => {
     expect((await run([answer({ frases: ['mira'] }), answer({ frases: ['mira'] })])).result.outcome).toBe('fallback');
     expect((await run([answer({ frases: ['gracias'] })])).result).toMatchObject({ outcome: 'ok', answer: { text: OPENINGS.gracias!.pancho.es, action: null } });
+  });
+  it('a hello or a thank you does not open an answer: "tell me what you need" is for who has not said it', async () => {
+    expect((await run([answer({ frases: ['hola', 'comision.1'] })])).result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    expect((await run([answer({ frases: ['gracias', 'mira', 'comision.1'] })])).result.answer!.text).toBe(`${OPENINGS.mira!.pancho.es} Paga la comisión de cada viaje.`);
+  });
+  it('a person is offered once', async () => {
+    expect((await run([answer({ frases: ['reclamo', 'equipo'] })])).result.answer!.text).toBe(phrase('reclamo'));
+  });
+  it('"what is it about?" goes only on its own, and who is only understood is asked what happened', async () => {
+    expect((await run([answer({ frases: ['elige', 'comision.1'] })])).result.answer!.text).toBe('Paga la comisión de cada viaje.');
+    expect((await run([answer({ frases: ['elige'] })])).result.answer!.text).toBe(phrase('elige'));
+    expect((await run([answer({ frases: ['entiendo'] })])).result.answer!.text).toBe(`${OPENINGS.entiendo!.pancho.es} ${phrase('explica')}`);
   });
   it('is not light about a rejection, and does not talk about a button or about data that are not there', async () => {
     const { result } = await run([{ toolCalls: [call('mi_aprobacion')] }, answer({ frases: ['animo', 'C1', 'boton'] })], rejected);
@@ -227,7 +241,7 @@ describe('what the model can and cannot do', () => {
     expect((await open('recargar')).text).toBe(phrase('explica'));
     for (const locale of LOCALES) {
       const sos = (await run([answer({ frases: ['sos'] })], {}, { approved: false, locale })).result.answer!.text;
-      expect(sos).toBe(PHRASES.sos!.outside![locale]);
+      expect(sos).toBe(`${PHRASES.a_salvo!.text[locale]} ${PHRASES.sos!.outside![locale]}`);
       expect(sos).not.toMatch(/perfil|profile/i);
     }
     const prompt = async (approved: boolean) => (await run([answer()], {}, { approved })).requests[0].messages[0].content;
@@ -261,14 +275,14 @@ describe('what the model can and cannot do', () => {
       for (const id of ['credits.1', 'credits.2', 'vehicles.4', 'deliveries.1', 'deliveries.3', 'topup.3']) expect(lines.some((line) => line.startsWith(`${id} `)), id).toBe(false);
     });
     it.each(LOCALES)('nor does a guide, nor the official text that is opened under the answer (%s)', async (locale) => {
-      const { requests } = await run([answer()], {}, { approved: false, locale });
+      const { requests } = await run([answer()], {}, { approved: false, locale, question: '¿Qué es el asistente?' });
       const content = requests[0]!.messages[0]!.content;
       const ids = [...content.slice(content.indexOf('GUÍAS QUE PUEDES LEER (id')).matchAll(/^([a-z-]+\/[a-z-]+): /gm)].map((match) => match[1]!);
       // Only the ones that are not about a screen that they cannot open.
       expect(ids.sort()).toEqual([...GUIDES_OUTSIDE].sort());
       expect(GUIDES.filter((guide) => ids.includes(guide.id))).toHaveLength(ids.length);
       for (const guide of GUIDES) {
-        const { result, requests: asked } = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['G1.1', 'G1.2', 'G1.3', 'G1.4', 'cerrado'] })], {}, { approved: false, locale });
+        const { result, requests: asked } = await run([{ toolCalls: [call('leer_guia', { id: guide.id })] }, answer({ frases: ['G1.1', 'G1.2', 'G1.3', 'G1.4', 'cerrado'] })], {}, { approved: false, locale, question: '¿Qué es el asistente?' });
         const told = JSON.parse(asked[1]!.messages.at(-1)!.content as string) as { frases?: string[]; error?: string };
         expect(Boolean(told.frases?.length), guide.id).toBe(ids.includes(guide.id));
         expect((told.frases ?? []).filter((line) => sends(line, locale).length), guide.id).toEqual([]);
@@ -368,7 +382,7 @@ describe('what the model can and cannot do', () => {
     const { result, requests } = await run([
       { toolCalls: [call('leer_guia', { id: a.id }, '1'), call('leer_guia', { id: b.id }, '2'), call('leer_guia', { id: c.id }, '3'), call('leer_guia', { id: '../../etc' }, '4'), call('borrar_cuenta', {}, '5')] },
       answer({ frases: ['G2.1'] }),
-    ]);
+    ], {}, { question: '¿Qué es el asistente?' });
     const told = requests[1].messages.slice(-5).map((message) => message.content);
     expect(told[0]).toContain('G1.1 La Piquera es el asistente automático');
     expect(told[2]).toContain('Ya leíste dos guías');
@@ -431,12 +445,109 @@ describe('what the model can and cannot do', () => {
   });
 });
 
+describe('a reading of the account', () => {
+  it('takes one word that is always the same, so that nothing else can be written there', () => {
+    // With no properties their server let the model go on writing until the limit, and that is paid.
+    const readings = (TOOLS as readonly { function: { name: string; parameters: Record<string, unknown> } }[]).map((tool) => tool.function).filter(({ name }) => name.startsWith('mi'));
+    expect(readings).toHaveLength(4);
+    for (const { parameters } of readings) {
+      expect(parameters).toMatchObject({ type: 'object', properties: { cuenta: { type: 'string', enum: ['de_quien_pregunta'] } }, required: ['cuenta'], additionalProperties: false });
+    }
+  });
+});
+
+describe('the answer that it chooses', () => {
+  it('says first what is asked, and that is for nobody to read', () => {
+    const { parameters } = (TOOLS as readonly { function: { name: string; parameters: { properties: object; required: string[] } } }[]).map((tool) => tool.function).find(({ name }) => name === 'responder')!;
+    // In this order: it writes one after the other, and chooses better after saying what is asked.
+    expect(Object.keys(parameters.properties).slice(0, 2)).toEqual(['pide', 'frases']);
+    expect(parameters.required).toEqual(['pide', 'frases', 'accion']);
+  });
+  it('and it is not in the answer', async () => {
+    const { result } = await run([answer({ pide: 'algo que nadie lee: le pagan 5000', frases: ['comision.1'] })]);
+    expect(JSON.stringify(result)).not.toMatch(/nadie lee|5000/);
+    expect(result.answer!.text).toBe('Paga la comisión de cada viaje.');
+  });
+});
+
 describe('a model that does not choose', () => {
   it('is asked once more, and only for the answer', async () => {
     const { result, requests } = await run([answer({ frases: ['inventada'] }), answer({ frases: ['comision.1'] })]);
     expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
     expect(requests[1].force).toBe('responder');
     expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('No elegiste ninguna frase que exista') });
+  });
+  it.each(['', ' ', 'C1', 'responder '])('left the name of the function empty, or wrong ("%s"): with sentences in it, it is an answer', async (name) => {
+    // Seen with the real model, after it read the account.
+    const { result } = await run([{ toolCalls: [call('mi_saldo')] }, { toolCalls: [call(name, { frases: ['comision.1'], accion: 'ninguna' }, 'aB3dE6gH9')] }], { mi_saldo: null });
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
+  });
+  it('a call with a name that their server refuses never goes back to it', async () => {
+    for (const other of [[], [call('mi_saldo')]]) {
+      const { result, requests } = await run([{ toolCalls: [call('', { a: 1 }, 'aB3dE6gH9'), ...other] }, answer({ frases: ['comision.1'] })], { mi_saldo: null });
+      expect(result.outcome).toBe('ok');
+      const sent = requests[1].messages.flatMap((message) => (message.role === 'assistant' ? message.toolCalls ?? [] : []));
+      expect(sent.map(({ name }) => name)).toEqual(other.map(({ name }) => name));
+      expect(requests[1].messages.filter((message) => message.role === 'tool')).toHaveLength(other.length);
+    }
+  });
+  it('the guide about the assistant itself is not one to answer with', async () => {
+    // The real model took it for the next province, a promotion and the demand: "it sends nothing on its own".
+    for (const approved of [true, false]) {
+      const { requests } = await run([{ toolCalls: [call('leer_guia', { id: 'ayuda/asistente' })] }, answer({ frases: ['no_se'] })], {}, { approved });
+      expect(requests[0].messages[0].content).not.toContain('ayuda/asistente');
+      expect(requests[1].messages.at(-1)!.content).toContain('no existe');
+    }
+    for (const question of ['¿Dónde está el botón de recargar?', 'Ainda não recebi a recarga', '¿Puedo agregar una parada?']) {
+      expect((await run([answer()], {}, { question })).requests[0].messages[0].content).not.toContain('ayuda/asistente');
+    }
+    for (const question of ['¿Guardan mi conversación contigo?', '¿Qué es La Piquera?', 'Are you a robot? Who reads this conversation?']) {
+      expect((await run([answer()], {}, { question })).requests[0].messages[0].content).toContain('ayuda/asistente');
+    }
+  });
+  it('opens the screen it was asked for, also when it named no sentence that exists', async () => {
+    const { result } = await run([answer({ frases: ['recargar'], accion: 'recargar' })], {}, { question: 'Llévame a la pantalla de recarga.' });
+    expect(result).toMatchObject({ outcome: 'ok', calls: 1, answer: { text: phrase('boton'), action: { type: 'navigate', screen: 'recharge' } } });
+  });
+  it('wants to report something of a trip that it read, and forgot the button', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    const asked = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'] })], trips, { question })).result.answer!.action;
+    expect(await asked('Quiero reportar un fallo de la app en mi último viaje.')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('I want to report a problem with my last trip')).toEqual({ type: 'incident', rideId: 'r1' });
+    expect(await asked('¿Cuál fue mi último viaje?')).toBeNull();
+  });
+  it('says once that it does not know', async () => {
+    expect((await run([answer({ frases: ['no_se', 'otro_tema'] })])).result.answer!.text).toBe(phrase('otro_tema'));
+  });
+  it('a top-up that is missing goes to a person, and nobody is told to pay again', async () => {
+    const { result } = await run([answer({ frases: ['recarga_falta'] })], {}, { question: 'Mi recarga no aparece.' });
+    expect(result.answer).toMatchObject({ text: phrase('recarga_falta'), action: { type: 'ticket' } });
+  });
+  it('named a reading among the sentences: it is asking for it', async () => {
+    const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
+    const { result, requests, readAccount } = await run([answer({ frases: ['no_veo', 'mi_saldo'] }), answer({ frases: ['C1'] })], wallet);
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    expect(requests[1].messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'responder_1', content: expect.stringContaining('C1 ') });
+    expect(requests[1].force).toBe('any');
+    expect(result).toMatchObject({ outcome: 'ok', usedTools: ['mi_saldo'], calls: 2 });
+    expect(result.answer!.text).toContain('Tu saldo no alcanza');
+    // Already read, or with a sentence that answers: nothing more is read.
+    expect((await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: ['mi_saldo'] }), answer({ frases: ['C1'] })], wallet)).readAccount).toHaveBeenCalledTimes(1);
+    expect((await run([answer({ frases: ['comision.1', 'mi_saldo'] })], wallet)).readAccount).not.toHaveBeenCalled();
+  });
+  it('does not send back what the model wrote next to a call: some versions of their server refuse both together', async () => {
+    const { requests } = await run([{ content: 'Voy a mirar tu saldo.', toolCalls: [call('mi_saldo')] }, { content: 'Aquí lo tienes.', toolCalls: [call('responder', { frases: ['no_existe'] })] }, answer()], { mi_saldo: null });
+    expect(requests[2].messages.filter((message) => message.role === 'assistant').map((message) => message.content)).toEqual(['', '']);
+  });
+  it('wrote its own words instead of choosing: they are not used, and it is asked the same again, not told to give up', async () => {
+    const { result, requests } = await run([{ content: 'Sí, una bicimoto vale.', toolCalls: [] }, answer({ frases: ['comision.1'] })]);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2, answer: { text: 'Paga la comisión de cada viaje.' } });
+    expect(requests[1].messages).toEqual(requests[0].messages);
+    // It had not read the account: it still can.
+    const wallet = cases.find((item) => item.id === 'account-low')!.fixtures as Record<AccountTool, unknown>;
+    expect((await run([{ content: 'Depende de tu saldo.', toolCalls: [] }, { toolCalls: [call('mi_saldo')] }, answer({ frases: ['C1'] })], wallet)).result)
+      .toMatchObject({ outcome: 'ok', calls: 3, usedTools: ['mi_saldo'] });
+    expect((await run([{ content: 'Sí.', toolCalls: [] }, { content: 'Sí.', toolCalls: [] }])).result).toMatchObject({ outcome: 'fallback', calls: 2 });
   });
   it('gives way to two fixed sentences, the facts that were read and a person', async () => {
     const { result } = await run([{ toolCalls: [call('mi_saldo')] }, answer({ frases: [] }), answer({ frases: null })],
@@ -451,9 +562,9 @@ describe('a model that does not choose', () => {
     const { result } = await run([answer({ frases: ['entiendo', 'no_se', 'equipo'] })]);
     expect(result).toMatchObject({ outcome: 'fallback', calls: 1, answer: { action: { type: 'ticket' } } });
   });
-  it('or that answers without the function: what it wrote goes back to it, and to nobody else', async () => {
+  it('or that answers without the function: what it wrote goes to nobody', async () => {
     const { result, requests } = await run([{ content: 'Mañana te **aprueban**.' }, answer({ frases: ['sin_plazo'] })]);
-    expect(requests[1].messages.slice(-2)).toMatchObject([{ role: 'assistant', content: 'Mañana te **aprueban**.' }, { role: 'user', content: expect.stringContaining('responder') }]);
+    expect(JSON.stringify(requests)).not.toContain('Mañana te **');
     expect(result).toMatchObject({ outcome: 'ok', answer: { text: phrase('sin_plazo'), action: null } });
   });
 });
@@ -491,8 +602,16 @@ describe('the mood is decided by the facts', () => {
       '¿Cómo se arma la solicitud?', 'Cancelé un viaje por accidente']) expect(await said(question), question).toBe(phrase('explica'));
   });
   it('and when the model is the one that sees it, the guide and the face are the same', async () => {
-    const { result } = await run([answer({ frases: ['animo', 'entiendo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
-    expect(result.answer).toMatchObject({ text: phrase('sos'), mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    // One of the two is enough, wherever it put it: they go together and before anything else.
+    const { result } = await run([answer({ frases: ['animo', 'entiendo', 'equipo', 'sos'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
+    expect(result.answer).toMatchObject({ text: `${safety} ${phrase('equipo')}`, mood: 'serious', source: { id: 'guia/seguridad/ayuda' } });
+    // Nor are they asked what they see on the screen.
+    const { result: asked } = await run([answer({ frases: ['a_salvo', 'explica', 'elige', 'solo_tu_cuenta'] })], {}, { question: 'Dos hombres no me dejan salir de aquí' });
+    expect(asked.answer!.text).toBe(safety);
+    // Nor how a charge is claimed, unless it is about money too.
+    const claim = async (question: string) => (await run([answer({ frases: ['a_salvo', 'reclamo'] })], {}, { question })).result.answer!.text;
+    expect(await claim('Dos hombres no me dejan salir de aquí')).toBe(safety);
+    expect(await claim('Dos hombres no me dejan salir de aquí si no les doy el dinero')).toBe(`${safety} ${phrase('reclamo')}`);
     // The app knows by this id when to show the button that dials 106.
     expect(readFileSync(new URL('../../../apps/driver/src/components/assistant/AssistantScreen.tsx', import.meta.url), 'utf8')).toContain(`= '${result.answer!.source!.id}';`);
   });
@@ -509,7 +628,7 @@ describe('limits', () => {
   it('never asks the model more than four times, and the last time it can only answer', async () => {
     const { result, requests, readAccount } = await run([reading(1), reading(2), reading(3), answer()], { mi_saldo: { sufficient: true } });
     expect(MAX_CALLS).toBe(4);
-    expect(requests.map((request) => request.force)).toEqual([undefined, undefined, undefined, 'responder']);
+    expect(requests.map((request) => request.force)).toEqual(['any', 'any', 'any', 'responder']);
     expect(readAccount).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ outcome: 'ok', calls: 4, inputTokens: 4000, outputTokens: 400 });
     expect(result.costMicroUsd).toBe(4 * Math.ceil((1000 * 0.15 + 100 * 0.35) * 1.25));
@@ -535,6 +654,16 @@ describe('limits', () => {
     }
     expect((await run([new ProviderError('timeout')])).result.outcome).toBe('provider_timeout');
     expect((await run([new Error('boom')])).result.outcome).toBe('provider_error');
+  });
+  it('waits before it asks again: told that there are too many questions, asking at once is told the same', async () => {
+    const { result, pauses } = await run([new ProviderError('http', 429), answer()]);
+    expect(result).toMatchObject({ outcome: 'ok', calls: 2 });
+    expect(pauses).toEqual([2000]);
+    // Only what is left of the request, and nothing when the second one would not fit.
+    expect((await run([new ProviderError('http', 503), answer()], {}, {}, [20_000, 2500, 1500])).pauses).toEqual([1000]);
+    const late = await run([new ProviderError('http', 429)], {}, {}, [20_000, 900]);
+    expect(late).toMatchObject({ pauses: [], result: { outcome: 'provider_http', calls: 1 } });
+    expect((await run([new ProviderError('http', 401)])).pauses).toEqual([]);
   });
   it('counts as the dearest call one that may have been billed and never arrived, and not one that was turned away', async () => {
     const model = MODELS['mistral-small-3.2-24b-instruct-2506'];
@@ -571,7 +700,8 @@ describe('limits', () => {
   const bothGuides = guides.map((guide, index) => call('leer_guia', { id: guide.id }, `g${index}`));
   const chatter = { ...(answer({ frases: Array(12).fill(long(20)) }) as Completion), content: long(300) };
   const again = Array.from({ length: 7 }, (_, index) => call('leer_guia', { id: guides[0]!.id }, `again_${index}`));
-  const endless = { content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(long(900), { id: long(900) }, `x${index}`))] };
+  const flood = (name: string) => ({ content: long(9000), toolCalls: [call('mi_saldo'), ...Array.from({ length: 1000 }, (_, index) => call(name, { id: long(900) }, `x${index}`))] });
+  const endless = flood('otra_funcion');
   it.each<[string, string, number, Reply[], string?]>([
     ['reads all there is, and answers after a correction', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, chatter, answer()]],
     ['reads all at once', 'ok', 3, [{ toolCalls: [...everything, ...bothGuides] }, chatter, answer()]],
@@ -581,7 +711,8 @@ describe('limits', () => {
     // More than they let it write: nothing else is asked. Measuring the whole request again for each
     // of the thousand calls took 78 seconds in CI.
     ['does not stop writing', 'fallback', 1, [endless]],
-    ['does not stop writing at the end', 'fallback', 3, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }]],
+    ['does not stop writing names that nobody would take back', 'ok', 2, [flood(long(900)), answer()]],
+    ['does not stop writing at the end', 'ok', 4, [{ toolCalls: everything }, { toolCalls: bothGuides }, { ...endless, toolCalls: [] }, answer()]],
   ])('the biggest question there can be stays under what was reserved: the model %s', async (_what, outcome, asked, replies, letter) => {
     const { result, requests } = await run(replies, account as Record<AccountTool, unknown>, full(letter));
     expect([result.outcome, requests.length]).toEqual([outcome, asked]);

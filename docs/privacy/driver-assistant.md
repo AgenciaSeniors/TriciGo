@@ -2,7 +2,7 @@
 
 The privacy policy lives in the database (`cms_content`, page `privacy`) and is edited in the panel.
 This is the paragraph to add before the assistant is turned on. Eduardo approved the Spanish text on
-2026-12-23. A lawyer should still read it, because the provider is in the European Union.
+2026-12-23, and on 2026-12-25 decided to publish it without a lawyer: the company has none.
 
 ## Español
 

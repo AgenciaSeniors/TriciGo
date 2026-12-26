@@ -24,6 +24,9 @@ const ROOM_FOR_CORRECTION = 2_500;
 const MAX_FAQ_CHARS = 15_000;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
+/** Scaleway counts what is asked per minute, all of us together: asking again at once is told the same. */
+const RETRY_AFTER_MS = 2000;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 export interface TurnInput {
   character: Character;
@@ -41,6 +44,7 @@ export interface TurnDeps {
   readAccount: (tool: AccountTool) => Promise<unknown>;
   /** Milliseconds left of the whole request. */
   timeLeft: () => number;
+  pause?: (ms: number) => Promise<void>;
 }
 export interface TurnResult {
   /** null when the turn failed. */
@@ -73,6 +77,14 @@ const UNREADABLE = JSON.stringify({ error: 'No se pudo leer. No supongas ningún
 /** The two sentences that say what to do in danger. With either, the guide and the serious face. */
 const SAFETY = ['a_salvo', 'sos'];
 const isSafety = ({ id }: { id: string }): boolean => SAFETY.includes(id);
+/** What nobody in danger is told: to look at the screen, to choose a subject, or what we do not do or see. */
+const NOT_IN_DANGER = ['explica', 'elige', 'solo_tu_cuenta', 'no_hago', 'otro_tema', 'automatico'];
+/** Nor how a charge is claimed, unless the question is about money too: "he won't get out if I don't give him the money". */
+const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|pay|paid|money|price|cash|\d{2,})/;
+/** The guide about the assistant is for who asks about it: the model took it for any other question too. */
+const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
+/** They want to tell the team about something that happened. */
+const REPORTS = /\b(?:reportar|reporto|report|relatar|denunciar|quejarme)\b/;
 
 const SAFETY_GUIDE = GUIDES.find((guide) => guide.id === 'seguridad/ayuda')!;
 
@@ -104,7 +116,8 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     const lines = numbered(prefix, guide.text[locale]);
     return approved ? lines : reachable(lines, locale);
   };
-  const readable = approved ? GUIDES : GUIDES.filter((guide) => GUIDES_OUTSIDE.includes(guide.id));
+  const plain = input.question.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const readable = GUIDES.filter((guide) => (approved || GUIDES_OUTSIDE.includes(guide.id)) && (guide.id !== 'ayuda/asistente' || ITSELF.test(plain)));
   const model = MODELS[input.model];
   const readings = new Map<AccountTool, Reading | null>();
   const data: Partial<Record<AccountTool, Record<string, unknown>>> = {};
@@ -166,10 +179,11 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   // ---------------------------------------------------------------------------------------------
   async function converse(): Promise<TurnResult> {
     let refused = 0;
+    let wordy = false;
     let failures = 0;
     while (used.calls < MAX_CALLS) {
       const left = deps.timeLeft();
-      if (left < MIN_CALL_MS) return refused ? result(fallback(), 'fallback') : failed('timeout');
+      if (left < MIN_CALL_MS) return refused || wordy ? result(fallback(), 'fallback') : failed('timeout');
       const asked = size(messages);
       // The money that was reserved covers requests of this size, and what is left of it has to cover this one.
       if (asked > MAX_INPUT_CHARS || used.costMicroUsd + worstCost(model, asked) > RESERVE_MICRO_USD) return result(fallback(), 'fallback');
@@ -177,12 +191,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       used.calls += 1;
       let completion: Completion;
       try {
-        completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : undefined, timeoutMs: left });
+        completion = await deps.complete({ messages, tools: TOOLS, force: last ? 'responder' : 'any', timeoutMs: left });
       } catch (error) {
         // Only an error of theirs says that nothing was written. Any other may be billed: the dearest one.
         if (!(error instanceof ProviderError && error.code === 'http')) spend(asked, MAX_OUTPUT_TOKENS);
-        if (error instanceof ProviderError && error.retryable && failures === 0) {
+        const spare = deps.timeLeft() - MIN_CALL_MS;
+        if (error instanceof ProviderError && error.retryable && failures === 0 && spare >= 0) {
           failures += 1;
+          await (deps.pause ?? wait)(Math.min(RETRY_AFTER_MS, spare));
           continue;
         }
         return error instanceof ProviderError ? failed(`provider_${error.code}`, error.refusesKey) : failed('provider_error');
@@ -190,10 +206,17 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       spend(completion.inputTokens, completion.outputTokens);
 
       // They go back to the model, and a call that was cut in the middle is not JSON: their server would refuse it.
-      const calls = completion.toolCalls.map((call) => ({ ...call, arguments: JSON.stringify(parse(call.arguments)) }));
+      // The model also leaves the name empty at times. With sentences in it, it is the answer; a name that their
+      // server would not take back is left out.
+      const calls = completion.toolCalls.map((call) => {
+        const args = parse(call.arguments);
+        const known = isAccountTool(call.name) || call.name === 'leer_guia' || call.name === 'responder';
+        return { ...call, name: !known && 'frases' in args ? 'responder' : call.name, arguments: JSON.stringify(args) };
+      }).filter((call) => /^[\w-]{1,64}$/.test(call.name));
       if (!last && calls.some((call) => isAccountTool(call.name) || call.name === 'leer_guia')) {
         // An answer that came with the readings was chosen without them: it is not used.
-        messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
+        // Nor is what it wrote next to them: some versions of their server refuse words and calls together.
+        messages.push({ role: 'assistant', content: '', toolCalls: calls });
         const contents = await Promise.all(calls.map(read));
         calls.forEach((call, index) => messages.push({ role: 'tool', toolCallId: call.id, content: contents[index] }));
         continue;
@@ -202,12 +225,25 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
       const args = parse(calls.find((call) => call.name === 'responder')?.arguments ?? '{}');
       const answer = compose(args);
       if (answer) return result(answer, answer.text.includes(PHRASES.no_se.text[locale]) ? 'fallback' : 'ok');
+      // It named a reading among the sentences: it is asking for it.
+      const meant = last ? [] : [...new Set(list(args.frases))].filter(isAccountTool).filter((name) => !readings.has(name));
+      if (meant.length) {
+        const contents = await Promise.all(meant.map((name) => read({ id: '', name, arguments: '{}' })));
+        messages.push({ role: 'assistant', content: '', toolCalls: calls });
+        calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: contents.join('\n') }));
+        continue;
+      }
+      // It wrote its own words. Told that they are not used, it gives up and says that it does not know: the same
+      // question again gets the sentences, and it can still read the account.
+      if (!calls.length && !wordy && !last) {
+        wordy = true;
+        continue;
+      }
       refused += 1;
-      if (refused > 1) break;
+      if (refused > 1 || !calls.length) break;
       const why = 'No elegiste ninguna frase que exista. Vuelve a llamar a responder y pon en "frases" de una a cuatro ids de las listas, tal como están escritos. Si ninguna contesta, usa no_se.';
-      messages.push({ role: 'assistant', content: completion.content, toolCalls: calls });
-      if (calls.length) calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
-      else messages.push({ role: 'user', content: why });
+      messages.push({ role: 'assistant', content: '', toolCalls: calls });
+      calls.forEach((call) => messages.push({ role: 'tool', toolCallId: call.id, content: why }));
     }
     return refused ? result(fallback(), 'fallback') : failed('no_answer');
   }
@@ -248,7 +284,9 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   }
 
   function action(name: unknown, trip: unknown): Action | null {
-    switch (name) {
+    // With their trips read, and no other button: the one to report it is what they asked for.
+    const reports = name === 'ninguna' && REPORTS.test(plain) && readings.get('mis_viajes_y_ofertas')?.rides?.V1;
+    switch (reports ? 'problema_viaje' : name) {
       case 'recargar': return approved ? { type: 'navigate', screen: 'recharge' } : null;
       case 'documentos': return { type: 'navigate', screen: 'documents' };
       case 'vehiculos': return { type: 'navigate', screen: 'vehicles' };
@@ -287,17 +325,28 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     }))];
   }
 
-  /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose. */
+  /** null when the model chose nothing that says something. In danger, two of ours go first, whatever it chose:
+   *  also when it was the model who saw it, and named only one of them, or the last. */
   function compose(args: Record<string, unknown>): Answer | null {
-    const named = find([...(danger ? SAFETY : []), ...list(args.frases)]);
+    const wanted = find(list(args.frases));
+    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted])];
     const asked = action(args.accion, args.viaje);
     const inDanger = named.some(isSafety);
     const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);
     const read = [...readings.values()].some((reading) => reading !== null);
     const unread = [...readings.values()].includes(null);
-    const opening = named.find(({ id }) => id in OPENINGS && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
-    const rest = named.filter((sentence) => !(sentence.id in OPENINGS) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
+    const amiss = ({ id }: Sentence): boolean => NOT_IN_DANGER.includes(id) || (id === 'reclamo' && !MONEY.test(plain));
+    const kept = named.filter((sentence) => !(sentence.id in OPENINGS) && !(inDanger && amiss(sentence)) && (!sentence.button || offered) && (!sentence.data || read) && (!sentence.unread || unread));
+    // A person is offered once, "I don't know" is said once, and "what is it about?" only on its own.
+    const helped = kept.some((sentence) => sentence.person && sentence.id !== 'equipo' && sentence.id in PHRASES);
+    const rest = kept.filter(({ id }) => !(helped && id === 'equipo') && !(id === 'elige' && kept.length > 1) && !(id === 'no_se' && kept.some((other) => other.id === 'otro_tema')));
+    // "I understand", and no more: who is upset is asked what happened.
+    if (!rest.length && named.some(({ id }) => id === 'entiendo' || id === 'lamento')) rest.push(sentences.get('explica')!);
+    // It only named the screen, as if it were a sentence.
+    if (!rest.length && offered?.type === 'navigate') rest.push(sentences.get('boton')!);
+    // "Tell me what you need" is for who has not said it.
+    const opening = named.find(({ id }) => id in OPENINGS && !(rest.length && GREETINGS.includes(id)) && (inDanger ? id === 'lamento' : feeling !== 'serious' || !LIGHT.includes(id)));
     // Two that follow each other under the same condition say it once.
     let under: string | undefined;
     let room = MAX_TEXT;

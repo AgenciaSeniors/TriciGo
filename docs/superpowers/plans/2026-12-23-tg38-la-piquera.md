@@ -344,7 +344,7 @@ checked against production. `fareFaq.test.ts` ties the two.
 - `scripts/qa/driver-assistant-run.mjs` runs the 90 cases through the same engine and fills the
   worksheet that master already scores. In this branch it runs only against the fake provider.
 - The 90 conversations of `docs/qa/driver-assistant.md` are run once there is a key and
-  permission to spend. No model is called in this branch.
+  permission to spend. No model is called in this branch (see "What the real model showed").
 
 ## 8. Order to release
 
@@ -557,7 +557,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   - The names of the movements, those of the history of the wallet: "Regalo revertido", "Propina recibida", "Propina
     enviada", "Transferencia recibida", "Transferencia enviada", "Penalización por cancelación", "Pago de viaje".
 
-- `phrases.ts`, of the second pass:
+- `phrases.ts`, of the second pass (approved by Eduardo on 2026-12-25, with the two of "What the real model showed"):
   - "Esa parte de la app se abre cuando tu cuenta esté aprobada."
   - "Las ofertas llegan solo mientras estás en línea."
   - "Mientras estás en línea, el mapa de la pantalla de inicio marca las zonas cercanas con más demanda,
@@ -591,7 +591,7 @@ lost, and the branch was joined with master (`1776e0ec6`):
   que explica también le sirve."
 
 - `phrases.ts`, of the first pass: "Si crees que te cobraron de más, una persona del equipo revisa el movimiento y decide si
-  corresponde una devolución." · for who is not approved, "Si hay peligro, llama a la policía al 106."
+  corresponde una devolución." (approved on 2026-12-25) · for who is not approved, "Si hay peligro, llama a la policía al 106."
 - `facts.ts`: "Tu saldo no alcanza para la comisión de ningún viaje: solo puedes aceptar los que paga una
   empresa." (without the second half for who is not approved) · "La app no manda señal desde hace unos
   minutos: las ofertas pueden no llegarte." · "Tienes activado «Solo mensajería»: te llegan envíos y no
@@ -618,6 +618,31 @@ Both are in one branch now. Where they did the same thing in two ways:
 | A card that the driver confirmed | it stays until the server refuses it or the driver leaves it aside. What they had written stays too when an open card gives way to a ticket |
 | The provider | `refused`, its number and the word paid from the cap; and that word is asked for whenever the doors are closed, not only after a refusal |
 | The reason of a rejection | `get_my_driver_rejection_reason()`; 00801 refuses to be applied before 00822 too |
+
+### What the real model showed (2026-12-25)
+
+On the reviewers' computer, Mistral Small 3.2 was asked 100 questions of drivers, first free to write and then with a
+function always required. The runbook has the figures. What code could fix is in this branch too, without the
+passenger assistant it was written next to:
+
+- A call that brings sentences is the answer, also with its name empty or wrong. A name that Scaleway would refuse
+  never goes back to it, and neither do words and calls in the same message.
+- It always has to call a function (`tool_choice: required`), and says in a few words what is asked before it chooses
+  (`pide`, which nobody reads). A reading named among the sentences is a request for it. When it writes its own words
+  it is asked the same again: told that they are not used, it gave up.
+- The screen that was asked for opens although it chose no sentence, and "I want to report a problem of my last trip"
+  brings its button.
+- "I don't know" and the offer of a person are said once. A hello does not open an answer. Who only got "I understand"
+  is asked what happened.
+- In danger, both sentences go first also when it is the model who sees it, and nothing about claims, screens or what
+  the assistant does not do.
+- The guide about the assistant itself is only for who asks about it: it was the answer to a promotion and to the next
+  province.
+- After a 429 it waits two seconds before asking again, and a turn goes on when the driver leaves: one that is not
+  closed keeps the money that was reserved for it.
+- Two sentences: "Si acabas de pagar una recarga, espera unos minutos y mira los movimientos. Si ya pasó más tiempo,
+  no vuelvas a pagar: una persona del equipo la busca." and "El saldo TriciCoin sirve para pagar la comisión de tus
+  viajes, también de los que cobras en efectivo."
 
 **Not fixed, because they need a phone:** whether the keyboard of an iPhone covers the field of a card,
 whether TalkBack reads an answer twice, and the title at 360 px. In the panel, a link of the menu still

@@ -43,23 +43,35 @@ to them on WhatsApp.
 
 ## Trying the real model
 
-The tests use a fake provider. On 2026-12-24 the account had a card, and the default model answered the
-first ten questions for 0.0104 USD: seven good, one wrong, two "no lo sé" (the sentences that were
-missing are written now). What is left, in this order:
+The tests use a fake provider. On 2026-12-25 Mistral Small 3.2, the default model, was asked 100 questions of
+drivers on the reviewers' computer (less than 2 of the 5 USD that Eduardo approved, with the passengers' questions,
+which are not in this branch):
 
-1. Eduardo adds the payment method at Scaleway and creates the key, limited to Generative APIs.
-2. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
-3. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
+- It left the name of a function empty, or wrote one that does not exist, and Scaleway answered with a 400: 2 of 26
+  drivers got an error. A call with sentences in it is now the answer, whatever its name is.
+- Free to write, it answered in its own words and then gave up: "I don't know" to 21 of 100. It now has to call a
+  function every time.
+- About 10 of the 100 answers were still weak: a true sentence that did not answer. None was wrong about the account
+  or promised anything.
+
+Those fixes came to this branch afterwards, so **this version has not been asked yet**. What is left, in this order:
+
+1. The worksheet and the questions of Help are prepared without a key (`docs/qa/driver-assistant.md`).
+2. Whoever has the key runs the script **in their own terminal**. It uses invented accounts: no database, no
    driver, nothing is written. First with `--max-usd 0.16`, which is about ten questions (each one needs 0.147 free, and spends some 0.001): `provider_http` in the
    `outcome` means that the account or the key do not work yet.
-4. Then the 90 questions with `--max-usd 1`, and a person grades them.
-5. Only after that, the migrations, the function and the mode `test` with a phone.
+3. The migrations, the function and the mode `test` with a phone. Eduardo chose Mistral Small 3.2 to begin with
+   (2026-12-25).
+4. Before it is opened to everybody, Gemma, Qwen and DeepSeek answer the same questions (about 1 USD) and a person
+   grades them.
 
 ## Before turning it on
 
 1. **Provider.** The account at Scaleway, in Eduardo's name, with a card: without one its limits are
-   zero and every question is a 423. On 2026-12-24 he decided not to ask them about drivers in Cuba,
-   and takes that risk.
+   zero and every question is a 423. He verifies its identity too: with only a card the limit is 200,000
+   tokens a minute, some 40 questions, and with it 2,000,000. On 2026-12-24 he decided not to ask them
+   about drivers in Cuba, and takes that risk: if they close the account, no screen offers the assistant and
+   the rest of the app goes on.
 2. **Key.** An API key limited to Generative APIs. Eduardo loads it as the secret `SCALEWAY_API_KEY`
    of the Edge Functions. It is never pasted in a chat, a ticket or a file.
 3. **Migrations** 00800 and 00801, with their rehearsals (`supabase/tests/00800`, `00801`).
@@ -67,11 +79,10 @@ missing are written now). What is left, in this order:
    from an LF export of master (see CLAUDE.md, "La exportación LF"). Files: the nine of the folder,
    `_shared/service-key.ts` and `_shared/cuba-time.ts`.
 5. **App.** It goes with 2.0.0.
-6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, read by a
-   lawyer and published in the privacy policy (panel: Contenido).
-7. **Evaluation.** The 90 questions with the real model (`docs/qa/driver-assistant.md`), with an
-   approved amount. A person grades them. Before choosing a model, read its licence: one that excludes
-   users in Cuba is out.
+6. **Privacy.** The paragraph of `docs/privacy/driver-assistant.md`, which Eduardo approved, published in the
+   privacy policy (panel: Contenido).
+7. **Evaluation.** The questions with the real model (above), with an approved amount. A person grades them.
+   Before choosing another model, read its licence: one that excludes users in Cuba is out.
 8. `driver_assistant_mode = test` (panel: Ajustes → Configuración de plataforma, super admin): only test accounts see it.
    Then `on`. The app offers it when the function says that its key works, up to 10 minutes later: until
    then the panel says so on its page.
@@ -96,6 +107,7 @@ When a question no longer fits in the cap, the team gets one mail that month (`b
 | Nobody sees it, or it closed in the middle of a conversation | `driver_assistant_mode`; the provider (below); less than 0.15 USD left of the month; the driver is not a driver or is blocked |
 | The panel says that the provider has to answer, or a mail about `assistant-provider` | `SELECT * FROM assistant_provider`: `no_key` (the secret `SCALEWAY_API_KEY` is missing), `bad_key` (it was refused: expired, deleted or without permission), `no_model` (`driver_assistant_model` is not in `provider.ts` or in their list) or `refused` (the key works, but a question was turned away: an account without a card answers 423; out of money, 402). While the doors are closed, every check also asks for one word, which is paid from the cap, and they open when it is answered. `refusals` counts them: a check that began before the last one writes nothing. Empty `problem` and an old `ready_at`: their server does not answer |
 | "No pude contestarte" to everybody | logs of `driver-assistant`; status of Scaleway |
+| "No pude contestarte" to some, when many ask at once | `provider_http` with a 429: Scaleway limits the tokens per minute of the whole account, and a question takes some 5,000. The function waits two seconds and asks once more. The limit is in their Console, under Rate limits |
 | A question of Help says something wrong | Preguntas de Ayuda → Ver textos anteriores: who wrote it and when, and "Volver a este texto" |
 | Many "No supo contestar" | panel, that filter: a question without official text. Write it in Preguntas de Ayuda |
 | It says something wrong about a rule | the official text is wrong: fix it in the panel, it works at once. If it is a guide, fix `docs/help/conductor/`, run `scripts/assistant/guides.mjs` and deploy the function |

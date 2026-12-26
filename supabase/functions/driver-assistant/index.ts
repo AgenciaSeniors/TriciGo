@@ -28,6 +28,9 @@ import { runTurn } from './engine.ts';
 import { MODELS, ONE_WORD_MICRO_USD, oneWord, readiness, RESERVE_MICRO_USD, scaleway } from './provider.ts';
 import { CHARACTERS, LOCALES, type AccountTool, type Character, type Locale, type PastTurn, type PublishedQuestion } from './types.ts';
 
+/** Of Supabase: what is handed to it goes on after the answer. */
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
+
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_QUESTION = 500;
 /** For the whole request. The app waits 30 s, and the lease of the turn is 60 s (00801). */
@@ -180,40 +183,45 @@ Deno.serve(async (req: Request) => {
     default: return json({ status: begun?.closed ? 'off' : 'unavailable' });
   }
 
-  const model = begun.model ?? '';
-  let result: Awaited<ReturnType<typeof runTurn>> | null = null;
-  if (MODELS[model]) {
-    try {
-      result = await runTurn(
-        {
-          character: question.character, locale: question.locale, question: question.text, model,
-          approved: begun.approved === true, faqs: begun.faqs ?? [], history: begun.history ?? [],
-        },
-        { complete: scaleway(key, model), readAccount: (tool) => rpc(caller, ACCOUNT_FUNCTIONS[tool]), timeLeft },
-      );
-    } catch (error) {
-      console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
+  const answering = (async (): Promise<Response> => {
+    const model = begun.model ?? '';
+    let result: Awaited<ReturnType<typeof runTurn>> | null = null;
+    if (MODELS[model]) {
+      try {
+        result = await runTurn(
+          {
+            character: question.character, locale: question.locale, question: question.text, model,
+            approved: begun.approved === true, faqs: begun.faqs ?? [], history: begun.history ?? [],
+          },
+          { complete: scaleway(key, model), readAccount: (tool) => rpc(caller, ACCOUNT_FUNCTIONS[tool]), timeLeft },
+        );
+      } catch (error) {
+        console.error(`[driver-assistant] turn failed: ${error instanceof Error ? error.name : 'unknown'}`);
+      }
+      if (result?.keyRefused) await report('refused');
+    } else {
+      console.error('[driver-assistant] driver_assistant_model is not in the list of models');
+      await report('no_model');
     }
-    if (result?.keyRefused) await report('refused');
-  } else {
-    console.error('[driver-assistant] driver_assistant_model is not in the list of models');
-    await report('no_model');
-  }
 
-  const finish = () => rpc<{ status: string; closed?: boolean }>(service, 'assistant_finish_turn', {
-    p_turn_id: begun.turnId, p_outcome: result?.outcome ?? (MODELS[model] ? 'internal' : 'unknown_model'), p_answer: result?.answer ?? null,
-    p_used_tools: result?.usedTools ?? [], p_model: model, p_input_tokens: result?.inputTokens ?? 0,
-    p_output_tokens: result?.outputTokens ?? 0,
-    // Nobody knows what a turn that broke has spent: what was reserved for it.
-    p_cost_micro_usd: result ? result.costMicroUsd : MODELS[model] ? RESERVE_MICRO_USD : 0,
-  });
-  const finished = (await finish()) ?? (await finish());
-  if (!result?.answer || finished?.status !== 'ok') {
-    console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
-    if (result?.keyRefused || !MODELS[model] || finished?.closed) return json({ status: 'off' });
-    // Nobody knows whether this one was stored. busy: the app asks with the same id, which brings it if it was.
-    return json({ status: result?.answer && !finished ? 'busy' : 'unavailable' });
-  }
-  // The last one: there is no money left for another, or the key was turned away (somebody in danger is answered all the same).
-  return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused || finished.closed) });
+    const finish = () => rpc<{ status: string; closed?: boolean }>(service, 'assistant_finish_turn', {
+      p_turn_id: begun.turnId, p_outcome: result?.outcome ?? (MODELS[model] ? 'internal' : 'unknown_model'), p_answer: result?.answer ?? null,
+      p_used_tools: result?.usedTools ?? [], p_model: model, p_input_tokens: result?.inputTokens ?? 0,
+      p_output_tokens: result?.outputTokens ?? 0,
+      // Nobody knows what a turn that broke has spent: what was reserved for it.
+      p_cost_micro_usd: result ? result.costMicroUsd : MODELS[model] ? RESERVE_MICRO_USD : 0,
+    });
+    const finished = (await finish()) ?? (await finish());
+    if (!result?.answer || finished?.status !== 'ok') {
+      console.warn(`[driver-assistant] unavailable: ${result?.outcome ?? 'internal'}${finished?.status === 'ok' ? '' : ', not stored'}`);
+      if (result?.keyRefused || !MODELS[model] || finished?.closed) return json({ status: 'off' });
+      // Nobody knows whether this one was stored. busy: the app asks with the same id, which brings it if it was.
+      return json({ status: result?.answer && !finished ? 'busy' : 'unavailable' });
+    }
+    // The last one: there is no money left for another, or the key was turned away (somebody in danger is answered all the same).
+    return json({ status: 'ok', turnId: begun.turnId, conversationId: begun.conversationId, remaining: begun.remaining ?? null, answer: result.answer, ...last(result.keyRefused || finished.closed) });
+  })();
+  // Who asked may be gone by now: a turn that is not closed keeps the money that was reserved for it.
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime?.waitUntil(answering);
+  return await answering;
 });

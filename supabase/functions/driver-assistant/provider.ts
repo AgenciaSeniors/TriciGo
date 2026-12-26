@@ -54,7 +54,7 @@ export interface Completion {
 export interface CompletionRequest {
   messages: ChatMessage[];
   tools: readonly object[];
-  /** Name of the only function the model may call. */
+  /** The function it has to call: one by its name, or 'any' of the list. */
   force?: string;
   timeoutMs: number;
 }
@@ -91,7 +91,7 @@ const bodyOf = (modelId: string, messages: ChatMessage[], tools: readonly object
   model: modelId,
   messages: messages.map(toWire),
   tools,
-  tool_choice: force ? { type: 'function', function: { name: force } } : 'auto',
+  tool_choice: force === 'any' ? 'required' : force ? { type: 'function', function: { name: force } } : 'auto',
   max_tokens: MAX_OUTPUT_TOKENS,
   temperature: 0.3,
   ...MODELS[modelId]?.extra,
@@ -144,7 +144,8 @@ export function scaleway(key: string, modelId: string, fetchImpl: typeof fetch =
       const toolCalls: ToolCall[] = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
         .filter((call: { function?: { name?: unknown } }) => typeof call?.function?.name === 'string')
         .map((call: { id?: unknown; function: { name: string; arguments?: unknown } }, index: number) => ({
-          id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
+          // Nine letters and digits: Mistral refuses any other id that comes back.
+          id: typeof call.id === 'string' && call.id ? call.id : `call${String(index).padStart(5, '0')}`,
           name: call.function.name,
           arguments: typeof call.function.arguments === 'string' ? call.function.arguments : JSON.stringify(call.function.arguments ?? {}),
         }));
