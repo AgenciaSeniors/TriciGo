@@ -43,6 +43,7 @@
     "./ScreenHeader": "./src/ScreenHeader.tsx",
     "./ProfileScreenHeader": "./src/ProfileScreenHeader.tsx",
     "./PhoneCountrySwitch": "./src/PhoneCountrySwitch.tsx",
+    "./LoginHeader": "./src/LoginHeader.tsx",
     "./ServiceTypeCard": "./src/ServiceTypeCard.tsx",
     "./StatusBadge": "./src/StatusBadge.tsx",
     "./StatusStepper": "./src/StatusStepper.tsx",
