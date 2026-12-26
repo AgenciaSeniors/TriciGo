@@ -8,22 +8,22 @@ La regla es que la web (tricigo.com) y la app del pasajero hagan lo mismo; cada 
 
 ## TG-18 rider parity
 
-Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Eight features have an implementation on both platforms (1, 3–5 and 7–10). Web Push and fleet management are in scope but missing from the web. Trip insurance is excluded. Item 12 is partial.
+Checked the rider app and web code on 2026-12-23 at `master` `7eba0610`. Nine features have an implementation on both platforms (1, 3–5, 7–10 and 12). Web Push ([plan](superpowers/plans/2026-12-20-tg18-web-push.md)) and fleet management ([plan](superpowers/plans/2026-12-19-tg18-web-fleet.md)) are in scope but missing from the web. Trip insurance is excluded.
 
 | # | Capability | What the code does | Remaining work or verification |
 |---|---|---|---|
 | 1 | Block and report | Web [driver actions](../apps/web/src/components/DriverSafetyActions.tsx) offer both actions in chat and ride details. The app offers both in chat and blocking in ride details. Both list blocked users under `/profile/blocked-users`. | Check reporting, unblocking and whether dispatch excludes a blocked driver from new requests. |
 | 2 | Web Push | Approved for this release (D27). The web has an inbox and category settings. Only the app registers for Expo push. [send-push](../supabase/functions/send-push/index.ts) returns early with no Expo tokens. | Implement browser opt-in, subscriptions, a service worker and revocation. Cover browser-only users, closed tabs, account changes, denied permission, iOS Home Screen, category filtering and duplicate prevention. Preserve Expo delivery. |
-| 3 | Share a delivery | `DeliveryShareButton` and `RideActiveView` combine the tracking link and four-digit code. Web uses the browser share sheet or copies the message. | The cancellation and blocked-clipboard fix is pending integration. Check that canceling neither copies nor marks the delivery as shared. Retry after restoring permission. Two quick taps can copy or confirm twice if the first operation has already completed. |
+| 3 | Share a delivery | `DeliveryShareButton` and `RideActiveView` combine the tracking link and four-digit code. Web uses the browser share sheet or copies the message, once per tap (`useShareAction`). Canceling neither copies nor marks the delivery as shared, and the page says so when the browser blocks both ways. | Check it on a physical device, also after restoring the permission. |
 | 4 | Notification preferences | Both settings screens use `notificationService` for ride updates, chat messages, payment updates and promotions. [Web settings](../apps/web/src/app/profile/settings/page.tsx) save one category at a time. | Check each switch after reload and verify that a failed save restores the previous value. These switches do not grant browser permission or consent to marketing email. |
 | 5 | Gift QR | The [web scanner](../apps/web/src/app/wallet/gift/scan/page.tsx) accepts rider, driver and web gift links. It uses the browser detector or a local decoder. The app uses `GiftQrScanner`. | Keep full page loads into and out of the camera route. Test all three link formats, unrelated codes, denied permission, retry and camera release on a physical device. |
 | 6 | Trip insurance | Excluded from 2.0.0. The app keeps the selector code inside `ReviewingView`, a booking step nothing opens: turning the switch on would not show it. | Keep `trip_insurance_enabled` off. Do not add a web selector or enable charges. |
-| 7 | Revoke tracking links | [Web sharing](../apps/web/src/hooks/useTripShare.ts) and the app use `rideService.revokeShareToken`. Web guards against late reads and listens for changes in other tabs. | Open the link on another device, revoke it and check that old responses cannot restore access. Share again and verify the new link works. |
+| 7 | Revoke tracking links | [Web sharing](../apps/web/src/hooks/useTripShare.ts) and the app use `rideService.revokeShareToken`. Web guards against late reads and listens for changes in other tabs. The [shared page](../apps/web/src/app/track/share/[token]/page.tsx) drops the trip, the driver and the delivery photo as soon as a read says the link is gone, whatever order the reads arrive in. | Open the link on another device, revoke it and share again: the new link works and the old one does not. |
 | 8 | Safety and support | [Web Safety](../apps/web/src/app/profile/safety/page.tsx) opens `/support` with `ride_issue` and the active ride when available. The form checks ownership. App Safety opens Help with the same category and a safety subject. | Check the ticket category and linked ride in QA. Confirm signed-out WhatsApp and email destinations without sending a message. |
 | 9 | Route traveled | Both ride detail maps use `buildRideDetailRoute` for recorded GPS points. Web keeps the planned route if the trail is unavailable. | Test trips with and without GPS data. Switch rides while a read is pending. The previous trail must disappear. |
 | 10 | FAQ search | [Web Help](../apps/web/src/app/profile/help/page.tsx) searches its seven questions and answers without accents. Price and promo codes are not there: `/support` answers them, without a search. The app Help has ten questions, those two included (`profile.faq_q2` and `profile.faq_q9`). | The two new web answers are pending integration. Manual codes need **Aplicar** after an estimate. An eligible signup code can validate automatically. Keep the same question open across language changes and check lost-item guidance and empty results in es, en and pt. |
 | 11 | Fleet management | Approved for this release. The app has `profile/fleet`, `profile/add-fleet-driver` and `profile/edit-fleet`. Shared [fleet services](../packages/api/src/services/fleet.service.ts) exist. Web corporate accounts do not provide a fleet dashboard. | Add the profile entry and `/profile/fleet` for requests, owner and member views, invitations and editing. Check permissions, request states, retries, stale responses and duplicate submissions. |
-| 12 | Driver count and email consent | Web counts the drivers with the offer open. With none, on the first round, it shows the vehicles nearby. It checks help by time alone. The app also reads `getRideOfferStats`, and hides help offline or while a driver is reviewing. Web `MarketingConsentPrompt` and app `MarketingConsentSheet` ask about email campaigns. Both settings screens use `authService.setMarketingOptIn`. | Use the [shared search rules](../packages/utils/src/searchWait.ts) on web. Show the larger of pending offers and active reviewers, hide zero and offer help from 45 seconds only while online with no driver reviewing. Check reconnects, late results, ride changes and consent persistence. |
+| 12 | Driver count and email consent | Web (`useRideOfferStats`, `RideStatusCard`) and app read `getRideOfferStats` and use the [shared search rules](../packages/utils/src/searchWait.ts): the larger of pending offers and active reviewers, never zero, and help from 45 seconds only while online with no driver reviewing. Web `MarketingConsentPrompt` and app `MarketingConsentSheet` ask about email campaigns. Both settings screens use `authService.setMarketingOptIn`. | Check reconnects and consent persistence on a physical device. |
 
 This source audit does not verify device behavior or TG-14 acceptance. Record results for desktop Chrome, Android Chrome and iPhone Safari separately, identifying emulators, simulators and physical devices.
 
@@ -37,7 +37,7 @@ This source audit does not verify device behavior or TG-14 acceptance. Record re
 | Moto Deportiva y «Avísame» | `/book` | inicio |
 | Envíos (paquete, destinatario, código y foto de entrega) | `/book`, `/track/[id]` | inicio, `RideActiveView` |
 | Seguir el viaje: conductor en el mapa, llegada, barra de progreso, avisos de señal | `/track/[id]` | `RideActiveView` |
-| «Pedir ayuda» a soporte mientras busca | `SupportHelpCard` ([TG-18, item 12](#tg-18-rider-parity)) | `SupportHelpButton` |
+| «Pedir ayuda» a soporte mientras busca | `SupportHelpCard` | `SupportHelpButton` |
 | Propuesta de soporte para cambiar el tipo de vehículo | `/track/[id]` | `ServiceProposalCard` |
 | Confirmar que el viaje terminó cuando el conductor lo pide (00697) | `/track/[id]` | `RideFinishConfirmCard` |
 | Cancelar con aviso de reputación (sin cobro) | `CancelRideDialog` | `CancelRideSheet` |
@@ -86,7 +86,7 @@ Valor en producción al 2026-12-23. Los de `feature_flags` se cambian en Ajustes
 
 ## Diferencias que existen hoy
 
-Para Web Push, flotas, conteo de conductores y permiso de correos, ver [TG-18](#tg-18-rider-parity). Los viajes programados están en la tabla de interruptores.
+Para Web Push y flotas, ver [TG-18](#tg-18-rider-parity). Los viajes programados están en la tabla de interruptores.
 
 | Función | Web | App | Comentario |
 |---|---|---|---|

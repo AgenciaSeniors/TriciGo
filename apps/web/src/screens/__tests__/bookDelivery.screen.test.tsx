@@ -100,7 +100,7 @@ beforeEach(async () => {
     return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
   });
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 });
 

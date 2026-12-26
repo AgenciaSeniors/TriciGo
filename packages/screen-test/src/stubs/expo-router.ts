@@ -37,8 +37,9 @@ export function useRouter() {
   return router;
 }
 
+/** As in the real one, a param that the link repeats is another array in each render. */
 export function useLocalSearchParams<T = Record<string, string>>(): T {
-  return searchParams as T;
+  return Object.fromEntries(Object.entries(searchParams).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value])) as T;
 }
 
 export const useGlobalSearchParams = useLocalSearchParams;

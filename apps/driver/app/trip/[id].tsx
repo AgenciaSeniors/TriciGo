@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -7,14 +7,18 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
+import { ErrorState } from '@tricigo/ui/ErrorState';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, fareAmount, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
+import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
@@ -25,7 +29,13 @@ function promoDiscountOf(ride: RideWithDriver): number {
   return Math.max((ride.discount_amount_cup ?? 0) - (ride.shared_ride_discount_cup ?? 0), 0);
 }
 
+/** One page for each trip: another id in the same place never keeps what was read of the one before. */
 export default function TripDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <TripDetail key={id} />;
+}
+
+function TripDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, i18n } = useTranslation('driver');
   const [sendingReceipt, setSendingReceipt] = useState(false);
@@ -40,6 +50,10 @@ export default function TripDetailScreen() {
   const [readingSubsidy, setReadingSubsidy] = useState(false);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
+  // P34: the read got no answer. That is not a trip that does not exist.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -66,6 +80,7 @@ export default function TripDetailScreen() {
         }
         if (!cancelled) {
           setRide(rideData);
+          setLoadFailed(false);
           setPricing(pricingData);
           setPromoSubsidy(subsidy);
 
@@ -104,14 +119,38 @@ export default function TripDetailScreen() {
         }
       } catch (err) {
         console.error('Error loading trip detail:', err);
+        // 22P02: the id of a broken link is not a uuid. Asking again gives the same answer.
+        if (!cancelled) setLoadFailed((err as { code?: unknown } | null)?.code !== '22P02');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     }
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, attempt]);
+
+  const loadAgain = useCallback(() => {
+    setRetrying(true);
+    setAttempt((n) => n + 1);
+  }, []);
+  // The trip that could not be read is asked for again when the screen, the app or the connection comes back.
+  const missed = !ride && loadFailed && !retrying;
+  useRefreshOnFocus(() => { if (missed) loadAgain(); });
+  const online = useOnlineStatus();
+  const wasOnline = useRef(online);
+  // Also when it came back while the question waited to fail: it is asked once more then.
+  const cameBack = useRef(false);
+  useEffect(() => {
+    if (online && !wasOnline.current) cameBack.current = true;
+    wasOnline.current = online;
+    if (!cameBack.current || !missed) return;
+    cameBack.current = false;
+    loadAgain();
+  }, [online, missed, loadAgain]);
 
   async function retrySubsidy() {
     setReadingSubsidy(true);
@@ -152,14 +191,23 @@ export default function TripDetailScreen() {
     );
   }
 
-  if (!ride) {
+  // While it is asked for again, until everything is read, as the first time.
+  if (!ride || retrying) {
     return (
-      <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
-        <View className="pt-4">
-          <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
-          </Pressable>
-          <Text variant="body" color="primary" className="opacity-50">{t('trip.not_found')}</Text>
+      <Screen bg="cuban" padded>
+        <View className="flex-1 pt-4">
+          <ScreenHeader title={t('trip.trip_detail')} onBack={() => router.back()} />
+          {loadFailed || retrying ? (
+            <ErrorState
+              icon="cloud-offline-outline"
+              title={t('common:errors.ride_load_failed')}
+              description={t('common:errors.ride_load_failed_desc')}
+              onRetry={loadAgain}
+              retrying={retrying}
+            />
+          ) : (
+            <ErrorState icon="search-outline" title={t('trip.not_found')} description={t('trip.not_found_body')} />
+          )}
         </View>
       </Screen>
     );
@@ -191,10 +239,12 @@ export default function TripDetailScreen() {
   });
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
-  const lines = (paid ? driverFareRows(income) : []).map((row) => ({
+  // TG-102: a ride has one currency, the one the passenger paid with.
+  const unit = driverRideUnit(ride);
+  const lines = (paid ? driverFareRows(income, unit) : []).map((row) => ({
     key: row.word,
     label: t(`trip.${row.word}`, row.vars),
-    value: row.word.startsWith('platform_commission')
+    value: row.word.startsWith('platform_commission') && unit === 'CUP'
       ? `${row.amount} ${t('trip.tc_equivalent', { tc: income.commissionCup, defaultValue: '(= {{tc}} TriciCoin)' })}`
       : row.amount,
   }));
@@ -210,16 +260,16 @@ export default function TripDetailScreen() {
   ];
   const moneyRows = lines.slice(totalAt);
   const heading = paid
-    ? formatCUP(fare)
+    ? driverRideAmount(ride, fare)
     : charge.kind === 'not_charged'
       ? t('common:ride_charge.not_charged')
-      : formatCUP(charge.cup);
+      : driverRideAmount(ride, charge.cup);
   const headingNote = paid || charge.kind === 'not_charged'
     ? null
     : charge.kind === 'cancellation_fee'
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
-  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: fareAmount(income.keepsCup) } : null;
+  const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: driverRideAmount(ride, income.keepsCup) } : null;
   const mixed = paid ? paidMixed(ride) : null;
   const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
   const fareCardLabel = [
