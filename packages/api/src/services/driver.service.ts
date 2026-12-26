@@ -24,7 +24,7 @@ import type {
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { isVehicleDocument, logger } from '@tricigo/utils';
-import { AppError } from '../errors';
+import { AppError, isServerUnavailable } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
@@ -106,15 +106,6 @@ async function rpcWithVersion(
     missingVersionedRpcs.add(versioned);
   }
   return supabase.rpc(plain, args);
-}
-
-/**
- * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
- * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
- */
-function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
-  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
-  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
 }
 
 /** Test seam: forget which versioned actions the server lacked. */
@@ -336,6 +327,17 @@ export const driverService = {
       .maybeSingle();
     if (error) throw error;
     return data as DriverProfile | null;
+  },
+
+  /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
   },
 
   /**
@@ -885,11 +887,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**

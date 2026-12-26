@@ -11,7 +11,7 @@
 // ============================================================
 
 import { createRequire } from 'node:module';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as giftLayout from '../app/gift/[code]/layout';
 import * as giftOpenGraph from '../app/gift/[code]/opengraph-image';
 import * as giftTwitter from '../app/gift/[code]/twitter-image';
@@ -22,6 +22,24 @@ import * as referLayout from '../app/refer/[code]/layout';
 import * as referOpenGraph from '../app/refer/[code]/opengraph-image';
 import * as referTwitter from '../app/refer/[code]/twitter-image';
 import { siteMetadata } from '../lib/siteMetadata';
+
+// Drawing is the slow part: half a second, and up to seven on a loaded CI runner, where the ten
+// pictures of a test passed its minute. Several links ask for the same card: every route still runs
+// for every link, and the ones that ask for the same drawing share its PNG.
+vi.mock('next/og', async (importOriginal) => {
+  const { ImageResponse } = await importOriginal<typeof import('next/og')>();
+  const drawn = new Map<string, Response>();
+  return {
+    ImageResponse: class {
+      constructor(...[card, options]: ConstructorParameters<typeof ImageResponse>) {
+        const fonts = options?.fonts?.map(({ name, weight, style, data }) => [name, weight, style, data.byteLength]);
+        const asked = JSON.stringify([card, { ...options, fonts }]);
+        if (!drawn.has(asked)) drawn.set(asked, new ImageResponse(card, options));
+        return drawn.get(asked)!.clone();
+      }
+    },
+  };
+});
 
 const require = createRequire(import.meta.url);
 // Next's server code imports it, and outside the server build it throws.
@@ -101,7 +119,7 @@ async function card(kind: Kind, link: string) {
   };
 }
 
-// Each picture takes a good part of a second. More links in codeLinkShare.test.ts, without them.
+// More links in codeLinkShare.test.ts, without the pictures.
 it.each([
   ['promo', 'VERANO-20', 'VERANO%2D20', 'VERANO%252D20'],
   ['refer', 'BOLSAS-VEDADO', 'BOLSAS%2DVEDADO', 'BOLSAS%252DVEDADO'],

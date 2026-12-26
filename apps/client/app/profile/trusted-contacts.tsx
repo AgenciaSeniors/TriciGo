@@ -20,6 +20,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
+import { EMERGENCY_RED } from '@/lib/emergencyRed';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { TrustedContact } from '@tricigo/types';
 
@@ -178,7 +179,7 @@ function ContactList({ userId }: { userId?: string }) {
                     {contact.name}
                   </Text>
                   {contact.is_emergency && (
-                    <View className="bg-error px-2 py-0.5 rounded-full ml-2">
+                    <View className="px-2 py-0.5 rounded-full ml-2" style={{ backgroundColor: EMERGENCY_RED }}>
                       <Text variant="caption" color="inverse" className="text-xs">
                         {t('trusted_contacts.emergency_badge')}
                       </Text>
