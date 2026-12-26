@@ -293,10 +293,16 @@ describe('driver login: the photo of the header', () => {
     await renderScreen(LoginScreen);
 
     const photo = byId('login-photo');
-    expect(photo.parentElement!.style.paddingBottom).toBe('38.5%');
-    expect(photo.style.position).toBe('absolute');
+    // React Native puts the pixels of the file under the style of an Image: with only one of the
+    // two sizes, the photo came out three times larger on a phone. jsdom has no such default.
+    expect([photo.style.width, photo.style.height]).toEqual(['100%', '100%']);
+    const box = photo.parentElement!;
+    expect([box.style.position, box.style.left, box.style.right, box.style.bottom]).toEqual(['absolute', '0px', '0px', '0px']);
+    expect(Number(box.style.aspectRatio)).toBeCloseTo(1290 / 1505, 4);
+    const header = box.parentElement!;
+    expect(header.style.paddingBottom).toBe('38.5%');
     expect(photo.getAttribute('aria-label')).toBeNull();
-    expect(photo.parentElement!.textContent).toContain(tr('auth.driver_tagline'));
+    expect(header.textContent).toContain(tr('auth.driver_tagline'));
   });
 
   it('gives the status bar the colour of the sky only after scrolling', async () => {

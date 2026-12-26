@@ -72,14 +72,18 @@ export function LoginHeader({ photo, sky, paddingTop, children }: LoginHeaderPro
         overflow: 'hidden',
       }}
     >
-      <Image
-        testID="login-photo"
-        source={photo}
-        accessible={false}
-        fadeDuration={0}
-        resizeMode="cover"
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', aspectRatio: LOGIN_PHOTO_RATIO }}
-      />
+      {/* The box gives the size, from edge to edge. React Native puts the file's own pixels under the
+          style of an Image: without a height, the photo was drawn three times larger. */}
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, aspectRatio: LOGIN_PHOTO_RATIO }}>
+        <Image
+          testID="login-photo"
+          source={photo}
+          accessible={false}
+          fadeDuration={0}
+          resizeMode="cover"
+          style={{ width: '100%', height: '100%' }}
+        />
+      </View>
       {children}
     </View>
   );
