@@ -11,8 +11,9 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type Fa
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 
+const checkout = vi.hoisted(() => ({ present: vi.fn() }));
 vi.mock('@/components/NetopiaCheckout', () => ({
-  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+  useNetopiaCheckout: () => ({ present: checkout.present, prewarm: vi.fn(), checkoutElement: null }),
   PaymentLoadingOverlay: () => null,
 }));
 
@@ -37,7 +38,8 @@ const answers = (owedCup: number, rate: number) => backend.onFunction('create-ne
   const credited = Math.round(body.amount_usd * rate);
   const covers = Math.min(owedCup, credited);
   const shortfall = { owed_cup: owedCup, covers_cup: covers, arrives_cup: credited - covers };
-  return JSON.stringify(body.shortfall) === JSON.stringify(shortfall)
+  const said = body.shortfall as typeof shortfall | undefined;
+  return (owedCup === 0 ? !said || said.arrives_cup <= credited : JSON.stringify(said) === JSON.stringify(shortfall))
     ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
     : json({ ok: false, error: 'recharge_shortfall', shortfall, exchange_rate: rate, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' }, { status: 409 });
 });
@@ -157,6 +159,23 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 } });
   });
 
+  it('says it again when another recharge covered it meanwhile and the dollar fell: less arrives than what it said', async () => {
+    owed = () => json(500);
+    answers(0, 470);
+    await open();
+    await waitFor(() => expect(footer()).toBe('Se descuentan 500 y te llegan 9,500 TriciCoin.Pagar con tarjeta'));
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(footer()).toBe('Te llegan 9,400 TriciCoin.Pagar con tarjeta'));
+    expect(screenText()).toContain('Ya no se descuenta nada de esta recarga, y el cambio del dólar es otro.');
+    expect(screenText()).toContain('Si estás de acuerdo, continúa con el pago.');
+    expect(screenText()).not.toMatch(OWED);
+    expect(payments()).toHaveLength(1);
+    await new Promise((done) => setTimeout(done, 1000));
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 0, covers_cup: 0, arrives_cup: 9400 } });
+  });
+
   // The tab stays mounted when somebody else signs in on this phone.
   describe('another account signs in with the wallet open', () => {
     const OTHER = '99999999-9999-4999-8999-999999999999';
@@ -216,6 +235,66 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
       await act(async () => { await new Promise((done) => setTimeout(done, 500)); });
       expect(queryAllButtons('Pagar con tarjeta')).toHaveLength(0);
       saidNothing();
+    });
+  });
+
+  // The payment of the first one goes on in the server: only its screen is not theirs any more.
+  describe('another account signs in while a payment is followed', () => {
+    const OTHER = '99999999-9999-4999-8999-999999999999';
+    const INTENT = '33333333-3333-4333-8333-333333333333';
+    const paid = { id: INTENT, user_id: USER, status: 'completed', amount_cup: 10000, recovers_cup: 3000, error_message: null };
+    const toasts = () => vi.mocked(Toast.show).mock.calls.map(([toast]) => `${toast.text1} ${toast.text2 ?? ''}`);
+    const change = async () => {
+      backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, user_id: OTHER, balance: 734 }]));
+      owed = () => json(0);
+      await act(async () => useAuthStore.getState().setUser({ id: OTHER, phone: '+5350000002', full_name: 'Eva', role: 'customer', level: 'bronce', is_active: true, email: null, avatar_url: null } as never));
+      await waitFor(() => expect(screenText()).toMatch(/734 TriciCoin/));
+      vi.mocked(Toast.show).mockClear();
+    };
+    const pays = async () => {
+      owed = () => json(3000);
+      backend.onFunction('create-netopia-payment-intent', () => json({ ok: true, intentId: INTENT, redirectUrl: 'https://checkout.example/pay', amountCupCredited: 10000 }));
+      await open();
+      await waitFor(() => expect(footer()).toContain('te llegan 7,000 TriciCoin.'));
+      await press(getButton('Pagar con tarjeta'));
+    };
+
+    it('they do not see that it arrived, when it was being asked', async () => {
+      let answer!: () => void;
+      backend.onPath('/rest/v1/payment_intents', (req) => new Promise<Response>((resolve) => { answer = () => resolve(restRowsResponse(req, [paid])); }));
+      await pays();
+      await waitFor(() => expect(answer).toBeTypeOf('function'));
+      await change();
+      await act(async () => answer());
+      await flush();
+      expect(toasts()).toEqual([]);
+      expect(screenText()).toMatch(/734 TriciCoin/);
+    });
+
+    it('nor the payment that was still open', async () => {
+      let close!: () => void;
+      checkout.present.mockImplementationOnce(() => new Promise<void>((resolve) => { close = resolve; }));
+      backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [paid]));
+      await pays();
+      await waitFor(() => expect(close).toBeTypeOf('function'));
+      await change();
+      await act(async () => close());
+      await flush();
+      expect(toasts()).toEqual([]);
+      expect(backend.requests.filter((r) => r.path.includes('/payment_intents'))).toEqual([]);
+    });
+
+    it('nor its receipt', async () => {
+      let answer!: (response: Response) => void;
+      backend.onPath('/rest/v1/payment_intents', (req) => restRowsResponse(req, [paid]));
+      await pays();
+      await waitFor(() => expect(toasts().join()).toMatch(/\+7.?000 TriciCoin/));
+      backend.onPath('/rest/v1/wallet_receipts', () => (answer ? json([]) : new Promise<Response>((resolve) => { answer = resolve; })));
+      await waitFor(() => expect(answer).toBeTypeOf('function'), 6000);
+      await change();
+      await act(async () => answer(json([{ payment_intent_id: INTENT, receipt_no: 'R-1', pdf_storage_path: 'receipts/of-the-first.pdf' }])));
+      await flush();
+      expect(toasts()).toEqual([]);
     });
   });
 

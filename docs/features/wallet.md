@@ -28,7 +28,7 @@ is separate from reading a balance or a receipt.
 ## Debt of a driver or a company
 
 The wallets of drivers and companies can go below zero, for example when a bank
-takes back a recharge that was already spent. `wallet_accounts.debt_cup` (00862)
+takes back a recharge that was already spent. `wallet_accounts.debt_cup` (00860)
 keeps what the wallet owes, in pesos. It does not change with the exchange rate,
 and what comes in afterwards pays it first. A balance below zero with no debt is
 the exchange rate of that day: the revaluation of the night corrects it. The

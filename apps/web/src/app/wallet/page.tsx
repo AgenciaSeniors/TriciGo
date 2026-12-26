@@ -206,6 +206,12 @@ function WalletView({ userId }: { userId: string }) {
   const shortfallRead = useRef(0);
   // The rate of the last answer of the server, if the one read here was another or could not be read.
   const [quotedRate, setQuotedRate] = useState<number | null>(null);
+  // Another account gets a page of its own: what the server answers to a payment that this one asked for is not theirs.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   useEffect(() => {
     if (!userId || rechargeStep !== 'amount') return;
     const read = ++shortfallRead.current;
@@ -360,6 +366,7 @@ function WalletView({ userId }: { userId: string }) {
         deviceFingerprint,
         shortfall: split ? { owedCup: shortfall, coversCup: split.covers, arrivesCup: split.arrives } : undefined,
       });
+      if (!here.current) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_error_no_url', { defaultValue: 'El procesador no devolvió una URL de pago' }));
       }
@@ -369,7 +376,8 @@ function WalletView({ userId }: { userId: string }) {
       // /wallet?intent=<id> and the useEffect above takes over.
       window.location.href = result.redirectUrl;
     } catch (err) {
-      // Something is owed that this page had not said (TG-493): now it does, and the person decides.
+      if (!here.current) return;
+      // What comes out of it, or what arrives, is not what this page said (TG-493): now it does, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
         shortfallRead.current++;
         setShortfall(err.owedCup);
@@ -405,8 +413,9 @@ function WalletView({ userId }: { userId: string }) {
   // Only an amount that can be paid gets a preview.
   const { amountUsd, problem: amountProblem } = checkRechargeAmount(rechargeAmount);
   // Null while something is owed and the amount or the exchange rate is not known: then the server does not open the payment.
+  // With nothing owed, only after the server said that less arrives than what this page had said.
   const rechargeRate = quotedRate ?? exchangeRate;
-  const split = shortfall > 0 && amountUsd !== null && isUsableUsdCupRate(rechargeRate)
+  const split = (shortfall > 0 || shortfallAsked) && amountUsd !== null && isUsableUsdCupRate(rechargeRate)
     ? splitRechargeCup(Math.round(amountUsd * rechargeRate), shortfall) : null;
 
   // "Este mes": every completed ride of the month, cash included, with its value
@@ -653,13 +662,14 @@ function WalletView({ userId }: { userId: string }) {
                 />
               )}
 
-              {shortfall > 0 && (
+              {(shortfall > 0 || split) && (
                 <p
                   role={shortfallAsked ? 'alert' : undefined}
                   style={{ fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--text-primary)', background: 'var(--primary-alpha-10)', borderRadius: '0.5rem', padding: '0.6rem 0.75rem', margin: '0 0 0.5rem' }}
                 >
-                  {split
-                    ? t('common:wallet.recharge_shortfall_owed', { covers: formatTriciCoinNumber(split.covers) })
+                  {shortfall === 0
+                    ? t('common:wallet.recharge_shortfall_gone')
+                    : split ? t('common:wallet.recharge_shortfall_owed', { covers: formatTriciCoinNumber(split.covers) })
                     : t('common:wallet.recharge_shortfall_unknown', { owed: formatTriciCoinNumber(shortfall) })}
                   {split && <> <strong>{t('common:wallet.recharge_shortfall_arrives', { arrives: formatTriciCoinNumber(split.arrives) })}</strong></>}
                   {split && split.stillOwed > 0 && <> {t('common:wallet.recharge_shortfall_rest', { rest: formatTriciCoinNumber(split.stillOwed) })}</>}

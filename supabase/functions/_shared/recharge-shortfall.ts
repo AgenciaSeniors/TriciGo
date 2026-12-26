@@ -75,10 +75,14 @@ export function shortfallToShow(owedCup: number, creditedCup: number): Shortfall
   return { owed_cup: owedCup, covers_cup: covers, arrives_cup: creditedCup - covers };
 }
 
-/** Whether the screen said exactly that. With another rate the numbers are others, and the person has not read them. */
+/**
+ * Whether the payment can open with what the screen said. While something is owed, it has to be exactly that: with
+ * another rate the numbers are others, and the person has not read them. When nothing is owed any more (another recharge
+ * covered it meanwhile), nothing comes out of this one, but less than what they read cannot arrive either.
+ */
 export function wasShown(shown: unknown, now: ShortfallShown): boolean {
-  if (typeof shown !== 'object' || shown === null) return false;
-  const said = shown as Record<keyof ShortfallShown, unknown>;
+  const said = (typeof shown === 'object' && shown !== null ? shown : {}) as Partial<Record<keyof ShortfallShown, unknown>>;
+  if (now.owed_cup === 0) return typeof said.arrives_cup !== 'number' || said.arrives_cup <= now.arrives_cup;
   return said.owed_cup === now.owed_cup && said.covers_cup === now.covers_cup && said.arrives_cup === now.arrives_cup;
 }
 

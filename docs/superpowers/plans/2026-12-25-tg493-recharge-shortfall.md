@@ -29,7 +29,8 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    is owed, what comes out of this recharge and what arrives. If the exchange rate changed in between, they are other
    numbers and the payment does not open: the screen says the new ones, with the rate of the server, and asks again.
    Without a rate the screen says only what is owed, sends no numbers, and the answer brings them. An older app does not
-   send them either, so it gets the 409 and shows its text: update, or recharge on tricigo.com.
+   send them either, so it gets the 409 and shows its text: update, or recharge on tricigo.com. If another recharge covered
+   it meanwhile, nothing comes out of this one; the payment opens unless less arrives than what the screen said.
 2. **The amount is fixed in TriciCoin.** The refund is computed at the rate of that day (00639); what is owed does not
    grow afterwards.
 3. **Only what the recharge brought.** Never more than its amount, so a gift or any balance that was there stays. The
@@ -47,13 +48,17 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
    dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
    be the ones of the card: a recharge asked at 1000 and paid at 1010 brings 40,000 TriciCoin for 40 dollars, which are
-   39.60. That difference is not something the person spent. It stays with TriciGo. For one credited before 00860, they
-   are its TriciCoin at the rate there was at that moment, from `exchange_rates`. The balance shows the rate of the last
+   39.60. That difference is not something the person spent. It stays with TriciGo. For one credited before 00860, the
+   migration writes them down: its TriciCoin at the rate there was at that moment, from `exchange_rates`. When the rate
+   changed within a minute of the credit, nothing says which one it read, and the migration stops until somebody writes
+   it (the 5 credits of 2026-12-26 have only one). The balance shows the rate of the last
    night, so the refund first brings the wallet up to date with the rate of now, as the night does and against the same
    `platform_fx_reserve`, and then takes the dollars at that rate. What stays is, to the peso, what is behind the wallet;
    without anything else in it, 0. It is one more movement in the history, the one of the exchange rate. It is the same
    for the wallet of a driver or a company: 00639 took from them the dollars of the card out of the balance of the last
-   night, so one that they had not touched left -400, or 400 TriciCoin that nobody had paid.
+   night, so one that they had not touched left -400, or 400 TriciCoin that nobody had paid. Without a fresh rate the
+   night does not revalue anything (00466), and the refund does not either: the dollars that leave take their share of what
+   the balance shows, and the rest of it waits for the next night with a fresh one.
 8. **The dollars of a recharge that covered another one are not in the wallet any more.** If it is returned and there is a
    promotion in the balance, the refund takes it from there, and `unbacked_cup` goes down with it. Without that, the
    revaluation of the night gave the promotion back and nobody owed anything. The refund writes what is left behind the
@@ -71,9 +76,8 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
 ## Out
 
 - **What drivers and companies owe.** Their wallets go below zero (00639) and nothing is taken from their next recharge.
-  That the debt stays is 00862 (TG-498, #2165), which goes after this one: the revaluation of the night
-  (`revalue_anchored_wallets`) sets a wallet to what is behind it, so it puts such a wallet back at 0 and forgives it. It has never happened: there were no refunds and
-  no wallet below zero on 2026-12-25, and no driver or company had paid a recharge on 2026-12-26.
+  Whatever comes in pays it, and the night does not forgive it: `docs/superpowers/plans/2026-12-25-tg498-wallet-debt.md`,
+  in the same migration (TG-498).
 - **What the wallet has when the recharge is returned.** 00639 takes it whatever it is, a gift included, and this does
   not change. What arrives afterwards is not touched.
 - **A recharge somebody else pays** (tricigo.com/recargar, or an admin). It arrives whole. Taking part of it would mean
@@ -102,7 +106,8 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
 ## Proof
 
 - `supabase/tests/00860/run.sh none` fails; with the migration it passes, applied twice, pasted with CRLF, on an unknown
-  body (it stops), with a race of two credits and with what is owed held by another session. The cases of the first
+  body (it stops), with the rate changing in another session while a recharge of before was credited (it stops too), with
+  the rate of two days ago or none, with a race of two credits and with what is owed held by another session. The cases of the first
   round of Codex are there: another rate between the request and the payment, before and after the night, a refund that
   takes 0 from the balance, and the time of the call running out. And the ones of the second cycle: the rate that changes
   between the credit and what is taken from it, a covering recharge returned at another rate, two recharges at different
@@ -113,4 +118,5 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
   owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and the
   balance after a refund is what is behind the wallet, to the peso.
 - Tests of the four functions, the service, the shared helpers and the two screens. In the app, also with another account
-  that signs in while the form is open, while what is owed is being read and while the payment is being created.
+  that signs in while the form is open, while what is owed is being read, while the payment is created, open or being asked
+  for, and while its receipt is; on the web, while it is created.

@@ -340,6 +340,7 @@
     "recharge_preview_charge": "You pay ${{charge}} USD (includes a ${{fee}} fee)",
     "recharge_preview_credit": "You get {{cup}} TriciCoin (≈ {{cup}} CUP at today's rate: {{rate}} CUP/USD)",
     "recharge_shortfall_owed": "{{covers}} TriciCoin will be taken from this top-up: an earlier one was returned to the card after you had used that balance.",
+    "recharge_shortfall_gone": "Nothing comes out of this top-up any more, and the dollar rate has changed.",
     "recharge_shortfall_unknown": "{{owed}} TriciCoin are left to cover from an earlier top-up that was returned to the card after you had used that balance. Before you pay, we tell you how much is taken from this one.",
     "recharge_shortfall_arrives": "You will receive {{arrives}} TriciCoin.",
     "recharge_shortfall_summary": "{{covers}} are taken and you receive {{arrives}} TriciCoin.",

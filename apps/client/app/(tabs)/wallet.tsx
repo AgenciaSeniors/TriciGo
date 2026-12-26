@@ -926,6 +926,11 @@ function NativeWalletScreen() {
     setShortfall(0);
     setShortfallAsked(false);
     setQuotedRate(null);
+    // Nor the payment they were making, nor the mark of one that arrived.
+    setPreparingPayment(false);
+    setRecharged(false);
+    setRechargeSubmitting(false);
+    setIsProcessing(false);
     return () => { queryGenerationRef.current++; };
   }, [userId]);
 
@@ -1204,9 +1209,10 @@ function NativeWalletScreen() {
 
   // What the amount written brings, and what an earlier recharge left to cover takes of it (TG-493).
   // Null while the amount or the exchange rate is not known: then nothing is said, and the server does not open the payment.
+  // With nothing left to cover, only after the server said that less arrives than what the sheet had said.
   const rechargeRate = quotedRate ?? exchangeRate;
   const rechargeUsd = parseFloat(rechargeAmount);
-  const shortfallSplit = shortfall > 0 && rechargeUsd > 0 && isUsableUsdCupRate(rechargeRate)
+  const shortfallSplit = (shortfall > 0 || shortfallAsked) && rechargeUsd > 0 && isUsableUsdCupRate(rechargeRate)
     ? splitRechargeCup(Math.round(rechargeUsd * rechargeRate), shortfall) : null;
 
   // Post-2026-05-20 cutover: mobile recharge opens the web wallet,
@@ -1239,8 +1245,10 @@ function NativeWalletScreen() {
     setPreparingPayment(true);
     setIsProcessing(true);
     setRechargeSubmitting(true);
-    // Somebody else can sign in while the server answers: this payment is not theirs.
+    // Somebody else can sign in while the server answers, the payment is open or its result is asked: it is not theirs.
+    // It goes on in the server, and the person who paid sees it the next time they sign in.
     const generation = queryGenerationRef.current;
+    const theirs = () => generation !== queryGenerationRef.current;
     try {
       // RECARGA V2: pass the NET USD amount. The edge function computes
       // the additive fee (3% min $0.50) and tells NETOPIA the full
@@ -1258,7 +1266,7 @@ function NativeWalletScreen() {
         }),
         prewarmNetopiaProxy(),
       ]);
-      if (generation !== queryGenerationRef.current) return;
+      if (theirs()) return;
       if (!result.redirectUrl) {
         throw new Error(t('wallet.recharge_no_url', { defaultValue: 'El procesador no devolvió URL de pago' }));
       }
@@ -1274,8 +1282,9 @@ function NativeWalletScreen() {
         amountUsd: usd,
         // Drop the "redirecting to secure payment" overlay the instant the
         // checkout surface (WebView modal or browser fallback) appears.
-        onOpen: () => setPreparingPayment(false),
+        onOpen: () => { if (!theirs()) setPreparingPayment(false); },
       });
+      if (theirs()) return;
 
       // 3. ALWAYS poll the intent — browser dismissal type is NOT a
       //    reliable success/cancel signal. If the universal link fails
@@ -1289,6 +1298,7 @@ function NativeWalletScreen() {
       });
       // 30×2s ≈ 60s — covers a 3-D Secure OTP-by-SMS on a slow Cuban link.
       const final = await paymentService.pollIntentStatus(result.intentId, 30, 2000);
+      if (theirs()) return;
       if (final.status === 'completed') {
         void clearPendingRecharge();
         Toast.show({
@@ -1307,8 +1317,10 @@ function NativeWalletScreen() {
         void (async () => {
           for (let i = 0; i < 6; i++) {
             await new Promise((r) => setTimeout(r, 2000));
+            if (theirs()) return;
             try {
               const receipts = await walletService.getReceipts(userId, 5);
+              if (theirs()) return;
               const found = receipts.find(
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );
@@ -1368,8 +1380,8 @@ function NativeWalletScreen() {
         });
       }
     } catch (err) {
-      if (generation !== queryGenerationRef.current) return;
-      // Something is owed that the sheet had not said (TG-493): it says it now, and the person decides.
+      if (theirs()) return;
+      // What comes out of it, or what arrives, is not what the sheet said (TG-493): it says it now, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
         shortfallReadRef.current++;  // what was asked when the sheet opened is older than this answer
         setShortfall(err.owedCup);
@@ -1377,7 +1389,7 @@ function NativeWalletScreen() {
         setShortfallAsked(true);
         setRechargeFormLeftAt(0);
         // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
-        setTimeout(() => { if (generation === queryGenerationRef.current) setRechargeSheetVisible(true); }, 350);
+        setTimeout(() => { if (!theirs()) setRechargeSheetVisible(true); }, 350);
         return;
       }
       logger.error('netopia_recharge_failed', { error: String(err) });
@@ -1389,9 +1401,11 @@ function NativeWalletScreen() {
         Toast.show({ type: 'error', text1: getErrorMessage(err) });
       }
     } finally {
-      setPreparingPayment(false);
-      setRechargeSubmitting(false);
-      setIsProcessing(false);
+      if (!theirs()) {
+        setPreparingPayment(false);
+        setRechargeSubmitting(false);
+        setIsProcessing(false);
+      }
     }
   }, [userId, rechargeAmount, cardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
@@ -2130,7 +2144,7 @@ function NativeWalletScreen() {
               </View>
             );
           })()}
-          {shortfall > 0 ? (
+          {shortfall > 0 || shortfallSplit ? (
             <View
               ref={shortfallRef}
               testID="recharge-shortfall"

@@ -1,6 +1,6 @@
--- Scaffold of the rehearsal of 00860: payment_intents, the wallet and the ledger with the columns, CHECKs and
--- grants production had on 2026-12-25, and the live bodies (live-bodies.sql, checked by md5).
--- get_current_exchange_rate() reads app.test_rate (default 1000), and cron_http_post writes its calls in a table.
+-- Scaffold of the rehearsal of 00860, for recharges/ and debt/: the wallets, the ledger and the recharges with the columns,
+-- CHECKs and grants production had on 2026-12-25, and the live bodies (live-bodies.sql, checked by md5). The exchange rate
+-- goes through the functions of production too. cron_http_post writes its calls in a table.
 SET client_min_messages = warning;
 
 DO $roles$
@@ -23,8 +23,10 @@ $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 
 CREATE TYPE public.ledger_entry_type AS ENUM ('recharge','ride_payment','ride_hold','ride_hold_release','commission','transfer_in','transfer_out','promo_credit','redemption','adjustment','insurance_premium','refund','quota_deduction','quota_recharge','fx_revaluation');
 CREATE TYPE public.ledger_transaction_status AS ENUM ('pending','posted','archived','reversed');
-CREATE TYPE public.wallet_account_type AS ENUM ('customer_cash','driver_cash','driver_hold','platform_revenue','platform_promotions','corporate_cash','driver_quota','tricicoin','platform_fx_reserve');
+CREATE TYPE public.wallet_account_type AS ENUM ('customer_cash','driver_cash','driver_hold','platform_revenue','platform_promotions','corporate_cash','driver_quota','tricicoin','platform_fx_reserve','business_hold');
 
+CREATE TABLE public.users (id uuid PRIMARY KEY, role text NOT NULL DEFAULT 'customer', full_name text, is_active boolean NOT NULL DEFAULT true);
+CREATE TABLE public.admin_actions (id bigint GENERATED ALWAYS AS IDENTITY, admin_id uuid, action text, target_type text, target_id text, reason text);
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
 CREATE TABLE public.corporate_accounts (id uuid PRIMARY KEY, created_by uuid);
 
@@ -36,10 +38,14 @@ CREATE TABLE public.wallet_accounts (
   held_balance integer NOT NULL DEFAULT 0,
   currency text NOT NULL DEFAULT 'TRC'::text,
   is_active boolean NOT NULL DEFAULT true,
+  is_frozen boolean NOT NULL DEFAULT false,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   anchor_usd_cents numeric,
   unbacked_cup integer NOT NULL DEFAULT 0,
+  corporate_account_id uuid,
   UNIQUE (user_id, account_type),
+  CONSTRAINT wallet_accounts_business_not_negative CHECK (corporate_account_id IS NULL OR balance >= 0),
   CONSTRAINT chk_anchor_usd_cents_nonneg CHECK (((anchor_usd_cents IS NULL) OR (anchor_usd_cents >= (0)::numeric))),
   CONSTRAINT chk_unbacked_cup_nonneg CHECK ((unbacked_cup >= 0)),
   CONSTRAINT wallet_accounts_customer_balance_non_negative CHECK (((account_type <> 'customer_cash'::wallet_account_type) OR (balance >= 0)))
@@ -58,8 +64,8 @@ CREATE TABLE public.ledger_transactions (
 );
 CREATE TABLE public.ledger_entries (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  transaction_id uuid NOT NULL,
-  account_id uuid NOT NULL,
+  transaction_id uuid NOT NULL REFERENCES public.ledger_transactions (id),
+  account_id uuid NOT NULL REFERENCES public.wallet_accounts (id),
   amount integer NOT NULL,
   balance_after integer NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now()
@@ -108,6 +114,8 @@ CREATE TABLE public.payment_intents (
   CONSTRAINT payment_intents_tropipay_reference_key UNIQUE (tropipay_reference)
 );
 CREATE UNIQUE INDEX payment_intents_provider_txn_key ON public.payment_intents (stripe_payment_intent_id) WHERE stripe_payment_intent_id IS NOT NULL;
+CREATE TABLE public.wallet_transfers (id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, from_user_id uuid, to_user_id uuid, amount integer, note text,
+  transaction_id uuid, kind text, reversal_of uuid, reversed_at timestamptz, reversed_by uuid, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.rpc_attempt_log (id bigint GENERATED ALWAYS AS IDENTITY, rpc_name text NOT NULL, caller_uid uuid, target_id uuid,
   outcome text, metadata jsonb, created_at timestamptz NOT NULL DEFAULT now());
 
@@ -118,12 +126,13 @@ CREATE POLICY pi_own_select ON public.payment_intents FOR SELECT USING (user_id 
 -- As in production until 2026-10-30: a new function can be executed by every role of the API.
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
 
-CREATE FUNCTION public.get_current_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS
-$$ SELECT COALESCE(nullif(current_setting('app.test_rate', true), '')::numeric, 1000) $$;
--- The history of the rate. Production keeps all of it (15,091 rows since 2026-03-11, read on 2026-12-26).
+-- Every rate there was. Production keeps all of them (15,091 rows since 2026-03-11, read on 2026-12-26).
 CREATE TABLE public.exchange_rates (id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY, source text, usd_cup_rate numeric,
   fetched_at timestamptz, is_current boolean DEFAULT false, created_at timestamptz DEFAULT now());
-CREATE FUNCTION public.get_fresh_exchange_rate() RETURNS numeric LANGUAGE sql STABLE AS $$ SELECT public.get_current_exchange_rate() $$;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE((SELECT role IN ('admin', 'super_admin') FROM public.users WHERE id = auth.uid()), false) $$;
+CREATE FUNCTION public.check_rate_limit(p_key text, p_max integer, p_window integer) RETURNS TABLE (allowed boolean) LANGUAGE sql AS $$ SELECT true $$;
+CREATE FUNCTION public.ensure_wallet_account(p_user_id uuid, p_type public.wallet_account_type) RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO public.wallet_accounts (user_id, account_type) VALUES (p_user_id, p_type) ON CONFLICT (user_id, account_type) DO UPDATE SET updated_at = now() RETURNING id $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'not-a-key'::text $$;
 CREATE TABLE stub.http_calls (jobname text, body jsonb);
 CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}'::jsonb, body jsonb DEFAULT '{}'::jsonb,
@@ -132,40 +141,24 @@ $$ BEGIN INSERT INTO stub.http_calls VALUES (p_jobname, body); RETURN 1; END $$;
 
 \ir live-bodies.sql
 REVOKE ALL ON FUNCTION public.process_recharge_payment(uuid, jsonb), public.process_recharge_refund(uuid, jsonb),
-  public._alert_recharge_refund_shortfall(uuid, uuid, integer, integer) FROM PUBLIC, anon, authenticated;
+  public._alert_recharge_refund_shortfall(uuid, uuid, integer, integer), public.revalue_anchored_wallets() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER trg_ledger_maintain_usd_anchor AFTER INSERT ON public.ledger_entries
   FOR EACH ROW EXECUTE FUNCTION public.tg_ledger_maintain_usd_anchor();
 INSERT INTO public.platform_config VALUES ('business_notification_email', to_jsonb('ops@example.test'::text));
 INSERT INTO public.wallet_accounts (user_id, account_type) VALUES ('00000000-0000-0000-0000-000000000001', 'platform_fx_reserve');
+INSERT INTO public.users (id, role) VALUES (md5('admin')::uuid, 'admin');
 
--- ── What the tests do ────────────────────────────────────────
 CREATE FUNCTION stub.id(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5(p)::uuid $$;
-CREATE FUNCTION stub.wallet(p_user text, p_balance integer DEFAULT 0, p_unbacked integer DEFAULT 0, p_type text DEFAULT 'customer_cash') RETURNS void LANGUAGE sql AS $$
-  INSERT INTO public.wallet_accounts (user_id, account_type, balance, unbacked_cup, anchor_usd_cents)
-  VALUES (stub.id(p_user), p_type::public.wallet_account_type, p_balance, p_unbacked, (p_balance - p_unbacked) / 1000.0 * 100) $$;
--- A recharge that waits for its paid notice. p_usd at 1000 CUP.
-CREATE FUNCTION stub.recharge(p_name text, p_user text, p_usd integer, p_type text DEFAULT 'customer') RETURNS void LANGUAGE sql AS $$
-  INSERT INTO public.payment_intents (id, user_id, amount_usd, amount_cup, exchange_rate, status, payment_provider, intent_type, recharge_type, stripe_payment_intent_id, created_at)
-  VALUES (stub.id(p_name), stub.id(p_user), p_usd, p_usd * 1000, 1000, 'pending', 'netopia', 'recharge', p_type, p_name, clock_timestamp()) $$;
-CREATE FUNCTION stub.paid(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELECT public.process_recharge_payment(stub.id(p_name), '{"amount": null}') $$;
-CREATE FUNCTION stub.returned(p_name text) RETURNS uuid LANGUAGE sql AS $$ SELECT public.process_recharge_refund(stub.id(p_name), '{}') $$;
--- A ride paid from the balance: the trigger takes it from the promotions first, and the rest at the rate of now.
-CREATE FUNCTION stub.spend(p_user text, p_cup integer) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE v_txn uuid; v_wallet record;
-BEGIN
-  SELECT id, balance INTO STRICT v_wallet FROM public.wallet_accounts WHERE user_id = stub.id(p_user);
-  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'ride_payment', 'posted') RETURNING id INTO v_txn;
-  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v_wallet.id, -p_cup, v_wallet.balance - p_cup);
-  UPDATE public.wallet_accounts SET balance = balance - p_cup WHERE id = v_wallet.id;
-END $$;
-CREATE FUNCTION stub.balance(p_user text) RETURNS integer LANGUAGE sql AS $$ SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id(p_user) AND account_type = 'customer_cash' $$;
--- A person who recharged, spent all but p_left, and had that recharge returned.
-CREATE FUNCTION stub.owes(p_user text, p_name text, p_usd integer, p_left integer DEFAULT 0) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.wallet_accounts WHERE user_id = stub.id(p_user)) THEN PERFORM stub.wallet(p_user); END IF;
-  PERFORM stub.recharge(p_name, p_user, p_usd); PERFORM stub.paid(p_name);
-  PERFORM stub.spend(p_user, stub.balance(p_user) - p_left); PERFORM stub.returned(p_name);
-END $$;
+-- The exchange rate from now on, read p_hours ago. As upsert_exchange_rate leaves it, without its limit to how much it can jump.
+CREATE FUNCTION stub.rate(p numeric, p_hours integer DEFAULT 0) RETURNS void LANGUAGE sql AS $$
+  UPDATE public.exchange_rates SET is_current = false WHERE is_current;
+  INSERT INTO public.exchange_rates (source, usd_cup_rate, fetched_at, is_current, created_at)
+  VALUES ('rehearsal', p, now() - make_interval(hours => p_hours), true, clock_timestamp()) $$;
+-- What happened until now was this much earlier.
+CREATE FUNCTION stub.earlier(p interval DEFAULT '1 hour') RETURNS void LANGUAGE sql AS $$
+  UPDATE public.exchange_rates SET created_at = created_at - p; UPDATE public.ledger_transactions SET created_at = created_at - p;
+  UPDATE public.ledger_entries SET created_at = created_at - p $$;
+SELECT stub.rate(1000), stub.earlier();
 RESET ROLE;
 
 DO $live$
@@ -173,8 +166,11 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES ('process_recharge_payment', 'c90291275944a2e4305c8742b66a511a'), ('process_recharge_refund', 'f9a2baa4b88dd0d68c955725996c6f31'),
     ('tg_ledger_maintain_usd_anchor', '8456580fb85a99fbe8c523ed396ab37d'), ('_alert_recharge_refund_shortfall', '03ef5e2fe4d8d2d563ef762d86dfdaa2'),
-    ('_wallet_movement_kind', 'fde67ea42fda08b51276f085a39e3f65'), ('_wallet_movement_group', '8f8e89492b08ce0087080b8267e7360e'),
-    ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0'), ('revalue_anchored_wallets', 'f93f5b317b3ed8de5a1d5cd0e6e9e38c')) t(fn, md5) LOOP
+    ('revalue_anchored_wallets', 'f93f5b317b3ed8de5a1d5cd0e6e9e38c'), ('admin_adjust_wallet', '7cb352514d16b3c341197f5c1f165f19'),
+    ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0'), ('_wallet_movement_kind', 'fde67ea42fda08b51276f085a39e3f65'), ('_wallet_movement_group', '8f8e89492b08ce0087080b8267e7360e'),
+    ('_gift_wallet_type', 'fc1d4ab1b1ad238af448e32c4064c22d'), ('send_gift', '48ee28b29ab142c705e61e30d6c4575c'), ('admin_reverse_gift', '87c784a97d0f98d6f08844fba76cb323'), ('_business_hold_move', '8ba2aab66409a2cfca45a47f3c676c43'),
+    ('get_current_exchange_rate', '7377e83a3477419ad6c3897dca8a2835'), ('get_fresh_exchange_rate', 'd693ecd2ee205bb782a486e2e8e8b9c7'), ('upsert_exchange_rate', 'b3439bec317d45dd7e95f5b454fe9df3')) v(fn, md5)
+  LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn) IS DISTINCT FROM r.md5 THEN RAISE EXCEPTION '% is not the production body', r.fn; END IF;
   END LOOP;
 END

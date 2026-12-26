@@ -35,7 +35,7 @@ SELECT stub.wallet('rita'), stub.recharge('old rita', 'rita', 40), stub.paid('ol
 SELECT stub.wallet('sara'), stub.recharge('old sara', 'sara', 40), stub.paid('old sara'), stub.spend('sara', 10000);
 SELECT stub.wallet('uma', 7000, 7000), stub.recharge('old uma', 'uma', 40), stub.paid('old uma');  -- with a promotion
 DELETE FROM stub.http_calls;
-SET app.test_rate = 1010;
+SELECT stub.rate(1010);
 SELECT stub.returned('old rita');
 SELECT pg_temp.eq('R7 returned untouched on a day the dollar went up: nothing is owed, and nobody is told so',
   (SELECT stub.balance('rita') || ' ' || pg_temp.owed('rita') || ' ' || (SELECT count(*) FROM stub.http_calls) || ' ' || COALESCE(error_message, '-') FROM public.payment_intents WHERE id = stub.id('old rita')), '0 0 0 -');
@@ -43,13 +43,13 @@ SELECT stub.returned('old sara');
 SELECT pg_temp.eq('R8 10 dollars were spent: that is what is owed, at the rate of the refund', stub.balance('sara') || ' ' || pg_temp.owed('sara'), '0 10100');
 SELECT stub.returned('old uma');
 SELECT pg_temp.eq('R9 and the promotion they had is still all theirs', (SELECT balance || ' ' || unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('uma') FROM public.wallet_accounts WHERE user_id = stub.id('uma')), '7000 7000 0.00 0');
-RESET app.test_rate;
-SET app.test_rate = 990;
+SELECT stub.rate(1000);
+SELECT stub.rate(990);
 SELECT stub.wallet('vera'), stub.recharge('old vera', 'vera', 40), stub.paid('old vera');
-SET app.test_rate = 663.7;
+SELECT stub.rate(663.7);
 SELECT stub.returned('old vera');
 SELECT pg_temp.eq('R10 on a day it went down nothing is owed either, and nothing stays that no dollar backs', stub.balance('vera') || ' ' || pg_temp.owed('vera'), '0 0');
-RESET app.test_rate;
+SELECT stub.rate(1000);
 
 -- With a promotion in the balance, and 10 dollars of the recharge spent.
 SELECT stub.wallet('wilma', 30000, 30000), stub.recharge('old wilma', 'wilma', 40), stub.paid('old wilma'), stub.spend('wilma', 10000), stub.returned('old wilma');
@@ -111,9 +111,9 @@ SELECT pg_temp.eq('G4 another one is returned before this one is paid: only what
 SELECT pg_temp.eq('G5 the oldest is covered first', pg_temp.col('old gina', 'shortfall_recovered_cup'), 20000);
 
 SELECT stub.owes('hugo', 'old hugo', 50);
-SET app.test_rate = 1500;
+SELECT stub.rate(1500);
 SELECT pg_temp.eq('G6 it does not grow with the exchange rate', pg_temp.owed('hugo'), '50000');
-RESET app.test_rate;
+SELECT stub.rate(1000);
 
 SELECT stub.recharge('new hugo', 'hugo', 60), pg_temp.agree('new hugo', 50000), stub.paid('new hugo'), stub.returned('new hugo');
 SELECT pg_temp.eq('G7 the recharge that covered it is returned too: the same is owed, not twice', stub.balance('hugo') || ' ' || pg_temp.owed('hugo'), '0 50000');
@@ -124,11 +124,11 @@ DECLARE v text;
 BEGIN
   PERFORM stub.owes('hana', 'old hana', 50), stub.recharge('new hana', 'hana', 60), pg_temp.agree('new hana', 50000), stub.paid('new hana');
   IF p_spent > 0 THEN PERFORM stub.spend('hana', p_spent); END IF;
-  PERFORM set_config('app.test_rate', p_rate, false); PERFORM stub.returned('new hana');
+  PERFORM stub.rate(p_rate::numeric); PERFORM stub.returned('new hana');
   v := stub.balance('hana') || ' ' || pg_temp.owed('hana');
   PERFORM public.revalue_anchored_wallets();
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v || ' then ' || stub.balance('hana');
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('G10 returned at %s with %s spent: what it covered is owed as it was', r, s), pg_temp.covered_and_returned(r, s), w)
   FROM (VALUES ('1050', 0, '0 50000 then 0'), ('950', 0, '0 50000 then 0'), ('1050', 4000, '0 54200 then 0'), ('950', 4000, '0 53800 then 0')) v(r, s, w);
 
@@ -149,10 +149,10 @@ BEGIN
   PERFORM stub.owes('tilda', 'old tilda', 20);
   UPDATE public.wallet_accounts SET balance = 25000, unbacked_cup = 25000 WHERE user_id = stub.id('tilda');
   PERFORM stub.recharge('new tilda', 'tilda', 20), pg_temp.agree('new tilda', 20000), stub.paid('new tilda');
-  PERFORM set_config('app.test_rate', p_rate, false); PERFORM stub.returned('new tilda');
+  PERFORM stub.rate(p_rate::numeric); PERFORM stub.returned('new tilda');
   SELECT balance || ' ' || unbacked_cup || ' ' || pg_temp.owed('tilda') INTO v FROM public.wallet_accounts WHERE user_id = stub.id('tilda');
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq('G11 and the promotion gives that much whatever the rate: ' || r, pg_temp.promotion_covers_it(r), '5000 5000 0') FROM unnest(ARRAY['1050', '950']) r;
 
 SELECT stub.recharge('new diego', 'diego', 60, 'tricicoin'), pg_temp.agree('new diego', 10), stub.paid('new diego');
@@ -163,14 +163,14 @@ SELECT pg_temp.eq('G8 nothing is taken from a driver''s recharge', (SELECT balan
 -- 39.60 dollars. That difference is not something the person spent.
 SELECT stub.wallet('zoe'), stub.recharge('old zoe', 'zoe', 40), stub.wallet('zara', 7000, 7000), stub.recharge('old zara', 'zara', 40),
   stub.owes('zulema', 'first zulema', 20), stub.recharge('old zulema', 'zulema', 40), pg_temp.agree('old zulema', 20000);
-SET app.test_rate = 1010;
+SELECT stub.rate(1010);
 SELECT stub.paid('old zoe'), stub.paid('old zara'), stub.paid('old zulema');
 SELECT stub.returned('old zoe'), stub.returned('old zara'), stub.returned('old zulema');
 SELECT pg_temp.eq('T1 paid at another rate and returned untouched: nothing is owed', stub.balance('zoe') || ' ' || pg_temp.owed('zoe'), '0 0');
 SELECT pg_temp.eq('T2 and the promotion they had stays whole',
   (SELECT balance || ' ' || unbacked_cup || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('zara') FROM public.wallet_accounts WHERE user_id = stub.id('zara')), '7000 7000 0.00 0');
 SELECT pg_temp.eq('T3 the same with one that covered another: they owe what they owed', stub.balance('zulema') || ' ' || pg_temp.owed('zulema'), '0 20000');
-RESET app.test_rate;
+SELECT stub.rate(1000);
 
 -- The rate moves twice: between the request and the payment, and before the refund. Nothing was spent, so the balance
 -- is at once the one from before the recharge, and the night does not change it.
@@ -178,18 +178,18 @@ CREATE FUNCTION pg_temp.untouched(p_paid text, p_returned text, p_promo integer)
 DECLARE v text;
 BEGIN
   PERFORM stub.wallet('still', p_promo, p_promo), stub.recharge('old still', 'still', 40);
-  PERFORM set_config('app.test_rate', p_paid, false); PERFORM stub.paid('old still');
-  PERFORM set_config('app.test_rate', p_returned, false); PERFORM stub.returned('old still');
+  PERFORM stub.rate(p_paid::numeric); PERFORM stub.paid('old still');
+  PERFORM stub.rate(p_returned::numeric); PERFORM stub.returned('old still');
   v := stub.balance('still') || ' ' || pg_temp.owed('still');
   PERFORM public.revalue_anchored_wallets();
   v := v || ' then ' || stub.balance('still');
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T8 asked at 1000, paid at %s, returned at %s with a promotion of %s', p, r, m), pg_temp.untouched(p, r, m), format('%s 0 then %s', m, m))
   FROM unnest(ARRAY['1010', '990', '1000']) p, unnest(ARRAY['1000', '1010', '970']) r, unnest(ARRAY[0, 7000]) m;
 
 -- The rate moves between the credit and what is taken from it, in the same call. It is the one of the credit for both.
-CREATE FUNCTION stub.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('app.test_rate', current_setting('app.next_rate'), false); RETURN NULL; END $$;
+CREATE FUNCTION stub.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM stub.rate(current_setting('app.next_rate')::numeric); RETURN NULL; END $$;
 CREATE FUNCTION pg_temp.moves_in_between(p_next text, p_usd integer, p_promo integer) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE v text;
 BEGIN
@@ -199,23 +199,23 @@ BEGIN
   CREATE TRIGGER rate_moves AFTER INSERT ON public.ledger_entries FOR EACH ROW EXECUTE FUNCTION stub.rate_moves();
   PERFORM stub.paid('new olga');
   SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || unbacked_cup || ' ' || pg_temp.owed('olga') INTO v FROM public.wallet_accounts WHERE user_id = stub.id('olga');
-  PERFORM set_config('app.test_rate', '1000', false), public.revalue_anchored_wallets();
+  PERFORM stub.rate(1000), public.revalue_anchored_wallets();
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v || ' then ' || stub.balance('olga');
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T11 the rate goes to %s while a recharge of %s covers 40000, with a promotion of %s', n, u, m), pg_temp.moves_in_between(n, u, m), w)
   FROM unnest(ARRAY['1010', '990']) n, (VALUES (40, 0, '0 0.00 0 0 then 0'), (40, 7000, '7000 0.00 7000 0 then 7000'), (60, 0, '20000 2000.00 0 0 then 20000'), (30, 0, '0 0.00 0 10000 then 0')) v(u, m, w);
 
 -- Two recharges, one returned on a day the rate moved: the other one stays, at the rate of now, and the difference comes
 -- from the reserve of the exchange rate, as at night.
 SELECT stub.wallet('tamara'), stub.recharge('old tamara', 'tamara', 40), stub.paid('old tamara'), stub.recharge('other tamara', 'tamara', 40), stub.paid('other tamara');
-SET app.test_rate = 1010;
+SELECT stub.rate(1010);
 SELECT stub.returned('old tamara');
 SELECT pg_temp.eq('T9 one of two is returned', (SELECT balance || ' ' || anchor_usd_cents::numeric(12,2) || ' ' || pg_temp.owed('tamara') FROM public.wallet_accounts WHERE user_id = stub.id('tamara')), '40400 4000.00 0');
 SELECT pg_temp.eq('T9 in the history, the exchange rate goes before the refund', (SELECT string_agg(t.type || ' ' || e.amount || ' = ' || e.balance_after, ', ' ORDER BY t.created_at)
   FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id JOIN public.wallet_accounts w ON w.id = e.account_id
  WHERE w.user_id = stub.id('tamara') AND t.type <> 'recharge'), 'fx_revaluation 800 = 80800, refund -40400 = 40400');
 SELECT pg_temp.eq('T9 and the reserve gives it, to the peso', (SELECT sum(e.amount) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation'), 0::bigint);
-RESET app.test_rate;
+SELECT stub.rate(1000);
 SELECT public.revalue_anchored_wallets();
 
 -- Two recharges at different rates, and either comes back. The wallet is left as another one that did the same, never had
@@ -226,13 +226,13 @@ BEGIN
   FOREACH w IN ARRAY ARRAY['real', 'control'] LOOP
     PERFORM stub.wallet(w, p_promo, p_promo);
     FOR i IN 1..2 LOOP
-      PERFORM set_config('app.test_rate', CASE i WHEN 1 THEN '1000' ELSE p_second END, false);
+      PERFORM stub.rate((CASE i WHEN 1 THEN '1000' ELSE p_second END)::numeric);
       IF w = 'real' OR i <> p_which THEN PERFORM stub.recharge(w || i, w, 50), stub.paid(w || i); END IF;
     END LOOP;
     IF p_spent > 0 THEN PERFORM stub.spend(w, p_spent); END IF;
   END LOOP;
-  IF p_night THEN PERFORM set_config('app.test_rate', '1030', false), public.revalue_anchored_wallets(); END IF;
-  PERFORM set_config('app.test_rate', p_returned, false), stub.returned('real' || p_which);
+  IF p_night THEN PERFORM stub.rate(1030), public.revalue_anchored_wallets(); END IF;
+  PERFORM stub.rate(p_returned::numeric), stub.returned('real' || p_which);
   -- The refund left what is behind the wallet at the rate of now. The control still shows the rate of its last night, so
   -- the two are compared by what is behind them, and by their balances after each of the next nights.
   SELECT string_agg(concat_ws(' ', round(anchor_usd_cents, 1), unbacked_cup, pg_temp.owed(CASE user_id WHEN stub.id('real') THEN 'real' ELSE 'control' END)), ' | ' ORDER BY user_id = stub.id('real')) INTO v
@@ -243,12 +243,12 @@ BEGIN
   FOREACH w IN ARRAY ARRAY[p_returned, '1000', '950'] LOOP
     -- Another day: the night before already used the key of its own.
     UPDATE public.ledger_transactions SET idempotency_key = gen_random_uuid()::text WHERE idempotency_key LIKE 'fx_reval:%';
-    PERFORM set_config('app.test_rate', w, false), public.revalue_anchored_wallets();
+    PERFORM stub.rate(w::numeric), public.revalue_anchored_wallets();
     v := v || format(' then %s | %s', stub.balance('control'), stub.balance('real'));
     v_same := v_same AND abs(stub.balance('control') - stub.balance('real')) <= 1;
   END LOOP;
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = CASE WHEN v_same THEN 'the same' ELSE v END;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T12 recharges at 1000 and %s, the number %s returned at %s, night in between: %s, promotion %s, spent %s', s, k, r, n, m, c),
     pg_temp.against_control(k, s, r, n, m, c), 'the same')
   FROM generate_series(1, 2) k, unnest(ARRAY['1010', '960']) s, unnest(ARRAY['1000', '1010', '975']) r, unnest(ARRAY[false, true]) n, (VALUES (0, 0), (7000, 0), (7000, 20000)) v(m, c);
@@ -271,15 +271,15 @@ BEGIN
     PERFORM stub.wallet(w.who, 0, 0, w.kind), stub.recharge('first ' || w.who, w.who, 40, CASE w.who WHEN 'delfina' THEN 'tricicoin' ELSE 'customer' END),
             stub.recharge('second ' || w.who, w.who, p_usd, CASE w.who WHEN 'delfina' THEN 'tricicoin' ELSE 'customer' END);
     UPDATE public.payment_intents SET corporate_account_id = stub.id('company 2') WHERE user_id = stub.id('camila');
-    PERFORM set_config('app.test_rate', '1000', false), stub.paid('first ' || w.who), stub.spend(w.who, 35000), stub.returned('first ' || w.who);
+    PERFORM stub.rate(1000), stub.paid('first ' || w.who), stub.spend(w.who, 35000), stub.returned('first ' || w.who);
     IF p_promo > 0 THEN PERFORM pg_temp.bonus(w.who, p_promo); END IF;
-    PERFORM stub.paid('second ' || w.who), set_config('app.test_rate', p_rate, false), stub.returned('second ' || w.who);
+    PERFORM stub.paid('second ' || w.who), stub.rate(p_rate::numeric), stub.returned('second ' || w.who);
   END LOOP;
   SELECT string_agg(b.balance::text, ' ') || ' ' || (SELECT count(*) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
       WHERE t.type = 'fx_revaluation' AND e.account_id = ANY (array_agg(b.id)) AND p_rate = '1000') INTO v
     FROM public.wallet_accounts b WHERE b.user_id IN (stub.id('delfina'), stub.id('camila'));
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T14 a debt of 35,000, then %s dollars that come back at %s, promotion %s', u, r, m), pg_temp.second_return(u, m, r), format('%1$s %1$s 0', m - 35000))
   FROM unnest(ARRAY[20, 35, 60]) u, unnest(ARRAY['1000', '1010', '960']) r, unnest(ARRAY[0, 5000, 50000]) m;
 
@@ -292,7 +292,7 @@ SELECT stub.returned('new one'); SELECT pg_temp.eq('G13 and owed again', stub.ba
 -- A driver and a company, with the rate moving between asking, paying and returning, and with a night in between or not:
 -- a recharge that nobody touched leaves the balance and the dollars that were there before it, at once and after the
 -- night. With 7,000 of a promotion, those stay. What they already spent of it leaves the balance below zero, as 00639
--- says; that the night does not forgive it is 00862 (TG-498).
+-- says, and the night does not forgive it (debt/).
 CREATE FUNCTION pg_temp.not_a_rider(p_paid text, p_returned text, p_night boolean, p_promo int, p_spent int, OUT at_once text, OUT next_day text) LANGUAGE plpgsql AS $$
 DECLARE w record;
 BEGIN
@@ -301,9 +301,9 @@ BEGIN
   END LOOP;
   INSERT INTO public.corporate_accounts VALUES (stub.id('company'), stub.id('cora'));
   UPDATE public.payment_intents SET corporate_account_id = stub.id('company') WHERE id = stub.id('old cora');
-  PERFORM set_config('app.test_rate', p_paid, false); PERFORM stub.paid('old dante'), stub.paid('old cora');
+  PERFORM stub.rate(p_paid::numeric); PERFORM stub.paid('old dante'), stub.paid('old cora');
   IF p_spent > 0 THEN PERFORM stub.spend('dante', p_spent), stub.spend('cora', p_spent); END IF;
-  PERFORM set_config('app.test_rate', p_returned, false);
+  PERFORM stub.rate(p_returned::numeric);
   IF p_night THEN PERFORM public.revalue_anchored_wallets(); END IF;
   PERFORM stub.returned('old dante'), stub.returned('old cora');
   SELECT string_agg(balance || ' ' || round(anchor_usd_cents, 2) || ' ' || unbacked_cup, ', ') INTO at_once FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'));
@@ -311,7 +311,7 @@ BEGIN
   PERFORM public.revalue_anchored_wallets();
   SELECT string_agg(balance || ' ' || round(anchor_usd_cents, 2) || ' ' || unbacked_cup, ', ') INTO next_day FROM public.wallet_accounts WHERE user_id IN (stub.id('dante'), stub.id('cora'));
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = at_once || '|' || next_day;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); at_once := split_part(SQLERRM, '|', 1); next_day := split_part(SQLERRM, '|', 2); END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN at_once := split_part(SQLERRM, '|', 1); next_day := split_part(SQLERRM, '|', 2); END $$;
 SELECT pg_temp.eq(format('T10 a driver and a company, asked at 1000, paid at %s, returned at %s, night in between %s, promotion %s', p, r, n, promo), x.at_once || '|' || x.next_day,
                   format('%1$s 0.00 %1$s, %1$s 0.00 %1$s|%1$s 0.00 %1$s, %1$s 0.00 %1$s', promo))
   FROM unnest(ARRAY['990', '1000', '1010']) p, unnest(ARRAY['990', '1000', '1010']) r, unnest(ARRAY[false, true]) n, unnest(ARRAY[0, 7000]) promo, pg_temp.not_a_rider(p, r, n, promo, 0) x;
@@ -324,7 +324,7 @@ CREATE FUNCTION pg_temp.returned_before_and_after(p_rate text, OUT before text, 
 BEGIN
   BEGIN
     PERFORM stub.wallet('night'), stub.recharge('old night', 'night', 40), stub.paid('old night'), stub.spend('night', 10000);
-    PERFORM set_config('app.test_rate', p_rate, false);
+    PERFORM stub.rate(p_rate::numeric);
     BEGIN
       PERFORM stub.returned('old night');
       before := stub.balance('night') || ' ' || pg_temp.owed('night');
@@ -333,7 +333,7 @@ BEGIN
     PERFORM public.revalue_anchored_wallets(), stub.returned('old night');
     after := stub.balance('night') || ' ' || pg_temp.owed('night');
     RAISE EXCEPTION USING ERRCODE = 'P0099';
-  EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); END;
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL; END;
 END $$;
 SELECT pg_temp.eq('T4 10 dollars spent and the dollar goes down: owed the same before and after the night', before || ' | ' || after, '0 9900 | 0 9900') FROM pg_temp.returned_before_and_after('990');
 SELECT pg_temp.eq('T5 and when it goes up', before || ' | ' || after, '0 10100 | 0 10100') FROM pg_temp.returned_before_and_after('1010');
@@ -345,14 +345,34 @@ CREATE FUNCTION pg_temp.night_after_an_empty_refund() RETURNS text LANGUAGE plpg
 DECLARE v text;
 BEGIN
   PERFORM stub.wallet('yola'), stub.recharge('old yola', 'yola', 20), stub.paid('old yola'), stub.recharge('big yola', 'yola', 480), stub.paid('big yola');
-  PERFORM set_config('app.test_rate', '1050', false);
+  PERFORM stub.rate(1050);
   PERFORM stub.spend('yola', 500000), stub.returned('old yola');
   v := stub.balance('yola') || ' ' || pg_temp.owed('yola');
   PERFORM public.revalue_anchored_wallets();
   v := v || ' then ' || stub.balance('yola');
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v;
-EXCEPTION WHEN SQLSTATE 'P0099' THEN PERFORM set_config('app.test_rate', '', false); RETURN SQLERRM; END $$;
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq('T6 a refund with a balance of 0 takes it from what is behind it', pg_temp.night_after_an_empty_refund(), '4000 0 then 4000');
+
+-- The night does not revalue with an old exchange rate, nor without one (00466), and a refund does not either: two recharges of
+-- 40,000, and one is returned. What stays of the other one shows the rate of its last night until there is a fresh one. What
+-- was spent is counted at the rate that every movement of that day uses, which is the old one.
+CREATE FUNCTION pg_temp.with_an_old_rate(p_rate numeric, p_hours integer, p_spent integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text; v_moved text := 'SELECT count(*) FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id JOIN public.wallet_accounts w ON w.id = e.account_id WHERE t.type = ''fx_revaluation'' AND w.user_id = stub.id(''olga'')';
+BEGIN
+  PERFORM stub.wallet('olga'), stub.recharge('old olga', 'olga', 40), stub.paid('old olga'), stub.recharge('other olga', 'olga', 40), stub.paid('other olga');
+  IF p_rate IS NULL THEN DELETE FROM public.exchange_rates; ELSE PERFORM stub.rate(p_rate, p_hours); END IF;
+  IF p_spent > 0 THEN PERFORM stub.spend('olga', p_spent); END IF;
+  PERFORM stub.returned('old olga');
+  v := concat_ws(' ', stub.balance('olga'), pg_temp.owed('olga'), pg_temp.try(v_moved));
+  PERFORM stub.rate(900), public.revalue_anchored_wallets();
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v || ' then ' || stub.balance('olga') || ' ' || pg_temp.owed('olga');
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
+SELECT pg_temp.eq('T15 a rate of 900 read two days ago: the other recharge stays as it was, and is revalued with a fresh one', pg_temp.with_an_old_rate(900, 48, 0), '40000 0 0 then 36000 0');
+SELECT pg_temp.eq('T16 without any rate', pg_temp.with_an_old_rate(NULL, 0, 0), '40000 0 0 then 36000 0');
+SELECT pg_temp.eq('T17 with a fresh one it is revalued at once, and it ends the same', pg_temp.with_an_old_rate(900, 0, 0), '36000 0 1 then 36000 0');
+SELECT pg_temp.eq(format('T18 with 50,000 spent, the rate read %s hours ago', h), pg_temp.with_an_old_rate(900, h, 50000), format('0 14000 %s then 0 14000', m)) FROM (VALUES (0, 1), (48, 0)) v(h, m);
+SELECT pg_temp.eq('T19 with 10,000 spent at the old rate, only what is left of the other one stays', pg_temp.with_an_old_rate(900, 48, 10000), '29355 0 0 then 26000 0');
 
 -- ── If taking it fails ───────────────────────────────────────
 CREATE FUNCTION stub.boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the ledger is out'; END $$;

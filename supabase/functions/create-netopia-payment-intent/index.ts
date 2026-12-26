@@ -522,7 +522,7 @@ Deno.serve(async (req) => {
     const ownRider = !isCorporate && user_id === user.id && recharge_type !== 'tricicoin' && recharge_type !== 'driver_quota';
     const shortfallCup = ownRider ? await rechargeShortfall(supabase, user_id) : 0;
     const shortfall = shortfallToShow(shortfallCup, amountCupCredited);
-    if (shortfallCup > 0 && !wasShown(body.shortfall, shortfall)) {
+    if (!wasShown(body.shortfall, shortfall)) {
       return new Response(
         JSON.stringify(shortfallNotShown(shortfall, exchangeRate)),
         { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },

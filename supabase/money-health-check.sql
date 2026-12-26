@@ -167,8 +167,8 @@ HAVING COALESCE(SUM(le.amount), 0) <> 0;
 
 -- 11) FX ANCHOR SANITY (informational) — anchored wallets whose CUP balance can't be
 --     explained by the USD anchor + unbacked (gross breakage only: a negative anchor,
---     or a positive balance with ZERO backing — e.g. the refund-residue class; since 00862
---     also a debt above what the balance shows, read so that it runs before 00862 too). Small
+--     or a positive balance with ZERO backing — e.g. the refund-residue class; since 00860
+--     also a debt above what the balance shows, read so that it runs before 00860 too). Small
 --     intra-day gaps from the daily revaluation lag are expected and NOT flagged.
 SELECT 'FX_ANCHOR_SANITY' AS check, wa.id::text AS account_id, wa.account_type::text AS account_type,
        wa.balance, wa.anchor_usd_cents, COALESCE(wa.unbacked_cup, 0) AS unbacked_cup, to_jsonb(wa)->>'debt_cup' AS debt_cup

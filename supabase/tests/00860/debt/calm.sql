@@ -1,5 +1,5 @@
 -- 1,500 movements over 30 wallets that never owe and never lose more than they have, with the rate moving every 7 and
--- a night every 100, so the balance and what backs it differ most of the time. run.sh compares what is left with the functions of today and with the ones of 00862: it has to be the same.
+-- a night every 100, so the balance and what backs it differ most of the time. checks.sh compares what is left with the functions of today and with the ones of 00860: it has to be the same.
 SET client_min_messages = warning;
 DO $calm$
 DECLARE i integer; w text; k integer; v public.wallet_accounts; n integer; u integer; r numeric := 1000;

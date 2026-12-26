@@ -254,6 +254,20 @@ describe('create-stripe-payment-intent handler', () => {
       expect(await res.json()).toMatchObject({ shortfall: { owed_cup: 25000, covers_cup: 10000, arrives_cup: 0 }, exchange_rate: 500 });
       expect(inserted()).toBeUndefined();
     });
+    // Another recharge has just covered it and the dollar fell: nothing comes out of this one, and less arrives than what they read.
+    it('asks again when nothing is owed any more and less arrives than the app said', async () => {
+      owed = 0;
+      const res = await call({ shortfall: { owed_cup: 100, covers_cup: 100, arrives_cup: 10400 } });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'recharge_shortfall', shortfall: { owed_cup: 0, covers_cup: 0, arrives_cup: 10000 }, exchange_rate: 500 });
+      expect(fake.writes).toEqual([]);
+      expect(fake.checkout).not.toHaveBeenCalled();
+    });
+    it.each([[{ owed_cup: 0, covers_cup: 0, arrives_cup: 10000 }], [{ owed_cup: 100, covers_cup: 100, arrives_cup: 9900 }]])('and opens it when at least that arrives: %j', async shortfall => {
+      owed = 0;
+      expect((await call({ shortfall })).status).toBe(200);
+      expect(inserts()[0].values.recovers_cup).toBeUndefined();
+    });
     it.each([
       ['nothing is owed', () => { owed = 0; }],
       ['00860 is not applied', () => { failure = { code: 'PGRST202', message: 'no such function' }; }],

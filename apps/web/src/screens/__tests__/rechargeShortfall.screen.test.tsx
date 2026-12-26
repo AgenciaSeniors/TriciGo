@@ -32,7 +32,8 @@ const answers = (owedCup: number, rate: number) => backend.onFunction('create-ne
   const credited = Math.round(body.amount_usd * rate);
   const covers = Math.min(owedCup, credited);
   const shortfall = { owed_cup: owedCup, covers_cup: covers, arrives_cup: credited - covers };
-  return JSON.stringify(body.shortfall) === JSON.stringify(shortfall)
+  const said = body.shortfall as typeof shortfall | undefined;
+  return (owedCup === 0 ? !said || said.arrives_cup <= credited : JSON.stringify(said) === JSON.stringify(shortfall))
     ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
     : json({ ok: false, error: 'recharge_shortfall', shortfall, exchange_rate: rate, detail: 'Falta cubrir una recarga devuelta. Actualiza la app o recarga en tricigo.com.' }, { status: 409 });
 });
@@ -141,6 +142,45 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(2));
     expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 30000, covers_cup: 24500, arrives_cup: 0 } });
+  });
+
+  it('says it again when another recharge covered it meanwhile and the dollar fell: less arrives than what it said', async () => {
+    owed = () => json(3000);
+    answers(0, 430);
+    await open();
+    await waitFor(() => expect(screenText()).toContain('Te llegan 22,000 TriciCoin.'));
+    await press(getButton('Continuar al pago'));
+    const notice = await waitFor(() => { const e = [...document.querySelectorAll('[role="alert"]')].find((n) => /Te llegan 21,500 TriciCoin/.test(n.textContent ?? '')); expect(e).toBeTruthy(); return e!; });
+    expect(notice.textContent).toBe('Ya no se descuenta nada de esta recarga, y el cambio del dólar es otro. Te llegan 21,500 TriciCoin. Si estás de acuerdo, continúa con el pago.');
+    expect(screenText()).not.toMatch(OWED);
+    expect(payments()).toHaveLength(1);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 0, covers_cup: 0, arrives_cup: 21500 } });
+  });
+
+  // Somebody signs in on this browser while the server answers the payment of the person before.
+  describe('another account signs in while the payment opens', () => {
+    const OTHER = '99999999-9999-4999-8999-999999999999';
+    it.each([
+      ['it opened', { ok: true, intentId: '33333333-3333-4333-8333-333333333333', redirectUrl: `${window.location.origin}/wallet#checkout-of-the-first` }, 200],
+      ['it was refused', { ok: false, error: 'recharge_shortfall', shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 22000 }, exchange_rate: 500, detail: 'x' }, 409],
+    ])('they are not taken to it, nor told of it: %s', async (_name, answer, status) => {
+      let respond!: (response: Response) => void;
+      backend.onFunction('create-netopia-payment-intent', () => new Promise<Response>((resolve) => { respond = resolve; }));
+      owed = () => json(3000);
+      await open();
+      await waitFor(() => expect(screenText()).toContain('Te llegan 22,000 TriciCoin.'));
+      await press(getButton('Continuar al pago'));
+      await waitFor(() => expect(respond).toBeTypeOf('function'));
+      owed = () => json(0);
+      await act(async () => { await backend.signIn({ id: OTHER, phone: '+5350000002' }); });
+      await waitFor(() => expect(getField('Monto de recarga en USD').getAttribute('value')).toBe(''));
+      await act(async () => respond(json(answer, { status })));
+      await flush();
+      expect(window.location.hash).toBe('');
+      expect(screenText()).not.toMatch(/3,000|22,000|[Ss]e descuentan|Redirigiendo/);
+    });
   });
 
   it('says nothing when nothing is owed', async () => {

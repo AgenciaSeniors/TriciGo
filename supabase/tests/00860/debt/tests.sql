@@ -169,7 +169,7 @@ SELECT pg_temp.has(w || ' and the night does not forgive it', w, -1) FROM unnest
 SELECT stub.rate(1000); SELECT stub.night();
 
 -- The dollar changes in the middle of a refund: what is owed is what the refund worked out, at its own rate.
-CREATE FUNCTION pg_temp.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('app.test_rate', '1100', false); RETURN NEW; END $$;
+CREATE FUNCTION pg_temp.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM stub.rate(1100); RETURN NEW; END $$;
 SELECT stub.open('V12'), stub.open('V13', 'corporate_cash'); SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['V12','V13']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['V12','V13']) w;
 CREATE TRIGGER rate_moves BEFORE INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.idempotency_key LIKE 'recharge_refund_%') EXECUTE FUNCTION pg_temp.rate_moves();
 SELECT stub.returned('V12 r'); SELECT stub.rate(1000); SELECT stub.returned('V13 r');
@@ -178,6 +178,34 @@ SELECT pg_temp.is(w || ' the dollar changes during a refund', (SELECT x.balance 
 SELECT stub.night();
 SELECT pg_temp.has(w || ' and the night forgives nothing', w, -10000) FROM unnest(ARRAY['V12','V13']) w;
 SELECT stub.rate(1000); SELECT stub.night();
+
+-- 41,000 spent out of 40 dollars when the dollar is at 1050: the balance is below zero and 95 cents are still behind it. The
+-- recharge is returned: they owe the 41,000 they spent, whether the balance was revalued before spending them or not.
+CREATE FUNCTION pg_temp.crosses_zero(p_type text, p_night boolean, p_hours integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.open('V14', p_type), stub.recharge('V14', 'V14 r', 40), stub.rate(1050);
+  IF p_night THEN PERFORM stub.night(); END IF;
+  PERFORM stub.rate(1050, p_hours), stub.move('V14', -41000), stub.returned('V14 r');
+  SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') INTO v FROM stub.wallet('V14') w;
+  PERFORM stub.rate(1050), stub.night();
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = v || ' then ' || stub.balance('V14');
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
+SELECT pg_temp.is(format('V14 %s, night before spending: %s, the rate read %s hours ago', k, n, h), pg_temp.crosses_zero(k, n, h), '-41000 41000 then -41000')
+  FROM unnest(ARRAY['tricicoin', 'corporate_cash']) k, unnest(ARRAY[false, true]) n, unnest(ARRAY[0, 48]) h;
+
+-- A peso of rounding between the balance and the debt is not left there: below zero without owing, nobody could delete their
+-- account, and at zero with a debt of one peso, nobody would see it.
+SELECT stub.rate(1000); SELECT stub.open('V15'); SELECT stub.recharge('V15', 'V15 r', 1); SELECT stub.rate(1001); SELECT stub.move('V15', -21001);
+SELECT stub.rate(1000); SELECT stub.recharge('V15', 'V15 r2', 20); SELECT stub.night();
+SELECT pg_temp.is('V15 a debt that was paid leaves zero', (SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') FROM stub.wallet('V15') w), '0 0');
+CREATE FUNCTION pg_temp.one_peso(p_owes integer, p_shows integer) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM stub.open('V16'), stub.move('V16', -p_owes); UPDATE public.wallet_accounts SET balance = p_shows WHERE user_id = stub.id('V16'); PERFORM stub.night();
+  RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = stub.balance('V16');
+EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
+SELECT pg_temp.is(format('V16 owes %s and shows %s', o, s), pg_temp.one_peso(o, s), (-o)::text) FROM (VALUES (1, 0), (20000, -19999), (20000, -20001)) v(o, s);
 
 -- S: an entry whose balance_after is older than the debt. complete_ride_and_pay reads the driver's balance without a
 -- lock and then waits for the wallets of the riders; a refund can land in between.
@@ -231,7 +259,7 @@ SELECT pg_temp.has('R2 bonus money pays a rider''s refund, and does not come bac
 SELECT pg_temp.has('R3 a rider who paid a ride', 'R3', 30000);
 SELECT stub.recharge('R1', 'R1 r2', 10); SELECT stub.night();
 SELECT pg_temp.has('R1 the next recharge arrives whole', 'R1', 10000);
--- Dollars and bonus money that together are exactly the refund, on a day the dollar rose (with 00860).
+-- Dollars and bonus money that together are exactly the refund, on a day the dollar rose.
 SELECT stub.open('R5', 'customer_cash'); SELECT stub.recharge('R5', 'R5 r', 50); SELECT stub.move('R5', -10000, 'ride_payment'); SELECT stub.move('R5', 10100, 'promo_credit');
 SELECT stub.rate(1010); SELECT stub.returned('R5 r');
 SELECT pg_temp.is('R5 the refund takes both, and nothing is owed', (SELECT concat_ws(' ', w.balance, round(w.anchor_usd_cents, 2), w.unbacked_cup, public._recharge_shortfall(w.user_id)) FROM stub.wallet('R5') w), '0 0.00 0 0');
@@ -288,7 +316,16 @@ SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G11','G12']) w; SELECT
 SELECT stub.move('G11 friend', -50500); SELECT stub.move('G12 friend', -20000);
 SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
 SELECT stub.gift('G11', 'G11 friend', 50500), stub.gift('G12', 'G12 friend', 50500);
-SELECT pg_temp.is('G11 what it does not bring is still owed', to_jsonb(stub.wallet('G11 friend')) ->> 'debt_cup', '500');
+-- At once, and not only after the night: a driver who owes and shows a balance above zero could pay a commission with it.
+CREATE FUNCTION pg_temp.shows(p_who text) RETURNS text LANGUAGE sql AS $$ SELECT w.balance || ' ' || (to_jsonb(w) ->> 'debt_cup') FROM stub.wallet(p_who) w $$;
+SELECT pg_temp.is('G11 what it does not bring is still owed', pg_temp.shows('G11 friend'), '-500 500');
+SELECT stub.rate(1000); SELECT stub.open('G17', 'customer_cash'), stub.open('G17 friend'), stub.recharge('G17', 'G17 r', 50); SELECT stub.move('G17 friend', -50100);
+SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000); SELECT stub.gift('G17', 'G17 friend', 50500);
+SELECT pg_temp.is('G17 it says more than the debt and brings less', pg_temp.shows('G17 friend'), '-100 100');
+SELECT stub.open('G18', 'customer_cash'), stub.open('G18 friend'), stub.recharge('G18 friend', 'G18 r', 50); CREATE TEMP TABLE gift_18 AS SELECT stub.gift('G18 friend', 'G18', 50000) AS id;
+SELECT stub.move('G18 friend', -50000); SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(990); SELECT stub.ungift(id) FROM gift_18;
+SELECT pg_temp.is('G18 nor when it is taken back', pg_temp.shows('G18 friend'), '-500 500');
+SELECT stub.rate(1000);
 SELECT stub.night();
 SELECT pg_temp.is('G11 a gift that pays a debt', stub.balance('G11') || ' ' || stub.balance('G11 friend'), '0 -500');
 SELECT pg_temp.is('G12 and one that pays all of it', stub.balance('G12') || ' ' || stub.balance('G12 friend'), '0 30000');
@@ -381,3 +418,6 @@ SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(
   WHERE balance <> COALESCE((SELECT sum(amount) FROM public.ledger_entries WHERE account_id = w.id), 0)), 0::bigint);
 SELECT pg_temp.is('Z2 every night adds up to zero', (SELECT count(*) FROM (SELECT e.transaction_id FROM public.ledger_entries e
   JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' GROUP BY 1 HAVING sum(e.amount) <> 0) x), 0::bigint);
+SELECT pg_temp.is('Z3 who owes shows it, and who does not owe is not below zero', (SELECT string_agg(x.balance || ' ' || (x.w ->> 'debt_cup'), ', ')
+  FROM (SELECT balance, to_jsonb(w) AS w FROM public.wallet_accounts w WHERE account_type IN ('tricicoin', 'corporate_cash')) x
+  WHERE CASE WHEN (x.w ->> 'debt_cup')::integer > 0 THEN x.balance > -(x.w ->> 'debt_cup')::integer ELSE x.balance < 0 END), NULL);
