@@ -3860,6 +3860,23 @@ describe('estimateWaypointAddition — the local estimate, when the server previ
     expect(extraDistanceKm).toBeGreaterThan(1);
     expect(Math.abs(extraFareCup - extraDistanceKm * 120)).toBeLessThan(2);
   });
+
+  it.each([
+    ['the read of the rate fails', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['the service has no rate', { data: null, error: null }],
+  ])('says nothing about the price when %s, instead of +0', async (_, rate) => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'timeout' } });
+    const ride = { service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1415, dropoff_lng: -82.383 };
+    mockFrom.mockImplementation((table?: string) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => (table === 'rides' ? { data: ride, error: null } : rate),
+      };
+      return chain;
+    });
+    await expect(rideService.estimateWaypointAddition('ride-1', 23.12, -82.41)).rejects.toBeTruthy();
+  });
 });
 
 describe('addWaypointToActiveRide — the server decides about stops (00655)', () => {

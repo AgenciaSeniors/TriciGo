@@ -3636,13 +3636,15 @@ export const rideService = {
 
     // Pull the per-km rate for this service so we can price the detour. On or
     // off: the ride exists, and the server charges the stop either way (00816).
-    const { data: svc } = await supabase
+    const { data: svc, error: svcErr } = await supabase
       .from('service_type_configs')
       .select('per_km_rate_cup')
       .eq('slug', ride.service_type)
       .maybeSingle();
-
-    const perKm = (svc?.per_km_rate_cup as number | undefined) ?? 0;
+    if (svcErr) throw svcErr;
+    // A price that could not be read is not 0: the screen said "+0 CUP" for a stop that is charged.
+    const perKm = svc?.per_km_rate_cup as number | null | undefined;
+    if (perKm == null) throw new Error('Service rate not found');
     const extraFareCup = Math.round((extraRoadM / 1000) * perKm);
 
     return { extraDistanceKm, extraFareCup };
