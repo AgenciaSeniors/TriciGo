@@ -23,11 +23,11 @@ Rewritten on 2026-12-26, when the branch was brought up to date with the maps of
 | Rider pickup panel | `pickupPanelMaxHeight` | its content scrolls; no limit when there is no room for the strip |
 | Rider active ride | `RideMapView`: `bottomOverlay`, the sheet as measured | «Recentrar» goes beside SOS where it would reach it |
 | Rider pin screen | `ConfirmLocationScreen`: the confirm bar as measured | — |
-| Driver home sheet | `homeSheetStops` (`apps/driver/src/utils/homeSheetStops.ts`), `homeMapCovers` | every stop capped, no repeats; a cap under the resting stop gives master's ladder |
+| Driver home sheet | `homeSheetStops` (`apps/driver/src/utils/homeSheetStops.ts`), `HomeMap` with `homeSheet.store` | every stop capped, no repeats; a cap under the resting stop gives master's ladder, and so does a sheet that has not opened yet (TG-463) |
 | Driver trip and summary | `useTripSheetStore` + `measuredTripSheet`; master's sheet already stops 96 pt under the header | on Expo-web, `webTripSheetMax` with the measured header, handle and footer |
 | Web `/track`, phone | `track.css` and `lib/trackPanelSnap.ts`, the same numbers | the panel stops 44 px under the header, and keeps 88 px (its handle and a row) first |
 | Web, every map | `lib/map/map.css`: both corners over `--map-covered-bottom` | — |
-| Web, a map longer than what shows of it (`/book` on a phone) | `lib/map/corners.ts` | the corners stay over the edge of the window and the button pinned to it; in a strip with no room for the "i" under the zoom buttons it goes beside the logo |
+| Web, a map longer than what shows of it (`/book` on a phone) | `lib/map/corners.ts` | the corners stay over the edge of the window and the button pinned to it; in a short strip "Centrar" goes beside the zoom and the "i" beside the logo |
 | Driver home, offline | `OfflineVeil` | the veil goes round both |
 | Panel | `PanelTiles` (Leaflet over Mapbox's tiles) | already showed both; the guard now reads it |
 
