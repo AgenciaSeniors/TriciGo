@@ -22,7 +22,7 @@ import { trustedContactService } from '@tricigo/api';
 import { isValidContactPhone, normalizeContactPhone, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import type { TrustedContact } from '@tricigo/types';
-import { useAuthStore } from '@/stores/auth.store';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 
 interface AddContactSheetProps {
   visible: boolean;
@@ -64,7 +64,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
       return;
     }
     // TG-481: with another account signed in by now, what comes back is not theirs.
-    const signedIn = () => useAuthStore.getState().user?.id === userId;
+    const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
     setSaving(true);
     try {
       const added = await trustedContactService.addContact({

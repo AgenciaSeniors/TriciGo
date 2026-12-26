@@ -15,6 +15,12 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   isInitialized: boolean;
+  /**
+   * The account the Supabase session belongs to, as the auth listener last saw it: undefined while
+   * none is known yet, null when signed out. `user` can still be the previous account while the new
+   * one's row loads. Kept in step with the driver app.
+   */
+  sessionUserId: string | null | undefined;
   setUser: (user: User | null) => void;
   setAuthProvider: (provider: string | null) => void;
   setLoading: (loading: boolean) => void;
@@ -27,6 +33,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
   isLoading: true,
   isInitialized: false,
+  sessionUserId: undefined,
   setUser: (user) =>
     set((state) => ({
       // A blank full_name arriving for the user we already hold is always a
@@ -54,3 +61,12 @@ export const useAuthStore = create<AuthState>((set) => ({
       isInitialized: true,
     }),
 }));
+
+/**
+ * The account signed in, for what belongs to one account (its contacts, what it is writing). `user`
+ * can still be the previous account while the new one's row loads, or if that read fails: then this
+ * is undefined, and nothing of either is shown (TG-481).
+ */
+export function signedInUserId({ user, sessionUserId }: Pick<AuthState, 'user' | 'sessionUserId'>): string | undefined {
+  return typeof sessionUserId === 'string' && sessionUserId !== user?.id ? undefined : user?.id;
+}

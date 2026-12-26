@@ -18,7 +18,7 @@ import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
 import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
-import { useAuthStore } from '@/stores/auth.store';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
@@ -27,7 +27,7 @@ const MAX_CONTACTS = 5;
 
 /** One list per account: with another one signed in, nothing of the one before is left (TG-481). */
 export default function TrustedContactsScreen() {
-  const userId = useAuthStore((s) => s.user?.id);
+  const userId = useAuthStore(signedInUserId);
   return <ContactList key={userId} userId={userId} />;
 }
 
@@ -83,7 +83,7 @@ function ContactList({ userId }: { userId?: string }) {
 
   // TG-481: a write waits for the server, and its question for a tap. By then another account can be
   // signed in: nothing of this one is sent, shown or said.
-  const signedIn = () => useAuthStore.getState().user?.id === userId;
+  const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
 
   // A change the server confirmed. A read that started before it holds the old list: it is dropped,
   // and asked again, because it can also bring what this change does not (TG-390, TG-481).
@@ -234,7 +234,7 @@ function ContactList({ userId }: { userId?: string }) {
             />
           )}
 
-          {contacts.length < MAX_CONTACTS && (
+          {userId && contacts.length < MAX_CONTACTS && (
             <Button
               title={t('trusted_contacts.add_contact')}
               variant="outline"

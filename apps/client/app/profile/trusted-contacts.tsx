@@ -16,7 +16,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
 import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
-import { useAuthStore } from '@/stores/auth.store';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
@@ -27,7 +27,7 @@ import type { TrustedContact } from '@tricigo/types';
 const MAX_CONTACTS = 5;
 
 export default function TrustedContactsScreen() {
-  const userId = useAuthStore((s) => s.user?.id);
+  const userId = useAuthStore(signedInUserId);
   return <ContactList key={userId} userId={userId} />;
 }
 
@@ -45,7 +45,7 @@ function ContactList({ userId }: { userId?: string }) {
   const [addSheetVisible, setAddSheetVisible] = useState(false);
 
   const loadContacts = useCallback(async () => {
-    if (!userId) { setLoading(false); return; }
+    if (!userId) return;
     const read = ++latest.current;
     lastRead.current = 'pending';
     try {
@@ -75,13 +75,14 @@ function ContactList({ userId }: { userId?: string }) {
   useRefreshOnFocus(loadContacts);
 
   const handleRefresh = useCallback(() => {
+    if (!userId) return;
     setRefreshing(true);
     void loadContacts();
-  }, [loadContacts]);
+  }, [userId, loadContacts]);
 
   // TG-481: a write waits for the server, and its question for a tap. By then another account can be
   // signed in: nothing of this one is sent, shown or said.
-  const signedIn = () => useAuthStore.getState().user?.id === userId;
+  const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
 
   // A change the server confirmed. A read that started before it holds the old list: it is dropped,
   // and asked again, because it can also bring what this change does not (TG-171, TG-481).
@@ -234,7 +235,7 @@ function ContactList({ userId }: { userId?: string }) {
         )}
 
         {/* Add button */}
-        {contacts.length < MAX_CONTACTS && (
+        {userId && contacts.length < MAX_CONTACTS && (
           <Button
             // Bugfix: ButtonProps doesn't accept `icon` — the prop was
             // silently dropped at runtime. Prepended a glyph to the

@@ -52,6 +52,12 @@ async function readCachedUser(): Promise<User | null> {
  */
 type HydrateReason = 'session_missing' | 'transient_error';
 
+/** Whether a user of this id may be shown for the session now known (any, while none is). */
+function fitsSession(userId: string): boolean {
+  const { sessionUserId } = useAuthStore.getState();
+  return typeof sessionUserId !== 'string' || sessionUserId === userId;
+}
+
 /**
  * Rehydrate the session UI from the offline cache, or reset() only when there
  * is genuinely nothing to show. Keeps the passenger in the app on a network
@@ -77,9 +83,12 @@ async function hydrateFromCacheOrReset(
     return;
   }
   // Already showing a signed-in user → stay put.
-  if (useAuthStore.getState().user) return;
+  // One of another account than the session's is not kept, here or from the cache: a failed load of
+  // the new account must not leave the previous one's data on screen (as in the driver app, TG-481).
+  const shown = useAuthStore.getState().user;
+  if (shown && fitsSession(shown.id)) return;
   const cached = await readCachedUser();
-  if (isMounted() && cached) {
+  if (isMounted() && cached && fitsSession(cached.id)) {
     setUser(cached);
     identifyUser(cached.id, { email: realEmail(cached.email) ?? undefined });
     customerService.ensureProfile(cached.id).catch(() => { /* offline — best effort */ });
@@ -308,6 +317,9 @@ export function useAuthInit() {
     const { data: { subscription } } = authService.onAuthStateChange(
       (event, session) => {
         if (!mounted) return;
+        // The account changes here, before its row loads (only a store write: no SDK call).
+        const sessionUserId = event === 'SIGNED_OUT' ? null : (session as { user?: { id?: string } } | null)?.user?.id;
+        if (sessionUserId !== undefined) useAuthStore.setState({ sessionUserId });
         if (event === 'SIGNED_OUT') {
           resetAnalytics();
           reset();
@@ -345,6 +357,8 @@ export function useAuthInit() {
               const user = userId
                 ? await authService.getUserById(userId)
                 : await authService.getCurrentUser();
+              // The answer about an account that is no longer the session's is dropped.
+              if (user && !fitsSession(user.id)) return;
               if (mounted) setUser(user);
               if (user) {
                 identifyUser(user.id, { email: realEmail(user.email) ?? undefined });

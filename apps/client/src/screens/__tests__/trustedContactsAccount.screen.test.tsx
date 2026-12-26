@@ -7,14 +7,19 @@
 // ============================================================
 
 import { act } from 'react';
-import { Alert, type AlertButton } from 'react-native';
+import { Alert, Platform, type AlertButton } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
+
+// On a phone the module asks for expo-secure-store with a require, which no stub reaches.
+(Platform as { OS: string }).OS = 'web';
+const { useAuthInit } = await import('@/hooks/useAuth');
+(Platform as { OS: string }).OS = 'android';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -67,6 +72,7 @@ beforeEach(async () => {
       held.push({ method: req.method, go: async () => { await act(async () => { resolve(answer(req, who)); }); await flush(); } });
     });
   });
+  useAuthStore.setState({ sessionUserId: undefined });
   await signIn(A);
 });
 
@@ -209,5 +215,95 @@ describe('two changes in a row', () => {
     await save('Nuevo', true);
     await waitFor(() => expect(screenText()).toContain('Nuevo'));
     expect(screenText().indexOf('Nuevo')).toBeLessThan(screenText().indexOf('Ana'));
+  });
+});
+
+// The session changes before the row of the new account arrives: until then the store still has the
+// user of the one before. This is the app's real listener; the helpers above change both at once.
+describe('while the row of the account that just signed in is still on its way', () => {
+  function App() { useAuthInit(); return <TrustedContactsScreen />; }
+  /** The reads of this account's row wait here, then answer or fail. */
+  let rows: ((ok: boolean) => void)[];
+  let slow: string;
+
+  beforeEach(async () => {
+    rows = []; slow = B;
+    const row = (id: string) => ({ id, full_name: 'Prueba', role: 'customer', level: 'bronce', is_active: true });
+    backend.onPath('/rest/v1/users', (req) => {
+      const who = caller(req);
+      if (who !== slow) return restRowsResponse(req, [row(who)]);
+      return new Promise<Response>((resolve) => rows.push((ok) =>
+        resolve(ok ? restRowsResponse(req, [row(who)]) : json({ code: 'XX000', message: 'boom', details: null, hint: null }, { status: 500 }))));
+    });
+    await renderScreen(App);
+    await waitFor(() => expect(screenText()).toContain('Beto'), 3000);
+  });
+
+  async function bSignsIn() {
+    await act(async () => { await backend.signIn({ id: B }); });
+    await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+    expect(useAuthStore.getState().user?.id).toBe(A);
+  }
+  const answerRows = (ok: boolean) => act(async () => { for (const go of rows.splice(0)) go(ok); });
+  function expectNothingOfA() {
+    for (const name of ['Ana', 'Beto', 'Nuevo']) expect(screenText()).not.toContain(name);
+    expect(Toast.show).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  }
+
+  it('its list, and what it was writing, are gone', async () => {
+    await press(getButton(`＋ ${tr('trusted_contacts.add_contact')}`));
+    await typeInto(getField('Juan Pérez'), 'Nuevo');
+    await bSignsIn();
+    expectNothingOfA();
+    expect(document.querySelector('[placeholder="Juan Pérez"]')).toBeNull();
+    await answerRows(true);
+    await waitFor(() => expect(screenText()).toContain('Luz'), 3000);
+    expectNothingOfA();
+  });
+
+  it.each([['saved', false], ['refused', true]])('a contact it was saving, %s now, says nothing', async (_, refused) => {
+    holding = 'POST';
+    await save('Nuevo');
+    await waitHeld();
+    await bSignsIn();
+    if (refused) failing = 'POST';
+    await held[0]!.go();
+    expectNothingOfA();
+    failing = null;
+    await answerRows(true);
+    await waitFor(() => expect(screenText()).toContain('Luz'), 3000);
+    expectNothingOfA();
+  });
+
+  it('a question it left open deletes nothing', async () => {
+    const confirm = await askToDelete('Beto');
+    vi.mocked(Alert.alert).mockClear();
+    await bSignsIn();
+    await confirm();
+    await flush();
+    expect(sent('DELETE')).toHaveLength(0);
+    expectNothingOfA();
+  });
+
+  it('with that row not read, the account before does not come back', async () => {
+    await bSignsIn();
+    await answerRows(false);
+    await flush();
+    expectNothingOfA();
+    expect(useAuthStore.getState().user?.id).not.toBe(A);
+  });
+
+  it('the row of the account before, answered after the new one, does not bring it back', async () => {
+    slow = A;
+    await act(async () => { await backend.signIn({ id: A }); });
+    await waitFor(() => expect(rows.length).toBeGreaterThan(0), 3000);
+    await act(async () => { await backend.signIn({ id: B }); });
+    await waitFor(() => expect(screenText()).toContain('Luz'), 3000);
+    await answerRows(true);
+    await flush();
+    expect(useAuthStore.getState().user?.id).toBe(B);
+    expect(screenText()).toContain('Luz');
+    expectNothingOfA();
   });
 });
