@@ -6,11 +6,13 @@ import {
   type ViewProps,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
-import { cubanDark } from '@tricigo/theme';
+import { cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
 import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
 import { useHeldStatusBarIcons } from './statusBarIcons';
+
+const GUTTER = { paddingHorizontal: SCREEN_GUTTER } as const;
 
 /**
  * Safe-area edges for a screen whose content handles the bottom itself: its own
@@ -40,7 +42,7 @@ export interface ScreenProps extends ViewProps {
    * - `dark` / `mapDark` / `lightPrimary`: legacy fixed palettes.
    */
   bg?: 'white' | 'neutral' | 'dark' | 'mapDark' | 'lightPrimary' | 'cuban';
-  /** Add horizontal padding */
+  /** Add the screen's side margin (SCREEN_GUTTER, 20 pt) */
   padded?: boolean;
   /**
    * Safe-area edges to pad. All four by default. A screen whose content pads
@@ -78,11 +80,15 @@ export function Screen({
   useRevealFocusedField(scrollRef, contentRef);
   const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
+  // TG-104: one side margin for every screen of both apps, the home's 20 pt.
+  // Inline, so a class on the screen cannot win over it by stylesheet order.
+  const { style, ...viewProps } = props;
   const content = (
     <View
       ref={contentRef}
-      className={`flex-1 ${padded ? 'px-4' : ''} ${className ?? ''}`}
-      {...props}
+      className={`flex-1 ${className ?? ''}`}
+      style={[padded ? GUTTER : null, style]}
+      {...viewProps}
     >
       {children}
     </View>

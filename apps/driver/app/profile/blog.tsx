@@ -12,7 +12,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { ArticleBody } from '@tricigo/ui/ArticleBody';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors, spacing } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
@@ -83,7 +83,7 @@ export default function BlogScreen() {
       edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.brand.orange} />}
       // The paper reaches both edges: inside a padded Screen it left a white strip on each side (TG-7).
-      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: spacing[5], paddingBottom: insets.bottom }}
+      style={{ backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}
     >
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
