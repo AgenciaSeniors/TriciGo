@@ -5,6 +5,7 @@ export * from './validation';
 export * from './vehicleRequirements';
 export * from './vehicleSeats';
 export * from './ride-config';
+export * from './bayStops';
 export * from './cuba-geo';
 export * from './geo';
 export * from './rideLength';

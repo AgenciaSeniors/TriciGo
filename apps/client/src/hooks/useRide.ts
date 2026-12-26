@@ -349,7 +349,7 @@ export function useRideActions() {
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
         if (!isCurrent()) return;
-        if (isSelected(slug)) setError(getErrorMessage(err));
+        if (isSelected(slug)) setError(getErrorMessage(err, (key, options) => i18next.t(key, options)));
         if (slug !== primarySlug || !isSelected(slug)) failed.add(slug);
         if (answered) dropFares([...failed]);
       } finally {

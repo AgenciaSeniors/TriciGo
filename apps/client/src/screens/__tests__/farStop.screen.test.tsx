@@ -12,13 +12,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, Dimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import type { GeoPoint } from '@tricigo/utils';
 
 const chosen = vi.hoisted(() => ({ stop: null as unknown }));
 vi.mock('@/components/AddressSearchInput', () => ({
-  AddressSearchInput: (props: { onSelect: (address: string, location: GeoPoint) => void }) =>
-    createElement('button', { onClick: () => props.onSelect('Parada', chosen.stop as GeoPoint) }, 'Elegir la parada'),
+  AddressSearchInput: (props: { onSelect: (address: string, location: GeoPoint) => void; onPickOnMap: () => void }) =>
+    createElement('div', null,
+      createElement('button', { onClick: () => props.onSelect('Parada', chosen.stop as GeoPoint) }, 'Elegir la parada'),
+      createElement('button', { onClick: props.onPickOnMap }, 'Elegir en el mapa')),
+}));
+vi.mock('@/components/ConfirmLocationScreen', () => ({
+  ConfirmLocationScreen: (props: { onClose: () => void }) => createElement('button', { onClick: props.onClose }, 'Cerrar el mapa'),
 }));
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
 vi.mock('@/hooks/useDriverPosition', () => ({
@@ -172,4 +177,118 @@ it.each([[1, 'row'], [2, 'column-reverse']])('with text at %s times, the two but
   expect(rowOf('Confirmar parada', 'Cancelar').flexDirection).toBe(direction);
   expect(rowOf('Distancia adicional', ' km').flexWrap).toBe('wrap');
   expect(rowOf('Tarifa adicional estimada', 'CUP').flexWrap).toBe('wrap');
+});
+
+// TG-89 (review of #2128, B1): without the server's answer, the app priced a stop across the bay in a
+// straight line. That is the tunnel, which a motorcycle may not take: 1,271 CUP for one that costs 17,481.
+describe('a stop across the bay whose cost the server does not answer', () => {
+  const CASABLANCA: GeoPoint = { latitude: 23.1436, longitude: -82.3419 };
+  const SERVER_RIDE = { ...RIDE, service_type: 'moto_standard', surge_multiplier: 1, estimated_fare_trc: 1544, pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+  const NO_COST = 'No pudimos calcular ahora cuánto cuesta la parada.';
+
+  it('has no amount, and has the real one when it is asked for again', async () => {
+    useRideStore.getState().setActiveRide({ ...RIDE, service_type: 'moto_standard' } as never);
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 237 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [SERVER_RIDE]));
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'down' }, { status: 503 }));
+    await choose(CASABLANCA);
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    expect(screenText()).not.toContain('Tarifa adicional');
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('17,481 CUP'));
+    expect(screenText()).not.toContain(NO_COST);
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+  });
+
+  // Review of #2128, R1: the answer of a stop given up turned the "calculating" of the next one off.
+  it('does not take the answer of a stop given up for the one of the next', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const down = () => json({ message: 'down' }, { status: 503 });
+    const answer = (k: number, response: Response) => act(async () => { answers[k]!(response); await new Promise((done) => { setTimeout(done, 50); }); });
+    useRideStore.getState().setActiveRide({ ...RIDE, service_type: 'moto_standard' } as never);
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 237 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [SERVER_RIDE]));
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const asked = (n: number) => waitFor(() => expect(answers).toHaveLength(n));
+    await choose(CASABLANCA);
+    await asked(1);
+    await answer(0, down());
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    await press(getButton('Reintentar'));
+    await asked(2);
+
+    // Given up: nothing is being worked out any more.
+    await press(getButton('Cancelar'));
+    expect(screenText()).not.toContain('Calculando costo adicional');
+
+    // The next stop is asked for, and asked for again; then the answer of the first one arrives.
+    await press(getButton('Elegir la parada'));
+    await asked(3);
+    await answer(2, down());
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    await press(getButton('Reintentar'));
+    await asked(4);
+    await answer(1, json({ extra_distance_km: 1, extra_fare_cup: 111, new_total_cup: 1655 }));
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+    expect(screenText()).not.toContain('111 CUP');
+    await answer(3, json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
+    await waitFor(() => expect(screenText()).toContain('17,481 CUP'));
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+  });
+});
+
+// Third round, B1: the phone made its own sum with the stops it knew. While the one at El Morro was
+// loading, it said 163 CUP for a stop at the Cathedral that adds 3,085.
+it('has no price while neither the stops nor the cost come, and the server\'s when it answers', async () => {
+  const trip = { service_type: 'triciclo_basico', pickup_location: { latitude: 23.14555, longitude: -82.35868 }, dropoff_location: { latitude: 23.115, longitude: -82.35 } };
+  useRideStore.getState().setActiveRide({ ...RIDE, ...trip } as never);
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => new Promise<Response>(() => {}));
+  backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 295 }]));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, ...trip, estimated_fare_trc: 1544, surge_multiplier: 1, pickup_lat: 23.14555, pickup_lng: -82.35868, dropoff_lat: 23.115, dropoff_lng: -82.35 }]));
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'down' }, { status: 503 }));
+  await choose({ latitude: 23.14118, longitude: -82.35193 });
+  await waitFor(() => getButton('Confirmar parada'));
+  expect(screenText()).toContain('No pudimos calcular ahora cuánto cuesta la parada.');
+  expect(screenText()).not.toContain('Tarifa adicional');
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+  await press(getButton('Confirmar parada'));
+  expect(stopInserts()).toHaveLength(0);
+
+  backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 5.2, extra_fare_cup: 3085, new_total_cup: 19000 }));
+  await press(getButton('Reintentar'));
+  await waitFor(() => expect(screenText()).toContain('3,085 CUP'));
+  expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+});
+
+// Third round, R1: the search was left for the map, and the cost of the stop left behind closed it.
+describe('the cost of a stop left behind for the map', () => {
+  let answer: () => Promise<void>;
+  beforeEach(async () => {
+    let send!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => new Promise<Response>((resolve) => { send = resolve; }));
+    answer = () => act(async () => { send(json({ extra_distance_km: 2, extra_fare_cup: 300, new_total_cup: 1844 })); await new Promise((done) => { setTimeout(done, 50); }); });
+    await choose(NEARBY);
+    await waitFor(() => expect(send).toBeDefined());
+    await press(getButton('Elegir en el mapa'));
+  });
+  const noQuestion = () => expect(screenText()).not.toContain('¿Agregar esta parada?');
+
+  it('leaves the map open, and asks nothing when it is closed', async () => {
+    await answer();
+    getButton('Cerrar el mapa');
+    await press(getButton('Cerrar el mapa'));
+    noQuestion();
+  });
+
+  it('asks nothing after the map is canceled', async () => {
+    await press(getButton('Cerrar el mapa'));
+    await answer();
+    noQuestion();
+    await press(getButton('Agregar parada'));
+    noQuestion();
+    expect(screenText()).not.toContain('Calculando costo adicional');
+  });
 });
