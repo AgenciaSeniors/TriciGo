@@ -7,6 +7,7 @@
     "user_record": "Ver ficha de usuario"
   },
   "gifts": {
+    "send_repeated": "Este regalo ya había llegado y se envió una sola vez. Si querías otro igual, vuelve a enviarlo.",
     "summary_all": "Todos los regalos"
   },
   "guest_ride": {
@@ -3789,6 +3790,7 @@
   },
   "admin_ops": {
     "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
+    "adjust_repeated": "Este ajuste ya había llegado y se hizo una sola vez. Balance después de ese ajuste: {{balance}}. Si querías otro igual, vuelve a enviarlo.",
     "adjust_wallet_btn": "Ajustar saldo TC"
   },
   "panel_view": {

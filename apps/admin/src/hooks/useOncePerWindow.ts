@@ -1,34 +1,42 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { MONEY_NO_ANSWER } from '@tricigo/api/services/admin';
 import { newRequestId } from '@tricigo/utils';
 
+/** This tab's memory: it outlives leaving the page and reloading it. Where it is not allowed, an id lasts what its window does. */
+const tab = {
+  get: (key: string) => { try { return sessionStorage.getItem(key); } catch { return null; } },
+  set: (key: string, id: string) => { try { sessionStorage.setItem(key, id); } catch { /* not allowed */ } },
+  forget: (key: string) => { try { sessionStorage.removeItem(key); } catch { /* not allowed */ } },
+};
+
 /**
- * Sends what a money window does with one id for as long as the window is open (TG-500). The server does an
- * id once, so pressing the button again after an error never moves the money twice.
+ * The id that a money window sends its operation with (TG-500). The server does an id once, so pressing the
+ * button again after an error never moves the money twice.
  *
- * Another opening is another id, except after a send that got no answer: that one may be done, and what
- * comes next has to go with its id until the server says so.
+ * The window takes a new id when it opens, unless the last one was sent and the server never said that it was
+ * used: an answer got lost, or the page was reloaded while it waited. That one may be done, so it is sent again.
+ *
+ * `what` tells the windows apart: a kind of operation, and whose wallet when the window is for one person.
  */
-export function useOncePerWindow(open: boolean) {
+export function useOncePerWindow(open: boolean, what: string) {
+  const key = `tricigo-money:${what}`;
   const requestId = useRef('');
-  const unanswered = useRef(false);
 
   useEffect(() => {
-    if (open && !unanswered.current) requestId.current = newRequestId();
-  }, [open]);
+    if (open) requestId.current = tab.get(key) ?? newRequestId();
+  }, [open, key]);
 
   return useCallback(async <T,>(send: (requestId: string) => Promise<T>): Promise<T> => {
+    // Before it leaves: the page can be reloaded while it waits.
+    tab.set(key, requestId.current);
     try {
       const answer = await send(requestId.current);
-      unanswered.current = false;
+      tab.forget(key);
       return answer;
     } catch (err) {
-      const { code, details } = err as { code?: unknown; details?: unknown };
-      if (code === MONEY_NO_ANSWER) unanswered.current = true;
-      if (details === 'money_key_reused') unanswered.current = false;
+      if ((err as { details?: unknown }).details === 'money_key_reused') tab.forget(key);
       throw err;
     }
-  }, []);
+  }, [key]);
 }

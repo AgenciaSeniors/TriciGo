@@ -11,7 +11,7 @@
 --     admin_money_receipts, all in one transaction. If the operation fails, nothing is kept: the same id
 --     can be used again, with the data corrected.
 --   - Any other call with that id moves nothing. If it asks for the same thing and comes from the same
---     admin, it gets the answer of the first one. If not (another amount, person, wallet, reason or ride,
+--     admin, it gets the answer of the first one, marked as repeated. If not (another amount, person, wallet, reason or ride,
 --     another operation or another admin), P0001 with DETAIL money_key_reused, and the message says what
 --     was done.
 --   - Two calls at once: the second waits on the primary key until the first one ends, and then gets its
@@ -24,6 +24,9 @@
 -- differs only in comments) and 00211 with the patch of 00421 for the third.
 --
 -- Not changed: two refunds of the same ride with different ids are still two refunds.
+--
+-- The operators' family (00668, 00671, 00672, 00673) checks by name that no money function is open to them.
+-- Its next migration has to add these four names to that list.
 --
 -- Order: before the panel that sends the id. A panel that arrives first uses the functions of today.
 -- No data changes, and it can be applied again. Rehearsal: supabase/tests/00864/run.sh.
@@ -69,7 +72,7 @@ REVOKE ALL ON public.admin_money_receipts FROM PUBLIC, anon, authenticated, serv
 GRANT SELECT ON public.admin_money_receipts TO service_role;
 
 -- NULL: this call is the first with that id, and has to do the operation and save its answer.
--- Not NULL: the answer of the first one.
+-- Not NULL: the answer of the first one, with "repeated": true.
 CREATE OR REPLACE FUNCTION public._admin_money_claim(p_request_id uuid, p_operation text, p_asked jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -102,16 +105,17 @@ BEGIN
   SELECT * INTO v_first FROM public.admin_money_receipts WHERE request_id = p_request_id;
   IF v_first.answer IS NOT NULL
      AND (v_first.admin_id, v_first.operation, v_first.asked) = (v_admin, p_operation, p_asked) THEN
-    RETURN v_first.answer;
+    RETURN v_first.answer || '{"repeated": true}';
   END IF;
 
   RAISE EXCEPTION USING ERRCODE = 'P0001',
+    -- The name is written by its owner: only the first one and an initial, so it cannot say anything else.
     MESSAGE = concat_ws(' a ',
-        'Este movimiento ya se hizo: '
+        'Este movimiento ya se hizo ('
           || to_char(COALESCE(v_first.answer ->> 'amount_cup', v_first.asked ->> 'amount_cup')::integer, 'FM999,999,999,990')
           || ' CUP',
-        (SELECT NULLIF(btrim(u.full_name), '') FROM public.users u WHERE u.id = (v_first.asked ->> 'user_id')::uuid))
-      || '. Cierra la ventana y revisa el saldo antes de hacer otro.',
+        (SELECT public._third_party_person_name(u.full_name) FROM public.users u WHERE u.id = (v_first.asked ->> 'user_id')::uuid))
+      || '). Cierra la ventana y revisa el saldo antes de hacer otro.',
     DETAIL = 'money_key_reused';
 END;
 $function$;
@@ -137,7 +141,7 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.admin_send_gift_keyed(
   p_request_id uuid, p_to_user_id uuid, p_amount integer, p_note text)
- RETURNS uuid
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
@@ -147,10 +151,10 @@ DECLARE
     'user_id', p_to_user_id, 'amount_cup', p_amount, 'note', p_note));
 BEGIN
   IF v_answer IS NULL THEN
-    v_answer := to_jsonb(public.admin_send_gift(p_to_user_id, p_amount, p_note, auth.uid()));
+    v_answer := jsonb_build_object('transfer_id', public.admin_send_gift(p_to_user_id, p_amount, p_note, auth.uid()));
     UPDATE public.admin_money_receipts SET answer = v_answer WHERE request_id = p_request_id;
   END IF;
-  RETURN (v_answer #>> '{}')::uuid;
+  RETURN v_answer;
 END;
 $function$;
 

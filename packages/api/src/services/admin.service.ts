@@ -131,6 +131,14 @@ function adminRpcError(
   );
 }
 
+interface WalletAdjustment {
+  transaction_id: string;
+  account_id: string;
+  amount_cup: number;
+  new_balance: number;
+  repeated?: boolean;
+}
+
 /** A money operation of the panel whose answer never came: it may be done. */
 export const MONEY_NO_ANSWER = 'MONEY_NO_ANSWER';
 
@@ -150,8 +158,9 @@ async function moveMoney<T>(
   let { data, error, status } = await supabase.rpc(`${rpc}_keyed`, { p_request_id: requestId, ...args });
   const keyed = error?.code !== 'PGRST202';
   if (!keyed) ({ data, error, status } = await supabase.rpc(rpc, { ...args, p_admin_user_id: adminId }));
-  if (error && (isPostgrestTransportError(error) || isServerUnavailable(error, status))) {
-    // 400: getErrorMessage shows the message as it is.
+  // Without a code it was neither PostgREST nor Postgres who answered: the connection broke, or a gateway.
+  // 400: getErrorMessage shows the message as it is.
+  if (error && (!error.code || isServerUnavailable(error, status))) {
     throw new AppError(
       `No llegó la respuesta y puede que ya esté hecho. ${keyed ? 'Confirma otra vez: no se hace dos veces.' : 'Revisa el saldo antes de repetirlo.'}`,
       MONEY_NO_ANSWER,
@@ -2661,6 +2670,7 @@ export const adminService = {
    * @param amountCup — positive = credit, negative = debit
    * @param reason — required, ≥3 chars
    * @param requestId — the id of this attempt (newRequestId): the same one when it is sent again
+   * @returns `repeated` when that id had already been done: nothing moved now, and this is what it did then
    */
   async adjustWallet(
     targetUserId: string,
@@ -2676,8 +2686,8 @@ export const adminService = {
     amountCup: number,
     reason: string,
     requestId: string,
-  ): Promise<{ transaction_id: string; account_id: string; amount_cup: number; new_balance: number }> {
-    const done = await moveMoney<{ transaction_id: string; account_id: string; amount_cup: number; new_balance: number }>(
+  ): Promise<WalletAdjustment> {
+    const done = await moveMoney<WalletAdjustment>(
       'admin_adjust_wallet',
       { p_target_user_id: targetUserId, p_account_type: accountType, p_amount_cup: amountCup, p_reason: reason },
       requestId,
@@ -2697,10 +2707,16 @@ export const adminService = {
    * One-sided credit (mirrors admin_adjust_wallet) recorded as a gift
    * with an admin_actions audit row.
    * @param requestId — the id of this attempt, as in adjustWallet
-   * @returns the wallet_transfers id
+   * @returns the wallet_transfers id, and `repeated` as in adjustWallet
    */
-  sendGift(toUserId: string, amount: number, note: string, requestId: string): Promise<string> {
-    return moveMoney('admin_send_gift', { p_to_user_id: toUserId, p_amount: amount, p_note: note }, requestId);
+  async sendGift(toUserId: string, amount: number, note: string, requestId: string): Promise<{ transfer_id: string; repeated?: boolean }> {
+    const done = await moveMoney<{ transfer_id: string; repeated?: boolean } | string>(
+      'admin_send_gift',
+      { p_to_user_id: toUserId, p_amount: amount, p_note: note },
+      requestId,
+    );
+    // The function from before 00864 answers with the id alone.
+    return typeof done === 'string' ? { transfer_id: done } : done;
   },
 
   /**

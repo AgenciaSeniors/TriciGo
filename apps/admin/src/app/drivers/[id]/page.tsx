@@ -436,17 +436,17 @@ function AdminDriverDetailPage() {
     }
   };
 
-  const adjustOnce = useOncePerWindow(walletModalOpen);
+  const adjustOnce = useOncePerWindow(walletModalOpen, `adjust:${driver?.profile.user_id}`);
   const handleAdjustDriverQuota = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     const userId = profile?.user_id;
     if (!userId) return;
     setWalletAdjusting(true);
     try {
       const result = await adjustOnce((requestId) => adminService.adjustWallet(userId, args.accountType, args.amountCup, args.reason, requestId));
-      showToast('success', t('admin_ops.adjust_success', {
-        balance: formatCUP(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
-      }));
+      const balance = formatCUP(result.new_balance);
+      showToast('success', result.repeated
+        ? t('admin_ops.adjust_repeated', { balance })
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
       setWalletModalOpen(false);
       // Not waited for: the window can be opened again meanwhile.
       refreshDriver().catch((err) => showToast('error', getErrorMessage(err)));

@@ -7,6 +7,7 @@
     "user_record": "View user profile"
   },
   "gifts": {
+    "send_repeated": "This gift had already arrived and was sent only once. If you wanted another one like it, send it again.",
     "summary_all": "All gifts"
   },
   "guest_ride": {
@@ -3789,6 +3790,7 @@
   },
   "admin_ops": {
     "adjust_success": "Balance adjusted. New balance: {{balance}}",
+    "adjust_repeated": "This adjustment had already arrived and was made only once. Balance after that adjustment: {{balance}}. If you wanted another one like it, send it again.",
     "adjust_wallet_btn": "Adjust TC balance"
   },
   "panel_view": {

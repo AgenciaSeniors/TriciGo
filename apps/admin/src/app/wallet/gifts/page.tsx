@@ -131,12 +131,12 @@ export default function GiftsPage() {
     });
   };
 
-  const giftOnce = useOncePerWindow(sendOpen);
+  const giftOnce = useOncePerWindow(sendOpen, 'gift');
   const handleSendGift = async (args: { toUserId: string; amount: number; note: string }) => {
     setSending(true);
     try {
-      await giftOnce((requestId) => adminService.sendGift(args.toUserId, args.amount, args.note, requestId));
-      showToast('success', t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
+      const { repeated } = await giftOnce((requestId) => adminService.sendGift(args.toUserId, args.amount, args.note, requestId));
+      showToast('success', repeated ? t('gifts.send_repeated') : t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
       setSendOpen(false);
     } catch (err) {
       showToast('error', getErrorMessage(err));

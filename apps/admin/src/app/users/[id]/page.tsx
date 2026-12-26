@@ -99,16 +99,16 @@ function AdminUserDetailPage() {
   };
   const closeBlockModal = () => { setBlockModalOpen(false); setBlockReason(''); };
 
-  const adjustOnce = useOncePerWindow(walletModalOpen);
+  const adjustOnce = useOncePerWindow(walletModalOpen, `adjust:${id}`);
   const handleAdjustWallet = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
     if (!id) return;
     setWalletAdjusting(true);
     try {
       const result = await adjustOnce((requestId) => adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason, requestId));
-      showToast('success', t('admin_ops.adjust_success', {
-        balance: formatCurrency(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
-      }));
+      const balance = formatCurrency(result.new_balance);
+      showToast('success', result.repeated
+        ? t('admin_ops.adjust_repeated', { balance })
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
       setWalletModalOpen(false);
       // The new balance. Not waited for: the window can be opened again meanwhile.
       refreshDetail().catch((err) => showToast('error', getErrorMessage(err)));

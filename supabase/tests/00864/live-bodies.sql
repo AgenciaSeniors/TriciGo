@@ -3,6 +3,7 @@
 -- 2026-10-26 (supabase/tests/00668/prod-objects.sql). tg_ledger_maintain_usd_anchor: production on 2026-10-08
 -- (supabase/tests/00639/scaffold.sql). admin_refund_ride_commission: 00211 with the patch of 00421; it was not
 -- captured from production. current_user_role and is_admin: supabase/tests/00592 and migration 00592.
+-- _third_party_person_name: 00635.
 
 CREATE OR REPLACE FUNCTION public.current_user_role()
  RETURNS public.user_role
@@ -366,6 +367,27 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public._third_party_person_name(p_name text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, public
+AS $fn$
+  WITH w AS (
+    SELECT t.word, row_number() OVER (ORDER BY t.ord) AS n
+    FROM (
+      SELECT regexp_replace(s.word, '[^A-Za-zÀ-ÖØ-öø-ÿ''-]', '', 'g') AS word, s.ord
+      FROM regexp_split_to_table(coalesce(p_name, ''), '\s+') WITH ORDINALITY AS s(word, ord)
+    ) t
+    WHERE t.word ~ '[A-Za-zÀ-ÖØ-öø-ÿ]'
+  )
+  SELECT CASE
+    WHEN NOT EXISTS (SELECT 1 FROM w WHERE n = 2) THEN (SELECT left(word, 20) FROM w WHERE n = 1)
+    ELSE (SELECT left(word, 20) FROM w WHERE n = 1) || ' ' || (SELECT upper(left(word, 1)) FROM w WHERE n = 2) || '.'
+  END;
+$fn$;
+REVOKE ALL ON FUNCTION public._third_party_person_name(text) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER trg_ledger_maintain_usd_anchor AFTER INSERT ON public.ledger_entries
   FOR EACH ROW EXECUTE FUNCTION public.tg_ledger_maintain_usd_anchor();

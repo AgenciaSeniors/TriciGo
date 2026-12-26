@@ -24,7 +24,7 @@ const operations = [
     send: () => adminService.adjustWallet(WHO, 'customer_cash', 500, 'Se cobró de más', ID),
   },
   {
-    name: 'a gift', rpc: 'admin_send_gift', answer: 'gift-1',
+    name: 'a gift', rpc: 'admin_send_gift', answer: { transfer_id: 'gift-1' },
     args: { p_to_user_id: WHO, p_amount: 1000, p_note: 'Promo bienvenida' },
     send: () => adminService.sendGift(WHO, 1000, 'Promo bienvenida', ID),
   },
@@ -54,8 +54,13 @@ describe.each(operations)('$name', ({ rpc, answer, args, send }) => {
     expect(mockRpc.mock.calls[1]).toEqual([rpc, { ...args, p_admin_user_id: 'admin-1' }]);
   });
 
+  it('a copy says that it is one', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { ...(answer ?? DONE), repeated: true }, error: null, status: 200 });
+    await expect(send()).resolves.toEqual(answer && { ...answer, repeated: true });
+  });
+
   it('what the server refuses reaches the page as it is, and is not sent anywhere else', async () => {
-    const error = { code: 'P0001', message: 'Este movimiento ya se hizo: 500 CUP.', details: 'money_key_reused' };
+    const error = { code: 'P0001', message: 'Este movimiento ya se hizo (500 CUP).', details: 'money_key_reused' };
     mockRpc.mockResolvedValueOnce({ data: null, error, status: 400 });
     await expect(send()).rejects.toEqual(error);
     expect(mockRpc).toHaveBeenCalledTimes(1);
@@ -64,7 +69,11 @@ describe.each(operations)('$name', ({ rpc, answer, args, send }) => {
   it.each([
     ['no connection', LOST],
     ['our own time limit', { ...LOST, error: { code: '', message: 'AbortError: This operation was aborted' } }],
+    ['the words of another browser', { ...LOST, error: { code: '', message: 'TypeError: The network connection was lost.' } }],
+    ['an answer cut halfway', { ...LOST, error: { code: '', message: 'SyntaxError: Unexpected end of JSON input' } }],
     ['a gateway without an answer', { data: null, error: { message: '<html>504</html>' }, status: 504 }],
+    ['an error that is not of the database', { data: null, error: { message: 'An invalid response was received from the upstream server' }, status: 500 }],
+    ['the database out of time', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 }],
   ])('%s: it may be done, and pressing again is safe', async (_why, result) => {
     mockRpc.mockResolvedValueOnce(result);
     const err = await send().catch((e: unknown) => e);
@@ -86,4 +95,9 @@ describe.each(operations)('$name', ({ rpc, answer, args, send }) => {
     expect(getErrorMessage(await send().catch((e: unknown) => e))).toContain('Sin conexión');
     expect(mockRpc).not.toHaveBeenCalled();
   });
+});
+
+it('the gift function from before 00864 answers with the id alone', async () => {
+  mockRpc.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ data: 'gift-1', error: null, status: 200 });
+  await expect(adminService.sendGift(WHO, 1000, 'Promo bienvenida', ID)).resolves.toEqual({ transfer_id: 'gift-1' });
 });

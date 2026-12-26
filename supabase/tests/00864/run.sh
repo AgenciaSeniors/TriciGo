@@ -62,6 +62,7 @@ race() { # $1 label, $2 how A ends, $3 what A sends, $4 what B sends
   db -c "INSERT INTO rehearsal.go VALUES ('$label')" >/dev/null || exit 2
   wait "$a"; wait "$b"
 }
+copy() { answer "$1" | sed 's/"repeated": true, //'; } # the answer of a copy, without the mark that says so
 answer() { tr -d '\r' < "$OUT/$1" | sed -n 's/^answer //p' | tail -1; }
 moved() { one "SELECT rehearsal.rows()"; } # ledger rows, entries, transfers, audit rows
 beto() { one "SELECT split_part(rehearsal.wallet('Beto'), ' ', 1)::int + ${1:-0}"; }
@@ -78,7 +79,7 @@ races() {
            END LOOP; END \$f\$;" >/dev/null || exit 2
   before=$(moved); want=$(beto 300)
   race credit COMMIT "$(sql "adjust(21, 'Ada', 'Beto', 300)")" "$(sql "adjust(21, 'Ada', 'Beto', 300)")"
-  expect "R1 a credit sent twice at once is one, with the same answer" "$(answer credit.b)|$(beto)|$(moved)" "$(answer credit.a)|$want|$(plus "$before" "1 1 0 1")"
+  expect "R1 a credit sent twice at once is one, with the same answer" "$(copy credit.b)|$(grep -c repeated "$OUT/credit.b")|$(beto)|$(moved)" "$(answer credit.a)|1|$want|$(plus "$before" "1 1 0 1")"
   case "$(answer credit.a)" in *transaction_id*) ;; *) record "R1 the first one was done" "$(head -c 300 "$OUT/credit.a")" ;; esac
 
   before=$(moved); want=$(beto 300)
@@ -87,15 +88,15 @@ races() {
 
   before=$(moved); want=$(beto 300)
   race changed COMMIT "$(sql "adjust(23, 'Ada', 'Beto', 300)")" "$(sql "adjust(23, 'Ada', 'Beto', 900)")"
-  expect "R3 at once with another amount: refused" "$(beto)|$(moved)|$(grep -c 'money_key_reused\|ya se hizo: 300 CUP a Beto' "$OUT/changed.b")" "$want|$(plus "$before" "1 1 0 1")|2"
+  expect "R3 at once with another amount: refused" "$(beto)|$(moved)|$(grep -c 'money_key_reused\|ya se hizo (300 CUP a Beto P.)' "$OUT/changed.b")" "$want|$(plus "$before" "1 1 0 1")|2"
 
   before=$(moved); want=$(beto 80)
   race gift COMMIT "$(sql "gift(24, 'Ada', 'Beto', 80)")" "$(sql "gift(24, 'Ada', 'Beto', 80)")"
-  expect "R4 a gift sent twice at once is one, with the same id" "$(answer gift.b)|$(answer gift.a | wc -c)|$(beto)|$(moved)" "$(answer gift.a)|37|$want|$(plus "$before" "1 2 1 1")"
+  expect "R4 a gift sent twice at once is one, with the same id" "$(copy gift.b)|$(answer gift.a | grep -c transfer_id)|$(beto)|$(moved)" "$(answer gift.a)|1|$want|$(plus "$before" "1 2 1 1")"
 
   before=$(moved)
   race refund COMMIT "$(sql "refund(25, 'Ada')")" "$(sql "refund(25, 'Ada')")"
-  expect "R5 a commission sent back twice at once is once" "$(answer refund.b)|$(moved)" "$(answer refund.a)|$(plus "$before" "1 1 0 1")"
+  expect "R5 a commission sent back twice at once is once" "$(copy refund.b)|$(moved)" "$(answer refund.a)|$(plus "$before" "1 1 0 1")"
 
   before=$(moved); want=$(beto 600)
   race two COMMIT "$(sql "adjust(26, 'Ada', 'Beto', 300)")" "$(sql "adjust(27, 'Ada', 'Beto', 300)")"

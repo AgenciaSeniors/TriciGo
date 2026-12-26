@@ -92,18 +92,20 @@ INSERT INTO public.users (id, full_name, role) VALUES
   ('c0000000-0000-4000-8000-0000000000c2', 'Beto Pasajero', 'customer'),
   ('d0000000-0000-4000-8000-0000000000d1', 'Dany Conductor', 'driver');
 INSERT INTO public.driver_profiles VALUES ('d1000000-0000-4000-8000-0000000000d1', 'd0000000-0000-4000-8000-0000000000d1');
-INSERT INTO public.rides VALUES ('e0000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-0000000000d1');
+INSERT INTO public.rides VALUES ('e0000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-0000000000d1'), ('e0000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-0000000000d1');
 -- Rosa: 10,000 CUP, all of them bought (20 USD). Dany: 5,000 CUP, of a bonus.
 INSERT INTO public.wallet_accounts (id, user_id, account_type, balance, anchor_usd_cents, unbacked_cup) VALUES
   ('f0000000-0000-4000-8000-0000000000c1', 'c0000000-0000-4000-8000-0000000000c1', 'customer_cash', 10000, 2000, 0),
   ('f0000000-0000-4000-8000-0000000000c2', 'c0000000-0000-4000-8000-0000000000c2', 'customer_cash', 0, 0, 0),
   ('f0000000-0000-4000-8000-0000000000d1', 'd0000000-0000-4000-8000-0000000000d1', 'tricicoin', 5000, 0, 5000),
   ('f0000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000001', 'platform_promotions', 0, NULL, 0);
--- What the ride charged Dany.
-INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, reference_type, reference_id)
-  VALUES ('ee000000-0000-4000-8000-000000000001', 'commission:1', 'commission', 'posted', 'ride', 'e0000000-0000-4000-8000-000000000001');
+-- What the two rides charged Dany.
+INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, reference_type, reference_id) VALUES
+  ('ee000000-0000-4000-8000-000000000001', 'commission:1', 'commission', 'posted', 'ride', 'e0000000-0000-4000-8000-000000000001'),
+  ('ee000000-0000-4000-8000-000000000002', 'commission:2', 'commission', 'posted', 'ride', 'e0000000-0000-4000-8000-000000000002');
 ALTER TABLE public.ledger_entries DISABLE TRIGGER trg_ledger_maintain_usd_anchor;
-INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
-  VALUES ('ee000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-0000000000d1', -375, 5000);
+INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES
+  ('ee000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-0000000000d1', -375, 5400),
+  ('ee000000-0000-4000-8000-000000000002', 'f0000000-0000-4000-8000-0000000000d1', -400, 5000);
 ALTER TABLE public.ledger_entries ENABLE TRIGGER trg_ledger_maintain_usd_anchor;
 RESET ROLE;

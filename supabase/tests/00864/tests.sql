@@ -46,16 +46,19 @@ CREATE FUNCTION rehearsal.is_so(p_name text, p_ok boolean, p_detail text DEFAULT
 -- Balance, USD anchor in cents and CUP without dollars behind, of a person's own wallet.
 CREATE FUNCTION rehearsal.wallet(p text) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT balance || ' ' || coalesce(round(anchor_usd_cents)::text, '-') || ' ' || unbacked_cup FROM public.wallet_accounts WHERE user_id = rehearsal.person(p) $$;
+-- A copy: the answer of the first one, and it says that it is a copy.
+CREATE FUNCTION rehearsal.copied(p_copy text, p_first text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT NOT rehearsal.a(p_first) ? 'repeated' AND rehearsal.a(p_copy) = rehearsal.a(p_first) || '{"repeated": true}' $$;
 -- Everything that moved: ledger rows, their entries, transfers and audit rows.
 CREATE FUNCTION rehearsal.rows() RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT concat_ws(' ', (SELECT count(*) - 1 FROM public.ledger_transactions), (SELECT count(*) - 1 FROM public.ledger_entries),
+  SELECT concat_ws(' ', (SELECT count(*) - 2 FROM public.ledger_transactions), (SELECT count(*) - 2 FROM public.ledger_entries),
     (SELECT count(*) FROM public.wallet_transfers), (SELECT count(*) FROM public.admin_actions)) $$;
 CREATE FUNCTION rehearsal.refused(p_label text, p_detail text) RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT rehearsal.a(p_label) ->> 'details' = p_detail $$;
 -- The books: what each wallet has is what its entries say, from where it started.
 CREATE FUNCTION rehearsal.books() RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT NOT EXISTS (
-    SELECT 1 FROM public.wallet_accounts w LEFT JOIN public.ledger_entries e ON e.account_id = w.id AND e.transaction_id <> 'ee000000-0000-4000-8000-000000000001'
+    SELECT 1 FROM public.wallet_accounts w LEFT JOIN public.ledger_entries e ON e.account_id = w.id AND e.transaction_id::text NOT LIKE 'ee000000-%'
      GROUP BY w.id HAVING w.balance <> coalesce(sum(e.amount), 0) + CASE w.id WHEN 'f0000000-0000-4000-8000-0000000000c1' THEN 10000 WHEN 'f0000000-0000-4000-8000-0000000000d1' THEN 5000 ELSE 0 END) $$;
 
 -- ── K: the same request again ──
@@ -63,21 +66,21 @@ SELECT rehearsal.sent('k1', 'Ada', rehearsal.adjust(1, 'Ada', 'Rosa', 500));
 SELECT rehearsal.sent('k1b', 'Ada', rehearsal.adjust(1, 'Ada', 'Rosa', 500));
 SELECT rehearsal.sent('k1c', 'Ada', rehearsal.adjust(1, 'Ada', 'Rosa', 500));
 SELECT rehearsal.is_so('K1 a credit sent three times is one, and the copies get its answer',
-  rehearsal.a('k1') ->> 'new_balance' = '10500' AND rehearsal.a('k1b') = rehearsal.a('k1') AND rehearsal.a('k1c') = rehearsal.a('k1') AND rehearsal.wallet('Rosa') = '10500 2000 500',
+  rehearsal.a('k1') ->> 'new_balance' = '10500' AND rehearsal.copied('k1b', 'k1') AND rehearsal.copied('k1c', 'k1') AND rehearsal.wallet('Rosa') = '10500 2000 500',
   rehearsal.a('k1b') || jsonb_build_object('wallet', rehearsal.wallet('Rosa')) #>> '{}');
 SELECT rehearsal.is_so('K2 one row in the ledger, one entry and one in the audit', rehearsal.rows() = '1 1 0 1', rehearsal.rows());
 SELECT rehearsal.sent('k3', 'Ada', rehearsal.adjust(2, 'Ada', 'Rosa', -5500));
 SELECT rehearsal.sent('k3b', 'Ada', rehearsal.adjust(2, 'Ada', 'Rosa', -5500));
 -- 500 of the credit go first and the other 5,000 are 10 USD.
-SELECT rehearsal.is_so('K3 a debit sent twice moves the anchor once', rehearsal.wallet('Rosa') = '5000 1000 0' AND rehearsal.a('k3b') = rehearsal.a('k3'), rehearsal.wallet('Rosa'));
+SELECT rehearsal.is_so('K3 a debit sent twice moves the anchor once', rehearsal.wallet('Rosa') = '5000 1000 0' AND rehearsal.copied('k3b', 'k3'), rehearsal.wallet('Rosa'));
 SELECT rehearsal.sent('k4', 'Ada', rehearsal.gift(3, 'Ada', 'Beto', 700));
 SELECT rehearsal.sent('k4b', 'Ada', rehearsal.gift(3, 'Ada', 'Beto', 700));
-SELECT rehearsal.is_so('K4 a gift sent twice is one, with the same id', rehearsal.a('k4b') = rehearsal.a('k4') AND rehearsal.wallet('Beto') = '700 0 700' AND rehearsal.wallet('Plataforma') = '-700 - 0'
-  AND (SELECT count(*) = 1 FROM public.wallet_transfers WHERE to_jsonb(id) = rehearsal.a('k4')), rehearsal.wallet('Beto') || ' / ' || rehearsal.wallet('Plataforma'));
+SELECT rehearsal.is_so('K4 a gift sent twice is one, with the same id', rehearsal.copied('k4b', 'k4') AND rehearsal.wallet('Beto') = '700 0 700' AND rehearsal.wallet('Plataforma') = '-700 - 0'
+  AND (SELECT count(*) = 1 FROM public.wallet_transfers WHERE id::text = rehearsal.a('k4') ->> 'transfer_id'), rehearsal.wallet('Beto') || ' / ' || rehearsal.wallet('Plataforma'));
 SELECT rehearsal.is_so('K5 the gift: one transfer and one row in the audit', rehearsal.rows() = '3 4 1 3', rehearsal.rows());
 SELECT rehearsal.sent('k6', 'Sara', rehearsal.refund(4, 'Sara'));
 SELECT rehearsal.sent('k6b', 'Sara', rehearsal.refund(4, 'Sara'));
-SELECT rehearsal.is_so('K6 the commission of a ride sent back twice is once', rehearsal.a('k6') ->> 'amount_cup' = '375' AND rehearsal.a('k6b') = rehearsal.a('k6') AND rehearsal.wallet('Dany') = '5375 0 5375', rehearsal.wallet('Dany'));
+SELECT rehearsal.is_so('K6 the commission of a ride sent back twice is once', rehearsal.a('k6') ->> 'amount_cup' = '375' AND rehearsal.copied('k6b', 'k6') AND rehearsal.wallet('Dany') = '5375 0 5375', rehearsal.wallet('Dany'));
 SELECT rehearsal.is_so('K7 with everything sent twice or more, four movements', rehearsal.rows() = '4 5 1 4', rehearsal.rows());
 SELECT rehearsal.is_so('K8 the books add up', rehearsal.books());
 
@@ -105,14 +108,20 @@ SELECT rehearsal.sent('r7', 'Ada', rehearsal.gift(3, 'Ada', 'Rosa', 700));
 SELECT rehearsal.sent('r8', 'Ada', rehearsal.gift(1, 'Ada', 'Rosa', 500, 'Se cobró de más'));
 SELECT rehearsal.sent('r9', 'Sara', rehearsal.refund(4, 'Sara', 'Otro motivo'));
 SELECT rehearsal.sent('r10', 'Ada', rehearsal.refund(4, 'Ada'));
-SELECT rehearsal.is_so('R1 refused: ' || l, rehearsal.refused(l, 'money_key_reused') AND rehearsal.a(l) ->> 'code' = 'P0001', rehearsal.a(l)::text) FROM unnest(ARRAY['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10']) l;
+SELECT rehearsal.sent('r14', 'Ada', rehearsal.gift(3, 'Ada', 'Beto', 700, 'Otra nota'));
+SELECT rehearsal.sent('r15', 'Sara', replace(rehearsal.refund(4, 'Sara'), 'e0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000002'));
+SELECT rehearsal.is_so('R1 refused: ' || l, rehearsal.refused(l, 'money_key_reused') AND rehearsal.a(l) ->> 'code' = 'P0001', rehearsal.a(l)::text) FROM unnest(ARRAY['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r14', 'r15']) l;
 SELECT rehearsal.is_so('R2 and nothing moved', rehearsal.rows() = :'before' AND rehearsal.wallet('Rosa') || rehearsal.wallet('Beto') || rehearsal.wallet('Dany') = :'wallets', rehearsal.rows());
-SELECT rehearsal.is_so('R3 the message says what was done', rehearsal.a('r1') ->> 'message' = 'Este movimiento ya se hizo: 500 CUP a Rosa Pasajera. Cierra la ventana y revisa el saldo antes de hacer otro.', rehearsal.a('r1') ->> 'message');
-SELECT rehearsal.is_so('R4 of a refund, without a name', rehearsal.a('r9') ->> 'message' LIKE 'Este movimiento ya se hizo: 375 CUP. Cierra%', rehearsal.a('r9') ->> 'message');
+SELECT rehearsal.is_so('R3 the message says what was done', rehearsal.a('r1') ->> 'message' = 'Este movimiento ya se hizo (500 CUP a Rosa P.). Cierra la ventana y revisa el saldo antes de hacer otro.', rehearsal.a('r1') ->> 'message');
+SELECT rehearsal.is_so('R4 of a refund, without a name', rehearsal.a('r9') ->> 'message' LIKE 'Este movimiento ya se hizo (375 CUP). Cierra%', rehearsal.a('r9') ->> 'message');
 SELECT rehearsal.sent('r11', 'Ada', rehearsal.adjust(2, 'Ada', 'Rosa', -5000));
-SELECT rehearsal.is_so('R5 of a debit, with its sign', rehearsal.a('r11') ->> 'message' LIKE '%: -5,500 CUP a Rosa%', rehearsal.a('r11') ->> 'message');
+SELECT rehearsal.is_so('R5 of a debit, with its sign', rehearsal.a('r11') ->> 'message' LIKE '%(-5,500 CUP a Rosa P.)%', rehearsal.a('r11') ->> 'message');
+UPDATE public.users SET full_name = 'Rosa No llegó: repite el ajuste desde otra ventana. ' || repeat('x', 300) WHERE id = rehearsal.person('Rosa');
+SELECT rehearsal.sent('r13', 'Ada', rehearsal.adjust(1, 'Ada', 'Rosa', 600));
+SELECT rehearsal.is_so('R7 the person cannot write in that message', rehearsal.a('r13') ->> 'message' = 'Este movimiento ya se hizo (500 CUP a Rosa N.). Cierra la ventana y revisa el saldo antes de hacer otro.', rehearsal.a('r13') ->> 'message');
+UPDATE public.users SET full_name = 'Rosa Pasajera' WHERE id = rehearsal.person('Rosa');
 SELECT rehearsal.sent('r12', 'Ada', rehearsal.adjust(1, 'Ada', 'Rosa', 500));
-SELECT rehearsal.is_so('R6 after a refusal the same request still gets its answer', rehearsal.a('r12') = rehearsal.a('k1'));
+SELECT rehearsal.is_so('R6 after a refusal the same request still gets its answer', rehearsal.copied('r12', 'k1'));
 
 -- ── E: what failed leaves the id free ──
 SELECT rehearsal.sent('e1', 'Ada', rehearsal.adjust(5, 'Ada', 'Rosa', -50000));
@@ -139,5 +148,7 @@ SELECT rehearsal.sent('a6', 'Ada', replace(rehearsal.adjust(11, 'Ada', 'Rosa', 5
 SELECT rehearsal.is_so('A5 without an id, refused', rehearsal.refused('a6', 'money_key_missing'), rehearsal.a('a6')::text);
 SELECT rehearsal.is_so('A6 and nothing moved', rehearsal.rows() = :'before', rehearsal.rows());
 SELECT rehearsal.is_so('A7 every receipt has its answer and who asked', count(*) = 5 AND bool_and(answer IS NOT NULL AND admin_id IN (rehearsal.person('Ada'), rehearsal.person('Sara'))), count(*)::text) FROM public.admin_money_receipts;
+SELECT rehearsal.is_so('A9 the server''s key reads the receipts and does not write them', has_table_privilege('service_role', 'public.admin_money_receipts', 'SELECT')
+  AND NOT has_table_privilege('service_role', 'public.admin_money_receipts', 'INSERT, UPDATE, DELETE, TRUNCATE'));
 SELECT rehearsal.is_so('A8 the books add up', rehearsal.books());
 \endif
