@@ -50,10 +50,12 @@ const RIDE = {
 const DRIVER = { driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'Ana Pérez', driver_rating: 4.9, driver_total_rides: 120, vehicle_type: 'moto', vehicle_plate: 'QA-0141' };
 
 const END = RIDE_PANEL_END_MARGIN + NAVIGATION_BAR;
+/** What Gboard may grow without telling, from numbers to letters. */
+const GROWS = 44;
 /** The keyboard starts 275 + 48 points up the screen, and the view ends on a bar of 60 + 48. */
-const END_WITH_KEYBOARD = 275 - 60 + RIDE_PANEL_END_MARGIN;
+const END_WITH_KEYBOARD = 275 - 60 + GROWS;
 /** With the keyboard open: what is left of the screen for the list, over the buttons. */
-const LIST = { listTop: 24, listHeight: 313 };
+const LIST = { listTop: 24, listHeight: 293 };
 /** What the list holds starts under its paddingTop. */
 const START = 32;
 /** Under the comment, or under the amount of a tip: its preview and "Dar propina". */
@@ -98,9 +100,6 @@ describe('Android', { timeout: 30_000 }, () => {
     expect(endOfTheView()).toBe(END);
     await keyboard.open(field);
     expect(endOfTheView()).toBe(END_WITH_KEYBOARD);
-    // The buttons end 24 points over it, as they do over the bar.
-    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
-    expect(bar + endOfTheView()).toBe(KEYBOARD_HEIGHT + NAVIGATION_BAR + RIDE_PANEL_END_MARGIN);
     // The buttons are the last thing of the view, and not in the list, which gets no room of its own.
     const view = document.querySelector('[data-testid="ride-complete-content"]')!;
     expect(view.lastElementChild!.contains(getButton(t('ride.submit_review')))).toBe(true);
@@ -108,6 +107,17 @@ describe('Android', { timeout: 30_000 }, () => {
 
     await keyboard.close();
     expect(endOfTheView()).toBe(END);
+  });
+
+  it('"Omitir", the last one, stays whole when the keyboard grows without telling', async () => {
+    const field = await rate();
+    await keyboard.open(field);
+    const view = document.querySelector('[data-testid="ride-complete-content"]')!;
+    const buttons = Array.from(view.lastElementChild!.querySelectorAll('[role="button"]'));
+    expect(buttons.at(-1)).toBe(getButton(t('ride.skip_rating')));
+    // Android said 275. It covered 20 of its 44 points once Gboard was 319.
+    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
+    expect(bar + endOfTheView()).toBeGreaterThanOrEqual(KEYBOARD_HEIGHT + GROWS + NAVIGATION_BAR);
   });
 
   it('and the comment shows whole in the shorter list', async () => {
