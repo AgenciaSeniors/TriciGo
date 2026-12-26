@@ -2401,6 +2401,10 @@ function WebHomeScreen() {
   );
 }
 
+/** The store's error says there was no connection: the text of the quote, in the rider's language, or the one of the request. */
+const saysNoConnection = (error: string | null, t: (key: string, options?: Record<string, unknown>) => string) =>
+  error === getErrorMessage({ status: 0 }) || error === getErrorMessage({ status: 0 }, t);
+
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
@@ -2410,8 +2414,8 @@ function NativeHomeScreen() {
     const { error, setError } = useRideStore.getState();
     // The store can still hold a transport error from an attempt before NetInfo
     // detected the outage. Leave server rejections visible.
-    if (error === getErrorMessage({ status: 0 })) setError(null);
-  }, [online]);
+    if (saysNoConnection(error, t)) setError(null);
+  }, [online, t]);
   const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
@@ -6382,7 +6386,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (online || error !== getErrorMessage({ status: 0 })) && (
+          {error && (online || !saysNoConnection(error, t)) && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>

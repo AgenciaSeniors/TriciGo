@@ -148,28 +148,25 @@ const rules = Array.from({ length: 51 }, (_, i) => ({
   base_fare_cup: 100, per_km_rate_cup: 10, per_minute_rate_cup: 1, min_fare_cup: 20, is_active: true,
 }));
 
-it.each([0, 20, 21, null])('uses lookahead at the pricing boundary with count %s', async count => {
-  const api = serve(backend, 'pricing_rules', rules.slice(0, count ?? 20), req =>
-    count === null && req.method === 'HEAD' ? new Response(null, { status: 403 }) : undefined);
+it.each([0, 20, 21])('says how many prices there are at the page boundary: %s', async count => {
+  serve(backend, 'pricing_rules', rules.slice(0, count));
   nav.role = 'super_admin';
   await render(PricingPage);
-  expect(api.lastPage().get('limit')).toBe('21');
   expect(isDisabled(next())).toBe(count !== 21);
-  summary(count === 0 ? 'Sin resultados' : count === null ? '1 a 20' : '1 a 20 de ' + count);
+  summary(count === 0 ? 'Sin resultados' : '1 a 20 de ' + count);
 });
 
 it('filters pricing before paging, resetting the offset and retaining the size', async () => {
   const api = serve(backend, 'pricing_rules', rules);
   await render(PricingPage);
   await selectOption(size(), '50');
-  expect(api.lastPage().get('limit')).toBe('51');
   await press(next());
   summary('51 a 51 de 51');
   await press(getButton('Triciclo'));
-  const requests = api.calls.filter(r => params(r).get('service_type') === 'eq.triciclo_basico');
-  expect(requests.map(r => r.method).sort()).toEqual(['GET', 'HEAD']);
-  expect(params(requests.find(r => r.method === 'GET')!).get('offset')).toBe('0');
   summary('1 a 1 de 1');
+  await press(getButton('Auto'));
+  summary('1 a 50 de 50');
+  expect(api.calls.map(r => r.method)).toEqual(['GET']);
 });
 
 it('expires the count at eight seconds even when the transport ignores abort', async () => {

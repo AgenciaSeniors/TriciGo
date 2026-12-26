@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { BackToSettings } from '@/components/settings/BackToSettings';
+import { useCallback, useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
+import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useToast } from '@/components/ui/AdminToast';
 import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 
 type ConfigEntry = { key: string; value: string };
 
@@ -67,35 +68,34 @@ export default function AutomationPage() {
   // compile while never being true.
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
+  // The rules were not read. They are not drawn then: "off" would be a guess, and the switch
+  // writes the opposite of what it shows.
+  const [readError, setReadError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        const data = await adminService.getPlatformConfig();
-        if (!cancelled) {
-          const vals: Record<string, string> = {};
-          data.forEach((c: ConfigEntry) => {
-            try {
-              vals[c.key] = JSON.parse(c.value);
-            } catch {
-              vals[c.key] = c.value;
-            }
-          });
-          setConfigs(vals);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setReadError(null);
+    try {
+      const data = await adminService.getPlatformConfig();
+      const vals: Record<string, string> = {};
+      data.forEach((c: ConfigEntry) => {
+        try {
+          vals[c.key] = JSON.parse(c.value);
+        } catch {
+          vals[c.key] = c.value;
         }
-      } catch (err) {
-        if (!cancelled) showToast('error', getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      });
+      setConfigs(vals);
+    } catch (err) {
+      setReadError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    fetch();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   async function saveConfig(key: string, value: string) {
     setSavingKey(key);
@@ -135,17 +135,24 @@ export default function AutomationPage() {
   if (loading) {
     return (
       <div>
-        <BackToSettings />
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <SettingsSkeleton />
+      </div>
+    );
+  }
+
+  if (readError) {
+    return (
+      <div>
+        <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
+        <AdminErrorBanner title={t('common.load_error')} message={readError} onRetry={() => void load()} />
       </div>
     );
   }
 
   return (
     <div>
-      <BackToSettings />
-      <h1 className="text-3xl font-bold mb-2">{t('automation.title')}</h1>
-      <p className="text-ink-muted mb-6">{t('automation.subtitle')}</p>
+      <SettingsHeader title={t('automation.title')} description={t('automation.subtitle')} />
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -165,9 +172,9 @@ export default function AutomationPage() {
           return (
             <div
               key={rule.enabledKey}
-              className={`rounded-xl p-6 shadow-sm border transition-colors ${
+              className={`rounded-2xl p-6 border shadow-elev-1 transition-colors ${
                 enabled
-                  ? 'bg-green-50 border-green-200'
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
                   : 'bg-surface-elevated border-line'
               }`}
             >
@@ -194,7 +201,7 @@ export default function AutomationPage() {
                   } ${savingKey === rule.enabledKey || !isSuperAdmin ? 'opacity-50' : ''}`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white dark:bg-neutral-100 shadow transform transition-transform ${
+                    className={`pointer-events-none inline-block h-6 w-6 rounded-full bg-white shadow transform transition-transform ${
                       enabled ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
