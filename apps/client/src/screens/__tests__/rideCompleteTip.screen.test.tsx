@@ -413,11 +413,11 @@ describe.each([
   /** The block that carries the notice, the only one with a place besides the list and its content. */
   let block = { top: 0, height: 0 };
   const list = () => {
-    const el = [...document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *')].find((e) => 'getScrollResponder' in e);
+    const el = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *')).find((e) => 'getScrollResponder' in e);
     if (!el) throw new Error('The finished ride has no list');
     return el as HTMLElement & { scrollTo: unknown };
   };
-  const noticeText = () => [...document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *')]
+  const noticeText = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ride-complete-content"] *'))
     .find((e) => e.childElementCount === 0 && e.textContent === t(notice));
   const boxOf = (el: HTMLElement) => {
     if (!document.querySelector('[data-testid="ride-complete-content"]')) return { top: 0, height: 0 };
