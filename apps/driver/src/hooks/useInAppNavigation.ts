@@ -80,6 +80,40 @@ const WAY_ROUND_RETRY_MS = 30_000;
 const NO_STEPS: NavigationStep[] = [];
 const mayGuide = (route: NavigationRouteResult | null) => route?.vehicle_route?.status !== 'unavoidable';
 
+/** What the route is for. Another leg, another stop or another vehicle is another key, and another route. */
+interface NavGoal {
+  destination: GeoPoint;
+  leg: TripLeg | null;
+  stops: GeoPoint[];
+  service: string | null | undefined;
+  key: string;
+  /** Its route has to be asked for as soon as there is a position to ask from. */
+  due: boolean;
+}
+
+/**
+ * The navigation, in one record (Codex on #2076, sixth round). "Loading", "recalculating" and "stale"
+ * were marks of their own that each path kept in step by hand, and every round found one left behind.
+ * Now they are read from here: a request on its way, or a route, counts only while it is of the goal.
+ */
+interface NavRecord {
+  goal: NavGoal | null;
+  /** The only request on its way. Its answer counts while this is still the record it left. */
+  flight: { id: number; key: string } | null;
+  /** The last route that came, and the goal it was asked for; null once that goal changed. */
+  guide: { route: NavigationRouteResult; key: string | null } | null;
+}
+const NOWHERE: NavRecord = { goal: null, flight: null, guide: null };
+
+const pointKey = (p: GeoPoint) => `${p.latitude},${p.longitude}`;
+const newGoal = (g: Omit<NavGoal, 'key' | 'due'>): NavGoal => ({
+  ...g,
+  key: JSON.stringify([g.leg, pointKey(g.destination), g.stops.map(pointKey), g.service ?? null]),
+  due: true,
+});
+/** The route that may be followed now: none while the one on screen is of another goal. */
+const routeInForce = ({ goal, guide }: NavRecord) => (goal && guide?.key === goal.key ? guide.route : null);
+
 export interface InAppNavState {
   /** Whether navigation is active */
   isNavigating: boolean;
@@ -156,17 +190,16 @@ export function useInAppNavigation(
   voiceEnabled: boolean = true,
   service?: string | null,
 ): UseInAppNavigationReturn {
-  const [isNavigating, setIsNavigating] = useState(false);
-  const [route, setRoute] = useState<NavigationRouteResult | null>(null);
+  const [nav, setNav] = useState<NavRecord>(NOWHERE);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [requested, setRequested] = useState<InAppNavState['requested']>(null);
-  const isLoading = requested !== null;
-  const [isRerouting, setIsRerouting] = useState(false);
-  const [isStale, setIsStale] = useState(false);
-  // The point and the leg of the RUNNING navigation, set together with isNavigating so
-  // the trip screen can tell which leg the banner is guiding (TG-78).
-  const [destination, setDestination] = useState<GeoPoint | null>(null);
-  const [leg, setLeg] = useState<TripLeg | null>(null);
+  const { goal, guide } = nav;
+  const route = guide?.route ?? null;
+  const isNavigating = guide !== null;
+  const isStale = isNavigating && routeInForce(nav) === null;
+  // The point and the leg of the RUNNING navigation, so the trip screen can tell which leg
+  // the banner is guiding (TG-78). Before its first route they are in `requested`.
+  const destination = isNavigating ? goal?.destination ?? null : null;
+  const leg = isNavigating ? goal?.leg ?? null : null;
   /**
    * The furthest the driver got along this route. The furthest, not the last: measured from
    * the last one, the backtrack went back down the way out fix by fix after a turnaround
@@ -174,23 +207,11 @@ export function useInAppNavigation(
    * state it drew the trip screen three times per fix.
    */
   const reachedRef = useRef<{ route: NavigationRouteResult; alongM: number } | null>(null);
-  const legRef = useRef<TripLeg | null>(null);
-
-  /**
-   * TG-78 (plan review P1-1): one number per route request — the start, a deviation
-   * reroute, a re-thread through new stops — and one more per stop. An answer changes
-   * the navigation only while its number is still the last one. Without it, a pickup
-   * reroute that answered after the switch to the destination put the pickup route back
-   * under the destination, and a start that answered after a stop started navigating.
-   */
-  const requestSeqRef = useRef(0);
-
-  const destinationRef = useRef<GeoPoint | null>(null);
-  // Pending passenger stops the active route threads through (driver → stops →
-  // destination). navWpKeyRef dedupes re-fetches when the list is unchanged.
-  const waypointsRef = useRef<GeoPoint[]>([]);
-  const navWpKeyRef = useRef<string>('');
-  const serviceRef = useRef(service);
+  /** The record as it is now, for what answers later. `change` keeps both the same. */
+  const navRef = useRef(nav);
+  const requestIdRef = useRef(0);
+  const positionRef = useRef(driverLocation);
+  positionRef.current = driverLocation;
   const lastRerouteRef = useRef(0);
   /**
    * Play the trip-start welcome (TRIP_INTRO_ES) once, before the depart
@@ -225,24 +246,30 @@ export function useInAppNavigation(
   /** Keep voiceEnabled fresh without re-running the step-advance effect. */
   const voiceEnabledRef = useRef(voiceEnabled);
   /**
-   * Bumped when the navigation stops and with every new route. Speech waits behind
+   * Bumped when the navigation stops and when the route to follow changes. Speech waits behind
    * Speech.stop(); what was queued for a navigation that has ended since is dropped.
    * A pickup route that answered late and was stopped at once (the ride had moved
    * on) used to say its first instruction during the ride (TG-78 dispatch review).
    */
   const speechEpochRef = useRef(0);
   /**
-   * The one way a route comes in: what was queued for the one before is dropped, so no maneuver of it
-   * is said over the new one (Codex on #2076), and into a stretch this vehicle may not use the voice
-   * goes quiet at once.
+   * The only way the record changes. When the route to follow is another one, or there is none any
+   * more, what was queued for the one before is dropped, so no maneuver of it is said over the new one,
+   * and with nothing this vehicle may follow the voice goes quiet at once (Codex on #2076). The end of
+   * the navigation (no goal) leaves what it is saying alone: see `clearNavigation`.
    */
-  const applyRoute = useCallback((next: NavigationRouteResult) => {
+  const change = useCallback((next: NavRecord) => {
+    const before = navRef.current;
+    navRef.current = next;
+    setNav(next);
+    const follow = routeInForce(next);
+    if (!next.goal || follow === routeInForce(before)) return;
     speechEpochRef.current += 1;
-    if (!mayGuide(next)) Speech.stop().catch(() => {});
-    setRoute(next);
-    setCurrentStepIndex(0);
-    setIsStale(false);
-    resetAnnouncements();
+    if (!follow || !mayGuide(follow)) Speech.stop().catch(() => {});
+    if (follow) {
+      setCurrentStepIndex(0);
+      resetAnnouncements();
+    }
   }, [resetAnnouncements]);
   /** Says `text` once the current utterance stops, if its navigation is still the current one. */
   const speakAfterStop = useCallback((text: string) => {
@@ -265,7 +292,7 @@ export function useInAppNavigation(
   // TG-89: a route through a stretch this vehicle may not use is followed for what is left of the
   // trip, but none of its maneuvers is said or shown: they lead there. One of the stops, or the
   // vehicle, of before does not guide either, nor measures, nor ends the navigation.
-  const guides = mayGuide(route) && !isStale;
+  const guides = isNavigating && mayGuide(route) && !isStale;
   const steps = route?.steps ?? [];
   const currentStep = steps[currentStepIndex] ?? null;
   const nextStep = steps[currentStepIndex + 1] ?? null;
@@ -326,9 +353,9 @@ export function useInAppNavigation(
       routeWindow,
       // The pin, not only the end of the road (TG-403); its stops come first.
       destination,
-      waypointsRef.current.length === 0,
+      !goal?.stops.length,
     );
-  }, [route, isStale, driverLat, driverLng, routeWindow, destination]);
+  }, [route, isStale, driverLat, driverLng, routeWindow, destination, goal]);
   const remainingDistance_m = progress?.distanceM ?? 0;
   const remainingDuration_s = progress?.durationS ?? 0;
 
@@ -342,109 +369,112 @@ export function useInAppNavigation(
     return Math.max(0, Math.round(targetAlongM - progress.alongM));
   }, [progress, currentStepIndex, steps.length, maneuverAlongM]);
 
-  // Fetch route from current driver position to destination
-  const fetchRoute = useCallback(async (from: GeoPoint, to: GeoPoint): Promise<NavigationRouteResult | null> => {
-    return fetchVehicleNavigationRoute(
-      // Thread the current pending stops so both the initial fetch AND the
-      // deviation re-route keep driver → stops → destination.
-      [from, ...waypointsRef.current, to].map((p) => ({ lat: p.latitude, lng: p.longitude })),
-      service,
-    );
-  }, [service]);
+  /**
+   * Asks for the route of the goal: driver, pending stops, destination. One at a time; without a
+   * position it stays due and goes out with the next one. `deviated`: the driver left the route.
+   */
+  const askRoute = useCallback(async (deviated = false): Promise<void> => {
+    const { goal: aim, flight } = navRef.current;
+    const from = positionRef.current;
+    if (!aim || flight || !from) return;
+    const mine = { id: ++requestIdRef.current, key: aim.key };
+    change({ ...navRef.current, goal: { ...aim, due: false }, flight: mine });
+    const found = await fetchVehicleNavigationRoute(
+      [from, ...aim.stops, aim.destination].map((p) => ({ lat: p.latitude, lng: p.longitude })),
+      aim.service,
+    ).catch(() => null);
+    const now = navRef.current;
+    // Stopped, or for another leg, stop or vehicle since: nobody waits for this answer.
+    if (now.flight?.id !== mine.id) return;
+    const landed = { ...now, flight: null };
+    const shown = routeInForce(now);
+    if (!found?.steps.length) {
+      // A navigation that never got its first route did not start.
+      change(now.guide ? landed : NOWHERE);
+      return;
+    }
+    if (shown && !mayGuide(found)) {
+      // The way round is on screen and only the car's route came: the one the vehicle may
+      // take stays, and it is asked again in a while.
+      if (shown.vehicle_route?.status === 'avoided') {
+        lastRerouteRef.current = Date.now() + WAY_ROUND_RETRY_MS - REROUTE_COOLDOWN_MS;
+        change(landed);
+        return;
+      }
+      // Asked for the way round, and it did not come: the same stretch, from here on.
+      if (!deviated && !mayGuide(shown)) {
+        change(landed);
+        return;
+      }
+    }
+    change({ ...landed, guide: { route: found, key: mine.key } });
+  }, [change]);
+
+  /** Another leg, stop or vehicle: the route and the request of before are of nobody now. */
+  const aimAt = useCallback((next: Omit<NavGoal, 'key' | 'due'>): Promise<void> => {
+    const { goal: before, guide: shown } = navRef.current;
+    const aim = newGoal(next);
+    if (before?.key === aim.key) return Promise.resolve();
+    change({ goal: aim, flight: null, guide: shown && { ...shown, key: null } });
+    return askRoute();
+  }, [change, askRoute]);
 
   const startNavigation = useCallback(async (
     target: GeoPoint,
     waypoints: GeoPoint[] = [],
     options?: { intro?: boolean; leg?: TripLeg | null },
   ) => {
-    if (!driverLocation || isNavigating || isLoading) return;
-    const seq = ++requestSeqRef.current;
-    setRequested({ destination: target, leg: options?.leg ?? null });
+    if (!driverLocation || navRef.current.goal) return;
     // Queue the trip-start welcome for the depart announce (in_progress only).
     introPendingRef.current = options?.intro ?? false;
-    destinationRef.current = target;
-    serviceRef.current = service;
-    waypointsRef.current = waypoints;
-    navWpKeyRef.current = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-    try {
-      const result = await fetchRoute(driverLocation, target);
-      // Stopped (or replaced) while the route was on its way: this answer is not ours.
-      if (seq !== requestSeqRef.current) return;
-      if (result && result.steps.length > 0) {
-        legRef.current = options?.leg ?? null;
-        setLeg(options?.leg ?? null);
-        setDestination(target);
-        applyRoute(result);
-        setIsNavigating(true);
-      }
-    } finally {
-      if (seq === requestSeqRef.current) setRequested(null);
-    }
-  }, [driverLocation, isNavigating, isLoading, fetchRoute, applyRoute]);
+    await aimAt({ destination: target, leg: options?.leg ?? null, stops: waypoints, service });
+  }, [driverLocation, service, aimAt]);
 
   /**
-   * Re-thread the ACTIVE navigation through a new set of pending stops (the
-   * passenger added one, or the driver departed one) WITHOUT restarting nav.
-   * Re-fetches driver → stops → destination from the current position. No-op
-   * if the list is unchanged or navigation isn't running.
+   * Re-thread the navigation through a new set of pending stops (the passenger added one, or
+   * the driver departed one) WITHOUT restarting it, also while its first route is on its way.
+   * No-op if the list is unchanged or nothing was started.
    */
   const updateNavWaypoints = useCallback(async (waypoints: GeoPoint[]) => {
-    if (!isNavigating || !destinationRef.current) return;
-    const key = waypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-    if (key === navWpKeyRef.current && serviceRef.current === service) return;
-    navWpKeyRef.current = key;
-    serviceRef.current = service;
-    waypointsRef.current = waypoints;
-    const seq = ++requestSeqRef.current;
-    setIsStale(true);
-    // What it was saying, and what was waiting its turn, is of the route before.
-    speechEpochRef.current += 1;
-    Speech.stop().catch(() => {});
-    if (!driverLocation) return; // asked for in a while, from wherever the driver is then
-    setIsRerouting(true);
-    try {
-      const result = await fetchRoute(driverLocation, destinationRef.current);
-      if (seq !== requestSeqRef.current) return;
-      if (result && result.steps.length > 0) applyRoute(result);
-    } finally {
-      if (seq === requestSeqRef.current) setIsRerouting(false);
-    }
-  }, [isNavigating, driverLocation, service, fetchRoute, applyRoute]);
+    const now = navRef.current.goal;
+    if (now) await aimAt({ ...now, stops: waypoints, service });
+  }, [service, aimAt]);
 
   // Another vehicle, like another stop (TG-89).
   useEffect(() => {
-    if (isNavigating && serviceRef.current !== service) void updateNavWaypoints(waypointsRef.current);
-  }, [isNavigating, service, updateNavWaypoints]);
+    const now = navRef.current.goal;
+    if (now) void aimAt({ ...now, service });
+  }, [service, aimAt]);
+
+  // Asked for without a position: as soon as there is one.
+  const isDue = goal?.due === true && nav.flight === null && driverLocation !== null;
+  useEffect(() => {
+    if (isDue) void askRoute();
+  }, [isDue, askRoute]);
 
   /**
    * Guiding along a stretch this vehicle may not use, because the way round did not come (TG-89):
    * ask again, each time after twice as long, until it does. A driver who follows the line never
    * leaves it, so nothing else would ask. The same for the route of new stops, or of another vehicle.
    */
-  const latestRef = useRef({ driverLocation, isRerouting, fetchRoute });
-  latestRef.current = { driverLocation, isRerouting, fetchRoute };
+  const goalKey = goal?.key;
+  const lacksRoute = isNavigating && (isStale || !mayGuide(route));
   useEffect(() => {
-    if (!isNavigating || (mayGuide(route) && !isStale)) return;
+    if (!lacksRoute) return;
     let timer: ReturnType<typeof setTimeout>;
-    let ended = false;
     const askIn = (ms: number) => {
-      timer = setTimeout(async () => {
-        const { driverLocation: from, isRerouting: busy, fetchRoute: ask } = latestRef.current;
-        if (from && destinationRef.current && !busy) {
-          const seq = ++requestSeqRef.current;
-          const found = await ask(from, destinationRef.current).catch(() => null);
-          if (ended) return;
-          if (seq === requestSeqRef.current && found?.steps.length && (mayGuide(found) || isStale)) {
-            applyRoute(found);
-            return;
-          }
+      timer = setTimeout(() => {
+        const now = navRef.current;
+        if (now.goal && !now.flight) {
+          change({ ...now, goal: { ...now.goal, due: true } });
+          void askRoute();
         }
         askIn(ms * 2);
       }, ms);
     };
     askIn(WAY_ROUND_RETRY_MS);
-    return () => { ended = true; clearTimeout(timer); };
-  }, [isNavigating, route, isStale, applyRoute]);
+    return () => clearTimeout(timer);
+  }, [lacksRoute, route, goalKey, change, askRoute]);
 
   /**
    * Ends the navigation; what it is saying is left alone. The end of the route uses it
@@ -454,22 +484,11 @@ export function useInAppNavigation(
    */
   const clearNavigation = useCallback(() => {
     // Any route still on its way belongs to the navigation that ended.
-    requestSeqRef.current += 1;
-    setIsNavigating(false);
-    setRequested(null);
-    setIsRerouting(false);
-    setIsStale(false);
-    setRoute(null);
+    change(NOWHERE);
     setCurrentStepIndex(0);
-    setDestination(null);
-    setLeg(null);
-    legRef.current = null;
-    destinationRef.current = null;
-    waypointsRef.current = [];
-    navWpKeyRef.current = '';
     introPendingRef.current = false;
     resetAnnouncements();
-  }, [resetAnnouncements]);
+  }, [change, resetAnnouncements]);
 
   const stopNavigation = useCallback(() => {
     // Any speech still queued belongs to the navigation being stopped, and what it is
@@ -497,7 +516,7 @@ export function useInAppNavigation(
     if (!step) return;
 
     departAnnouncedRef.current = true;
-    const departText = buildSpokenInstruction(step, legRef.current);
+    const departText = buildSpokenInstruction(step, leg);
     // Trip start (in_progress) plays a welcome BEFORE the first instruction;
     // pickup nav and reroutes don't. Fires once — clear the flag now.
     const playIntro = introPendingRef.current;
@@ -528,7 +547,7 @@ export function useInAppNavigation(
           speakDepart();
         }
       });
-  }, [isNavigating, steps, guides, resetAnnouncements]);
+  }, [isNavigating, steps, guides, leg, resetAnnouncements]);
 
   // Cleanup: stop TTS if the hook unmounts mid-utterance.
   useEffect(() => {
@@ -603,7 +622,7 @@ export function useInAppNavigation(
           currentStepLen >= PRE_ANNOUNCE_DISTANCE_M
         ) {
           preAnnouncedStepRef.current = targetIdx;
-          speakAfterStop(buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext), legRef.current));
+          speakAfterStop(buildSpokenInstructionWithDistance(nextStep, Math.round(distToNext), leg));
         }
 
         // Imminent — fires at 50 m along the route
@@ -615,7 +634,7 @@ export function useInAppNavigation(
           distToNext <= IMMINENT_ANNOUNCE_DISTANCE_M
         ) {
           imminentAnnouncedStepRef.current = targetIdx;
-          speakAfterStop(buildSpokenInstruction(nextStep, legRef.current));
+          speakAfterStop(buildSpokenInstruction(nextStep, leg));
         }
 
         // Advance once the driver has reached/passed the maneuver along the
@@ -650,7 +669,7 @@ export function useInAppNavigation(
         // still queued); if not, it is the last thing this navigation says.
         const arrivalText =
           voiceEnabledRef.current && guides && imminentAnnouncedStepRef.current !== currentStepIndex
-            ? buildSpokenInstruction(lastStep, legRef.current)
+            ? buildSpokenInstruction(lastStep, leg)
             : '';
         clearNavigation();
         if (arrivalText) speakAfterStop(arrivalText);
@@ -666,33 +685,16 @@ export function useInAppNavigation(
     if (
       driftM > REROUTE_THRESHOLD_M &&
       now - lastRerouteRef.current > REROUTE_COOLDOWN_MS &&
-      destinationRef.current &&
-      !isRerouting
+      !navRef.current.flight
     ) {
       lastRerouteRef.current = now;
-      const seq = ++requestSeqRef.current;
-      setIsRerouting(true);
       if (__DEV__) console.log('[useInAppNavigation] reroute', {
         off_m: Math.round(driftM),
         threshold_m: REROUTE_THRESHOLD_M,
       });
-      fetchRoute(driverLocation, destinationRef.current)
-        .then((newRoute) => {
-          // A stop or a newer request since: this route is for a navigation that is gone.
-          if (seq !== requestSeqRef.current) return;
-          // The way round is on screen and only the car's route came: the one the vehicle may
-          // take stays, and it is asked again in a while.
-          if (!isStale && route.vehicle_route?.status === 'avoided' && !mayGuide(newRoute)) {
-            lastRerouteRef.current = Date.now() + WAY_ROUND_RETRY_MS - REROUTE_COOLDOWN_MS;
-            return;
-          }
-          if (newRoute && newRoute.steps.length > 0) applyRoute(newRoute);
-        })
-        .finally(() => {
-          if (seq === requestSeqRef.current) setIsRerouting(false);
-        });
+      void askRoute(true);
     }
-  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, fetchRoute, clearNavigation, isRerouting, isStale, applyRoute, speakAfterStop]);
+  }, [driverLocation, isNavigating, route, steps, currentStepIndex, maneuverAlongM, routeWindow, guides, leg, clearNavigation, nav.flight, isStale, askRoute, speakAfterStop]);
 
   return {
     isNavigating,
@@ -709,9 +711,9 @@ export function useInAppNavigation(
     routeCoordinates,
     isStale,
     vehicleRoute: isStale ? null : route?.vehicle_route ?? null,
-    isLoading,
-    requested,
-    isRerouting,
+    isLoading: goal !== null && !isNavigating,
+    requested: goal && !isNavigating ? { destination: goal.destination, leg: goal.leg } : null,
+    isRerouting: isNavigating && nav.flight !== null,
     startNavigation,
     updateNavWaypoints,
     stopNavigation,

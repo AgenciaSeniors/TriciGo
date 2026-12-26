@@ -10,6 +10,8 @@
  *      (the passenger added a stop, or the driver departed one) — via
  *      inAppNav.updateNavWaypoints, WITHOUT restarting navigation.
  *
+ *      Also while its first route is on its way (TG-89): that answer is for the old stops.
+ *
  * Effects 1 & 2 are gated by:
  *   - Driver location available (no point trying to nav without GPS)
  *   - Navigation not already running / loading
@@ -142,10 +144,10 @@ export function useTripAutoNavigation({
   // destination goes through the stops: a pickup navigation about to be stopped
   // by effect 0 is left alone.
   const pendingKey = pendingWaypoints.map((w) => `${w.latitude},${w.longitude}`).join('|');
-  const navGoesToDropoff = navGoesToAllowed && navLeg === 'dropoff';
+  const navGoesToDropoff = navLeg === 'dropoff' && (navGoesToAllowed || (requested !== null && !requestIsStale));
   useEffect(() => {
-    if (status !== 'in_progress' || !inAppNav.isNavigating || !navGoesToDropoff) return;
+    if (status !== 'in_progress' || !navGoesToDropoff) return;
     inAppNav.updateNavWaypoints(pendingWaypoints);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingKey, status, inAppNav.isNavigating, navGoesToDropoff]);
+  }, [pendingKey, status, navGoesToDropoff]);
 }
