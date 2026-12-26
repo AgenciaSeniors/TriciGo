@@ -168,6 +168,17 @@ SELECT stub.night();
 SELECT pg_temp.has(w || ' and the night does not forgive it', w, -1) FROM unnest(ARRAY['V8','V9','V10','V11']) w;
 SELECT stub.rate(1000); SELECT stub.night();
 
+-- The dollar changes in the middle of a refund: what is owed is what the refund worked out, at its own rate.
+CREATE FUNCTION pg_temp.rate_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('app.test_rate', '1100', false); RETURN NEW; END $$;
+SELECT stub.open('V12'), stub.open('V13', 'corporate_cash'); SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['V12','V13']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['V12','V13']) w;
+CREATE TRIGGER rate_moves BEFORE INSERT ON public.ledger_transactions FOR EACH ROW WHEN (NEW.idempotency_key LIKE 'recharge_refund_%') EXECUTE FUNCTION pg_temp.rate_moves();
+SELECT stub.returned('V12 r'); SELECT stub.rate(1000); SELECT stub.returned('V13 r');
+DROP TRIGGER rate_moves ON public.ledger_transactions;
+SELECT pg_temp.is(w || ' the dollar changes during a refund', (SELECT x.balance || ' ' || (to_jsonb(x) ->> 'debt_cup') FROM stub.wallet(w) x), '-10000 10000') FROM unnest(ARRAY['V12','V13']) w;
+SELECT stub.night();
+SELECT pg_temp.has(w || ' and the night forgives nothing', w, -10000) FROM unnest(ARRAY['V12','V13']) w;
+SELECT stub.rate(1000); SELECT stub.night();
+
 -- S: an entry whose balance_after is older than the debt. complete_ride_and_pay reads the driver's balance without a
 -- lock and then waits for the wallets of the riders; a refund can land in between.
 SELECT stub.open('S1'); SELECT stub.move('S1', -50000);
@@ -269,6 +280,22 @@ SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
 SELECT stub.ungift(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G6') AND t.kind = 'gift';
 SELECT stub.night();
 SELECT pg_temp.is('G10 nor does taking it back', stub.balance('G6') + stub.balance('G6 friend'), 50000);
+
+-- To somebody who owes, a gift pays what it really brings, and no more than that: whole (G11) or a part of it (G12). The
+-- same when it is taken back from one and goes to the other, who owes by then (G13).
+SELECT stub.rate(1000); SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['G11','G12','G13']) w; SELECT stub.open(w || ' friend') FROM unnest(ARRAY['G11','G12','G13']) w;
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G11','G12']) w; SELECT stub.recharge('G13 friend', 'G13 r', 50);
+SELECT stub.move('G11 friend', -50500); SELECT stub.move('G12 friend', -20000);
+SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
+SELECT stub.gift('G11', 'G11 friend', 50500), stub.gift('G12', 'G12 friend', 50500);
+SELECT pg_temp.is('G11 what it does not bring is still owed', to_jsonb(stub.wallet('G11 friend')) ->> 'debt_cup', '500');
+SELECT stub.night();
+SELECT pg_temp.is('G11 a gift that pays a debt', stub.balance('G11') || ' ' || stub.balance('G11 friend'), '0 -500');
+SELECT pg_temp.is('G12 and one that pays all of it', stub.balance('G12') || ' ' || stub.balance('G12 friend'), '0 30000');
+CREATE TEMP TABLE gift_13 (id uuid); INSERT INTO gift_13 SELECT stub.gift('G13 friend', 'G13', 50000); SELECT stub.move('G13 friend', -20000);
+SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(990); SELECT stub.ungift(id) FROM gift_13;
+SELECT stub.night();
+SELECT pg_temp.is('G13 a gift taken back pays a debt', stub.balance('G13') || ' ' || stub.balance('G13 friend'), '0 29500');
 
 -- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
 CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e

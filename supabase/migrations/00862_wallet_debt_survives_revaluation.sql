@@ -18,7 +18,7 @@
 --   * A gift moves the same dollars out of one wallet and into the other, with their decimals. They were rounded to a
 --     whole cent, and the night paid the difference: a gift of 1,005 out of 1,009 left 1,014 in the two wallets. And
 --     never more than there are: the balance shows the rate of the last night, so if the dollar fell since then, a gift
---     of all of it made money.
+--     of all of it made money. For the same reason it pays of a debt only what it brings.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- A rider's wallet stops at zero (CHECK wallet_accounts_customer_balance_non_negative), so it never owes here: what
 -- a refund could not take from it is recorded in payment_intents (00639).
@@ -38,7 +38,7 @@ DECLARE r record; v_md5 text;
 BEGIN
   IF to_regprocedure('public._recover_recharge_shortfall(uuid)') IS NULL THEN RAISE EXCEPTION '00862: 00860 goes first'; END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '8eedd8464c13892f770f04c2fe2a575d'),
+    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', '66b7b7df8afbe9644a667fdc09d59585'),
     ('public.revalue_anchored_wallets()',      'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '3e64936230d1929f6af1fb54e3485c52')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -50,41 +50,24 @@ END
 $guard$;
 
 DO $column$
-DECLARE
-  -- What each of these wallets really has, said by whoever applies this: {"<wallet id>": pesos}. Below zero, it owes them.
-  v_said   jsonb := COALESCE(NULLIF(current_setting('app.m00862_worth', true), ''), '{}')::jsonb;
-  v_rate   numeric := public.get_current_exchange_rate();
-  r        record;
-  v_worth  integer;
-  v_behind integer;
-  v_anchor numeric;
+DECLARE v_wallet uuid;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
   ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
     CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
-  -- A wallet of a driver or a company that is below zero, or that had a recharge returned: there was none of either on
-  -- 2026-12-26. One below zero can owe that money, or show only what the dollar rose since the last night. And until now
-  -- a refund left behind the wallet the bonus that had paid for it. Nothing in it tells these apart: somebody looks at
-  -- its movements and says it. Asking first is safe: if this waits for the night, the debt is gone, as today.
-  FOR r IN SELECT w.id, w.balance, COALESCE(w.anchor_usd_cents, 0) AS anchor, w.unbacked_cup FROM public.wallet_accounts w
-            WHERE w.account_type IN ('corporate_cash', 'tricicoin')
-              AND (w.balance < 0 OR EXISTS (SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
-                                             WHERE e.account_id = w.id AND t.idempotency_key LIKE 'recharge\_refund\_%'))
-            ORDER BY w.id FOR UPDATE OF w LOOP
-    v_worth := (v_said ->> r.id::text)::integer;
-    v_behind := ROUND(r.anchor / 100 * v_rate)::integer + r.unbacked_cup;
-    IF v_worth IS NULL OR v_worth NOT BETWEEN LEAST(r.balance, 0) AND v_behind THEN
-      RAISE EXCEPTION '00862: wallet % shows % with % behind it, and nothing says what it really has', r.id, r.balance, v_behind
-        USING HINT = format('Look at its movements and, in the same session, SET app.m00862_worth = ''{"%s": <pesos it has, or what it owes as a negative number>}''', r.id);
-    END IF;
-    -- Its dollars stay as far as they fit in what it has; the rest of it is pesos.
-    v_anchor := LEAST(r.anchor, GREATEST(v_worth, 0) / v_rate * 100);
-    IF v_worth = v_behind THEN v_anchor := r.anchor; END IF;
-    UPDATE public.wallet_accounts
-       SET debt_cup = GREATEST(-v_worth, 0), anchor_usd_cents = v_anchor,
-           unbacked_cup = GREATEST(v_worth - ROUND(v_anchor / 100 * v_rate)::integer, 0), updated_at = now()
-     WHERE id = r.id;
-  END LOOP;
+  -- Nobody owes when this arrives: no driver or company was ever below zero, and no recharge was ever returned
+  -- (2026-12-26). If there is one by then, nothing in the wallet says what of it is a debt, what is only the dollar, and
+  -- what another recharge or the night already paid. That is a decision about somebody's money: this file stops, and is
+  -- changed to say it.
+  SELECT w.id INTO v_wallet FROM public.wallet_accounts w
+   WHERE w.account_type IN ('corporate_cash', 'tricicoin')
+     AND (w.balance < 0 OR EXISTS (SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
+                                    WHERE e.account_id = w.id AND (e.balance_after < 0 OR t.idempotency_key LIKE 'recharge\_refund\_%')))
+   ORDER BY w.id LIMIT 1;
+  IF v_wallet IS NOT NULL THEN
+    RAISE EXCEPTION '00862: wallet % was below zero, or had a recharge returned, before 00862', v_wallet
+      USING HINT = 'Look at its movements, decide what it owes, and write it in this file before applying it.';
+  END IF;
 END
 $column$;
 COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
@@ -108,6 +91,7 @@ DECLARE
   v_debt     integer;
   v_usd      numeric := 0;
   v_cup      integer := 0;
+  v_brings   numeric;
   v_paid     integer;
   v_left     numeric;
   v_balance  integer;
@@ -158,11 +142,13 @@ BEGIN
   END IF;
 
   IF NEW.amount > 0 THEN
-    -- What comes in pays the debt first; only the rest backs the wallet.
-    v_paid := LEAST(v_debt, NEW.amount);
+    -- What comes in pays the debt first; only the rest backs the wallet. A gift can bring less than it says, when the
+    -- dollar fell since the last night: it pays what it brings.
+    v_brings := COALESCE((v_dir->>'brings_cup')::numeric, NEW.amount);
+    v_paid := LEAST(v_debt, FLOOR(v_brings));
     IF v_paid > 0 THEN
-      v_usd := v_usd * (NEW.amount - v_paid) / NEW.amount;
-      v_cup := ROUND(v_cup::numeric * (NEW.amount - v_paid) / NEW.amount);
+      v_usd := v_usd * (v_brings - v_paid) / v_brings;
+      v_cup := ROUND(v_cup::numeric * (v_brings - v_paid) / v_brings);
       v_debt := v_debt - v_paid;
     END IF;
   ELSIF v_rate IS NOT NULL AND (v_dir IS NOT NULL OR v_txn_type <> 'promo_credit') THEN
@@ -284,15 +270,21 @@ $function$;
 -- * A gift, and an administrator who takes it back: the dollars with their decimals, and no more than there are.
 -- * A recharge writes down how much of it paid a debt.
 -- * The refund of 00860 starts from what a driver or a company already owes, and what the recharge had paid of a debt is
---   that debt again, in the same pesos. The trigger writes down what is owed afterwards.
+--   that debt again, in the same pesos. It writes down what is owed afterwards: the trigger can read another rate.
 DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '5ae3a0cdc8b59b13f8e7393714de9a64',
-      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))']),
-    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '7997a8a570e56de40349ed3c768de275',
-      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))']),
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '2309ff26af750aaaf4eb4f8371b3de34',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))',
+            $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
+            $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
+                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
+    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '1570df9102aa85bcb57833475c11885b',
+      ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))',
+            $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
+            $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
+                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
     ('public.process_recharge_payment(uuid,jsonb)', 'ed16a0053b01e6419627e2aba90954a2', 'c040841863497e8aa95d0deedd190f6e', ARRAY[
 $p$ ELSE '{}'::jsonb END,  -- 00860
 $p$,
@@ -300,13 +292,20 @@ $p$ ELSE '{}'::jsonb END  -- 00860
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00862
 $p$]),
-    ('public.process_recharge_refund(uuid,jsonb)', 'af0b6411d5fa153796bc3ec7bdd4e6ae', '9e0ddd453afe2fb550e2801af7b28a81', ARRAY[
+    ('public.process_recharge_refund(uuid,jsonb)', '5d1f6d64edb56c3a560648cec6051e16', '7d162a2cbfa3b9f1e911a62f796c93f3', ARRAY[
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
 $p$,
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_bal_before, v_anchor, v_unbacked, v_below  -- 00862
 $p$,
-$p$  -- 00860: with nothing behind it, what the balance is missing is owed. A rider's never goes below zero.
-  IF v_account_type <> 'customer_cash' AND v_anchor = 0 AND v_unbacked = 0 THEN v_below := GREATEST(-v_bal_before, 0); END IF;
+$p$  -- 00860: what a driver or a company owes. What arrives afterwards is backed whole, so the dollars do not say it: it is
+  -- as far below zero as the balance went since the last night, which forgives it. 00862 writes it down (debt_cup).
+  IF v_account_type <> 'customer_cash' THEN
+    SELECT GREATEST(-MIN(le.balance_after), 0) INTO v_below FROM ledger_entries le
+     WHERE le.account_id = v_account_id AND le.created_at > COALESCE((
+       SELECT MAX(n.created_at) FROM ledger_entries n JOIN ledger_transactions nt ON nt.id = n.transaction_id
+        WHERE n.account_id = v_account_id AND nt.type = 'fx_revaluation' AND nt.idempotency_key NOT LIKE 'fx_reval_refund:%'), '-infinity');
+    v_below := COALESCE(v_below, 0);
+  END IF;
 $p$,
 $p$$p$,
 $p$  v_covered := COALESCE(v_intent.recovers_cup, 0);
@@ -315,6 +314,10 @@ $p$  v_covered := COALESCE(v_intent.recovers_cup, 0);
   IF v_account_type <> 'customer_cash' THEN  -- 00862: what this recharge paid of a debt
     v_covered := COALESCE((SELECT (metadata ->> 'debt_paid_cup')::integer FROM ledger_transactions WHERE id = v_intent.transaction_id), 0);
   END IF;
+$p$,
+$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
+$p$,
+$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked, debt_cup = v_below WHERE id = v_account_id;  -- 00862: at one rate
 $p$])) v(fn, before, after, pairs)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -339,7 +342,7 @@ RESET lock_timeout;
 DO $check$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '8eedd8464c13892f770f04c2fe2a575d'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
+  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', '66b7b7df8afbe9644a667fdc09d59585'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.fn::regprocedure AND prosecdef AND md5(replace(prosrc, chr(13), '')) = r.want) THEN
       RAISE EXCEPTION '00862: % is not the body of this file', r.fn;
