@@ -832,6 +832,8 @@ function NativeWalletScreen() {
   const [rechargeSubmitting, setRechargeSubmitting] = useState(false);
   // TriciCoin that come out of the next recharge, to cover one that was returned after it was spent (TG-493).
   const [shortfall, setShortfall] = useState(0);
+  // Counts the readings: only the last one is shown, and none after an answer of the server that says it.
+  const shortfallReadRef = useRef(0);
   const [shortfallAsked, setShortfallAsked] = useState(false);
   // The rate of the last answer of the server, if the one read here was another or could not be read.
   const [quotedRate, setQuotedRate] = useState<number | null>(null);
@@ -1145,8 +1147,9 @@ function NativeWalletScreen() {
     setShortfallAsked(false);
     setQuotedRate(null);
     const generation = queryGenerationRef.current;
+    const read = ++shortfallReadRef.current;
     void paymentService.getRechargeShortfall().then((cup) => {
-      if (cup !== null && generation === queryGenerationRef.current) setShortfall(cup);
+      if (cup !== null && read === shortfallReadRef.current && generation === queryGenerationRef.current) setShortfall(cup);
     });
     setRechargeSheetVisible(true);
   };
@@ -1344,6 +1347,7 @@ function NativeWalletScreen() {
       if (generation !== queryGenerationRef.current) return;
       // Something is owed that the sheet had not said (TG-493): it says it now, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
+        shortfallReadRef.current++;  // what was asked when the sheet opened is older than this answer
         setShortfall(err.owedCup);
         setQuotedRate(err.exchangeRate);
         setShortfallAsked(true);

@@ -246,7 +246,7 @@ $p$]);
 --     backed, or took them from a promotion or from another recharge, until the night;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
-SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', 'af0b6411d5fa153796bc3ec7bdd4e6ae', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_refund(uuid,jsonb)', 'f9a2baa4b88dd0d68c955725996c6f31', '5d1f6d64edb56c3a560648cec6051e16', ARRAY[
 $p$  v_shortfall integer := 0;
 BEGIN
 $p$,
@@ -282,8 +282,15 @@ $p$  -- 00860: the night locks the reserve of the exchange rate first, and then 
    WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
   SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
     FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
-  -- 00860: with nothing behind it, what the balance is missing is owed. A rider's never goes below zero.
-  IF v_account_type <> 'customer_cash' AND v_anchor = 0 AND v_unbacked = 0 THEN v_below := GREATEST(-v_bal_before, 0); END IF;
+  -- 00860: what a driver or a company owes. What arrives afterwards is backed whole, so the dollars do not say it: it is
+  -- as far below zero as the balance went since the last night, which forgives it. 00862 writes it down (debt_cup).
+  IF v_account_type <> 'customer_cash' THEN
+    SELECT GREATEST(-MIN(le.balance_after), 0) INTO v_below FROM ledger_entries le
+     WHERE le.account_id = v_account_id AND le.created_at > COALESCE((
+       SELECT MAX(n.created_at) FROM ledger_entries n JOIN ledger_transactions nt ON nt.id = n.transaction_id
+        WHERE n.account_id = v_account_id AND nt.type = 'fx_revaluation' AND nt.idempotency_key NOT LIKE 'fx_reval_refund:%'), '-infinity');
+    v_below := COALESCE(v_below, 0);
+  END IF;
   v_rate_today := COALESCE(v_rate_today, public.get_current_exchange_rate());
   -- 00860: up to date with the rate of now, as revalue_anchored_wallets does at night.
   v_worth := ROUND(v_anchor / 100.0 * v_rate_today)::int + v_unbacked - v_below;

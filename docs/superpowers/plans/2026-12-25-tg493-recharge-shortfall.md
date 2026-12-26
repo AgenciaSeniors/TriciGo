@@ -108,7 +108,7 @@ Any other order also works. Functions first: `PGRST202` counts as nothing owed. 
   between the credit and what is taken from it, a covering recharge returned at another rate, two recharges at different
   rates with either one returned (48 cases, against a wallet that never had it), and a refund while the night runs. For a
   driver and a company, 36 cases of one that nobody touched: three rates to pay and three to return, with a night in
-  between or not, and with a promotion or not.
+  between or not, and with a promotion or not; and 27 of a second one that comes back while they still owe the first.
 - 1,154 refunds in 700 random histories (recharges, rides, gifts, rates up and down, also in the middle of a credit, nights): the wallet and what is
   owed always lose exactly what the recharge had put in, nobody owes while something is left in the wallet, and the
   balance after a refund is what is behind the wallet, to the peso.

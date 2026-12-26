@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
 
   const { data: existingIntent } = await supabase
     .from('payment_intents')
-    .select('user_id, amount_usd, amount_cup, status')
+    .select('user_id, amount_usd, amount_cup, status, recharge_type, corporate_account_id')
     .eq('id', intentId)
     .single();
   if (!existingIntent) return new Response(JSON.stringify(ACK), { status: 200 });
@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
   // In-app notification to the recipient (best-effort; never fail the credit).
   try {
     const amount = (existingIntent.amount_cup ?? 0).toLocaleString('es-CU');
-    const covered = recoveredNotice(await shortfallOf(supabase, intentId), 'TriciCoin');
+    const covered = recoveredNotice(await shortfallOf(supabase, intentId, existingIntent), 'TriciCoin');
     await fetch(`${supabaseUrl}/functions/v1/send-push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': serviceRoleKey, 'Authorization': `Bearer ${serviceRoleKey}` },

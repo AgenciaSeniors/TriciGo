@@ -140,6 +140,23 @@ describe('a recharge with an earlier one left to cover', { timeout: 30_000 }, ()
     expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 25000, covers_cup: 9800, arrives_cup: 0 } });
   });
 
+  it('what the server refused with is newer than what was read when the sheet opened', async () => {
+    let read!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/get_my_recharge_shortfall', () => new Promise<Response>((resolve) => { read = resolve; }));
+    answers(3000, 500);
+    await open();
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(screenText()).toContain('Se descuentan 3,000 y te llegan 7,000 TriciCoin.'));
+    await act(async () => read(json(0)));
+    await flush();
+    expect(screenText()).toContain('Se descuentan 3,000 y te llegan 7,000 TriciCoin.');
+    // useDebouncePress takes one press a second.
+    await new Promise((done) => setTimeout(done, 1000));
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(2));
+    expect(payments()[1]!.body).toMatchObject({ shortfall: { owed_cup: 3000, covers_cup: 3000, arrives_cup: 7000 } });
+  });
+
   // The tab stays mounted when somebody else signs in on this phone.
   describe('another account signs in with the wallet open', () => {
     const OTHER = '99999999-9999-4999-8999-999999999999';

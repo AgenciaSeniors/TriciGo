@@ -24,15 +24,22 @@ interface RowClient {
 }
 
 /** What a recharge covered or left owing; 'unknown' when it could not be read. */
-export type ShortfallLeft = { recovers_cup?: number | null; shortfall_cup?: number | null } | 'unknown';
+export type ShortfallLeft = { recovers_cup?: number | null; shortfall_cup?: number | null; shortfall_recovered_cup?: number | null } | 'unknown';
 
 /**
  * What this recharge covered of an earlier one, or what it left owing if it was returned. Its own read, after
  * the RPC that writes them: before 00860 the columns do not exist (42703), and then there is nothing to say.
+ * Nor for a driver or a company: their wallets go below zero, and no recharge of theirs covers another one.
  */
-export async function shortfallOf(supabase: unknown, intentId: string): Promise<ShortfallLeft> {
+export async function shortfallOf(
+  supabase: unknown,
+  intentId: string,
+  intent: { recharge_type?: string | null; corporate_account_id?: string | null },
+): Promise<ShortfallLeft> {
+  // The wallets that process_recharge_payment does not credit as customer_cash.
+  if (intent.corporate_account_id || intent.recharge_type === 'tricicoin' || intent.recharge_type === 'driver_quota') return {};
   const { data, error } = await (supabase as RowClient)
-    .from('payment_intents').select('recovers_cup, shortfall_cup').eq('id', intentId).maybeSingle();
+    .from('payment_intents').select('recovers_cup, shortfall_cup, shortfall_recovered_cup').eq('id', intentId).maybeSingle();
   if (!error) return data ?? {};
   if (error.code === '42703') return {};
   console.error(`[recharge] could not read what is left of an earlier recharge (intent ${intentId}):`, error.message);
@@ -45,10 +52,11 @@ export function recoveredNotice(left: ShortfallLeft, unit: 'CUP' | 'TriciCoin'):
   return left.recovers_cup ? ` Se descontaron ${left.recovers_cup.toLocaleString('es-CU')} ${unit} de una recarga anterior que se devolvió.` : '';
 }
 
-/** What the notice of a returned recharge says of the part that was already spent, or nothing. */
+/** What the notice of a returned recharge says of the part that was already spent and no other recharge covered, or nothing. */
 export function owedNotice(left: ShortfallLeft): string {
   if (left === 'unknown') return ' Si ya habías usado parte, se descuenta de tu próxima recarga.';
-  return left.shortfall_cup ? ` Ya habías usado ${left.shortfall_cup.toLocaleString('es-CU')} CUP: se descuentan de tu próxima recarga.` : '';
+  const owed = (left.shortfall_cup ?? 0) - (left.shortfall_recovered_cup ?? 0);
+  return owed > 0 ? ` Ya habías usado ${owed.toLocaleString('es-CU')} CUP: se descuentan de tu próxima recarga.` : '';
 }
 
 /** What the person reads before paying, in TriciCoin. */

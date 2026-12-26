@@ -287,7 +287,7 @@ Deno.serve(async (req) => {
     // refuse the recovery.
     const { data: existingIntent } = await supabase
       .from('payment_intents')
-      .select('id, status, user_id, amount_cup, intent_type, corporate_account_id, payment_provider, stripe_payment_intent_id, metadata')
+      .select('id, status, user_id, amount_cup, intent_type, recharge_type, corporate_account_id, payment_provider, stripe_payment_intent_id, metadata')
       .eq('id', orderId)
       .single();
 
@@ -623,7 +623,7 @@ Deno.serve(async (req) => {
       // Ordinary in-app recharges have no payer_name → generic push.
       const intentMeta = (existingIntent.metadata ?? null) as Record<string, unknown> | null;
       const piPayerName = typeof intentMeta?.payer_name === 'string' ? (intentMeta.payer_name as string) : null;
-      const covered = recoveredNotice(await shortfallOf(supabase, orderId), 'CUP');
+      const covered = recoveredNotice(await shortfallOf(supabase, orderId, existingIntent), 'CUP');
       await sendPaymentNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, true, null, piPayerName, covered);
 
       // Asynchronously trigger the receipt PDF. Mirror of the Stripe webhook
@@ -784,7 +784,7 @@ Deno.serve(async (req) => {
         })
         .eq('id', orderId);
 
-      const owed = owedNotice(await shortfallOf(supabase, orderId));
+      const owed = owedNotice(await shortfallOf(supabase, orderId, existingIntent));
       await sendRefundNotification(supabase, existingIntent.user_id, existingIntent.amount_cup, owed);
 
       console.log(`[netopia] Refund processed for ${orderId}`);

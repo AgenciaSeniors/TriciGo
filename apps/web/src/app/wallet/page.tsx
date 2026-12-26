@@ -201,15 +201,17 @@ function WalletView({ userId }: { userId: string }) {
   // Read each time the form shows: a recharge may just have covered them.
   const [shortfall, setShortfall] = useState(0);
   const [shortfallAsked, setShortfallAsked] = useState(false);
+  // Counts the readings: only the last one is shown, and none after an answer of the server that says it.
+  const shortfallRead = useRef(0);
   // The rate of the last answer of the server, if the one read here was another or could not be read.
   const [quotedRate, setQuotedRate] = useState<number | null>(null);
   useEffect(() => {
     if (!userId || rechargeStep !== 'amount') return;
-    let cancelled = false;
+    const read = ++shortfallRead.current;
     setShortfallAsked(false);
     setQuotedRate(null);
-    void paymentService.getRechargeShortfall().then((cup) => { if (!cancelled && cup !== null) setShortfall(cup); });
-    return () => { cancelled = true; };
+    void paymentService.getRechargeShortfall().then((cup) => { if (read === shortfallRead.current && cup !== null) setShortfall(cup); });
+    return () => { shortfallRead.current++; };
   }, [userId, rechargeStep]);
   // RECARGA V2: track the just-completed intent so the success step can
   // surface a "Ver recibo" chip linking to /wallet/receipts. The PDF
@@ -368,6 +370,7 @@ function WalletView({ userId }: { userId: string }) {
     } catch (err) {
       // Something is owed that this page had not said (TG-493): now it does, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
+        shortfallRead.current++;
         setShortfall(err.owedCup);
         setQuotedRate(err.exchangeRate);
         setShortfallAsked(true);
