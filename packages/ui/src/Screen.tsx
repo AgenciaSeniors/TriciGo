@@ -10,6 +10,7 @@ import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
 import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
+import { useHeldStatusBarIcons } from './statusBarIcons';
 
 /**
  * Safe-area edges for a screen whose content handles the bottom itself: its own
@@ -55,7 +56,7 @@ export interface ScreenProps extends ViewProps {
 const bgClasses = {
   white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
-  dark: 'bg-[#0d0d1a]',
+  dark: 'bg-cuban-dark-paper',
   mapDark: 'bg-[#0a0a0f]',
   lightPrimary: 'bg-[#F8FAFC]',
   cuban: 'bg-cuban-paper dark:bg-cuban-dark-paper',
@@ -95,6 +96,7 @@ export function Screen({
   const isDark = colorScheme === 'dark';
 
   const insets = useSafeAreaInsets();
+  const heldIcons = useHeldStatusBarIcons();
 
   // TG-99: a scroll screen leaves the bottom edge to its content, which ends
   // with the inset. A fixed layout keeps the edge, so a button at its foot stays
@@ -105,7 +107,7 @@ export function Screen({
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
-    statusBarBg = '#111111';
+    statusBarBg = cubanDark.bg.paper;
     resolvedBarStyle = 'light-content';
   } else if (bg === 'mapDark') {
     statusBarBg = '#0a0a0f';
@@ -121,7 +123,7 @@ export function Screen({
   return (
     <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={safeEdges}>
       <StatusBar
-        barStyle={resolvedBarStyle}
+        barStyle={heldIcons ?? resolvedBarStyle}
         backgroundColor={statusBarBg}
       />
       {scroll ? (

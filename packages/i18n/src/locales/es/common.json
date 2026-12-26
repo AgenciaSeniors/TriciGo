@@ -240,8 +240,6 @@
     "switch_account_confirm_body": "Vas a cerrar sesión y volver al inicio.",
     "login_required": "Inicia sesión para ver tu saldo TriciCoin",
     "phone_input_label": "Número de teléfono",
-    "sign_in_google": "Iniciar sesión con Google",
-    "sign_in_apple": "Iniciar sesión con Apple",
     "saving": "Guardando...",
     "not_you_sign_out": "¿No eres tú? Cerrar sesión",
     "oauth_provider_error": "No se completó el inicio de sesión con el proveedor. Intenta de nuevo.",

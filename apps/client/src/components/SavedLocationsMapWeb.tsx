@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { Text } from '@tricigo/ui/Text';
-import { HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
+import { createMapboxWebMap, HAVANA_CENTER, MAP_THEME, reverseGeocode } from '@tricigo/utils';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { useWebMapStyle } from '@/hooks/useWebMapStyle';
 import { ensureMapboxCSS, getWebMapbox, paintBase, webPins } from '@/lib/webMap';
@@ -40,13 +40,13 @@ export default function SavedLocationsMapWeb({ locations, selectMode, onMapClick
   useEffect(() => {
     if (!mapboxgl || !containerRef.current || mapRef.current) return;
     ensureMapboxCSS();
-    const map = new mapboxgl.Map({
+    // The Mapbox logo and the attribution stay on the map (Mapbox's terms). Nothing is over this card.
+    const map = createMapboxWebMap(mapboxgl, {
       container: containerRef.current,
       style: styleURL,
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
-      attributionControl: false,
-    });
+    }, 'bottom-left');
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.on('load', () => map.resize());
     // Also after the theme changes: the new style brings Mapbox's own colours.

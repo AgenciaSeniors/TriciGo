@@ -3,14 +3,14 @@
 // driver sees whatever the phone's theme:
 // - the map/trip sheets' tertiary text (`midnightEmberMap.text.tertiary`,
 //   #6B7F8F) sat at 3.6–4.6:1 on the navy sheets;
-// - the inactive tab labels (`neutral-500`, #737373) at 3.9:1 on the #141418 bar.
+// - the inactive tab labels (`neutral-500`, #737373) at 3.9:1 on the dark tab bar.
 // The muted marks that shared the map tertiary colour (drop-off dot, past trip
 // steps) keep #6B7F8F: they are shapes, not text.
 // ============================================================
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { colors, midnightEmberMap } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmberMap } from '@tricigo/theme';
 import { contrast } from '../../../client/src/__tests__/contrast';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -35,9 +35,13 @@ describe('driver map tertiary text', () => {
 
 describe('driver tab bar', () => {
   const layout = read('../../app/(tabs)/_layout.tsx');
-  const bar = /tabBarStyle:[\s\S]*?backgroundColor: '(#[0-9a-fA-F]{6})'/.exec(layout)![1]!;
+  const bar = cubanDark.bg.paper;
   const inactive = /tabBarInactiveTintColor: ([^,\n]+),/.exec(layout)![1]!.trim();
   const scale = /^colors\.neutral\[(\d+)\]$/.exec(inactive);
+
+  it('keeps the bar on the brand navy, which the next test measures', () => {
+    expect(layout).toMatch(/tabBarStyle:[\s\S]*?backgroundColor: cubanDark\.bg\.paper,/);
+  });
 
   it('draws the inactive labels at 4.5:1 or more on the bar', () => {
     const fg = scale ? colors.neutral[Number(scale[1]) as keyof typeof colors.neutral] : inactive;

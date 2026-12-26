@@ -15,14 +15,17 @@ import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { mapLabelLocale, mapLogger, mapStyleFor, usablePosition, type MapThemeName } from '@tricigo/utils';
+import {
+  createMapboxWebMap, mapboxOrnaments, mapLabelLocale, mapLogger, mapStyleFor, setWebMapOrnamentsInset, usablePosition,
+  type MapOrnamentCovers, type MapThemeName,
+} from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useMotionLevel } from '@tricigo/ui/motion';
 import { useDrawableMapTheme } from '@/hooks/useDynamicOfflineMap';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { usePhoneScheme } from '@/stores/theme.store';
-import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { measuredTripSheet, useTripSheetStore } from '@/stores/tripSheet.store';
 import { FLOATING_HEADER_H, tripMapPadding, tripSheetHeight, tripSheetTopInset } from '@/utils/tripSheet';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
 import { MapRoundButton } from './MapRoundButton';
@@ -135,6 +138,11 @@ interface RideMapViewProps {
   /** Status per waypoint (same order as waypointLocations). */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
   height?: number;
+  /**
+   * The trip map: the screen its sheet is in, measured, without the tab bar. The map is as tall as the
+   * window and goes under that bar. Without it, the same height.
+   */
+  screenHeight?: number | null;
   /** Called when user taps the recenter button */
   onRecenter?: () => void;
   /**
@@ -142,6 +150,11 @@ interface RideMapViewProps {
    * button floats there and, without `idleCameraPadding`, the camera counts it as covered.
    */
   recenterBottom?: number;
+  /**
+   * What covers the map on the screen now, measured: the Mapbox logo and the "i" go in what is left
+   * free (placeMapOrnaments). Without it, up to `recenterBottom`. The trip measures its own sheet.
+   */
+  ornamentCovers?: MapOrnamentCovers;
   /**
    * TG-110 m2 B6: the edge the recenter button of the home sits on. The left one when the right
    * edge, at that height, holds the column of round buttons.
@@ -211,8 +224,10 @@ function RideMapViewInner(
     waypointLocations,
     waypointStatuses,
     height = 200,
+    screenHeight,
     onRecenter,
     recenterBottom,
+    ornamentCovers,
     recenterSide = 'right',
     idleCameraPadding,
     vehicleType,
@@ -235,21 +250,28 @@ function RideMapViewInner(
 
   // ── What is covered ──
   const activeTripId = useDriverRideStore((s) => s.activeTrip?.id);
-  const sheetRideId = useTripSheetStore((s) => s.rideId);
-  const measuredSheetHeight = useTripSheetStore((s) => s.height);
+  const done = useDriverRideStore((s) => s.activeTrip?.status === 'completed');
+  // Of the sheet on the screen now: the summary of a trip takes the place of its sheet.
+  const measuredSheetHeight = useTripSheetStore((s) => measuredTripSheet(s, activeTripId, done ? 'complete' : 'trip', { height, screenHeight }));
   const status = rideStatus && activeTripId ? rideStatus : null;
   const place = status ? 'trip' : recenterBottom != null ? 'home' : 'page';
   const { width: windowW } = useWindowDimensions();
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const width = measuredWidth ?? (place === 'page' ? windowW - 2 * PAGE_MARGIN : windowW);
   const tripSizes = { windowH: height, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom };
-  const sheetHeight = sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1);
+  const sheetHeight = measuredSheetHeight ?? tripSheetHeight(tripSizes, 1);
   const free: CameraPadding =
     place === 'trip'
       ? tripMapPadding(tripSizes, sheetHeight)
       : place === 'home'
         ? { paddingTop: insets.top + FLOATING_HEADER_H + 12, paddingRight: 24, paddingBottom: recenterBottom!, paddingLeft: 24, ...idleCameraPadding }
         : PAGE_MAP_PADDING;
+  const ornaments: MapOrnamentCovers =
+    place === 'trip'
+      ? { mapHeight: height, top: tripSizes.topInset, bottom: sheetHeight }
+      : place === 'home'
+        ? ornamentCovers ?? { mapHeight: height, bottom: recenterBottom }
+        : { mapHeight: height };
   const { paddingTop, paddingRight, paddingBottom, paddingLeft } = free;
   const padding = useMemo(
     () => ({ paddingTop, paddingRight, paddingBottom, paddingLeft }),
@@ -367,6 +389,7 @@ function RideMapViewInner(
           tracker={tracker}
           picture={{ theme, route, pickup, dropoff, vehicleType, nearby: nearbyDrivers ?? [], demand: demandHotspots ?? [] }}
           marks={marks}
+          ornaments={ornaments}
           onTouch={onTouch}
           onMoved={onMoved}
           onStyleLoaded={styleLoaded}
@@ -384,8 +407,8 @@ function RideMapViewInner(
         importantForAccessibility="no-hide-descendants"
         styleURL={mapStyleFor(theme)}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // The Mapbox logo and the attribution stay on the map, uncovered (Mapbox's terms).
+        {...mapboxOrnaments(ornaments)}
         compassEnabled={false}
         scaleBarEnabled={false}
         onDidFinishLoadingStyle={styleLoaded}
@@ -466,6 +489,7 @@ interface WebMapProps {
   tracker: VehicleTracker;
   picture: Omit<DriverPicture, 'vehicle' | 'drivenM'>;
   marks: Mark[];
+  ornaments: MapOrnamentCovers;
   onTouch: () => void;
   onMoved: (view: CameraStop) => void;
   onStyleLoaded: () => void;
@@ -474,7 +498,7 @@ interface WebMapProps {
 
 /** The preview of the app in a browser. */
 const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
-  { camera, seen, tracker, picture, marks, onTouch, onMoved, onStyleLoaded, onDrawn },
+  { camera, seen, tracker, picture, marks, ornaments, onTouch, onMoved, onStyleLoaded, onDrawn },
   ref,
 ) {
   const container = useRef<HTMLDivElement | null>(null);
@@ -488,13 +512,13 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
     if (!container.current) return undefined;
     mapboxgl.accessToken = mapboxToken();
     const { padding, ...view } = webCamera(opening);
-    const created = new mapboxgl.Map({
+    // With the Mapbox logo and the attribution on it (Mapbox's terms).
+    const created = createMapboxWebMap<any>(mapboxgl, {
       container: container.current,
       style: mapStyleFor(picture.theme),
       ...view,
-      attributionControl: false,
       interactive: true,
-    });
+    }, 'bottom-left');
     if (padding) created.setPadding(padding);
     const touched = () => said.current.onTouch();
     created.on('mousedown', touched);
@@ -524,6 +548,10 @@ const WebMap = forwardRef<DriverCameraRef, WebMapProps>(function WebMap(
   useEffect(() => {
     if (map && stop) map.easeTo(webCamera(stop));
   }, [map, stop]);
+  const { mapHeight, top, bottom } = ornaments;
+  useEffect(() => {
+    if (map) setWebMapOrnamentsInset(map, 'bottom-left', { mapHeight, top, bottom });
+  }, [map, mapHeight, top, bottom]);
   useImperativeHandle(ref, () => ({
     goTo(target, zoomLevel) {
       const order = goTo(target, zoomLevel);

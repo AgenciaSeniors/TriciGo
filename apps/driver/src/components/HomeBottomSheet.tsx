@@ -41,9 +41,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { isLargeText } from '@tricigo/ui/largeText';
+import { SheetTopReporter } from './SheetTopReporter';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { formatCUP, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, triggerHaptic, type HomeSheetPlace } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
@@ -176,6 +177,8 @@ export interface HomeBottomSheetProps {
   onSheetHeight?: (height: number) => void;
   /** m3 round 2 B4: the lowest snap's height, for the map's right column (utils/homeSheet homeMapControlsLayout). */
   onLowestHeight?: (height: number) => void;
+  /** Where the sheet is over the map, on mount and each time it moves, for the Mapbox logo and the "i" (TG-8). */
+  onSheetCover?: (cover: HomeSheetPlace) => void;
   /** The notice the sheet shows (utils/homeNotice), or null: the auto-navigation countdown runs only while it is 'autoNav'. */
   onNoticeShown?: (key: HomeNoticeKey | null) => void;
   /** For tests: the sheet's ref. */
@@ -296,6 +299,11 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   }, []);
 
 
+  const { onSheetCover } = props;
+  // The desktop sidebar covers nothing at the bottom of the map.
+  useEffect(() => {
+    if (isDesktop) onSheetCover?.({ px: 0 });
+  }, [isDesktop, onSheetCover]);
   const { onSheetHeight } = props;
   useEffect(() => {
     onSheetHeight?.(homeSheetHeightAt(points, index));
@@ -459,7 +467,13 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       scrollable
       onFooterHeight={onFooterHeight}
       footer={action}
+      // The web panel is as tall as its content: it stops where the sheet of a phone does.
+      style={Platform.OS === 'web' ? { maxHeight: points[1] } : undefined}
+      onWebHeight={(px) => onSheetCover?.({ px })}
     >
+      {Platform.OS !== 'web' && onSheetCover && (
+        <SheetTopReporter topInset={topInset} onTop={(top) => onSheetCover({ top: Math.round(top) })} />
+      )}
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
       </View>
