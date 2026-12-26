@@ -477,7 +477,7 @@ function WebWalletScreen() {
                   className={`px-4 py-2 rounded-full border ${
                     activeFilter === opt.key
                       ? 'bg-primary-500 border-primary-500'
-                      : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                      : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                   }`}
                   accessibilityRole="radio"
                   accessibilityLabel={opt.label}
@@ -549,7 +549,7 @@ function WebWalletScreen() {
                 const note = movementNote(movement, title);
                 const Row = ride ? Pressable : View;
                 return (
-                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
                     <Row
                       className="flex-row items-center"
                       {...(ride && {
@@ -638,7 +638,7 @@ function WebWalletScreen() {
           )}
 
           {/* ─── Recharge Section ─── */}
-          <View className="bg-neutral-50 dark:bg-neutral-900 rounded-2xl p-5 mb-6">
+          <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-2xl p-5 mb-6">
             <Text variant="h4" className="mb-1">
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
@@ -1909,7 +1909,7 @@ function NativeWalletScreen() {
                 className={`flex-1 mx-1 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
-                    : 'bg-neutral-100 dark:bg-neutral-800'
+                    : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text
@@ -1940,7 +1940,7 @@ function NativeWalletScreen() {
             const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
-              <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
                   {t('wallet.recharge_preview_charge', {
                     defaultValue: 'Pagas ${{charge}} USD (incluye ${{fee}} de comisión)',
