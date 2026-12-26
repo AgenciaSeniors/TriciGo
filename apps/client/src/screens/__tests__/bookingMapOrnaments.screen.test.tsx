@@ -6,7 +6,8 @@
 // its place with layOut(). The sizes over a table of phones are in lib/__tests__/logoStrip.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ExpoLocation from 'expo-location';
 import { getByText, getField, press, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -89,6 +90,8 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 async function pickPlace(field: string, place: string) {
   await waitFor(() => getField(field));
   await typeInto(getField(field), place);
@@ -134,6 +137,15 @@ async function bookingOn(h: number, cardEnds: number) {
   return sheet;
 }
 
+/** The hint goes by itself after seven seconds, which a slow machine can spend before the test looks: here it goes when it is told. */
+function holdHint() {
+  const later = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+    (ms === 7000 ? held.push(run) : later(run, ms))) as unknown as typeof setTimeout);
+  return () => act(async () => { for (const run of held) run(); });
+}
+
 describe('with both ends chosen', { timeout: 30_000 }, () => {
   it('they are over the distance, which is over the sheet, and follow the sheet while the camera holds', async () => {
     const sheet = await bookingOn(800, 150);
@@ -165,6 +177,7 @@ describe('with both ends chosen', { timeout: 30_000 }, () => {
 
   it('they are over the hint about moving a pin, that takes the place of the distance once', async () => {
     await AsyncStorage.removeItem('@tricigo/drag_hint_seen');
+    holdHint();
     const sheet = await bookingOn(800, 150);
     await place(sheet, 440, 360);
     await place(await find('drag-hint'), 440 - 8 - 32, 32);
@@ -173,13 +186,12 @@ describe('with both ends chosen', { timeout: 30_000 }, () => {
 
   it('a hint of two lines that did not fit does not take the distance with it', async () => {
     await AsyncStorage.removeItem('@tricigo/drag_hint_seen');
-    // The hint is there for seven seconds; here, for less than one.
-    const later = globalThis.setTimeout;
-    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => later(run, ms === 7000 ? 700 : ms)) as typeof setTimeout);
+    const takeHintAway = holdHint();
     const sheet = await bookingOn(700, 332);
     await place(sheet, 440, 260);
     await place(await find('drag-hint'), 440 - 8 - 78, 78);
     expect([at('drag-hint'), at('route-distance')]).toEqual([null, null]);
+    await takeHintAway();
     await find('route-distance');
   });
 
