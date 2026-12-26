@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import { ASSISTANT_CHARACTERS } from '@tricigo/utils';
 import type { AssistantCharacter } from '@tricigo/types';
 import { useMotionLevel } from '@tricigo/ui/motion';
@@ -62,7 +63,7 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
       </View>
       <ScrollView
         style={{ flex: 1, marginTop: -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}
-        contentContainerStyle={{ flexGrow: 1, padding: 18, gap: 14 }}
+        contentContainerStyle={{ flexGrow: 1, paddingVertical: 18, paddingHorizontal: SCREEN_GUTTER, gap: 14 }}
       >
         <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
           {ASSISTANT_CHARACTERS.map(({ id, name, place }) => (
@@ -78,7 +79,7 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
             >
               <View style={{ alignItems: 'center', gap: 5 }}>
                 <View style={{ borderRadius: 24, borderWidth: 3, padding: 2, borderColor: id === selected ? ORANGE : 'transparent' }}>
-                  <CharacterFace character={id} size={Math.min((width - 36 - 24) / 4 - 10, 76)} />
+                  <CharacterFace character={id} size={Math.min((width - 2 * SCREEN_GUTTER - 24) / 4 - 10, 76)} />
                 </View>
                 <Text variant="bodySmall" numberOfLines={1} style={{ color: palette.ink.primary, fontWeight: '600' }}>{name}</Text>
               </View>

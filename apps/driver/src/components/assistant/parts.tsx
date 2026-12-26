@@ -4,8 +4,10 @@ import { Image, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { HEADER_BACK_SIZE } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { useTranslation } from '@tricigo/i18n';
+import { cubanDark, cubanLight, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { AssistantCharacter } from '@tricigo/types';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { LOOKS } from './looks';
@@ -76,12 +78,15 @@ export function Choice({ title, onPress, primary, arrow, icon, disabled, selecte
   );
 }
 
-export function RoundButton({ icon, label, onPress, onStage }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; onStage?: boolean }) {
+/** The back button of the shared header (TG-104), with its shape and in its place, over the pictures that go up to the edge. */
+export function BackButton({ onPress, onStage }: { onPress: () => void; onStage?: boolean }) {
+  const { t } = useTranslation('common');
   const palette = usePalette();
+  const { top } = useSafeAreaInsets();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}>
-      <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: onStage ? palette.bg.paper : palette.bg.elev2 }}>
-        <Ionicons name={icon} size={22} color={palette.ink.primary} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('back')} hitSlop={6} style={{ position: 'absolute', top: top + SCREEN_HEADER_TOP, left: SCREEN_GUTTER }}>
+      <View style={{ width: HEADER_BACK_SIZE, height: HEADER_BACK_SIZE, borderRadius: HEADER_BACK_SIZE / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: onStage ? palette.bg.paper : palette.bg.elev2 }}>
+        <Ionicons name="arrow-back" size={20} color={palette.ink.primary} />
       </View>
     </Pressable>
   );

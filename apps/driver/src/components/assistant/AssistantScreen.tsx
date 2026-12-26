@@ -11,7 +11,9 @@ import {
 import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantProposalOutcome, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { HEADER_TITLE_INSET, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
+import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { setAssistantOpen } from '@/stores/assistant.store';
@@ -21,7 +23,7 @@ import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { ActionCard, factsOutsideTheCard, type CardStep } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
-import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
+import { BackButton, CharacterFace, Choice, Line, ON_ORANGE, ORANGE, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
 
 /** Where each screen is, for a driver who works and for one who is still registering. */
@@ -49,7 +51,6 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
   const [picking, setPicking] = useState(false);
   const [candidate, setCandidate] = useState<AssistantCharacter>('pancho');
   const { height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const palette = usePalette();
 
   if (!userId || saved === undefined) return <View style={{ flex: 1, backgroundColor: palette.bg.elev1 }} />;
@@ -59,9 +60,7 @@ export function AssistantScreen({ registering = false }: { registering?: boolean
       <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, backgroundColor: palette.bg.elev1 }}>
         <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
         <StreetPicker selected={candidate} height={Math.min(height * 0.5, 420)} onSelect={setCandidate} onTalk={() => { choose(candidate); setPicking(false); }} />
-        <View style={{ position: 'absolute', top: insets.top + 6, left: 12 }}>
-          <RoundButton onStage icon="chevron-back" label={t('common:back')} onPress={close} />
-        </View>
+        <BackButton onStage onPress={close} />
       </SafeAreaView>
     );
   }
@@ -173,9 +172,9 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           ref={scroll}
           keyboardShouldPersistTaps="handled"
           style={{ flex: 1, marginTop: typing ? insets.top : -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}
-          contentContainerStyle={{ padding: 18, paddingLeft: 18, gap: 12 }}
+          contentContainerStyle={{ paddingTop: typing ? SCREEN_HEADER_TOP : 18, paddingBottom: 18, paddingHorizontal: SCREEN_GUTTER, gap: 12 }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: typing ? 48 : 0 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: typing ? HEADER_TITLE_INSET : 0 }}>
             {typing ? <CharacterFace character={character} size={40} /> : null}
             <View style={{ flex: 1 }}>
               <Text variant="displayMd" accessibilityRole="header" style={{ color: palette.ink.primary }}>{name}</Text>
@@ -202,7 +201,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
         </ScrollView>
         {/* With no questions left today, or closed, there is nothing to write here: the way out is above. */}
         {limited || closed ? null : (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, backgroundColor: palette.bg.elev1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: SCREEN_GUTTER, paddingTop: 8, paddingBottom: 12, backgroundColor: palette.bg.elev1 }}>
             <TextInput
               testID="assistant-field"
               value={draft}
@@ -224,9 +223,7 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           </View>
         )}
       </KeyboardAwareView>
-      <View style={{ position: 'absolute', top: insets.top + (typing ? 14 : 6), left: 12 }}>
-        <RoundButton onStage={!typing} icon="chevron-back" label={t('common:back')} onPress={() => (exchange && !waiting ? assistant.reset() : router.back())} />
-      </View>
+      <BackButton onStage={!typing} onPress={() => (exchange && !waiting ? assistant.reset() : router.back())} />
     </SafeAreaView>
   );
 }
@@ -450,9 +447,8 @@ function Closed({ onPerson, registering }: { onPerson: () => void; registering: 
   const palette = usePalette();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg.paper }} testID="assistant-closed">
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <View style={{ alignSelf: 'flex-start' }}><RoundButton icon="chevron-back" label={t('common:back')} onPress={() => router.back()} /></View>
-        <Text variant="displayLg" accessibilityRole="header" style={{ color: palette.ink.primary }}>{t('assistant.closed_title')}</Text>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: SCREEN_HEADER_TOP, paddingBottom: 18, paddingHorizontal: SCREEN_GUTTER, gap: 14 }}>
+        <ScreenHeader title={t('assistant.closed_title')} onBack={() => router.back()} marginBottom={0} />
         <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.closed_body')}</Text>
         <Choice primary title={t('assistant.write_support')} onPress={onPerson} testID="assistant-person" />
         {registering ? null : <Choice arrow title={t('assistant.see_faqs')} onPress={() => router.push('/profile/help')} />}

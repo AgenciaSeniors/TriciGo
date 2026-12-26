@@ -16,9 +16,11 @@ import { getPendingCount, initOfflineQueue, setOfflineQueueAccount, setOnlineSta
 import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
@@ -327,6 +329,16 @@ describe('when it does not answer', () => {
     await press(getButton(tr('assistant.write_support')));
     expect(router.push).toHaveBeenCalledWith('/profile/help');
   });
+  it('over the street and over the character, the way back is where every screen has it (TG-104)', async () => {
+    setSafeAreaInsets({ top: 30 });
+    const back = () => { const button = getButton('Volver'); return [button, button.firstElementChild as HTMLElement].map(({ style }) => [style.top || style.width, style.left || style.height]); };
+    await renderScreen(AssistantRoute);
+    await see('assistant-talk');
+    expect(back()).toEqual([['44px', '20px'], ['44px', '44px']]);
+    await press(byId('assistant-talk')!);
+    await see('assistant-field');
+    expect(back()).toEqual([['44px', '20px'], ['44px', '44px']]);
+  });
   it('with no questions left it says so before anybody writes one', async () => {
     facts = mine({ remaining: 0 });
     await open();
@@ -339,7 +351,7 @@ describe('when it does not answer', () => {
     await AsyncStorage.setItem(`@tricigo/assistant_character:${USER}`, 'pancho');
     await renderScreen(AssistantRoute);
     await see('assistant-closed');
-    expect(screenText()).toContain(tr('assistant.closed_title'));
+    expect(readSharedHeader().title).toBe(tr('assistant.closed_title'));
     await press(byId('assistant-person')!);
     expect(router.push).toHaveBeenCalledWith('/profile/help');
   });
