@@ -6,6 +6,9 @@
 // (login.tsx). A link never replaces another account's session; it is taken
 // without asking only right after the user started a login on this phone, and
 // otherwise the user is asked first. Rule: packages/utils/src/authCallback.ts.
+//
+// What went wrong is said here too, once: on Android the same link can come from
+// the browser and from the listener, or from the listener alone.
 // Mirror of apps/client/src/lib/authLink.ts (scheme tricigo).
 // ============================================================
 
@@ -17,21 +20,55 @@ import { i18n } from '@tricigo/i18n';
 import { logger } from '@tricigo/utils';
 import {
   PENDING_LOGIN_STORAGE_KEY,
+  decideAuthCallbackError,
+  parseAuthCallbackError,
   parseAuthCallbackUrl,
+  parsePendingLogin,
   serializePendingLogin,
+  type AuthCallbackError,
+  type AuthCallbackErrorDecision,
+  type AuthCallbackTokens,
   type PendingLoginKind,
 } from '@tricigo/utils/authCallback';
 import { useAuthStore } from '@/stores/auth.store';
 
 const SCHEMES = ['tricigo-driver'] as const;
 
+/** Where Google and Apple send the person back. */
+export const AUTH_REDIRECT_URL = 'tricigo-driver://auth/callback';
+
+export type AuthLinkOutcome = AuthCallbackOutcome | AuthCallbackErrorDecision;
+
+/** The link of a tap on Google or Apple being finished (setting the session can take seconds on a
+ *  slow network), and how it ended. */
+export type AuthLinkWork =
+  | { active: true; attempt: string }
+  | { active: false; attempt: string; signedIn: boolean };
+const workListeners = new Set<(work: AuthLinkWork) => void>();
+/** The links being finished, by attempt: the system and the in-app browser can both bring the same one. */
+const openWork = new Map<string, Promise<AuthCallbackOutcome>>();
+/** The last tap since the app opened; null when the last login was an email link. */
+let startedAttempt: string | null = null;
+/** The link whose failure was already said. */
+let explainedUrl: string | null = null;
+
+export function onAuthLinkWork(listener: (work: AuthLinkWork) => void): () => void {
+  workListeners.add(listener);
+  return () => { workListeners.delete(listener); };
+}
+
 // Each call names its key: the key test (TG-92) cannot follow a key handed to t through a helper.
 
 /** Call right before sending the user to Google/Apple: their link is then
- *  taken without asking for the next few minutes. */
-export async function markLoginStarted(kind: PendingLoginKind, expectedEmail?: string | null): Promise<void> {
+ *  taken without asking for the next few minutes. With an `attempt`, only the
+ *  link that brings it back (withLoginAttempt). */
+export async function markLoginStarted(
+  kind: PendingLoginKind,
+  { expectedEmail, attempt = null }: { expectedEmail?: string; attempt?: string | null } = {},
+): Promise<void> {
+  startedAttempt = attempt;
   try {
-    await AsyncStorage.setItem(PENDING_LOGIN_STORAGE_KEY, serializePendingLogin(kind, Date.now(), expectedEmail));
+    await AsyncStorage.setItem(PENDING_LOGIN_STORAGE_KEY, serializePendingLogin(kind, Date.now(), expectedEmail, attempt));
   } catch {
     // Without the marker the link still works, after a confirmation.
   }
@@ -64,10 +101,72 @@ function confirmLinkSignIn(accountLabel: string | null): Promise<boolean> {
  * Finish a sign-in link. Returns null when `url` is not one (other deep
  * links), otherwise what happened.
  */
-export async function handleAuthLink(url: string): Promise<AuthCallbackOutcome | null> {
+export async function handleAuthLink(url: string): Promise<AuthLinkOutcome | null> {
+  const error = parseAuthCallbackError(url, SCHEMES);
+  if (error) return finishFailedLink(url, error);
   const tokens = parseAuthCallbackUrl(url, SCHEMES);
   if (!tokens) return null;
 
+  const attempt = tokens.attempt ?? null;
+  // An email link is no button's work.
+  if (attempt === null) return finishAuthLink(url, tokens);
+  let work = openWork.get(attempt);
+  if (!work) {
+    work = finishAttemptLink(url, tokens, attempt);
+    openWork.set(attempt, work);
+  }
+  return work;
+}
+
+async function finishAttemptLink(url: string, tokens: AuthCallbackTokens, attempt: string): Promise<AuthCallbackOutcome> {
+  workListeners.forEach((listener) => listener({ active: true, attempt }));
+  let signedIn = false;
+  try {
+    const outcome = await finishAuthLink(url, tokens);
+    signedIn = outcome === 'signed_in' || outcome === 'already_signed_in';
+    return outcome;
+  } finally {
+    openWork.delete(attempt);
+    workListeners.forEach((listener) => listener({ active: false, attempt, signedIn }));
+  }
+}
+
+/** Say why a link did not sign in, once per link. */
+function explain(url: string, body: string): void {
+  if (explainedUrl === url) return;
+  explainedUrl = url;
+  Toast.show({
+    type: 'error',
+    text1: i18n.t('auth.social_login_failed_title', { ns: 'common', defaultValue: 'No se pudo iniciar sesión' }),
+    text2: body,
+  });
+}
+
+/** The way out of a failed link: another try, or another email. */
+function failedBody(attempt: string | null | undefined): string {
+  return attempt
+    ? i18n.t('auth.social_login_failed_body', { ns: 'common', defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' })
+    : i18n.t('auth.link_signin_failed_body', { ns: 'common', defaultValue: 'El enlace venció o ya se usó. Pide uno nuevo.' });
+}
+
+async function finishFailedLink(url: string, link: AuthCallbackError): Promise<AuthCallbackErrorDecision> {
+  const stored = await AsyncStorage.getItem(PENDING_LOGIN_STORAGE_KEY).catch(() => null);
+  const outcome = decideAuthCallbackError({ link, pending: parsePendingLogin(stored), startedAttempt, now: Date.now() });
+  if (outcome === 'login_failed') {
+    explain(url, link.code === 'user_banned'
+      ? i18n.t('auth.account_blocked', {
+          ns: 'common',
+          defaultValue: 'Tu cuenta está bloqueada. Escribe a soporte@tricigo.com si crees que es un error.',
+        })
+      : failedBody(link.attempt));
+    logger.warn('[AuthLink] sign-in came back with an error', { error: link.error, code: link.code });
+  }
+  return outcome;
+}
+
+async function finishAuthLink(url: string, tokens: AuthCallbackTokens): Promise<AuthCallbackOutcome> {
+  // A newer tap counts before its marker is stored, and when it could not be.
+  if (tokens.attempt && startedAttempt && tokens.attempt !== startedAttempt) return 'superseded';
   const outcome = await completeAuthCallback(tokens, {
     readPending: () => AsyncStorage.getItem(PENDING_LOGIN_STORAGE_KEY),
     clearPending: () => AsyncStorage.removeItem(PENDING_LOGIN_STORAGE_KEY),
@@ -84,12 +183,8 @@ export async function handleAuthLink(url: string): Promise<AuthCallbackOutcome |
         defaultValue: 'Ese enlace es de otra cuenta. Para usarlo, primero cierra sesión.',
       }),
     });
-  } else if (outcome === 'failed') {
-    Toast.show({
-      type: 'error',
-      text1: i18n.t('auth.social_login_failed_title', { ns: 'common', defaultValue: 'No se pudo iniciar sesión' }),
-      text2: i18n.t('auth.link_signin_failed_body', { ns: 'common', defaultValue: 'El enlace venció o ya se usó. Pide uno nuevo.' }),
-    });
+  } else if (outcome === 'failed' || (outcome === 'invalid_token' && tokens.attempt && tokens.attempt === startedAttempt)) {
+    explain(url, failedBody(tokens.attempt));
   }
   if (outcome !== 'signed_in' && outcome !== 'already_signed_in') {
     logger.warn('[AuthLink] sign-in link not used', { outcome });

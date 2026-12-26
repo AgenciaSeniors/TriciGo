@@ -8,6 +8,7 @@
 // for the previous number does not block the new one (#1291).
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -280,5 +281,35 @@ describe('driver login: integrated phone prefix (TG-104)', { timeout: 30_000 }, 
     expect(field.style.paddingTop).toBe('0px');
     expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
     expect(screenText()).not.toContain('🇨🇺');
+  });
+});
+
+// TG-483: the photo runs behind the status bar, whose icons are white. Once the page
+// scrolls, a band of the sky's colour has to be there, or they are white on white.
+describe('driver login: the photo of the header', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  it('fills the header behind the logo, and is not something to stop at', async () => {
+    await renderScreen(LoginScreen);
+
+    const photo = byId('login-photo');
+    expect(photo.parentElement!.style.paddingBottom).toBe('38.5%');
+    expect(photo.style.position).toBe('absolute');
+    expect(photo.getAttribute('aria-label')).toBeNull();
+    expect(photo.parentElement!.textContent).toContain(tr('auth.driver_tagline'));
+  });
+
+  it('gives the status bar the colour of the sky only after scrolling', async () => {
+    await renderScreen(LoginScreen);
+    const band = byId('login-status-bar');
+    expect(getComputedStyle(band).backgroundColor).toBe('rgb(2, 2, 16)');
+    expect(Number(band.style.opacity)).toBe(0);
+
+    const scroller = band.previousElementSibling as HTMLElement;
+    await act(async () => {
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 200 });
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(Number(band.style.opacity)).toBe(1);
   });
 });
