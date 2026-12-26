@@ -15,7 +15,7 @@
 
 **La Piquera** es el asistente automático de la app del conductor. Pancho, Yani, Rafa y Mariela son personajes: contesta un programa, no una persona. Los cuatro saben lo mismo, así que elige con quién prefieres hablar. Para hablar con otro, toca **Cambiar**.
 
-1. Ábrelo desde **Ayuda**, con el botón **¿Dudas?** del inicio cuando no tienes viaje ni oferta, desde tu billetera o mientras haces el registro. Si no lo ves, está apagado: usa las preguntas frecuentes o escribe a soporte.
+1. Ábrelo desde **Ayuda**, desde tu billetera, con el botón **¿Dudas?** del inicio o mientras haces el registro. No aparece durante un viaje, y en un teléfono pequeño el botón del inicio puede no caber. Si tampoco está en **Ayuda**, está apagado: usa las preguntas frecuentes o escribe a soporte.
 2. Toca una de las preguntas sugeridas o escribe la tuya, con 500 caracteres como máximo. Debajo de la respuesta aparecen los datos de tu cuenta que usó. Con **Ver el texto oficial** lees la regla completa.
 3. A veces te ofrece abrir una pantalla, escribirle a una persona, pedir que revisen tu solicitud o reportar un viaje. No envía nada por su cuenta: tienes que tocar **Confirmar y enviar**.
 

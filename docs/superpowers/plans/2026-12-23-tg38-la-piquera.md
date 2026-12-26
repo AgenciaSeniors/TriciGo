@@ -620,6 +620,7 @@ Both are in one branch now. Where they did the same thing in two ways:
 | The provider | `refused`, its number and the word paid from the cap; and that word is asked for whenever the doors are closed, not only after a refusal |
 | The reason of a rejection | `get_my_driver_rejection_reason()`; 00801 refuses to be applied before 00822 too |
 | The amounts of a trip | neither knew the rule that `master` brought the day before (TG-102): they are in the currency of that trip. The greeting said that a trip paid in cash left TriciCoin |
+| The button on the home | the home of `master` measures its sheet since TG-110: the button is placed with the others of the map (`homeAssistantBottom`), and is not drawn where it would touch the header or the banner of the zones with demand |
 
 ### What the real model showed (2026-12-25)
 

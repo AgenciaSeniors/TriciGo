@@ -34,9 +34,9 @@ import PendingScreen from '../../../app/onboarding/pending';
 import OnboardingLayout from '../../../app/onboarding/_layout';
 
 // As the other tests of the home: the native map, the overlay, the voice and the system's tasks.
-const map = vi.hoisted(() => ({ recenterBottom: NaN }));
+const map = vi.hoisted(() => ({ recenterBottom: NaN, recenterSide: '' }));
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { recenterBottom: number }) => { map.recenterBottom = props.recenterBottom; return null; },
+  RideMapView: ({ recenterBottom, recenterSide }: typeof map) => { Object.assign(map, { recenterBottom, recenterSide }); return null; },
 }));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 vi.mock('@/components/IncomingRideCard', () => ({ IncomingRideCard: () => null }));
@@ -252,13 +252,19 @@ describe('while working', () => {
       await renderScreen(HomeScreen);
       await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
       const pill = entry();
+      const bottom = pill && parseFloat(pill.style.bottom);
       await cleanupScreens();
-      return pill && height - parseFloat(pill.style.bottom) - 52;
+      return bottom === null ? null : { top: height - bottom - 52, overTheRecenter: bottom - map.recenterBottom, side: map.recenterSide };
     };
-    expect(await at(800, false)).toBeGreaterThanOrEqual(60 + 8);
-    expect(await at(800, true)).toBeGreaterThanOrEqual(64 + 56 + 8);
-    // There is room under the header, and not under the banner.
-    expect(await at(480, false)).toBeGreaterThanOrEqual(60 + 8);
+    for (const hot of [false, true]) {
+      const pill = (await at(800, hot))!;
+      expect(pill).toMatchObject({ overTheRecenter: 24 + 8, side: 'right' });
+      expect(pill.top).toBeGreaterThanOrEqual(64 + 56 + 8);
+    }
+    // There the button that centres the map goes to its side. There is room for both under the header, and not under the banner.
+    const small = (await at(480, false))!;
+    expect(small).toMatchObject({ overTheRecenter: 44 + 8, side: 'left' });
+    expect(small.top).toBeGreaterThanOrEqual(60 + 8);
     expect(await at(480, true)).toBeNull();
   });
   it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
