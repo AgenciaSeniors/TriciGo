@@ -15,7 +15,8 @@ ALTER TABLE public.rides ADD COLUMN IF NOT EXISTS search_started_at timestamptz,
  ADD COLUMN IF NOT EXISTS driver_gps_status text, ADD COLUMN IF NOT EXISTS driver_gps_unavailable_at timestamptz,
  ADD COLUMN IF NOT EXISTS gps_override_requested_at timestamptz, ADD COLUMN IF NOT EXISTS gps_override_confirmed_at timestamptz,
  ADD COLUMN IF NOT EXISTS gps_check_distance_m integer, ADD COLUMN IF NOT EXISTS wait_time_minutes integer,
- ADD COLUMN IF NOT EXISTS proximity_pickup_notified_at timestamptz;
+ ADD COLUMN IF NOT EXISTS proximity_pickup_notified_at timestamptz,
+ ADD COLUMN IF NOT EXISTS fare_raise_pct integer, ADD COLUMN IF NOT EXISTS fare_raised_at timestamptz;
 ALTER TABLE public.driver_profiles ADD COLUMN IF NOT EXISTS current_location geography,
  ADD COLUMN IF NOT EXISTS rating_avg numeric DEFAULT 5;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS cancellation_count integer DEFAULT 0,
@@ -101,6 +102,18 @@ CREATE TABLE public.admin_promo_audit_log(admin_user_id uuid,ride_id uuid,custom
  discount_amount_cup_supplied integer,estimated_fare_cup integer,notes text);
 \ir live-bodies.sql
 \ir dependencies.sql
+DO $fn$ DECLARE r record; BEGIN
+ FOR r IN SELECT * FROM (VALUES
+  ('public._ride_service_change_error(public.rides,text,integer)','bafc6bf3b97e9611391aff9f3d64055f'),
+  ('public._apply_ride_service_change(uuid,text,integer)','1f55ede644cc7283d130186e226957bd')
+ ) expected(fn,hash) LOOP
+  IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE oid=r.fn::regprocedure) IS DISTINCT FROM r.hash THEN
+   RAISE EXCEPTION '00868 scaffold: unexpected service-change body %',r.fn;
+  END IF;
+ END LOOP;
+END $fn$;
+REVOKE ALL ON FUNCTION public._ride_people(public.rides),public._apply_ride_service_change(uuid,text,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public._ride_people(public.rides),public._apply_ride_service_change(uuid,text,integer) TO service_role;
 -- The grants of production, which 00821 checks.
 REVOKE ALL ON FUNCTION public.notify_driver_new_offer() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.admin_assign_ride_to_driver(uuid,uuid,text) FROM PUBLIC,anon;

@@ -128,6 +128,7 @@ DECLARE
  old_pay integer; new_pay integer; pct numeric;
  previous text:=current_setting('app.scheduled_reprice',true);
  fixed_hold boolean;
+ previous_pre_waypoints_total integer;  -- 00868: NULL marks a ride without a stored stop base.
  previous_discount text:=current_setting('app.force_discount_recompute',true);
 BEGIN
  SELECT * INTO r FROM public.rides WHERE id=p_ride_id FOR UPDATE;
@@ -172,6 +173,9 @@ BEGIN
  new_base:=GREATEST(round(base*fx*actual),ceil(COALESCE(band_min,svc.min_fare_cup,0)*actual),ceil(COALESCE(zone_min,0)*actual));
  PERFORM set_config('app.scheduled_reprice',r.id::text,true);
  PERFORM set_config('app.force_discount_recompute','1',true);
+ -- 00868: retain the marker before temporarily seeding the discount/stop base.
+ SELECT pre_waypoints_total INTO previous_pre_waypoints_total FROM public.ride_pricing_snapshots
+  WHERE ride_id=r.id AND snapshot_type='estimate' LIMIT 1;
  -- 00795 uses pre_waypoints_total as the base. Seed it BEFORE recalc, preserving its distance fields.
  UPDATE public.ride_pricing_snapshots SET pre_waypoints_total=new_base,
    total=new_base+COALESCE(r.fare_raise_cup,0),subtotal=new_base+COALESCE(r.fare_raise_cup,0)
@@ -213,6 +217,11 @@ BEGIN
  END IF;
  IF ceiling>0 AND new_base>ceiling THEN RAISE EXCEPTION 'scheduled_fare_above_ceiling'; END IF;
  PERFORM public._write_ride_estimate_snapshot(r,true);
+ -- 00868: later service changes and a first in-trip stop still need the original NULL marker.
+ IF previous_pre_waypoints_total IS NULL AND NOT EXISTS(SELECT 1 FROM public.ride_waypoints WHERE ride_id=r.id) THEN
+  UPDATE public.ride_pricing_snapshots SET pre_waypoints_total=NULL
+   WHERE ride_id=r.id AND snapshot_type='estimate';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM public.ride_pricing_snapshots s WHERE s.ride_id=r.id AND s.snapshot_type='estimate' AND s.total=r.estimated_fare_cup) THEN
   RAISE EXCEPTION 'scheduled_snapshot_mismatch';
  END IF;

@@ -577,3 +577,111 @@ BEGIN
   IF partner IS NOT NULL THEN DELETE FROM public.partner_places WHERE partner_places.id=partner; END IF;
  END LOOP;
 END $fn$;
+
+-- A temporary reprice base must not become a persistent stop base on a ride without stops.
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; seeded boolean; c record; rider uuid; promo uuid; price integer; stop_charge integer;
+ discount_before_stop integer; answer jsonb;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('test_fx','1000'); PERFORM rehearsal.config('weather_surge_enabled','true');
+ DELETE FROM public.platform_config WHERE key='weather_manual_surge_until';
+ FOREACH seeded IN ARRAY ARRAY[false,true] LOOP
+  PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2000,1,now()-interval '1 minute');
+  IF seeded THEN UPDATE public.ride_pricing_snapshots SET pre_waypoints_total=2000 WHERE ride_id=id AND snapshot_type='estimate'; END IF;
+  PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
+  PERFORM rehearsal.t('NBASE1 no-stop reprice preserves the original NULL marker / seeded '||seeded,
+   (SELECT pre_waypoints_total IS NOT DISTINCT FROM (CASE WHEN seeded THEN 3400 ELSE NULL END) AND total=3400
+    FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate')
+   AND (SELECT repriced_fare_cup=3400 AND reason='weather_and_exchange_rate' FROM public.scheduled_ride_quotes WHERE ride_id=id));
+  UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ END LOOP;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); id:=rehearsal.book(2000,1,now()-interval '1 minute');
+ INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(id,0,'POINT(-82.40 23.16)');
+ PERFORM rehearsal.config('weather_surge_multiplier','1.7'); PERFORM public.activate_scheduled_rides();
+ PERFORM rehearsal.t('NBASE2 a ride with stops keeps its repriced base',
+  (SELECT pre_waypoints_total=3400 FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+ UPDATE public.rides SET status='canceled' WHERE rides.id=id;
+ -- The actual 00861 service-change validator and writer, in both fare directions, with/without a coupon.
+ FOR c IN SELECT * FROM (VALUES
+  ('down','auto_standard',4000,'moto_standard',2000,false),
+  ('up','moto_standard',2000,'auto_standard',4000,false),
+  ('down coupon','auto_standard',4000,'moto_standard',2000,true),
+  ('up coupon','moto_standard',2000,'auto_standard',4000,true)
+ ) cases(label,old_service,old_fare,new_service,new_fare,coupon) LOOP
+  rider:=gen_random_uuid(); promo:=NULL;
+  INSERT INTO public.users(id) VALUES(rider); INSERT INTO public.customer_profiles(user_id) VALUES(rider);
+  IF c.coupon THEN
+   promo:=gen_random_uuid(); INSERT INTO public.promotions(id,type,discount_percent) VALUES(promo,'percentage_discount',50);
+  END IF;
+  PERFORM rehearsal.config('weather_surge_multiplier','1');
+  -- Its scheduled hour has arrived: the real service-change gate permits the searching ride.
+  INSERT INTO public.rides(customer_id,service_type,pickup_location,dropoff_location,estimated_distance_m,estimated_duration_s,
+   estimated_fare_cup,estimated_fare_trc,surge_multiplier,is_scheduled,scheduled_at,exchange_rate_usd_cup,promo_code_id)
+  VALUES(rider,c.old_service,'POINT(-82.3597 23.1352)','POINT(-82.3830 23.1415)',3200,700,
+   c.old_fare,c.old_fare,1,true,now()-interval '1 minute',1000,promo) RETURNING rides.id INTO id;
+  PERFORM public.activate_scheduled_rides();
+  PERFORM rehearsal.t('NBASE3 service change starts without a stale stop base / '||c.label,
+   (SELECT pre_waypoints_total IS NULL FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+  PERFORM public._apply_ride_service_change(id,c.new_service,c.new_fare);
+  SELECT discount_amount_cup INTO discount_before_stop FROM public.rides WHERE rides.id=id;
+  PERFORM rehearsal.t('NBASE4 real service change sets the new fare / '||c.label,
+   (SELECT service_type=c.new_service AND estimated_fare_cup=c.new_fare
+    AND discount_amount_cup=CASE WHEN c.coupon THEN c.new_fare/2 ELSE 0 END FROM public.rides WHERE rides.id=id));
+  INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(id,0,'POINT(-82.40 23.16)');
+  SELECT surcharge_cup INTO stop_charge FROM public._waypoint_pricing(id);
+  price:=c.new_fare+stop_charge;
+  PERFORM rehearsal.t('NBASE5 the first stop uses the new vehicle fare / '||c.label,
+   (SELECT estimated_fare_cup=price AND discount_amount_cup=discount_before_stop FROM public.rides WHERE rides.id=id)
+   AND (SELECT pre_waypoints_total=c.new_fare AND total=price FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+  answer:=rehearsal.finish(id);
+  PERFORM rehearsal.t('NBASE6 real completion charges the new vehicle fare plus its stop / '||c.label,
+   (SELECT status='completed' AND final_fare_cup=price-discount_before_stop FROM public.rides WHERE rides.id=id),answer::text);
+ END LOOP;
+END $fn$;
+
+-- Separate transactions are essential: 00795 treats snapshot.created_at=now() as booking-time stops.
+CREATE TEMP TABLE scheduled_first_stop_cases(ride_id uuid PRIMARY KEY,coupon boolean,booked_m integer,discount_cup integer);
+DO $fn$
+#variable_conflict use_variable
+DECLARE id uuid; rider uuid; promo uuid; coupon boolean;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ PERFORM rehearsal.config('weather_surge_multiplier','1'); PERFORM rehearsal.config('test_fx','1000');
+ FOREACH coupon IN ARRAY ARRAY[false,true] LOOP
+  rider:=gen_random_uuid(); promo:=NULL;
+  INSERT INTO public.users(id) VALUES(rider); INSERT INTO public.customer_profiles(user_id) VALUES(rider);
+  IF coupon THEN promo:=gen_random_uuid(); INSERT INTO public.promotions(id,type,discount_percent) VALUES(promo,'percentage_discount',50); END IF;
+  id:=rehearsal.book(2000,1,now()-interval '1 minute',promo,rider);
+  UPDATE public.rides SET estimated_distance_m=12000,estimated_duration_s=900 WHERE rides.id=id;
+  PERFORM public.activate_scheduled_rides();
+  INSERT INTO scheduled_first_stop_cases SELECT id,coupon,12000,discount_amount_cup FROM public.rides WHERE rides.id=id;
+  PERFORM rehearsal.t('NBASE7 in-trip stop starts from an unseeded snapshot / coupon '||coupon,
+   (SELECT pre_waypoints_total IS NULL AND pre_waypoints_distance_m IS NULL
+    FROM public.ride_pricing_snapshots WHERE ride_id=id AND snapshot_type='estimate'));
+ END LOOP;
+END $fn$;
+DO $fn$
+#variable_conflict use_variable
+DECLARE c record; extra_m integer; stop_charge integer; expected_m integer; answer jsonb;
+BEGIN
+ IF to_regprocedure('public._reprice_scheduled_ride(uuid)') IS NULL THEN RETURN; END IF;
+ FOR c IN SELECT * FROM scheduled_first_stop_cases LOOP
+  PERFORM rehearsal.t('NBASE8 the first stop arrives in a later transaction / coupon '||c.coupon,
+   (SELECT created_at<now() FROM public.ride_pricing_snapshots WHERE ride_id=c.ride_id AND snapshot_type='estimate'));
+  UPDATE public.rides SET driver_id='d0000000-0000-4000-8000-000000000001',status='in_progress',pickup_at=now()-interval '10 minutes'
+   WHERE rides.id=c.ride_id;
+  INSERT INTO public.ride_waypoints(ride_id,sort_order,location) VALUES(c.ride_id,0,'POINT(-82.40 23.16)');
+  SELECT extra_road_m,surcharge_cup INTO extra_m,stop_charge FROM public._waypoint_pricing(c.ride_id);
+  expected_m:=c.booked_m+extra_m;
+  PERFORM rehearsal.t('NBASE9 00795 adds the first detour to the booked distance / coupon '||c.coupon,
+   (SELECT estimated_distance_m=expected_m AND estimated_duration_s=public._vehicle_trip_duration_s(expected_m,service_type)
+    AND estimated_fare_cup=2000+stop_charge AND discount_amount_cup=c.discount_cup FROM public.rides WHERE rides.id=c.ride_id)
+   AND (SELECT pre_waypoints_total=2000 AND pre_waypoints_distance_m=c.booked_m AND distance_m=expected_m
+    FROM public.ride_pricing_snapshots WHERE ride_id=c.ride_id AND snapshot_type='estimate'));
+  answer:=rehearsal.finish(c.ride_id);
+  PERFORM rehearsal.t('NBASE10 real completion keeps the coupon off the new stop / coupon '||c.coupon,
+   (SELECT final_fare_cup=2000+stop_charge-c.discount_cup FROM public.rides WHERE rides.id=c.ride_id),answer::text);
+ END LOOP;
+END $fn$;
