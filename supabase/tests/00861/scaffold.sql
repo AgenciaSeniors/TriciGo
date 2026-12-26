@@ -360,6 +360,9 @@ CREATE FUNCTION public._claim_reward(p_user uuid, p_claim text, p_ride uuid) RET
 CREATE FUNCTION public._write_ride_estimate_snapshot(p_ride public.rides, p_replace boolean) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO public.ride_pricing_snapshots VALUES (p_ride.id, 'estimate', p_ride.estimated_fare_cup) $$;
 
+-- 00855: this company pays, or there is none.
+CREATE FUNCTION public._refuse_unpaid_company_ride(p_ride public.rides) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+
 \ir live-bodies.sql
 
 -- Production's grants: only the owner and service_role, save the three of support.
@@ -376,6 +379,21 @@ $grants$;
 
 CREATE TRIGGER rides_validate_promo_discount BEFORE INSERT OR UPDATE OF discount_amount_cup, shared_ride, service_type
   ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_validate_promo_discount();
+-- The triggers of production that lock the driver's profile, or read his mode and his vehicle.
+CREATE TRIGGER rides_driver_mode_check BEFORE UPDATE OF driver_id ON public.rides FOR EACH ROW
+  WHEN (NEW.driver_id IS NOT NULL AND NEW.driver_id IS DISTINCT FROM OLD.driver_id
+        AND NEW.status::text IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'))
+  EXECUTE FUNCTION public.tg_rides_driver_mode_check();
+CREATE TRIGGER ride_offers_clear_withdrawn BEFORE UPDATE OF status ON public.ride_offers FOR EACH ROW
+  WHEN (NEW.status = 'pending' AND OLD.status <> 'pending') EXECUTE FUNCTION public.tg_ride_offers_clear_withdrawn();
+CREATE TRIGGER ride_offers_increment_offered AFTER INSERT ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_increment_offered();
+CREATE TRIGGER ride_offers_refresh_acceptance AFTER UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offer_refresh_acceptance();
+CREATE TRIGGER ride_offers_withdraw_check AFTER INSERT OR UPDATE OF status ON public.ride_offers
+  FOR EACH ROW EXECUTE FUNCTION public.tg_ride_offers_withdraw_check();
+CREATE TRIGGER trg_vehicles_client_guard BEFORE INSERT OR UPDATE ON public.vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.tg_vehicles_client_guard();
 
 INSERT INTO public.service_type_configs (slug, name_es, name_en, base_fare_cup, per_km_rate_cup, per_minute_rate_cup,
   min_fare_cup, max_passengers) VALUES
@@ -406,7 +424,13 @@ BEGIN
     ('admin_ride_assist_candidates', '69bb568907f4d677189358dfb000a92c'),
     ('admin_offer_ride_to_driver', 'bb359cab986b094fbc92888df330af6a'),
     ('admin_assign_ride_to_driver', '350bdb450f679d0a55b9d0fd172f6e6d'),
-    ('_reclaim_released_ride', '5c4bb71b291c097363c24e24442f9e06')
+    ('_reclaim_released_ride', '5c4bb71b291c097363c24e24442f9e06'),
+    ('accept_ride_v2', 'e99d4ae15154ade38ec905228cc012f3'),
+    ('tg_vehicles_client_guard', '05bc35ed69424f439431505246c5e00e'),
+    ('tg_rides_driver_mode_check', 'c752368decf3d7ab556ed1c9de06b0b0'),
+    ('tg_ride_offers_withdraw_check', 'd3fe22cdbc0402fcadf53266bd71ff52'),
+    ('tg_ride_offer_refresh_acceptance', '8e41f4bab75a8ca29c6a4c9b6b4a96cd'),
+    ('tg_ride_offer_increment_offered', '34482879e7d798ba9c96c5c8ae67a993')
   ) AS e(name, want)
   LEFT JOIN pg_proc p ON p.proname = e.name AND p.pronamespace = 'public'::regnamespace
   WHERE md5(p.prosrc) IS DISTINCT FROM e.want;

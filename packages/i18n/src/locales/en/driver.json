@@ -1396,6 +1396,8 @@
     "insufficient_balance_sub": "Top up your wallet before accepting this ride.",
     "not_in_fleet": "This ride belongs to a fleet",
     "not_in_fleet_sub": "You're not part of the corporate fleet paying for this ride.",
+    "vehicle_cannot_carry": "Your vehicle can’t take this ride",
+    "vehicle_cannot_carry_sub": "The people or the package don’t fit. Check “My vehicles”.",
     "insufficient_balance_detail": "You need {{req}} TriciCoin. Your current balance: {{bal}} TriciCoin.",
     "accept_failed": "Couldn't accept the ride",
     "storage_unavailable": "Can't access the phone's storage",

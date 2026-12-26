@@ -4,7 +4,7 @@
 #   supabase/tests/00861/run.sh supabase/migrations/<file>   -> migration twice + tests, and on a fresh database:
 #     X1 an unknown body of any function it changes stops all of it; X2 it applies over the dispatch_ride that
 #     00855 leaves, and keeps that change; X3 a copy with CRLF leaves the same bodies; X4 numbers saved later in
-#     the panel stay; X5 a grant to the apps stops it. Must PASS.
+#     the panel stay; X5 a grant to the apps stops it; X6 a trigger of 00781 that is off stops it. Must PASS.
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
 # Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
 set -u
@@ -52,8 +52,9 @@ if [ "$MIG" != none ]; then
     neg -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed ($NEG)"; exit 2; }
   }
   apply() { neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >"$TMP.out" 2>&1; }
-  FNS="'dispatch_ride', 'notify_offline_drivers_for_searching_rides', '_ride_service_change_error', '_apply_ride_service_change', 'tg_rides_validate_promo_discount', '_chosen_vehicle_carries'"
-  BODIES="SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ($FNS, '_ride_people')"
+  FNS="'dispatch_ride', 'notify_offline_drivers_for_searching_rides', '_ride_service_change_error', '_apply_ride_service_change', 'tg_rides_validate_promo_discount', '_chosen_vehicle_carries',
+    'tg_rides_driver_mode_check', 'tg_ride_offers_withdraw_check', 'admin_offer_ride_to_driver'"
+  BODIES="SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ($FNS, '_ride_people', 'tg_vehicles_withdraw_offers')"
   # Puts `$2` in place of `$1` in the body of `$3`.
   change() {
     neg -c "SET ROLE postgres; DO \$d\$ DECLARE d text := pg_get_functiondef((SELECT oid FROM pg_proc WHERE proname = '$3')); BEGIN
@@ -62,8 +63,9 @@ if [ "$MIG" != none ]; then
   }
   fresh
   before=$(neg -c "$BODIES") || exit 2
-  for fn in dispatch_ride notify_offline_drivers_for_searching_rides _ride_service_change_error _apply_ride_service_change tg_rides_validate_promo_discount _chosen_vehicle_carries; do
-    last=$'END;\n'; [ "$fn" = _chosen_vehicle_carries ] && last='  SELECT NOT ('
+  for fn in dispatch_ride notify_offline_drivers_for_searching_rides _ride_service_change_error _apply_ride_service_change tg_rides_validate_promo_discount _chosen_vehicle_carries \
+      tg_rides_driver_mode_check tg_ride_offers_withdraw_check admin_offer_ride_to_driver; do
+    case "$fn" in _chosen_vehicle_carries) last='  SELECT NOT (';; tg_*check) last=$'BEGIN\n';; *) last=$'END;\n';; esac
     change "$last" "/* x */$last" "$fn"
     changed=$(neg -c "$BODIES") || exit 2
     [ "$changed" != "$before" ] || ko "X1 $fn was not changed by the test"
@@ -72,8 +74,7 @@ if [ "$MIG" != none ]; then
     elif [ "$(neg -c "$BODIES")" != "$changed" ]; then ko "X1 the refused migration left something behind ($fn)"; fresh
     else fresh; fi
   done
-  # X2, X4, X5 and X3, each from production's bodies.
-  neg -c "SET ROLE postgres; CREATE FUNCTION public._refuse_unpaid_company_ride(r public.rides) RETURNS boolean LANGUAGE sql AS 'SELECT false'" >/dev/null || exit 2
+  # X2, X4, X5, X6 and X3, each from production's bodies.
   old=$'\'status\',v_ride.status);\n  END IF;\n'
   change "$old" "$old"$'  -- 00855: a ride its company no longer pays is offered to nobody (TG-492).\n  IF public._refuse_unpaid_company_ride(v_ride) THEN\n    RETURN jsonb_build_object(\'error\',\'company_no_longer_pays\');\n  END IF;\n' dispatch_ride
   apply "$MIG" || ko "X2 it does not apply over 00855"
@@ -84,6 +85,9 @@ if [ "$MIG" != none ]; then
   fresh
   neg -c "SET ROLE postgres; GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO authenticated" >/dev/null || exit 2
   if apply "$MIG"; then ko "X5 a grant to the apps does not stop it"; elif ! grep -q "00861: wrong grants" "$TMP.out"; then ko "X5 it stops for another reason"; fi
+  fresh
+  neg -c "ALTER TABLE public.rides DISABLE TRIGGER rides_driver_mode_check" >/dev/null || exit 2
+  if apply "$MIG"; then ko "X6 the trigger it stands on is off and it goes on"; elif ! grep -q "00861: missing or disabled trigger" "$TMP.out"; then ko "X6 it stops for another reason"; fi
   fresh
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
   apply "$TMP" || ko "X3 the CRLF copy does not apply"

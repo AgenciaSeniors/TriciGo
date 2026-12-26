@@ -155,6 +155,9 @@ BEGIN
   PERFORM rehearsal.eq('R2 to one with seats, yes', public._reclaim_released_ride(d8)::text, v::text);
 END $$;
 
+-- ── The driver changes his vehicle with an offer on his screen ─
+\ir vehicle-change.sql
+
 -- ── The shared ride's discount stays as it was ──────────────
 CREATE TABLE rehearsal.s AS SELECT o, rehearsal.ride(1, 'triciclo_basico', o) AS id FROM generate_series(1, 5) o;
 SELECT rehearsal.eq('C1 sharing with ' || o, (SELECT concat(r.shared_ride_discount_cup, ' ', r.shared_ride_seats_occupied) FROM public.rides r WHERE r.id = s.id),

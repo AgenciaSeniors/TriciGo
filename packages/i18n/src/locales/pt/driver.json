@@ -1396,6 +1396,8 @@
     "insufficient_balance_sub": "Recarregue sua carteira antes de aceitar esta viagem.",
     "not_in_fleet": "Esta viagem é de uma frota",
     "not_in_fleet_sub": "Você não faz parte da frota corporativa que paga esta viagem.",
+    "vehicle_cannot_carry": "Seu veículo não pode levar esta viagem",
+    "vehicle_cannot_carry_sub": "Não cabem as pessoas ou o pacote. Confira “Meus veículos”.",
     "insufficient_balance_detail": "Você precisa de {{req}} TriciCoin. Seu saldo atual: {{bal}} TriciCoin.",
     "accept_failed": "Não foi possível aceitar a viagem",
     "storage_unavailable": "Não é possível acessar o armazenamento",
