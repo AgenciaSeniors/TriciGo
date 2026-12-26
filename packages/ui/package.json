@@ -72,6 +72,7 @@
     "./WalletMigrationBanner": "./src/WalletMigrationBanner.tsx",
     "./SubmitPoiSheet": "./src/SubmitPoiSheet.tsx",
     "./useSubmitPoi": "./src/useSubmitPoi.ts",
+    "./useAndroidKeyboardRoom": "./src/useAndroidKeyboardRoom.ts",
     "./SourceAttribution": "./src/SourceAttribution.tsx"
   },
   "dependencies": {
