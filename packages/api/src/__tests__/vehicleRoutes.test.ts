@@ -306,3 +306,50 @@ describe('a quote with a stop and neither route', () => {
     expect((await quote([FROM, STOP, TO])).notice).toBeUndefined();
   });
 });
+
+// Codex on #2076, eighth round: a route with a hole in its line was taken as one the vehicle may use.
+describe('a route that cannot be checked', () => {
+  /** The car's route through the tunnel, with nothing between its start and the far shore. */
+  const holed = { ...car, coordinates: [car.coordinates[0]!, [23.2, -82.345] as [number, number], car.coordinates.at(-1)!] };
+  const lost = { ...holed, vehicle_route: { status: 'unavoidable', place: 'Túnel de la bahía' } };
+  const ask = (service = 'triciclo_basico', points = [HOME, MORRO]) => fetchVehicleRoute(points, service);
+
+  it('across the bay, one that can be is asked for and used', async () => {
+    router = (points) => (isRound(points) ? round : holed);
+    expect(await ask()).toEqual({ ...round, vehicle_route: { status: 'avoided', place: 'Túnel de la bahía' } });
+    expect(asked[1]![1]).toBe('-82.32352,23.12');
+    await ask('triciclo_basico', [MORRO, HOME]);
+    expect(asked.at(-1)![1]).toBe('-82.32385,23.11945'); // the other way, the point of the other way
+  });
+
+  it.each<[string, Answer]>([['does not come', null], ['cannot be checked either', holed]])(
+    'and it is marked when the way round %s', async (_name, answer) => {
+      router = (points) => (isRound(points) ? answer : holed);
+      expect(await ask()).toEqual(lost);
+    });
+
+  it('with a stop, only the leg that crosses goes round', async () => {
+    router = (points) => (points[1] === `${PUNTA.lng},${PUNTA.lat}` && points.length === 2 ? near : isRound(points) ? round : holed);
+    expect((await ask('triciclo_basico', [HOME, PUNTA, MORRO]))?.vehicle_route?.status).toBe('avoided');
+    expect(asked.at(-1)!.map((p) => Number(p.split(',')[1]))).toEqual([HOME.lat, PUNTA.lat, 23.12, MORRO.lat]);
+  });
+
+  it('the voice and the quote follow the same rule', async () => {
+    router = (points) => (isRound(points) ? null : holed);
+    expect((await fetchVehicleNavigationRoute([HOME, MORRO], 'triciclo_basico'))?.vehicle_route?.status).toBe('unavoidable');
+    expect((await quoteRoutes(holed, null, [HOME, MORRO], 'triciclo_basico')).notice?.status).toBe('unavoidable');
+    router = (points) => (isRound(points) ? round : holed);
+    expect(await quoteRoutes(holed, null, [HOME, MORRO], 'triciclo_basico')).toMatchObject({ route: { distance_m: round.distance_m }, notice: { status: 'avoided' } });
+  });
+
+  it('nothing changes for a car, on one side of the bay, nor with the switch off', async () => {
+    router = () => holed;
+    expect(await ask('auto_standard')).toEqual(holed);
+    expect(await ask('triciclo_basico', [HOME, PUNTA])).toEqual(holed);
+    flag = async () => ({ data: null, error: null });
+    resetVehicleRoutes();
+    clearRouteCache();
+    expect(await ask()).toEqual(holed);
+    expect(asked).toHaveLength(3);
+  });
+});

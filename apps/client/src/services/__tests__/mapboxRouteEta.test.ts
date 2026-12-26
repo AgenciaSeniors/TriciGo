@@ -119,6 +119,24 @@ describe('getRouteETA', () => {
       expect(urls[1]).toContain('overview=false'); // off, the request is the one of always
     });
 
+    // Codex on #2076, eighth round: a line nobody can check was read as allowed.
+    it.each<[string, [number, number][] | undefined, boolean]>([
+      ['no line', undefined, false],
+      ['a line with a hole', [car.coordinates[0]!, [23.2, -82.345], car.coordinates.at(-1)!], false],
+      ['the way round', routeFixture('habana-vieja', 'morro', 'allowed').coordinates, true],
+    ])('with %s', async (_name, line, answers) => {
+      const { getRouteETA: fresh } = await import('../mapbox.service'); // nothing kept from the case before
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ routes: [{
+        duration: 900, distance: 14_300, ...(line && { geometry: { coordinates: line.map(([lat, lng]) => [lng, lat]) } }),
+      }] }) })));
+      const ask = (service: 'triciclo_basico' | 'auto_standard') => fresh(routePlace('habana-vieja'), routePlace('morro'), [], service);
+      flag.on = true;
+      expect((await ask('triciclo_basico'))?.distanceKm ?? null).toBe(answers ? 14.3 : null);
+      expect((await ask('auto_standard'))?.distanceKm).toBe(14.3);
+      flag.on = false;
+      expect((await ask('triciclo_basico'))?.distanceKm).toBe(14.3);
+    });
+
     it('asks for the line only when it needs it', async () => {
       flag.on = true;
       expect((await eta('auto_standard'))?.distanceKm).toBe(3.7);

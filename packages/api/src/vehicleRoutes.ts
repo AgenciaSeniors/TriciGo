@@ -5,6 +5,7 @@ import {
   fetchNavigationRoute,
   fetchRoute,
   tunnelBetween,
+  waypointsAcross,
   waypointsAround,
   type NavigationRouteResult,
   type RouteResult,
@@ -15,8 +16,11 @@ import { getSupabaseClient } from './client';
 /**
  * TG-89: the route for a vehicle. Every provider answers with a car's; a tricycle, a motorbike or
  * a bicycle may not use all of it (the tunnel of the bay). The car's route is checked against
- * VEHICLE_ROUTE_RULES and, only when it uses a forbidden stretch, another one is asked for through
- * a point that leaves it out, and checked too: a router can come back to the tunnel after it.
+ * VEHICLE_ROUTE_RULES and, when it uses a forbidden stretch, another one is asked for through a point
+ * that leaves it out, and checked too: a router can come back to the tunnel after it.
+ *
+ * Only 'allowed' is a yes. A route with a hole in its line cannot be checked: on a trip across the
+ * bay it goes the same way as a forbidden one (Codex on #2076, eighth round).
  *
  * It never stops a ride. With the switch off or unreadable the answer is today's route, and when no
  * other route comes it is today's route too, marked `unavoidable` so the screens say it.
@@ -36,10 +40,17 @@ export interface RoutePoint {
   lng: number;
 }
 
-/** From the first point to the last through the ones between, for the map and the price. */
-export async function fetchVehicleRoute(points: RoutePoint[], service: string | null | undefined): Promise<RouteResult | null> {
+/**
+ * From the first point to the last through the ones between, for the map and the price. `car` is the
+ * car's route of these points when it was asked for already: another vehicle does not pay for it again.
+ */
+export async function fetchVehicleRoute(
+  points: RoutePoint[],
+  service: string | null | undefined,
+  car: Promise<RouteResult | null> = fetchCarRoute(points),
+): Promise<RouteResult | null> {
   readFlagAhead(points, service);
-  return routeForVehicle(await fetchCarRoute(points), points, service);
+  return routeForVehicle(await car, points, service);
 }
 
 /** What the router answers for a car: the start for every vehicle. A map keeps it to change vehicle without asking again. */
@@ -103,7 +114,7 @@ export async function quoteRoutes(
   if (lost) return made(through, direct, lost);
   // Every route that did not come: the direct trip can stay on one side and only its stop cross.
   const place = asked
-    .filter((r) => checkRoute(r.base?.coordinates, service).status === 'unknown')
+    .filter((r) => !r.base)
     .map((r) => tunnelBetween(r.points, service))
     .find((name) => name !== null);
   if (place && (await isVehicleRoutesOn())) {
@@ -136,8 +147,10 @@ async function avoid<R extends RouteResult>(
   service: string | null | undefined,
   ask: (via: RoutePoint[], silent: number[]) => Promise<R | null>,
 ): Promise<R | null> {
-  const place = base ? checkRoute(base.coordinates, service).stretches[0]?.name : undefined;
-  if (!base || !place || !(await isVehicleRoutesOn())) return base;
+  if (!base) return base;
+  const { status, stretches } = checkRoute(base.coordinates, service);
+  const place = status === 'unknown' ? tunnelBetween(points, service) : stretches[0]?.name;
+  if (!place || !(await isVehicleRoutesOn())) return base;
   try {
     const route = await within(AROUND_WAIT_MS, (async () => {
       const around = await pointsAround(base, points, service);
@@ -160,11 +173,15 @@ async function pointsAround(
   const legs = points.length > 2
     ? await Promise.all(points.slice(1).map((to, i) => fetchRoute(points[i]!, to)))
     : [base];
+  const readable = checkRoute(base.coordinates, service).status !== 'unknown';
   const via = [points[0]!];
   const silent: number[] = [];
   for (let i = 1; i < points.length; i++) {
-    const leg = legs[i - 1];
-    const around = leg && waypointsAround(checkRoute(leg.coordinates, service).stretches);
+    const leg = checkRoute(legs[i - 1]?.coordinates, service);
+    // A leg nobody can read goes round when its ends are on both sides of the bay.
+    const around = leg.status === 'forbidden' ? waypointsAround(leg.stretches)
+      : leg.status === 'allowed' && readable ? []
+        : waypointsAcross(points[i - 1]!, points[i]!, service);
     if (!around) return null;
     for (const point of around) {
       silent.push(via.length - 1); // position among the waypoints: the origin is not one

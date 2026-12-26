@@ -89,6 +89,24 @@ export function waypointsAround(stretches: ForbiddenStretch[]): { lat: number; l
   return points.every((p) => p !== undefined) ? points.map((p) => ({ lat: p![0], lng: p![1] })) : null;
 }
 
+/** The same for two points whose route cannot be read: from which side to which is enough. None when the trip meets no tunnel. */
+export function waypointsAcross(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number },
+  service: string | null | undefined,
+): { lat: number; lng: number }[] {
+  if (tunnelBetween([from, to], service) === null) return [];
+  const [a, b]: LatLng[] = [[from.lat, from.lng], [to.lat, to.lng]];
+  let east = 0; // the side `to` is on of each part of the cut the trip goes over
+  for (let i = 1; i < BAY_CUT.length; i++) {
+    const [c, d] = [BAY_CUT[i - 1]!, BAY_CUT[i]!];
+    if (cross(a!, b!, c, d)) east += side(c, d, b!) || -side(c, d, a!);
+  }
+  const lines = VEHICLE_ROUTE_RULES.find((rule) => rule.id === 'bay-tunnel')?.lines;
+  const around = lines?.find((line) => line.toward === (east > 0 ? 'Habana del Este' : 'Habana Vieja'))?.around;
+  return around ? [{ lat: around[0], lng: around[1] }] : [];
+}
+
 /**
  * The points a route was sent through only to choose the road are not stops: their arrival and the
  * departure after it are taken out, and the metres go to the step before. `silent` are positions

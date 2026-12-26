@@ -21,8 +21,8 @@ const CACHE_TTL = 30_000; // 30 seconds
  * (`vehicleTripMinutes`, the booking card's model), not Mapbox's driving time, which is a
  * car's (TG-107: the same trip said 37 min at booking and 14 in progress).
  *
- * Null when the vehicle may not use that route (TG-89): `useETA`, which measures the way the
- * vehicle can go, answers instead.
+ * Null when the vehicle may not use that route, or its line cannot be checked (TG-89): `useETA`,
+ * which measures the way the vehicle can go, answers instead.
  */
 export async function getRouteETA(
   origin: { lat: number; lng: number },
@@ -51,7 +51,7 @@ export async function getRouteETA(
     const route = data.routes[0];
     if (mayBeForbidden) {
       const line = route.geometry?.coordinates?.map(([lng, lat]: [number, number]): [number, number] => [lat, lng]);
-      if (checkRoute(line, serviceType).status === 'forbidden') {
+      if (checkRoute(line, serviceType).status !== 'allowed') {
         etaCache = { key: cacheKey, result: null, timestamp: Date.now() };
         return null;
       }

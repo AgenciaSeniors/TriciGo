@@ -9,7 +9,7 @@
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchVehicleRoute } from '@tricigo/api';
+import { fetchCarRoute, fetchVehicleRoute } from '@tricigo/api';
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 import { joinedTo, placeOnPath, routePath, type RoutePath } from './path';
 
@@ -36,12 +36,17 @@ function straightRoute(points: readonly GeoPoint[]): RideRoute | null {
   return path && { path, durationS: null, straight: true };
 }
 
+const stopsOf = (points: readonly GeoPoint[]) => points.map((p) => ({ lat: p.latitude, lng: p.longitude }));
+
 /** The route through some points for the vehicle of the ride (TG-89), or null when nobody could tell. */
-async function askRoute(points: readonly GeoPoint[], service: string | null | undefined): Promise<RideRoute | null> {
-  const stops = points.map((p) => ({ lat: p.latitude, lng: p.longitude }));
+async function askRoute(
+  points: readonly GeoPoint[],
+  service: string | null | undefined,
+  car?: ReturnType<typeof fetchCarRoute>,
+): Promise<RideRoute | null> {
   let answer: Awaited<ReturnType<typeof fetchVehicleRoute>> = null;
   try {
-    answer = await fetchVehicleRoute(stops, service);
+    answer = await fetchVehicleRoute(stopsOf(points), service, car);
   } catch {
     // The same as no answer.
   }
@@ -70,22 +75,26 @@ export function usePlannedRoute(points: readonly GeoPoint[], active: boolean, se
   const asked = useRef<string | null>(null);
   const line = lineOf(points);
   const online = useBackOnline(active && !!route?.straight);
-  const key = `${line}#${online}#${service ?? ''}`;
+  const way = `${line}#${online}`;
+  const key = `${way}#${service ?? ''}`;
   const latest = useRef(points);
   latest.current = points;
   const request = useRef(0);
+  /** What the router said for a car, also on its way: support can change the vehicle of a ride that searches. */
+  const car = useRef<{ way: string; route: ReturnType<typeof fetchCarRoute> } | null>(null);
 
   useEffect(() => {
     if (!active || asked.current === key) return;
     asked.current = key;
     const from = latest.current;
     const id = ++request.current;
-    void askRoute(from, service).then((answer) => {
+    if (car.current?.way !== way) car.current = { way, route: fetchCarRoute(stopsOf(from)).catch(() => null) };
+    void askRoute(from, service, car.current.route).then((answer) => {
       if (request.current !== id) return;
       const found = answer ?? straightRoute(from);
       setRoute(found && { ...found, key: line });
     });
-  }, [active, key, line, service]);
+  }, [active, key, way, line, service]);
 
   // The route of other points is not this trip.
   return route?.key === line ? route : null;

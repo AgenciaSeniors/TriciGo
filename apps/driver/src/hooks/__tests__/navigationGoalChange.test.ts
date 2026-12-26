@@ -276,3 +276,25 @@ it('without a change, the corner is said and passed as always', async () => {
   await set({ position: AT_CORNER });
   expect(nav.currentStepIndex).toBe(1);
 });
+
+// Codex on #2076, eighth round: the «Guía» at the pickup goes to the destination, and it stayed with the stops of before.
+it('a stop added while the driver waits at the pickup stops the guide until the route through it comes', async () => {
+  trip = { position: HERE, stops: [], service: 'auto_standard', status: 'arrived_at_pickup' };
+  await set({});
+  expect(asks).toHaveLength(0);
+  await act(async () => { void nav.startNavigation(DROPOFF, [], { leg: 'dropoff' }); });
+  await answer(asks[0]!, road('Calle Vieja'));
+  expect(asks).toHaveLength(1);
+  h.speak.mockClear();
+
+  await set({ stops: [STOP] });
+  expect(asks).toHaveLength(2);
+  expect(asks[1]!.points).toEqual([HERE, STOP, DROPOFF].map(point));
+  expect(nav).toMatchObject({ isNavigating: true, isStale: true, steps: [] });
+  await set({ position: at(-82.3799) });
+  expect(said()).toBe('');
+  await answer(asks[1]!, road('Calle Nueva'));
+  expect(said()).toContain('Calle Nueva');
+  await set({ status: 'in_progress' }); // the same guide goes on
+  expect(asks).toHaveLength(2);
+});
