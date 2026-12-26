@@ -267,3 +267,11 @@ Master changed the same pages while this branch was open. No second header came 
   ("mark all read" beside the filters, wrapping below them), with the tokens. This closes the
   rider's `profile/ticket-detail`.
 - #2034 draws the driver's inbox skeleton and notices inside the list. They follow the gutter.
+
+## Seen on Android (2026-12-26)
+
+46 screens measured. The ones that had a margin of their own now follow the rest: the rider's chat (34 pt),
+Terms and Privacy (14 pt), Cuenta Corporativa (no top space) and the two fleet forms (14 pt).
+`headerGutter.test.ts` (packages/utils) fails when the view around the header brings a side margin.
+At 200 % text on a narrow phone a settings row shows its value below the label, and the driver's
+"mark all read" keeps 12 pt from the filters.

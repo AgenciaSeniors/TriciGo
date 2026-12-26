@@ -27,7 +27,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
-import { colors, cubanDark } from '@tricigo/theme';
+import { colors, cubanDark, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
@@ -278,7 +278,7 @@ export default function ChatScreen() {
              name + plate (we always do during an active ride) show them
              so the rider has instant certainty they're messaging the
              right person. Falls back to the generic label pre-match. */}
-        <View className="px-4 py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
+        <View className="pb-3 border-b border-neutral-100 dark:border-cuban-dark-border" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             // `string.split()[0]` is typed `string | undefined` under
             // noUncheckedIndexedAccess. It's unreachable in practice

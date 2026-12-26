@@ -86,6 +86,8 @@ const HEADER_BOX = { paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GU
 // it goes below them whole, as in the rider app: with less space than a word it broke letter by letter.
 const FILTERS = {
   flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, paddingHorizontal: SCREEN_GUTTER,
+  // Below them, a tap that misses a filter must not mark everything as read.
+  rowGap: 12,
 } as const;
 // No hitSlop: below the filters it took the taps on their lower edge.
 const MARK_ALL = { minHeight: 44, justifyContent: 'center' } as const;

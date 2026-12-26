@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { View, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { IconTile, type IconTone } from '@tricigo/ui/IconTile';
@@ -55,6 +55,9 @@ export function ProfileRow({
   const tokens = useTokens();
   const tone = iconBg ?? TINT_TONES[tint?.toUpperCase() ?? ''] ?? 'primary';
   const labelColor = destructive ? colors.error.DEFAULT : tokens.ink.primary;
+  // Side by side on a 320 dp phone with the text at 200 %, the label broke inside a word and the value was cut.
+  const { width, fontScale } = useWindowDimensions();
+  const valueBelow = width / fontScale < 200;
 
   const body = (
     <View
@@ -76,12 +79,15 @@ export function ProfileRow({
         {subtitle ? (
           <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>{subtitle}</Text>
         ) : null}
+        {value && right === undefined && valueBelow ? (
+          <Text style={{ color: tokens.ink.secondary, fontSize: 14, marginTop: 4 }}>{value}</Text>
+        ) : null}
       </View>
       {right !== undefined ? (
         right
       ) : (
         <View style={VALUE_SLOT}>
-          {value ? (
+          {value && !valueBelow ? (
             <Text numberOfLines={1} style={{ flexShrink: 1, color: tokens.ink.secondary, fontSize: 14, marginRight: 6 }}>{value}</Text>
           ) : null}
           {onPress ? <Ionicons name="chevron-forward" size={18} color={tokens.ink.subtle} /> : null}
