@@ -89,15 +89,26 @@ describe('partnerPlaceService', () => {
       expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false });
     });
 
-    it('returns found:false on any other error rather than throwing', async () => {
+    it('on any other error does not throw, shows no discount, and says that nobody answered', async () => {
       mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
-      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false });
+      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false, unread: true });
     });
 
-    // The server is the authority; a null payload must not become `found: true`.
-    it('returns found:false when the RPC answers with nothing', async () => {
-      mockRpc.mockResolvedValueOnce({ data: null, error: null });
-      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false });
+    // The server always says `found`. Silence is neither a discount nor a "there is none".
+    it.each([
+      ['nothing', null], ['an empty text', ''], ['an empty object', {}], ['a list', []], ['a yes without its amount', { found: true, place_name: 'Sylvain' }],
+      ['a yes with an amount that is not one', { found: true, place_name: 'Sylvain', discount_cup: '200' }],
+      ['a yes of nothing', { found: true, place_name: 'Sylvain', discount_cup: 0 }],
+      ['a yes without the place', { found: true, discount_cup: 200 }], ['a found that is not a boolean', { found: 'false' }],
+    ])('an answer with %s is no discount, and nobody answered', async (_, data) => {
+      mockRpc.mockResolvedValueOnce({ data, error: null });
+      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 2000)).toEqual({ found: false, unread: true });
+    });
+
+    it('a no with the place that gives nothing (its discount rounds to 0) is a no', async () => {
+      const no = { found: false, place_id: 'p1', place_name: 'Sylvain', discount_percent: 1, discount_cup: 0 };
+      mockRpc.mockResolvedValueOnce({ data: no, error: null });
+      expect(await partnerPlaceService.getDiscountForDropoff(1, 2, 20)).toEqual(no);
     });
   });
 
