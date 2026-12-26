@@ -182,6 +182,7 @@ describe('service types', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(dialog()).not.toBeNull();
     onWrite = saved;
+    table('service_type_configs', [{ ...moto, is_active: false }, bicycle]); // what is read after it
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(dialog()).toBeNull());
     expect(writes[1]!.body).toMatchObject({ is_active: false });
@@ -189,25 +190,31 @@ describe('service types', () => {
     expect(queryAllButtons('Desactivar Moto')).toEqual([]);
   });
 
-  // The table stays live while it is read again after a save.
-  it('a read that started before the change does not turn it on again', async () => {
+  // The table stays live while it is read again after a save. The price of the bicycle follows the one of the
+  // motorbike in the server, so only a read brings it (Codex on #2123, fourth round).
+  it('turned off while a saved price is read again: it stays off, and the price that follows it arrives', async () => {
+    const follower = { ...bicycle, base_fare_cup: 444 };
+    table('service_type_configs', [moto, follower]);
     await open(ServiceTypesPage);
+    await waitFor(() => expect(screenText()).toContain('444'));
     await pressRow('Editar Moto');
-    await typeInto(getField(a('service_types.col_base')), '350');
-    let late!: (answer: Response) => void;
-    let req!: FakeRequest;
-    backend.onPath('/rest/v1/service_type_configs', (asked) => {
-      if (asked.method !== 'GET') return saved();
-      req = asked;
-      return new Promise<Response>((resolve) => { late = resolve; });
-    });
+    await typeInto(getField(a('service_types.col_base')), '1000');
+    const reads: Array<(rows: object[]) => Promise<void>> = [];
+    backend.onPath('/rest/v1/service_type_configs', (asked) => (asked.method !== 'GET' ? saved() : new Promise<Response>((resolve) => {
+      reads.push((rows) => act(async () => { resolve(restRowsResponse(asked, rows)); await new Promise((r) => setTimeout(r, 20)); }));
+    })));
     await press(getButton(a('common.save')));
-    await waitFor(() => expect(late).toBeTypeOf('function'));
+    await waitFor(() => expect(reads).toHaveLength(1));
     await pressRow('Desactivar Moto');
     await press(inDialog(a('common.deactivate')));
     await waitFor(() => expect(queryAllButtons('Activar Moto').length).toBeGreaterThan(0));
-    await act(async () => { late(restRowsResponse(req, [moto])); await new Promise((r) => setTimeout(r, 20)); });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    const now = { ...moto, base_fare_cup: 1000 };
+    await reads[1]!([{ ...now, is_active: false }, { ...bicycle, base_fare_cup: 800 }]);
+    await reads[0]!([now, { ...bicycle, base_fare_cup: 800 }]);
     expect(queryAllButtons('Desactivar Moto')).toEqual([]);
+    expect(screenText()).toContain('800');
+    expect(screenText()).not.toContain('444');
   });
 
   it('an admin who is not a super admin sees the prices and no button that would do nothing', async () => {

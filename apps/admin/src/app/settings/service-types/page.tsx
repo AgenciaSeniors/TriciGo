@@ -155,11 +155,11 @@ export default function ServiceTypesPage() {
   async function toggleActive(config: ServiceTypeConfig) {
     try {
       await adminService.updateServiceTypeConfig(config.id, { is_active: !config.is_active });
-      // A read still on its way is from before this change.
-      beginRequest();
-      setLoading(false);
       setConfigs((prev) => prev.map((c) => c.id === config.id ? { ...c, is_active: !config.is_active } : c));
       setPendingToggle(null);
+      // A read still on its way is from before this change, and it may be bringing the prices that follow
+      // one just saved: another one takes its place.
+      void fetchConfigs();
     } catch (err) {
       // The question stays open: the same button tries again.
       showToast('error', opsErrorMessage(err, t));
