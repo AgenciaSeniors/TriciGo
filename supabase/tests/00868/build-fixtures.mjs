@@ -145,6 +145,28 @@ appended+=`\n-- Normalize just this migration's new bodies after a CRLF paste.\n
 const migration='supabase/migrations/00868_scheduled_ride_reprice.sql';
 fs.writeFileSync(migration,read(migration).split('\n-- 00868 guarded patches')[0]+appended);
 fs.writeFileSync(dir+'hashes.json',JSON.stringify(hashes,null,2)+'\n');
+// Keep the created repricer's handoff hash generated for migrations that start from its body.
+const repriceHash=hash(definition(migration,'public._reprice_scheduled_ride').body);
+const readme=dir+'README.md';
+fs.writeFileSync(readme,read(readme).replace(/(The revised `_reprice_scheduled_ride\(uuid\)` body is `)[0-9a-f]{32}(`)/,
+ (_,before,after)=>before+repriceHash+after));
+console.log('_reprice_scheduled_ride(uuid) generated '+repriceHash);
+// Real support service-change bodies, reconstructed through the exact 00861 patches.
+const serviceDeps=[];
+for(const [name,file,before,after] of [
+ ['_ride_service_change_error(public.rides,text,integer)','supabase/migrations/00813_bay_detour_fare_ceiling_and_flag_audit.sql','3bbad4cdc70c15000948f8a24fb77c60','bafc6bf3b97e9611391aff9f3d64055f'],
+ ['_apply_ride_service_change(uuid,text,integer)','supabase/tests/00861/live-bodies.sql','83823b82363e35d39a62718924f12f92','1f55ede644cc7283d130186e226957bd']
+]) {
+ let d=definition(file,'public.'+name.split('(')[0]);
+ if(hash(d.body)!==before) throw Error(name+' unexpected input '+hash(d.body));
+ const start=s861.indexOf("('public."+name+"', '"+before+"'");
+ if(start<0) throw Error(name+' missing 00861 patch');
+ const texts=[...s861.slice(start).matchAll(/\$t\$([\s\S]*?)\$t\$/g)].slice(0,2).map(x=>x[1]);
+ d=change(d,texts[0],texts[1]);
+ if(hash(d.body)!==after) throw Error(name+' unexpected output '+hash(d.body));
+ serviceDeps.push(d); console.log(name+' fixture confirmed '+after);
+}
+serviceDeps.unshift(definition('supabase/migrations/00861_triciclo_up_to_six_people.sql','public._ride_people'));
 // Full real price-contract dependencies, read by the isolated scaffold after its base.
 const deps=[
  definition('supabase/migrations/00775_tg168_afternoon_per_km_and_manual_rain_surge.sql','public.get_weather_surge'),
@@ -154,6 +176,7 @@ const deps=[
  definition('supabase/tests/00821/live-bodies.sql','public.notify_driver_new_offer'),
  definition('supabase/migrations/00813_bay_detour_fare_ceiling_and_flag_audit.sql','public._vehicle_bay_detour_km'),
  definition('supabase/migrations/00813_bay_detour_fare_ceiling_and_flag_audit.sql','public.tg_rides_validate_estimated_fare'),
+ ...serviceDeps,
 ];
 fs.writeFileSync(dir+'dependencies.sql','-- Real bodies from 00775, 00795 and the 00821 input push.\nSET check_function_bodies=off;\n'+deps.map(d=>d.text.replaceAll('$function$','$fn$')).join('\n\n')+'\nSET check_function_bodies=on;\n');
 

@@ -51,8 +51,23 @@ capping, an unaccepted coupon and a flag for a different ride. Apology coupons a
 an above-ceiling bay fare, insufficient driver funds, a simulated assignment race, and suppressed or
 withdrawn support writes. Failed support actions roll back the price, snapshot and repriced marker;
 opening later still uses that later weather. Eleven negative md5 tests, reapplication and CRLF remain.
-The revised `_reprice_scheduled_ride(uuid)` body is `53628532728415ce7a134b70678a1d1d`.
+The revised `_reprice_scheduled_ride(uuid)` body is `94ddf5af83434b0bfb9c5621729b428f`.
 These additions require the coordinator's PostgreSQL 16 run; no SQL was executed in this sandbox.
+
+## No-stop marker regressions after 18209ad0d
+
+The discount base is temporary when a ride originally has a NULL `pre_waypoints_total` and no stops.
+Restore that marker after the final discount update and snapshot rewrite; keep the new base if stops
+exist or the field was already populated. The original NULL allows a later service change and 00795's
+first in-trip stop to use the current fare and booked distance. Existing stop/discount cases remain.
+
+The fixture generator and scaffold check the real 00861 service-change bodies:
+`_ride_service_change_error` = `bafc6bf3b97e9611391aff9f3d64055f`,
+`_apply_ride_service_change` = `1f55ede644cc7283d130186e226957bd`.
+The new tests run those bodies for fare increases and decreases, with and without a coupon, then add
+the first stop and charge through real completion. Separate transactions exercise 00795's first stop
+during the trip, checking booked distance, vehicle minutes and unchanged coupon discounts.
+The coordinator must execute these new SQL cases; no PostgreSQL run was possible in this sandbox.
 
 ## Local validation and integration handoff
 

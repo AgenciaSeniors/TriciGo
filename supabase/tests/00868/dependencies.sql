@@ -556,4 +556,192 @@ BEGIN
   RETURN NEW;
 END;
 $fn$;
+
+CREATE OR REPLACE FUNCTION public._ride_people(p_ride public.rides)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO ''
+AS $fn$
+  SELECT GREATEST(1, p_ride.passenger_count,
+                  CASE WHEN p_ride.shared_ride THEN p_ride.shared_ride_seats_occupied END)
+$fn$;
+
+CREATE OR REPLACE FUNCTION public._ride_service_change_error(p_ride rides, p_service_type text, p_fare_cup integer)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_svc public.service_type_configs%ROWTYPE;
+  v_zone_min integer;
+  v_around_km numeric;
+BEGIN
+  IF p_ride.status <> 'searching' THEN
+    RETURN 'ride_not_searching';
+  END IF;
+  -- The change dispatches the ride at once, and a driver who accepts it hours early is
+  -- cancelled by stale_pre_pickup (00282). The predicate of on_ride_insert_dispatch.
+  IF COALESCE(p_ride.is_scheduled, false) AND p_ride.scheduled_at IS NOT NULL AND p_ride.scheduled_at > now() THEN
+    RETURN 'scheduled_not_due';
+  END IF;
+  IF COALESCE(p_ride.ride_mode, 'passenger') <> 'passenger' THEN
+    RETURN 'cargo_not_supported';
+  END IF;
+  IF p_ride.corporate_account_id IS NOT NULL THEN
+    RETURN 'corporate_not_supported';
+  END IF;
+  -- A prepaid ride cannot change its amount silently. Mixed can: its wallet part is capped at
+  -- the balance when the ride completes.
+  IF p_ride.payment_method::text NOT IN ('cash', 'tricicoin', 'mixed') THEN
+    RETURN 'payment_method_not_supported';
+  END IF;
+  -- An accepted invitee would be charged a share of a fare they never saw.
+  IF EXISTS (SELECT 1 FROM public.ride_splits s WHERE s.ride_id = p_ride.id) THEN
+    RETURN 'split_not_supported';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.ride_waypoints w WHERE w.ride_id = p_ride.id) THEN
+    RETURN 'waypoints_not_supported';
+  END IF;
+  IF NULLIF(btrim(COALESCE(p_service_type, '')), '') IS NULL THEN
+    RETURN 'invalid_service_type';
+  END IF;
+  IF p_service_type = p_ride.service_type THEN
+    RETURN 'same_service_type';
+  END IF;
+  -- A passenger ride only goes to a type that carries passengers: max_passengers 0 marks a
+  -- cargo type (mensajeria, or triciclo_cargo from 00058 if it is ever activated).
+  SELECT * INTO v_svc FROM public.service_type_configs WHERE slug = p_service_type AND is_active;
+  IF NOT FOUND OR p_service_type IN ('mensajeria', 'moto_deportiva')  -- 00679: never changed into Moto Deportiva
+     OR COALESCE(v_svc.max_passengers, 0) <= 0 THEN
+    RETURN 'service_type_unavailable';
+  END IF;
+  IF public._ride_people(p_ride) > v_svc.max_passengers THEN  -- 00861
+    RETURN 'too_many_passengers';
+  END IF;
+  IF p_fare_cup IS NULL OR p_fare_cup < v_svc.min_fare_cup THEN
+    RETURN 'fare_below_minimum';
+  END IF;
+  -- 00725: the zone minimum of the new type (the airport). It always widens the
+  -- range below; it is a floor only with zone_fare_floor_enforced on. A failed
+  -- lookup means no zone.
+  BEGIN
+    SELECT zm.min_fare_cup INTO v_zone_min
+    FROM public._zone_fare_minimum(p_service_type, p_ride.ride_mode,
+                                   p_ride.pickup_location, p_ride.dropoff_location) zm;
+  EXCEPTION WHEN OTHERS THEN
+    v_zone_min := NULL;
+  END;
+  IF v_zone_min IS NOT NULL AND p_fare_cup < v_zone_min AND public._zone_fare_floor_enforced() THEN
+    RETURN 'fare_below_minimum';
+  END IF;
+  -- A typo guard: at most five times the larger of the current fare and the new type's minimum
+  -- fare. The minimum keeps the bound usable for a ride with a 0 fare and for a much pricier type.
+  -- 00813: a car's fare through the bay tunnel says little about a tricycle's, which goes
+  -- round the bay: the new type's fare for twice the shortest way round widens the bound.
+  BEGIN
+    v_around_km := public._vehicle_bay_detour_km(p_service_type, p_ride.pickup_location, p_ride.dropoff_location);
+  EXCEPTION WHEN OTHERS THEN
+    v_around_km := NULL;
+  END;
+  IF p_fare_cup > 5 * GREATEST(COALESCE(p_ride.estimated_fare_cup, 0), v_svc.min_fare_cup,
+                               COALESCE(v_zone_min, 0),
+                               COALESCE(v_svc.base_fare_cup + v_svc.per_km_rate_cup * 2 * v_around_km, 0)) THEN
+    RETURN 'fare_out_of_range';
+  END IF;
+  -- complete_ride_and_pay charges a TriciCoin ride from the rider's customer_cash, uncapped, and
+  -- that balance may not go negative: a fare the rider cannot pay would leave the driver unable
+  -- to finish the ride. The rider app books it only with 1.2 times the fare.
+  IF p_ride.payment_method::text = 'tricicoin' AND NOT EXISTS (
+       SELECT 1 FROM public.wallet_accounts w
+       WHERE w.user_id = p_ride.customer_id
+         AND w.account_type = 'customer_cash'
+         AND w.balance - COALESCE(w.held_balance, 0) >= ceil(p_fare_cup * 1.2)) THEN
+    RETURN 'rider_balance_too_low';
+  END IF;
+  RETURN NULL;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public._apply_ride_service_change(p_ride_id uuid, p_service_type text, p_fare_cup integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_catalog'
+AS $fn$
+DECLARE
+  v_ride     public.rides%ROWTYPE;
+  v_err      text;
+  v_old_fare integer;
+  v_cooldown integer;
+BEGIN
+  SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ride_not_found';
+  END IF;
+  v_err := public._ride_service_change_error(v_ride, p_service_type, p_fare_cup);
+  IF v_err IS NOT NULL THEN
+    RAISE EXCEPTION '%', v_err;
+  END IF;
+  v_old_fare := v_ride.estimated_fare_cup;  -- step 1 overwrites v_ride; step 3 compares with it
+
+  -- 1. The estimate row first: complete_ride_and_pay charges its total, and the discount
+  --    trigger below reads it as the fare base.
+  v_ride.service_type       := p_service_type;
+  v_ride.estimated_fare_cup := p_fare_cup;
+  v_ride.estimated_fare_trc := p_fare_cup;  -- 1 TRC = 1 CUP: cupToTrc is the identity
+  PERFORM public._write_ride_estimate_snapshot(v_ride, true);
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ride_pricing_snapshots
+    WHERE ride_id = p_ride_id AND snapshot_type = 'estimate' AND total = p_fare_cup
+  ) THEN
+    RAISE EXCEPTION 'snapshot_failed';
+  END IF;
+
+  -- 2. The ride. Setting discount_amount_cup fires tg_rides_validate_promo_discount, which
+  --    recomputes the promo, partner and shared-ride discounts on the new fare and clears
+  --    shared_ride off triciclo; the flag makes it do so for a super_admin too.
+  --    tg_rides_validate_insurance recomputes the premium on its own. surge_multiplier stays as
+  --    it was: a rider may not change it, and the snapshot only records it.
+  PERFORM set_config('app.force_discount_recompute', '1', true);
+  UPDATE public.rides
+     SET service_type        = p_service_type,
+         passenger_count     = public._ride_people(v_ride),  -- 00861: the seats of a shared ride go away here
+         estimated_fare_cup  = p_fare_cup,
+         estimated_fare_trc  = p_fare_cup,
+         fare_raise_pct      = 0,     -- 00708: the new type has its own price
+         fare_raise_cup      = 0,
+         fare_raised_at      = NULL,
+         discount_amount_cup = discount_amount_cup
+   WHERE id = p_ride_id;
+  PERFORM set_config('app.force_discount_recompute', '', true);
+
+  -- 3. Offers. dispatch_ride re-offers an 'expired' row once its expiry is older than
+  --    reoffer_cooldown_s, and never a 'superseded' one (00524), so no offer is superseded here:
+  --    * on a fare up or the same fare, the pending or expired offer of a driver whose vehicle can
+  --      serve the new type (auto_standard and auto_confort share their drivers) is back-dated
+  --      past the cooldown. The dispatch_ride below re-offers it at once, on the same row, with a
+  --      fresh TTL and a push (trg_notify_driver_reoffer), if find_best_drivers still returns
+  --      that driver (online, free, in range); otherwise a later dispatch can;
+  --    * every other pending offer only expires: the driver's card may still show the old type
+  --      and price, so it must not be acceptable from it. A driver who cannot serve the new type
+  --      stays out (find_best_drivers filters the vehicle type) until the ride comes back to a
+  --      type they serve; on a fare down, re-dispatch offers the new fare once the cooldown has
+  --      passed.
+  --    Rejected and accepted offers stay as they are; a pending proposal is void.
+  IF p_fare_cup >= COALESCE(v_old_fare, 0) THEN
+    -- Read as dispatch_ride reads it.
+    v_cooldown := GREATEST(0, public.get_platform_config_numeric('reoffer_cooldown_s', 120))::int;
+    UPDATE public.ride_offers o SET status = 'expired', expires_at = now() - make_interval(secs => v_cooldown + 1)
+     WHERE o.ride_id = p_ride_id AND o.status IN ('pending', 'expired')
+       AND public._driver_can_serve_ride(o.driver_profile_id, p_service_type, false);
+  END IF;
+  UPDATE public.ride_offers o SET status = 'expired', expires_at = LEAST(o.expires_at, now())
+   WHERE o.ride_id = p_ride_id AND o.status = 'pending';
+  UPDATE public.ride_service_proposals SET status = 'superseded', responded_at = now()
+   WHERE ride_id = p_ride_id AND status = 'pending';
+  PERFORM public.dispatch_ride(p_ride_id);
+END;
+$fn$;
 SET check_function_bodies=on;
