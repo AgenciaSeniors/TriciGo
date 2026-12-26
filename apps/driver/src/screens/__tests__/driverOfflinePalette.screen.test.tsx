@@ -5,6 +5,7 @@ import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
 import { midnightEmber } from '@tricigo/theme';
 import { Screen } from '@tricigo/ui/Screen';
 import { OfflineBanner } from '@/components/OfflineBanner';
+import { MapStatusBar } from '@/components/map/MapStatusBar';
 import {
   allClasses, backgroundBehind, compileNativewind, contrast, hex, over, parseColor, textColor,
 } from './support/nativewindColors';
@@ -15,6 +16,12 @@ const bar = vi.hoisted(() => ({ props: null as Record<string, unknown> | null })
 // one that names a barStyle wins. react-native-web draws none of them.
 const statusBars = vi.hoisted(() => ({ stack: [] as { barStyle?: string }[] }));
 const clockInk = () => statusBars.stack.reduce<string | undefined>((ink, entry) => entry.barStyle ?? ink, undefined);
+// Whether the screen of the map is in front: its effect runs again when that changes.
+const focus = vi.hoisted(() => ({ on: true }));
+vi.mock('expo-router', async (orig) => ({
+  ...(await orig<typeof import('expo-router')>()),
+  useFocusEffect: (effect: () => void | (() => void)) => useEffect(() => (focus.on ? effect() : undefined), [focus.on, effect]),
+}));
 vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => state.online }));
 // react-native-web drops `accessible`, so the progress bar's native props are recorded.
 vi.mock('react-native', async (orig) => {
@@ -50,6 +57,7 @@ vi.mock('@tricigo/api', async (orig) => ({
 }));
 
 afterEach(() => {
+  focus.on = true;
   state.online = false;
   state.processing = false;
   state.index = 1;
@@ -148,6 +156,27 @@ it('keeps the clock icons light while the notice is up, on the open page and on 
   expect.soft(clockInk(), 'reconnecting').toBe('light-content');
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(clockInk(), 'notice gone').toBe('dark-content');
+});
+
+// The home and the active ride name their icons through the map, and mount under the notice.
+it.each(['light', 'dark'] as const)('keeps the clock icons light over the %s map, also when the driver comes back to it', async (map) => {
+  vi.useFakeTimers();
+  let refresh!: () => void;
+  await renderScreen(function App() {
+    [, refresh] = useReducer((i: number) => i + 1, 0);
+    return <><OfflineBanner /><MapStatusBar theme={map} /></>;
+  });
+  expect.soft(clockInk(), 'the map opens').toBe('light-content');
+  for (const inFront of [false, true]) {
+    focus.on = inFront;
+    await act(async () => refresh());
+    expect.soft(clockInk(), inFront ? 'back on the map' : 'another tab').toBe('light-content');
+  }
+  state.online = true;
+  await act(async () => refresh());
+  expect.soft(clockInk(), 'reconnecting').toBe('light-content');
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(clockInk(), 'notice gone').toBe(map === 'dark' ? 'light-content' : 'dark-content');
 });
 
 it('keeps the clock icons light over a page that does not name them', async () => {

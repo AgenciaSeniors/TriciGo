@@ -28,11 +28,11 @@ import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import { contrast, hex, over, parseColor } from './support/nativewindColors';
 
-const theme = vi.hoisted(() => ({ scheme: 'light' }));
-vi.mock('react-native', async (importOriginal) => ({
-  ...await importOriginal<typeof import('react-native')>(),
-  useColorScheme: () => theme.scheme,
-}));
+const theme = vi.hoisted(() => ({ scheme: 'light', text: 1 }));
+vi.mock('react-native', async (importOriginal) => {
+  const real = await importOriginal<typeof import('react-native')>();
+  return { ...real, useColorScheme: () => theme.scheme, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: theme.text }) };
+});
 
 vi.mock('expo-linear-gradient', () => ({
   LinearGradient: ({ children }: { children?: ReactNode }) =>
@@ -157,6 +157,32 @@ it('gives recharge and gift equal width with space between them and a stronger r
   const giftContrast = contrast(parseColor(getComputedStyle(giftLabel).color)!, giftFill);
   expect(giftContrast).toBeGreaterThanOrEqual(4.5);
   expect(rechargeContrast).toBeGreaterThan(giftContrast);
+});
+
+const WIDEST = 84.8;
+// jsdom measures nothing: the widths are Inter 700 at 15 with its letter spacing, and the row is what
+// a phone leaves after the two margins of 16. "Recarregar" and "Presentear" are the widest labels.
+it.each([
+  [320, 1, false], [360, 1, false], [360, 1.3, false], [320, 1.3, true], [360, 2, true], [411, 2, true],
+])('on a %i dp phone with text at %f no action breaks its label', async (phone, text, stacked) => {
+  theme.text = text;
+  try {
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    await renderScreen(WalletScreen);
+    const recharge = await waitFor(() => getButton(tr('wallet.recharge_a11y', { ns: 'driver' })));
+    const gift = getButton(tr('wallet.gift', { ns: 'driver' }));
+    const row = getComputedStyle(recharge.parentElement!);
+    const [a, b] = [recharge, gift].map((el) => getComputedStyle(el)) as [CSSStyleDeclaration, CSSStyleDeclaration];
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const room = phone - 64;
+    const inside = (width: number) => width - px(a.paddingLeft) - px(a.paddingRight);
+    expect(row.flexWrap).toBe('wrap');
+    expect([a.flexGrow, a.flexBasis]).toEqual([b.flexGrow, b.flexBasis]);
+    expect(2 * px(a.flexBasis) + px(row.columnGap || row.gap) > room).toBe(stacked);
+    expect(inside(stacked ? room : (room - px(row.columnGap || row.gap)) / 2)).toBeGreaterThanOrEqual(WIDEST * text);
+  } finally {
+    theme.text = 1;
+  }
 });
 
 it('paints the credit balance card with one solid surface', async () => {

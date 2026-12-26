@@ -9,10 +9,14 @@ import { setThemeMode, themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import { contrast, over, parseColour, sameColour } from './colour';
 
-const platform = vi.hoisted(() => ({ os: 'android' }));
+const platform = vi.hoisted(() => ({ os: 'android', text: 1 }));
 vi.mock('react-native', async (importOriginal) => {
   const rn = await importOriginal<typeof import('react-native')>();
-  return { ...rn, Platform: { ...rn.Platform, get OS() { return platform.os; } } };
+  return {
+    ...rn,
+    Platform: { ...rn.Platform, get OS() { return platform.os; } },
+    useWindowDimensions: () => ({ ...rn.useWindowDimensions(), fontScale: platform.text }),
+  };
 });
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
@@ -36,6 +40,32 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([]));
   useAuthStore.setState({ user: { id: RIDER } as never });
   await backend.signIn({ id: RIDER });
+});
+
+// jsdom measures nothing: the width is Montserrat 700 at 15 with its letter spacing ("Recarregar", the
+// widest label of the three languages), and the row is what the phone leaves after its two margins of 14.
+const WIDEST = 90.2;
+it.each([
+  [320, 1, false], [360, 1.3, false], [320, 1.3, true], [360, 2, true], [411, 2, true],
+])('on a %i dp phone with text at %f no action breaks its label', async (phone, text, stacked) => {
+  platform.os = 'android';
+  platform.text = text;
+  try {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(2500)]));
+    await renderScreen(WalletScreen);
+    const recharge = await waitFor(() => getButton('Recargar'));
+    const row = getComputedStyle(recharge.parentElement!);
+    const [a, b] = [recharge, getButton('Regalar')].map((el) => getComputedStyle(el)) as [CSSStyleDeclaration, CSSStyleDeclaration];
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const room = phone - 28;
+    const gap = px(row.columnGap || row.gap);
+    expect(row.flexWrap).toBe('wrap');
+    expect([a.flexGrow, a.flexBasis]).toEqual([b.flexGrow, b.flexBasis]);
+    expect(2 * px(a.flexBasis) + gap > room).toBe(stacked);
+    expect((stacked ? room : (room - gap) / 2) - px(a.paddingLeft) - px(a.paddingRight)).toBeGreaterThanOrEqual(WIDEST * text);
+  } finally {
+    platform.text = 1;
+  }
 });
 
 it.each(['light', 'dark'] as const)('gives native wallet actions equal width and makes recharge the strongest action in %s', async (scheme) => {

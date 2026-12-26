@@ -88,8 +88,11 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/client/wallet';
 /** Recharge chips, in USD. */
 const RECHARGE_PRESETS_USD = [20, 50, 100, 200] as const;
 
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 92;
 const QUICK_ACTION_STYLE = {
-  flex: 1,
+  flexGrow: 1,
+  flexShrink: 1,
   justifyContent: 'center',
   alignItems: 'center',
   borderRadius: 20,
@@ -700,6 +703,9 @@ function NativeWalletScreen() {
   const tokens = useTokens();
   const giftLabelColor = isDark ? darkColors.text.tertiary : tokens.ink.subtle;
   const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
   const words = rowWords(fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
@@ -1672,13 +1678,14 @@ function NativeWalletScreen() {
               </AnimatedCard>
 
               <View style={{ alignSelf: 'stretch', marginBottom: noGiftBalance ? 8 : 24 }}>
-                <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
                   <Pressable
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
                     style={{
                       ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
                       backgroundColor: colors.brand.orange,
                     }}
                     android_ripple={{ color: tokens.line, foreground: true }}
@@ -1706,6 +1713,7 @@ function NativeWalletScreen() {
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
                     style={{
                       ...QUICK_ACTION_STYLE,
+                      flexBasis: quickActionBasis,
                       // Switched off it has its own flat colour, as every disabled button: at 45 % its name did not read.
                       backgroundColor: noGiftBalance ? disabledColors.fill : tokens.bg.elev2,
                     }}

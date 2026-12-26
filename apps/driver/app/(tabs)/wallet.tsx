@@ -51,8 +51,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 const PAGE_SIZE = 20;
 
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 86;
 const QUICK_ACTION_STYLE = {
-  flex: 1,
+  flexGrow: 1,
+  flexShrink: 1,
   justifyContent: 'center',
   alignItems: 'center',
   borderRadius: 20,
@@ -93,6 +96,9 @@ function WalletView({ userId }: { userId?: string }) {
 
   const giftLabelColor = isDark ? darkColors.text.tertiary : palette.ink.subtle;
   const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
   const HERO_SHADOW = {
@@ -680,6 +686,7 @@ function WalletView({ userId }: { userId?: string }) {
               <Animated.View
                 style={{
                   flexDirection: 'row',
+                  flexWrap: 'wrap',
                   gap: 12,
                   opacity: fadeAnim[1]!,
                   marginBottom: 24,
@@ -692,6 +699,7 @@ function WalletView({ userId }: { userId?: string }) {
                   accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
                   style={{
                     ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
                     backgroundColor: colors.brand.orange,
                   }}
                   android_ripple={{ color: palette.line, foreground: true }}
@@ -726,6 +734,7 @@ function WalletView({ userId }: { userId?: string }) {
                   accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
                   style={{
                     ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
                     backgroundColor: palette.bg.elev2,
                   }}
                   android_ripple={{ color: palette.line, foreground: true }}
