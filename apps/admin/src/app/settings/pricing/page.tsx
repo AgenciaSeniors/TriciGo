@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
@@ -13,7 +13,7 @@ import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
-import { PANEL_PAGE_SIZES, usePanelAnswer, usePanelList } from '@/hooks/usePanelList';
+import { PANEL_PAGE_SIZES, usePanelList } from '@/hooks/usePanelList';
 import { SettingsHeader, SettingsSkeleton, SettingsSkeletonRow } from '@/components/panel/SettingsHeader';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
@@ -109,6 +109,7 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
                 {bands.map((b) => {
                   const rule = rules.find(
                     (r) =>
+                      r.is_active &&
                       r.service_type === svc &&
                       r.time_window_start &&
                       r.time_window_start.substring(0, 5) === b.start,
@@ -133,18 +134,12 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
 /** A rule kept on screen after a read that failed. Unread: it follows one that was changed since, and the server wrote it. */
 type KeptRule = PricingRule & { unread?: boolean };
 
-/** The same rules, with what was read of them later. */
-function withRead<Rule extends PricingRule>(rules: Rule[], read: Rule[]): Rule[] {
-  const later = new Map(read.map((rule) => [rule.id, rule]));
-  return rules.map((rule) => later.get(rule.id) ?? rule);
-}
-
-/** The value, or the last one there was while it is null (being read, or not read), and a way to correct that one. */
-function useLastRead<T>(value: T | null) {
-  const [last, setLast] = useState(value);
-  useEffect(() => { if (value !== null) setLast(value); }, [value]);
-  return [value ?? last, setLast] as const;
-}
+/**
+ * The whole table, a few bands of each service, in one read: the list, the matrix and the editor are the same answer,
+ * and none of them can keep a price another one no longer has.
+ */
+const readRules = async () => ({ rows: await adminService.getPricingRules(), hasMore: false, total: null });
+const countedHere = async () => null;
 
 export default function PricingPage() {
   const { t } = useTranslation('admin');
@@ -153,10 +148,9 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const { rows: listRows, error, failed, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
-    usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
-      { initialSort: { columnId: 'service_type', direction: 'asc' } });
-  const filter = filters.serviceType || 'all';
+  const { rows: readRows, error, failed, loading, refresh, dismissError } = usePanelList({}, readRules, countedHere);
+  const [filter, setFilter] = useState('all');
+  const [paging, setPaging] = useState({ page: 0, pageSize: PANEL_PAGE_SIZES[0]! });
   const [zones, setZones] = useState<ZoneRow[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -193,33 +187,21 @@ export default function PricingPage() {
     adminService.getZones().then(setZones).catch(() => {});
   }, []);
 
-  const { page, pageSize } = pagination;
-  const read = loading || failed ? null : listRows;
-  // After a failed read the list hook has no rows. The last ones read for this same tab and page
-  // stay on screen; without them the rules are unknown, not "none".
-  const view = `${filter}|${page}|${pageSize}`;
-  const [lastRead, setLastRead] = useLastRead(
-    useMemo(() => read && { view, rows: read as KeptRule[] }, [read, view]));
-  const kept = failed && lastRead?.view === view ? lastRead.rows : null;
-  const rules: KeptRule[] = kept ?? listRows;
-  const unread = failed && !kept;
-
-  // The matrix keeps its unfiltered page independently of the service tab. A dash in it says that
-  // a service has no price in that band, so it is drawn only from rules that were read.
-  const unfiltered = usePanelAnswer(useCallback(() =>
-    adminService.getPricingRules(page, pageSize), [page, pageSize]), `${revision}|${filter}`, filter !== 'all');
-  const [lastMatrix, setMatrixRules] = useLastRead(filter === 'all' ? read : unfiltered ?? null);
-  // Read apart, the two can be of different moments: a rule has one price on the page, the one of the list.
-  // The matrix keeps it, also when the tab changes and that list is gone.
-  const matrixRules = useMemo(() => lastMatrix && read ? withRead(lastMatrix, read) : lastMatrix, [lastMatrix, read]);
-  useEffect(() => {
-    if (read) setMatrixRules((prev) => prev && withRead(prev, read));
-  }, [read, unfiltered, setMatrixRules]);
+  const read: KeptRule[] | null = loading || failed ? null : readRows;
+  // After a failed read the list hook has no rows. The last ones read stay on screen; without them the
+  // rules are unknown, not "none". A dash in the matrix says that a service has no price in that band.
+  const [lastRead, setLastRead] = useState(read);
+  useEffect(() => { if (read) setLastRead(read); }, [read]);
+  const known = read ?? lastRead;
+  const unread = failed && !known;
+  const listed = (known ?? []).filter((r) => filter === 'all' || r.service_type === filter);
+  const { pageSize } = paging;
+  const page = Math.min(paging.page, Math.max(0, Math.ceil(listed.length / pageSize) - 1));
+  const rules = listed.slice(page * pageSize, (page + 1) * pageSize);
 
   /** After a write: the rows that stay if the next read fails carry it, so that no edit starts from an old price. */
   function reread(id: string, change: (rows: KeptRule[]) => KeptRule[]) {
-    setLastRead((prev) => prev && { ...prev, rows: change(prev.rows).map((r) => (r.derived_from === id ? { ...r, unread: true } : r)) });
-    setMatrixRules((prev) => prev && change(prev));
+    setLastRead((prev) => prev && change(prev).map((r) => (r.derived_from === id ? { ...r, unread: true } : r)));
     refresh();
   }
 
@@ -311,9 +293,8 @@ export default function PricingPage() {
         day_of_week: createForm.day_of_week.length > 0 ? createForm.day_of_week : null,
         is_active: true,
       });
-      // There is one now: if the next read fails, an empty list from before says nothing.
-      setLastRead((prev) => (prev?.rows.length ? prev : null));
-      setMatrixRules((prev) => (prev?.length ? prev : null));
+      // There is one more: if the next read fails, the rules from before leave its band without a price.
+      setLastRead(null);
       refresh();
       setShowCreate(false);
       setFormErrors({});
@@ -395,11 +376,8 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
-      {unfiltered === null && !error && (
-        <AdminErrorBanner title={t('pricing.pricing_matrix')} message={t('common.load_error')} onRetry={refresh} />
-      )}
-      {matrixRules
-        ? <PricingMatrix rules={matrixRules} t={t} />
+      {known
+        ? <PricingMatrix rules={known} t={t} />
         : loading && <div className="mb-6"><SettingsSkeleton rows={3} /></div>}
 
       {/* Create form */}
@@ -531,7 +509,7 @@ export default function PricingPage() {
         {SERVICE_TAB_KEYS.map((tab) => (
           <button
             key={tab.value}
-            onClick={() => { changeFilter({ serviceType: tab.value === 'all' ? '' : tab.value }); }}
+            onClick={() => { setFilter(tab.value); setPaging((prev) => ({ ...prev, page: 0 })); }}
             aria-pressed={filter === tab.value}
             aria-label={t(tab.labelKey)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -712,9 +690,9 @@ export default function PricingPage() {
       </div>
 
       <DataTablePagination
-        state={pagination}
+        state={{ page, pageSize, total: read ? listed.length : undefined, hasMore: (page + 1) * pageSize < listed.length, rowCount: rules.length }}
         pageSizes={PANEL_PAGE_SIZES}
-        onChange={paginate}
+        onChange={(next) => setPaging((prev) => ({ pageSize: next.pageSize, page: next.pageSize === prev.pageSize ? next.page : 0 }))}
         loading={loading}
         failed={failed}
       />

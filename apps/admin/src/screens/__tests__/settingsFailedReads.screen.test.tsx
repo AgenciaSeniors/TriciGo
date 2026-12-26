@@ -8,6 +8,7 @@ import {
 } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { formatCUP } from '@tricigo/utils';
 
 vi.mock('next/navigation', () => ({
@@ -226,24 +227,19 @@ describe('a later read that fails keeps what the earlier one brought (TG-155)', 
 
   it('/settings/pricing: the rules and the matrix stay after a switch', async () => {
     broken = false;
-    rows = [RULE];
+    rows = [RULE, { ...RULE, id: 'p2', service_type: 'auto_standard', per_km_rate_cup: 555 }];
     serve('pricing_rules');
     await open(PricingPage);
     await waitFor(() => expect(document.querySelector('tbody')).not.toBeNull());
     await waitFor(() => expect(screenText()).toContain('3,333'));
     broken = true;
-    await press(getButton(at('common.active')));
+    await press(queryAllButtons(at('common.active'))[0]!);
     await waitFor(() => expect(notice()).toBeTruthy());
     expect(screenText()).toContain('3,333'); // the minimum, only in the table
     expect(getButton(at('common.inactive'))).toBeTruthy(); // the switch was saved
-    expect(screenText()).toContain(`${formatCUP(222)}/km`); // only in the matrix
+    expect(screenText()).toContain(`${formatCUP(555)}/km`); // only in the matrix
+    expect(screenText()).not.toContain(`${formatCUP(222)}/km`); // the apps do not charge a rule that is off
     for (const text of [at('pricing.no_rules'), at('pagination.empty')]) expect(screenText()).not.toContain(text);
-
-    // Another tab was never read: its rules are unknown, not these ones.
-    await press(getButton('Triciclo'));
-    await waitFor(() => expect(notice()).toBeTruthy());
-    expect(screenText()).not.toContain('3,333');
-    expect(screenText()).not.toContain(at('pricing.no_rules'));
   });
 
   it('/settings/pricing: a price that was saved is the one that stays, and the one the next edit starts from', async () => {
@@ -333,49 +329,68 @@ describe('a later read that fails keeps what the earlier one brought (TG-155)', 
     expect(queryAllButtons(at('weather.manual_turn_on'))).toHaveLength(1);
   });
 
-  it('/settings/pricing: a matrix that cannot be read says so, and has no other price for a rule of the list', async () => {
-    broken = false;
-    rows = [RULE];
-    const matrixOnly = (path: string) => !path.includes('service_type=eq.');
-    backend.onPath('/rest/v1/pricing_rules', (req) => (broken && matrixOnly(req.path)
-      ? json({ message: BROKEN }, { status: 400 }) : restRowsResponse(req, rows)));
-    await open(PricingPage);
-    await waitFor(() => expect(screenText()).toContain('1,111'));
-    rows = [{ ...RULE, base_fare_cup: 4444 }];
-    broken = true;
-    await press(getButton('Moto'));
-    await waitFor(() => expect(screenText()).toContain(at('common.load_error')));
-    expect(screenText()).toContain('4,444');
-    expect(screenText()).not.toContain('1,111');
-    broken = false;
-    await press(getButton(at('common.retry')));
-    await waitFor(() => expect(screenText()).not.toContain(at('common.load_error')));
-    expect(screenText()).toContain('4,444');
-  });
+  // Codex on #2123, third round: read apart, the matrix and the list could be of different moments.
+  describe('/settings/pricing: the matrix, the list and the editor are one read', () => {
+    const CAR = { ...RULE, id: 'p2', service_type: 'auto_standard', base_fare_cup: 2222 };
+    const reads = () => backend.requests.filter((r) => r.method !== 'PATCH' && r.path.includes('pricing_rules'));
+    const matrix = () => document.querySelector('table')!.textContent!;
+    const list = () => document.querySelectorAll('table')[1]!.textContent!;
 
-  // Codex on #2123, second round.
-  it('/settings/pricing: a price that changed between two tabs is the same in the matrix and in the list', async () => {
-    broken = false;
-    rows = [RULE, { ...RULE, id: 'p2', service_type: 'auto_standard' }];
-    // The rule of the car changes while the page is open, and from then on the matrix cannot be read.
-    backend.onPath('/rest/v1/pricing_rules', (req) => {
-      const service = /service_type=eq\.(\w+)/.exec(req.path)?.[1];
-      return broken && !service ? json({ message: BROKEN }, { status: 400 })
-        : restRowsResponse(req, rows.filter((r) => !service || r.service_type === service));
+    it('a tab, and another one, ask for nothing', async () => {
+      broken = false;
+      rows = [RULE, CAR];
+      serve('pricing_rules');
+      await open(PricingPage);
+      await waitFor(() => expect(list()).toContain('2,222'));
+      broken = true;
+      for (const tab of ['Moto', 'Auto', 'Moto']) await press(getButton(tab));
+      expect(reads()).toHaveLength(1);
+      expect(notice()).toBeFalsy();
+      expect(list()).toContain('1,111');
+      expect(list()).not.toContain('2,222');
+      expect(matrix()).toContain('2,222');
     });
-    const prices = (text: string) => screenText().split(text).length - 1;
-    await open(PricingPage);
-    await waitFor(() => expect(prices('1,111')).toBe(4)); // two rules, in the matrix and in the list
-    await press(getButton('Moto'));
-    await waitFor(() => expect(prices('1,111')).toBe(3));
-    rows = [RULE, { ...RULE, id: 'p2', service_type: 'auto_standard', base_fare_cup: 4444 }];
-    await press(getButton('Auto'));
-    await waitFor(() => expect(prices('4,444')).toBe(2));
-    expect(prices('1,111')).toBe(1); // the motorbike's, in the matrix
-    broken = true;
-    await press(getButton('Moto'));
-    await waitFor(() => expect(screenText()).toContain(at('common.load_error')));
-    expect(prices('4,444')).toBe(1); // still in the matrix, without its list
+
+    it('a price that changed outside is the new one in the three, or the last one known in the three', async () => {
+      broken = false;
+      rows = [RULE, CAR];
+      serve('pricing_rules');
+      await open(PricingPage);
+      await press(getButton('Moto'));
+      const field = async () => {
+        await press(getButton(at('common.edit')));
+        const { value } = getField(at('pricing.col_base'));
+        await press(getButton(at('common.cancel')));
+        return value;
+      };
+      rows = [{ ...RULE, base_fare_cup: 4444, is_active: false }, CAR];
+      broken = true;
+      await press(queryAllButtons(at('common.active'))[0]!);
+      await waitFor(() => expect(notice()).toBeTruthy());
+      expect(list()).toContain('1,111');
+      expect(await field()).toBe('1111');
+
+      broken = false;
+      await press(getButton(at('common.retry')));
+      await waitFor(() => expect(list()).toContain('4,444'));
+      expect(screenText()).not.toContain('1,111');
+      expect(await field()).toBe('4444');
+    });
+
+    it('a rule replaced by another one, or turned off, leaves nothing in the matrix', async () => {
+      broken = false;
+      rows = [RULE, CAR];
+      serve('pricing_rules');
+      backend.onPath('/rest/v1/rpc/get_fresh_exchange_rate', () => json(500));
+      await open(PricingPage);
+      await waitFor(() => expect(matrix()).toContain('1,111'));
+      // Between the read and this one: the motorbike's rule was turned off, and there is another one for its band.
+      rows = [{ ...RULE, is_active: false }, { ...RULE, id: 'p3', base_fare_cup: 4444 }, { ...CAR, is_active: false }];
+      await press(getButton('Auto'));
+      await press(queryAllButtons(at('common.active'))[0]!);
+      await waitFor(() => expect(matrix()).toContain('4,444'));
+      for (const old of ['1,111', '2,222']) expect(matrix()).not.toContain(old);
+    });
   });
 
   it.each(['deactivated', 'edited', 'deleted'])('/settings/pricing: the bicycle that follows a motorbike rule is not drawn as before when that one is %s', async (how) => {
@@ -405,6 +420,22 @@ describe('a later read that fails keeps what the earlier one brought (TG-155)', 
     rows = [{ ...RULE, id: 'b1', service_type: 'bicicleta_envio', derived_from: RULE.id, base_fare_cup: 777, min_fare_cup: 2555 }];
     await press(getButton(at('common.retry')));
     await waitFor(() => expect(screenText()).toContain('2,555'));
+  });
+
+  it('/settings/weather: rain declared by hand lasts what the server says, on a computer an hour ahead', async () => {
+    const real = Date.now();
+    broken = false;
+    rows = [
+      { key: 'weather_surge_enabled', value: 'true' }, { key: 'weather_surge_multiplier', value: '1' },
+      { key: 'weather_manual_surge_until', value: new Date(real + 1_800_000).toISOString() }, { key: 'weather_manual_surge_multiplier', value: 1.7 },
+    ];
+    serve('platform_config');
+    vi.spyOn(Date, 'now').mockImplementation(() => real + 3_600_000);
+    noteServerDate(new Date(real).toUTCString());
+    try {
+      await open(WeatherPage);
+      await waitFor(() => expect(screenText()).toContain('1.70x'));
+    } finally { resetServerClock(); }
   });
 
   it.each(['rain', 'the whole surcharge'])('/settings/weather: a read from before %s was changed does not take it back', async (what) => {
