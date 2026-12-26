@@ -267,9 +267,14 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     containerH, topInset, isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, withLastRide, withComparison, unread, text,
   });
   const summaryShownH = summaryH || homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread);
+  // The measures arrive one by one while the sheet opens, and with large text they are not the declared
+  // heights (Android grows it less the bigger it is). Until the content and the footer are both known the
+  // lowest height keeps the declared ones, so it changes once: a change more can leave the sheet below
+  // the screen (reanimated 4.3.0, see homeActionsStacked).
+  const measured = peekH > 0 && footerH > 0;
   const mustShowH = homeSheetMustShow({
-    summaryH: summaryShownH,
-    footerH: footerH || homeFooterHeight({
+    summaryH: measured ? summaryShownH : homeSummaryHeight(summaryVariant, withLastRide, withComparison, unread),
+    footerH: measured ? footerH : homeFooterHeight({
       isOnline: props.isOnline, isOnBreak: props.isOnBreak, reachable: reachableForSize, compact: summaryVariant === 'compact', text,
     }),
   });
