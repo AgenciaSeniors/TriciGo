@@ -55,7 +55,8 @@ also run an hour ahead of the GPS, whose time a fix can carry.
   move should not be asked.
 - On an iPhone, a measurement the app already knew (it remembers its date) keeps the age of the first time,
   by the uptime: the hour going back does not make it young, and one from before the app left the front is
-  not new.
+  not new. It also remembers whether its date was of that moment: one that was old when it was first seen is
+  old for good, also if the hour changes seconds later (Codex, fourth review).
 - Not covered: an iPhone whose hour went back, before the question, by the very age of a position the app had
   not seen, give or take 5 s and what it took to answer. Nothing in the answer tells it apart.
 - **The position the phone had stored never answers the question.** It brings only a date. It still
@@ -100,7 +101,8 @@ without a map.
    that comes after "Confirmar" does not move the map any more.
 3. **The old point could be confirmed unseen.** "Confirmar" opens where the finger was tapping
    "Solicitar". For this question it is off until the veil is gone and there is something to judge
-   by: the streets, or the address when they do not come.
+   by: the streets, or the address or place when they do not come. With neither («Punto en el mapa»), it
+   stays off until the streets come, and says to go back and type the pickup (Codex, fourth review).
 4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
    the previous price was lost each time it was built again. The promo result now carries the fare it
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the

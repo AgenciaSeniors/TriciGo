@@ -361,9 +361,13 @@ export function ConfirmLocationScreen({
   const noMap = map.failed && !map.ready;
   // "Solicitar" opened this on a point the app wrote, with "Confirmar" where the finger was tapping
   // (TG-355). It is not an answer until there is something to judge by: the map uncovered, with its
-  // streets or, when they do not come, with what is known of the address written above.
-  const canJudge = confirmHint !== 'old_pickup' || (unveiledLoad === load && (hasSettled || !!display));
+  // streets or, when they do not come, with the address or the place written above.
+  const seen = unveiledLoad === load;
+  const hasReference = !!display && (!display.unresolved || !!display.line1);
+  const canJudge = confirmHint !== 'old_pickup' || (seen && (hasSettled || hasReference));
   const canConfirm = map.ready && canJudge;
+  // The answer came and it is no address, on a map without streets: until they come, the other way is said.
+  const blind = map.ready && !canJudge && seen && !!display;
 
   /**
    * The point where the map stopped, or null when it did not stop in time, or did not say where. The end
@@ -460,7 +464,8 @@ export function ConfirmLocationScreen({
 
   const isPickup = mode === 'pickup';
   const confidence = pinConfidence(source);
-  const showConfidence = !isGeocoding && !!display;
+  // Blind, the words are the ones over the button.
+  const showConfidence = !isGeocoding && !!display && !blind;
   // Neutral: green was 2.3:1 on the card, and orange 3.3:1. The words and the icon say which one it is.
   const noteColor = isDark ? darkColors.text.primary : colors.neutral[700];
 
@@ -786,7 +791,7 @@ export function ConfirmLocationScreen({
         }}
       >
         {/* "Reintentar" is under the message in the middle of the map (MapVeil). */}
-        {noMap && (
+        {(noMap || blind) && (
           <Text testID="confirm-reason" variant="caption" style={{ color: map.tokens.base.labelStrong, textAlign: 'center', marginBottom: 8 }}>
             {confirmNeedsMap}
           </Text>
@@ -798,7 +803,7 @@ export function ConfirmLocationScreen({
           // Its own name: while it confirms, the words give way to the spinner.
           accessibilityLabel={confirmLabel}
           accessibilityState={{ disabled: !canConfirm || confirming, busy: confirming }}
-          accessibilityHint={noMap ? confirmNeedsMap : undefined}
+          accessibilityHint={noMap || blind ? confirmNeedsMap : undefined}
           style={{
             backgroundColor: canConfirm ? colors.brand.orange : off.fill,
             borderRadius: 14,

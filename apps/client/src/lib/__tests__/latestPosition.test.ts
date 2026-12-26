@@ -177,6 +177,27 @@ describe('a position measured before the question', () => {
       hour.mockRestore();
     });
 
+  // Codex, fourth review: the hour changes seconds after the app saw it, inside the 5 s that an answer may be old.
+  it.each([['back', -HOUR], ['forward', HOUR]])(
+    'on iOS, one that was of another moment the first time is not new when the hour goes %s', async (_way, change) => {
+      phone.os = 'ios';
+      const [uptime, date] = [performance.now(), Date.now() + 9 * HOUR + change];
+      const now = vi.spyOn(performance, 'now').mockReturnValue(uptime);
+      const hour = vi.spyOn(Date, 'now').mockReturnValue(date);
+      const dated = (timestamp: number) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp }) as never;
+      phone.lastKnown.mockResolvedValue(dated(date + change)); // an hour away from what the phone says now
+      await lastKnownFix();
+      now.mockReturnValue(uptime + 2_000);
+      hour.mockReturnValue(date + change + 2_000);
+      phone.current.mockResolvedValue(dated(date + change));
+      await newFix({ accuracy: Accuracy.High });
+      expect(noted()).toEqual([]);
+      noteNewFix(dated(date + change + 1_900), askNow()); // a new one
+      expect(noted()).toEqual([{ ...CAPITOLIO, askedAt: uptime + 2_000 }]);
+      now.mockRestore();
+      hour.mockRestore();
+    });
+
   it('on iOS, the same one again in a few seconds counts from the first time', () => {
     phone.os = 'ios';
     const first = askNow();

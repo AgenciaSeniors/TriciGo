@@ -493,7 +493,8 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     await act(async () => { answer(); });
   });
 
-  it('a point with no street near, on a map whose streets do not come, can be confirmed all the same', async () => {
+  // Codex, fourth review: «Punto en el mapa» is not something to judge by.
+  it('no street on the map and no address of the point: it says to type the pickup, and waits for the streets', async () => {
     phone.last = fix({ latitude: 22.65, longitude: -81.9 }, HOUR);
     backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
     await renderScreen(HomeScreen);
@@ -505,8 +506,16 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje/))).toBe(false), 15_000);
     await request(/^Solicitar viaje/);
     await drawMap();
-    // The button offers it once the address is known not to exist: it cannot stay off saying so.
+    await waitFor(() => expect(screenText()).toContain('Vuelve y escribe la recogida en el buscador.'), 15_000);
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    await sleep(50);
+    expect(mapIsOpen()).toBe(true);
+    expect(pickup()?.automatic).toBe(true);
+    // The streets come: now the rider sees where the pin is, and that there is no street near.
+    await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
     await waitFor(() => expect(isDisabled(getButton('Confirmar de todos modos'))).toBe(false), 15_000);
+    expect(screenText()).not.toContain('Vuelve y escribe la recogida en el buscador.');
   });
 
   it('a map that does not load says the other way to choose the pickup, and that way requests', async () => {
