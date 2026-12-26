@@ -6,10 +6,11 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
+import { Dimensions } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import * as Router from 'expo-router';
-import { getSupabaseClient } from '@tricigo/api';
+import { getSupabaseClient, rideService } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import { cleanupScreens, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
@@ -238,6 +239,27 @@ describe('while working', () => {
     // Mapbox asks for its logo and its "i" in view (TG-8): 24 points, on the left, at the height of
     // the button that centres the map, and 8 between them and this one.
     expect(parseFloat(pill.style.bottom)).toBeGreaterThanOrEqual(map.recenterBottom + 24 + 8);
+  });
+  it('on a small phone it gives way: it is never over the header nor over the banner of the zones with demand', { timeout: 30_000 }, async () => {
+    useLocationStore.setState({ latitude: 23.135, longitude: -82.359 });
+    useDriverStore.setState({ profile: { id: PROFILE, user_id: USER, status: 'approved', is_online: true } as never, isOnline: true });
+    const zones = vi.spyOn(rideService, 'getDemandHotspots');
+    const real = Dimensions.get.bind(Dimensions);
+    const window_ = vi.spyOn(Dimensions, 'get');
+    const at = async (height: number, hot: boolean) => {
+      window_.mockImplementation(((dim: 'window' | 'screen') => ({ ...real(dim), width: 360, height })) as never);
+      zones.mockResolvedValue(hot ? [{ lat: 23.14, lng: -82.36, intensity: 0.8, live_count: 3, historical_avg: 2 }] as never : []);
+      await renderScreen(HomeScreen);
+      await waitFor(() => { expect(useAssistantStore.getState().open).toBe(true); expect(screenText().includes(tr('home.hotspots_one'))).toBe(hot); });
+      const pill = entry();
+      await cleanupScreens();
+      return pill && height - parseFloat(pill.style.bottom) - 52;
+    };
+    expect(await at(800, false)).toBeGreaterThanOrEqual(60 + 8);
+    expect(await at(800, true)).toBeGreaterThanOrEqual(64 + 56 + 8);
+    // There is room under the header, and not under the banner.
+    expect(await at(480, false)).toBeGreaterThanOrEqual(60 + 8);
+    expect(await at(480, true)).toBeNull();
   });
   it.each([['Help', HelpScreen], ['the wallet', WalletScreen]])('%s does not offer it with a trip, and does again when it ends', async (_name, Shown) => {
     const trip = (status: string | null) => act(async () => { useDriverRideStore.setState({ activeTrip: status && { id: 'r-1', status } } as never); });
