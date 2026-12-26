@@ -2,6 +2,13 @@ import { getSupabaseClient } from '../client';
 import type { PartnerPlace, PartnerDiscount } from '@tricigo/types';
 import { isMissingRpc } from './_ops-rpc';
 
+/** get_partner_discount_for_dropoff said yes, with the place and its amount, or said no. */
+function isPartnerAnswer(data: unknown): data is PartnerDiscount {
+  const { found, place_name, discount_cup } = (data ?? {}) as Partial<PartnerDiscount>;
+  return found === false || (found === true && typeof place_name === 'string'
+    && Number.isFinite(discount_cup) && discount_cup! > 0);
+}
+
 /**
  * A partner place as the admin panel sees it: the public shape plus how the
  * deal is actually performing.
@@ -100,13 +107,12 @@ export const partnerPlaceService = {
       // feature must never fail in.
       p_ride_mode: rideMode,
     });
+    if (isMissingRpc(error)) return { found: false };
     // Nobody answered whether there is one: no discount is shown, and the caller can tell it from a
-    // "no" (a code spent against a larger discount of the place gives nothing back, 00559).
-    if (error && !isMissingRpc(error)) return { found: false, unread: true };
-    // A null payload must not read as a discount: the server is the authority
-    // on whether one applies, and silence is not a yes.
-    if (error || !data) return { found: false };
-    return data as PartnerDiscount;
+    // "no" (a code spent against a larger discount of the place gives nothing back, 00559). An answer
+    // with nothing in it, or with half of it, is not a "no" either: the server always says `found`.
+    if (error || !isPartnerAnswer(data)) return { found: false, unread: true };
+    return data;
   },
 
   // ── Admin ───────────────────────────────────────────────────────────

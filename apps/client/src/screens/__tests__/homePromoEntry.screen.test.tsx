@@ -82,6 +82,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   // Nobody registered with a code that has a promotion: the server says so with an empty list.
   backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([]));
+  // No partner place at the destination: the server says it.
+  backend.onPath('/rest/v1/rpc/get_partner_discount_for_dropoff', () => json({ found: false }));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
   backend.onPath('/rest/v1/rpc/search_pois_smart', (req) =>
     json(PLACES.filter((p) => JSON.stringify(req.body).includes(p.name))
@@ -730,6 +732,11 @@ describe('c3 B6: one decision between the code and the partner place', { timeout
   it.each([
     ['no answer in five seconds', () => new Promise<Response>(() => {})],
     ['a read that failed', outage],
+    // Codex, B1 of the third review: an answer with nothing in it is not a "no".
+    ['a null', () => json(null)],
+    ['an answer without a body', () => new Response('', { status: 200 })],
+    ['an empty object', () => json({})],
+    ['an empty list', () => json([])],
   ] as const)('%s from the place: the ride can be asked for, without the home code nor its price', async (_, answer) => {
     backend.onPath(PARTNER, answer);
     await showHomePromos('HOME10');
