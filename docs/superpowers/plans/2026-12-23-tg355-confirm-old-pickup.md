@@ -53,8 +53,11 @@ also run an hour ahead of the GPS, whose time a fix can carry.
   only its date tells: one dated more than 5 s before the question, or without a date, is not noted, and
   "Centrar en mi ubicación" does not take the pin to it. To look at on an iPhone: a rider who does not
   move should not be asked.
-- Not covered: an iPhone whose hour went back, before the question, by the very age of the position it had
-  stored, give or take 5 s and what it took to answer. Nothing in the answer tells it apart.
+- On an iPhone, a measurement the app already knew (it remembers its date) keeps the age of the first time,
+  by the uptime: the hour going back does not make it young, and one from before the app left the front is
+  not new.
+- Not covered: an iPhone whose hour went back, before the question, by the very age of a position the app had
+  not seen, give or take 5 s and what it took to answer. Nothing in the answer tells it apart.
 - **The position the phone had stored never answers the question.** It brings only a date. It still
   writes the first pickup, which is asked about unless a new position says the rider is there.
 - **What was known or asked before the app left the front, or while it was away, is forgotten.** The

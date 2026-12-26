@@ -152,6 +152,51 @@ describe('a position measured before the question', () => {
     hour.mockRestore();
   });
 
+  // Codex, third review: an hour went by, the phone's hour went back one, and it answered with the same position.
+  it.each([['asked before', false], ['the one it had stored', true]])(
+    'on iOS, a measurement the app knows does not get young again with the hour: %s', async (_how, stored) => {
+      phone.os = 'ios';
+      const [uptime, date] = [performance.now(), Date.now() + 7 * HOUR + (stored ? 1 : 0)];
+      const now = vi.spyOn(performance, 'now').mockReturnValue(uptime);
+      const hour = vi.spyOn(Date, 'now').mockReturnValue(date);
+      const dated = (timestamp: number) => ({ coords: { ...CAPITOLIO, accuracy: 10 }, timestamp }) as never;
+      if (stored) {
+        phone.lastKnown.mockResolvedValue(dated(date));
+        await lastKnownFix();
+      } else {
+        noteNewFix(dated(date), askNow());
+        expect(noted()).toHaveLength(1);
+      }
+      store.noteLatestPosition.mockClear();
+      now.mockReturnValue(uptime + HOUR); // the hour is the one of before
+      noteNewFix(dated(date), askNow());
+      expect(noted()).toEqual([]);
+      noteNewFix(dated(date + 300), askNow()); // a new one
+      expect(noted()).toEqual([{ ...CAPITOLIO, askedAt: uptime + HOUR }]);
+      now.mockRestore();
+      hour.mockRestore();
+    });
+
+  it('on iOS, the same one again in a few seconds counts from the first time', () => {
+    phone.os = 'ios';
+    const first = askNow();
+    const same = fix();
+    noteNewFix(same, first);
+    noteNewFix(same, { ...first, askedAt: first.askedAt + 3_000, date: first.date + 3_000 });
+    expect(noted().map((reading) => reading.askedAt)).toEqual([first.askedAt, first.askedAt]);
+  });
+
+  it('on iOS, one seen before the app left the front is not new when it is back', () => {
+    phone.os = 'ios';
+    const same = fix();
+    noteNewFix(same, askNow());
+    app('background');
+    app('active');
+    store.noteLatestPosition.mockClear();
+    noteNewFix(same, askNow());
+    expect(noted()).toEqual([]);
+  });
+
   it('on iOS, without a date nobody knows how old it is', () => {
     phone.os = 'ios';
     noteNewFix({ coords: { ...CAPITOLIO, accuracy: 10 } } as never, askNow());
