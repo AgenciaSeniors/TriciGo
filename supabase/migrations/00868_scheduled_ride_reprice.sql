@@ -417,8 +417,8 @@ SELECT pg_temp.tg90_patch('public.notify_scheduled_ride_riders()','5bea9cbe662d1
   -- 1. The notice, in the rider's inbox.$new$,$new$          OR (n.kind = 'price_changed' AND EXISTS (SELECT 1 FROM rides r WHERE r.id=n.ride_id AND r.status IN ('completed','canceled','disputed')))  -- 00868
           OR (n.kind = 'late' AND NOT EXISTS$new$]);
 
--- 00868: tg_rides_validate_promo_discount(): 8c459d806f7778f67a785d77b0e717ac -> 228846cc41a70e9115f241d1e88d404d
-SELECT pg_temp.tg90_patch('public.tg_rides_validate_promo_discount()','8c459d806f7778f67a785d77b0e717ac','228846cc41a70e9115f241d1e88d404d',
+-- 00868: tg_rides_validate_promo_discount(): 8c459d806f7778f67a785d77b0e717ac -> 449441751d7953e869b771ca0129d334
+SELECT pg_temp.tg90_patch('public.tg_rides_validate_promo_discount()','8c459d806f7778f67a785d77b0e717ac','449441751d7953e869b771ca0129d334',
  ARRAY[$old$  v_promo RECORD;$old$,$old$  -- 00631: a promo is claimed once,$old$,$old$    SELECT pp.id, pp.discount_percent$old$,$old$    LIMIT 1;$old$,$old$  IF v_promo IS NULL
      -- 00674: a grant-only promotion counts only for the person it was given to.
      OR (COALESCE(v_promo.grant_only, false) AND NOT EXISTS (
@@ -438,7 +438,7 @@ SELECT pg_temp.tg90_patch('public.tg_rides_validate_promo_discount()','8c459d806
     RETURN NEW;
   END IF;
 
-$old$],
+$old$,$old$  IF COALESCE(NEW.shared_ride, false) AND NEW.service_type = 'triciclo_basico' THEN$old$],
  ARRAY[$new$  v_scheduled_reprice boolean := false;  -- 00868: bound to this scheduled ride only.
   v_booked_promo boolean := false;
   v_promo RECORD;$new$,$new$  IF TG_OP='UPDATE' THEN  -- 00868
@@ -475,7 +475,13 @@ $old$],
     RETURN NEW;
   END IF;
 
-$new$]);
+$new$,$new$  IF v_scheduled_reprice THEN  -- 00868: stops and the rider's raise never earn a discount.
+    SELECT pre_waypoints_total INTO STRICT v_fare_base FROM public.ride_pricing_snapshots
+     WHERE ride_id=NEW.id AND snapshot_type='estimate' LIMIT 1;
+    IF v_fare_base IS NULL THEN RAISE EXCEPTION 'scheduled_discount_base_missing'; END IF;  -- 00868
+  END IF;
+
+  IF COALESCE(NEW.shared_ride, false) AND NEW.service_type = 'triciclo_basico' THEN$new$]);
 
 -- Normalize just this migration's new bodies after a CRLF paste.
 DO $fn$ DECLARE r record; BEGIN
