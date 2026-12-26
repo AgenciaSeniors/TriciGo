@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TriciGo · Sistema visual móvil v2</title>
+    <style>
+      @font-face {
+        font-family: Bricolage;
+        src: url('../../node_modules/@expo-google-fonts/bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf');
+        font-weight: 700;
+      }
+      @font-face {
+        font-family: Montserrat;
+        src: url('../../node_modules/@expo-google-fonts/montserrat/400Regular/Montserrat_400Regular.ttf');
+      }
+      @font-face {
+        font-family: Inter;
+        src: url('../../node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf');
+      }
+      @font-face {
+        font-family: JetBrains;
+        src: url('../../node_modules/@expo-google-fonts/jetbrains-mono/600SemiBold/JetBrainsMono_600SemiBold.ttf');
+        font-weight: 600;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4eee2;
+        color: #1a1414;
+        font:
+          15px/1.45 Inter,
+          sans-serif;
+      }
+      main {
+        width: min(100%, 1112px);
+        margin: auto;
+        padding: 28px 16px 40px;
+      }
+      .mast,
+      nav,
+      .heading,
+      .caption,
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .mast {
+        border-bottom: 1px solid #bbb1a0;
+        padding-bottom: 12px;
+      }
+      .brand {
+        width: 117px;
+        height: auto;
+      }
+      .tag,
+      label,
+      .caption,
+      .kicker {
+        font:
+          600 11px/1.4 JetBrains,
+          monospace;
+        letter-spacing: 1.3px;
+        text-transform: uppercase;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font:
+          700 clamp(32px, 4.5vw, 54px)/1.1 Bricolage,
+          sans-serif;
+        letter-spacing: -1.6px;
+      }
+      .heading {
+        align-items: flex-end;
+        flex-wrap: wrap;
+        margin: 26px 0 22px;
+      }
+      nav {
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      label {
+        display: grid;
+        gap: 5px;
+        color: #5c534d;
+        letter-spacing: 0.4px;
+      }
+      select {
+        padding: 0 7px;
+        border: 1px solid #716760;
+        border-radius: 8px;
+        min-height: 44px;
+        font:
+          14px Inter,
+          sans-serif;
+        color: #1a1414;
+        background: #fffbf5;
+        cursor: pointer;
+      }
+      :is(select, summary):focus-visible {
+        outline: 3px solid currentColor;
+        outline-offset: 3px;
+      }
+      .stage {
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 30px;
+        padding: 20px 0 26px;
+        border-block: 1px solid #bbb1a0;
+      }
+      figure {
+        width: min(var(--w, 360px), 100%);
+        margin: 0;
+      }
+      .caption {
+        margin: 0 4px 10px;
+        font-size: 12px;
+      }
+      .theme {
+        font:
+          14px Inter,
+          sans-serif;
+        letter-spacing: 0;
+        text-transform: none;
+        color: #5c534d;
+      }
+      .screen {
+        --paper: #fffbf5;
+        --card: white;
+        --ink: #1a1414;
+        --secondary: #5c534d;
+        --edge: #f4eee2;
+        --radius: 16px;
+        --orange: #ff4d00;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          calc(16px * var(--zoom, 1))/1.45 Montserrat,
+          sans-serif;
+        padding: 14px min(20px, 6.25vw) 24px;
+        border-radius: 24px;
+        box-shadow: 0 8px 24px #1a141418;
+        overflow-wrap: anywhere;
+      }
+      [data-role='driver'] {
+        --paper: #f8fafc;
+        --ink: #0f172a;
+        --secondary: #475569;
+        --edge: #e2e8f0;
+        --radius: 12px;
+        font-family: Inter, sans-serif;
+      }
+      [data-theme='dark'] {
+        --paper: #0a0e1a;
+        --card: #11172a;
+        --ink: #f4f0ea;
+        --secondary: #b7c4cf;
+        --edge: #232839;
+      }
+      [data-theme='dark'][data-role='driver'] {
+        --paper: #070a12;
+      }
+      .screen header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .back {
+        display: grid;
+        place-items: center;
+        flex: none;
+        border-radius: 50%;
+        background: var(--card);
+        width: 44px;
+        height: 44px;
+        box-shadow: 0 1px 3px #0002;
+      }
+      h2 {
+        font:
+          700 1.5em/1.25 Bricolage,
+          sans-serif;
+        letter-spacing: -0.5px;
+      }
+      .kicker {
+        font-size: 0.625em;
+        letter-spacing: 2px;
+        color: var(--secondary);
+        margin: 24px 0 8px;
+      }
+      article {
+        background: var(--card);
+        border-radius: var(--radius);
+        box-shadow:
+          0 2px 20px #1e140a0a,
+          0 1px 2px #1e140a0f;
+      }
+      [data-role='rider'][data-theme='dark'] article {
+        box-shadow:
+          0 2px 20px #0000004d,
+          0 1px 2px #00000066;
+      }
+      [data-role='driver'] article {
+        box-shadow: 0 1px 3px #0002;
+      }
+      .route {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: var(--edge);
+        border-radius: var(--radius) var(--radius) 0 0;
+      }
+      .info {
+        padding: 16px;
+      }
+      .row {
+        flex-wrap: wrap;
+      }
+      .state {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8125em;
+        max-width: 100%;
+        padding: 5px 10px;
+        border-radius: 24px;
+        background: #d1fae5;
+        color: #065f46;
+      }
+      .state::before {
+        content: '✓';
+        font-family: Inter, sans-serif;
+      }
+      [data-state='pending'] .state {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      [data-state='pending'] .state::before {
+        content: '…';
+      }
+      [data-state='failed'] .state {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+      [data-state='failed'] .state::before {
+        content: '!';
+      }
+      .time {
+        font:
+          600 0.8125em/1.4 JetBrains,
+          monospace;
+        color: var(--secondary);
+      }
+      h3 {
+        font:
+          700 1.25em/1.3 Bricolage,
+          sans-serif;
+        margin: 14px 0 4px;
+      }
+      .note {
+        font-size: 0.875em;
+        color: var(--secondary);
+      }
+      details {
+        margin-top: 16px;
+      }
+      summary {
+        cursor: pointer;
+        background: var(--orange);
+        color: #111;
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 11px 16px;
+        border-radius: 12px;
+        min-height: 48px;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::after {
+        content: '+';
+        font:
+          700 1.25em/1 Bricolage,
+          sans-serif;
+      }
+      details[open] summary::after {
+        content: '−';
+      }
+      .detail {
+        padding: 14px 2px 0;
+        font-size: 0.875em;
+      }
+      .sample {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 14px 0;
+        border-top: 1px solid var(--edge);
+        line-height: 1.4375;
+      }
+      .sample svg {
+        flex: none;
+        box-sizing: content-box;
+        padding: 10px;
+        background: #ff4d001a;
+        border-radius: 12px;
+      }
+      [data-theme='dark'] .sample svg {
+        background: #ff4d0026;
+      }
+      footer {
+        margin: 18px auto 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+        gap: 16px;
+        color: #5c534d;
+        font-size: 14px;
+      }
+      footer h3 {
+        color: #1a1414;
+        margin: 0 0 4px;
+      }
+      @media (max-width: 440px) {
+        main {
+          padding-inline: 12px;
+        }
+        .stage {
+          margin-inline: -12px;
+        }
+        select {
+          max-width: 100%;
+        }
+        nav {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          width: 100%;
+        }
+        .tag {
+          max-width: 50%;
+          text-align: right;
+        }
+        .caption {
+          padding-inline: 8px;
+        }
+      }
+      .spec > summary {
+        background: transparent;
+        padding: 10px 0;
+        border-top: 1px solid #bbb1a0;
+        border-radius: 0;
+      }
+      .key {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mast">
+        <img
+          class="brand"
+          width="117"
+          height="28"
+          alt="TriciGo"
+          src="../../apps/web/public/logo-wordmark.png"
+        /><span class="tag">Diseño móvil · v2</span>
+      </div>
+      <div class="heading">
+        <h1>Guía visual</h1>
+        <nav aria-label="Opciones de la muestra">
+          <label
+            >Ancho<select id="w">
+              <option value="360">360 dp</option>
+              <option value="320">320 dp</option>
+              <option value="390">390 dp</option>
+            </select></label
+          >
+          <label
+            >Texto<select id="z">
+              <option value="1">100 %</option>
+              <option value="1.5">150 %</option>
+              <option value="2">200 %</option>
+            </select></label
+          >
+          <label
+            >Temas<select id="t">
+              <option value="split">Claro y oscuro</option>
+              <option value="inverse">Oscuro y claro</option>
+            </select></label
+          >
+          <label
+            >Estado<select id="s">
+              <option value="ready">Completado</option>
+              <option value="pending">Actualizando</option>
+              <option value="failed">Sin conexión</option>
+            </select></label
+          >
+        </nav>
+      </div>
+      <div class="stage"></div>
+      <footer>
+        <div>
+          <h3>Encabezado</h3>
+          Bricolage Grotesque en negrita a 24/30. Botón de 44, margen lateral de 20 y superior de 14.
+        </div>
+        <div>
+          <h3>Lectura</h3>
+          Montserrat para pasajeros e Inter para conductores. JetBrains Mono para las horas y los rótulos.
+        </div>
+        <div>
+          <h3>Prueba de tamaño</h3>
+          Amplía el texto y abre el detalle. La tarjeta crece sin recortar la información. Datos de ejemplo.
+        </div>
+      </footer>
+      <details class="spec">
+        <summary>Medidas y colores</summary>
+        <div class="key">
+          <p>
+            <strong>Pasajero</strong> · Tarjeta de radio 16 y sombra suave. Fondo crema en claro y azul noche
+            en oscuro.
+          </p>
+          <p>
+            <strong>Conductor</strong> · Tarjeta de radio 12 y sombra corta. Fondo gris claro o azul profundo.
+          </p>
+          <p>
+            <strong>Ritmo</strong> · Separaciones de 4, 8, 12, 16, 20 y 24. Acción de 48 como mínimo. Las
+            secciones tienen 8 de aire bajo el rótulo.
+          </p>
+          <p>
+            <strong>Estados</strong> · Verde con marca de verificación, ámbar con puntos suspensivos y rojo
+            con exclamación. Cada estado muestra su nombre.
+          </p>
+        </div>
+      </details>
+    </main>
+    <template id="panel">
+      <figure>
+        <figcaption class="caption"><span></span><span class="theme"></span></figcaption>
+        <section class="screen">
+          <header>
+            <span class="back" aria-hidden="true"
+              ><svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20 12H4m7-7-7 7 7 7" /></svg
+            ></span>
+            <h2></h2>
+          </header>
+          <p class="kicker">Último viaje</p>
+          <article>
+            <svg class="route" viewBox="0 0 320 122" aria-hidden="true">
+              <g fill="none" stroke="var(--card)" stroke-width="7">
+                <path
+                  d="M-10 56L215 -22M-8 87L221 7L340 59M-2 119L219 43L330 94M40 145L226 80L310 122M129 147L229 112"
+                />
+                <path
+                  d="M28 136L-20 13M72 140L14 -18M128 152L60 -27M169 137L115 -16M209 145L154 -12M248 141L208 -4M260 140L327 -6M224 118L298 -24M200 92L266 -27"
+                />
+              </g>
+              <path d="M-5 42Q50 13 100 12T180 -5H-5Z" fill="var(--secondary)" opacity=".16" />
+              <path
+                d="M57 96L125 73L116 44L174 24L185 55L218 43L266 65"
+                fill="none"
+                stroke="#111"
+                stroke-width="8"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M57 96L125 73L116 44L174 24L185 55L218 43L266 65"
+                fill="none"
+                stroke="var(--orange)"
+                stroke-width="5"
+                stroke-linejoin="round"
+              />
+              <circle cx="57" cy="96" r="8" fill="var(--card)" stroke="var(--ink)" stroke-width="4" />
+              <path
+                d="M266 66C263 61 251 50 251 41a15 15 0 1 1 30 0C281 50 269 61 266 66Z"
+                fill="var(--orange)"
+                stroke="#111"
+                stroke-width="2"
+              />
+              <circle cx="266" cy="41" r="5" fill="#111" />
+            </svg>
+            <div class="info">
+              <div class="row"><span class="state"></span><span class="time"></span></div>
+              <h3></h3>
+              <p class="note"></p>
+              <details>
+                <summary></summary>
+                <p class="detail"></p>
+              </details>
+            </div>
+          </article>
+          <p class="kicker">Tipografía</p>
+          <div class="sample">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            >
+              <path d="M4 19 10 5l6 14M6 15h8M17 11h5m-2.5 0v8" /></svg
+            ><span></span>
+          </div>
+        </section>
+      </figure>
+    </template>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      const examples = [
+        ['rider', 'Pasajero', 'Mis viajes', 'Montserrat'],
+        ['driver', 'Conductor', 'Actividad', 'Inter'],
+      ];
+      const states = {
+        ready: [
+          'Completado',
+          'Parque Central',
+          'Desde la Universidad de La Habana',
+          'Ver recorrido',
+          'Salida a las 10:20 y llegada a las 10:42. Duración de 22 minutos.',
+        ],
+        pending: [
+          'Actualizando',
+          'Buscando tu viaje',
+          'La consulta sigue en curso.',
+          'Más información',
+          'El detalle aparecerá cuando termine la consulta.',
+        ],
+        failed: [
+          'Sin conexión',
+          'No se pudo cargar',
+          'Revisa tu conexión e inténtalo de nuevo.',
+          'Qué puedes hacer',
+          'Comprueba que tienes acceso a internet antes de volver a consultar el historial.',
+        ],
+      };
+      for (const [role, label, title, face] of examples) {
+        const panel = byId('panel').content.cloneNode(true);
+        panel.querySelector('.screen').dataset.role = role;
+        panel.querySelector('.caption span').textContent = label;
+        panel.querySelector('h2').textContent = title;
+        panel.querySelector('.sample span').textContent = face + ' · Texto base 16/23';
+        document.querySelector('.stage').append(panel);
+      }
+      function update() {
+        const view = document.documentElement.style;
+        view.setProperty('--w', byId('w').value + 'px');
+        view.setProperty('--zoom', byId('z').value);
+        const state = byId('s').value;
+        document.querySelectorAll('figure').forEach((frame, index) => {
+          const screen = frame.querySelector('.screen');
+          const dark = (byId('t').value === 'split') === (index === 1);
+          screen.dataset.theme = dark ? 'dark' : 'light';
+          screen.dataset.state = state;
+          frame.querySelector('.theme').textContent = dark ? 'Oscuro' : 'Claro';
+          screen.querySelector('.route').style.display = state === 'ready' ? 'block' : 'none';
+          screen.querySelector('.time').textContent = state === 'ready' ? '10:42' : '';
+          ['.state', 'h3', '.note', 'summary', '.detail'].forEach((selector, i) => {
+            screen.querySelector(selector).textContent = states[state][i];
+          });
+        });
+      }
+      document.querySelector('nav').addEventListener('change', update);
+      update();
+    </script>
+  </body>
+</html>
