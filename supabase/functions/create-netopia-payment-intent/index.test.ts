@@ -249,7 +249,7 @@ describe('create-netopia-payment-intent handler', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       await call({}, { Authorization: 'Bearer test-token', 'x-real-ip': '203.0.113.7' });
-      expect(log).toHaveBeenCalledWith('[netopia] payer', { intent: 'payment_intents-1', country: 'CU', from: 'phone', ipcountry: null, names: ['x-forwarded-for', 'x-real-ip'] });
+      expect(log).toHaveBeenCalledWith('[netopia] payer', { intent: 'payment_intents-1', country: 'CU', from: 'phone', ipcountry: null, names: ['x-forwarded-for', 'x-real-ip'], others: expect.any(Number) });
       const said = JSON.stringify(log.mock.calls);
       expect(said).not.toMatch(/203\.0\.113\.7|test-token|5355550101|ana@example|Ana Test/);
       // The cron that keeps the function warm (00465) is not a payment.

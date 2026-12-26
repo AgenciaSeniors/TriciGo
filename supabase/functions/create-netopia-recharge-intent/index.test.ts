@@ -160,7 +160,7 @@ describe('create-netopia-recharge-intent handler', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       await call({}, { 'cf-connecting-ip': '203.0.113.7' });
-      expect(log).toHaveBeenCalledWith('[netopia] payer', { intent: 'payment_intents-1', country: 'ES', from: 'form', ipcountry: null, names: ['cf-connecting-ip', 'x-forwarded-for'] });
+      expect(log).toHaveBeenCalledWith('[netopia] payer', { intent: 'payment_intents-1', country: 'ES', from: 'form', ipcountry: null, names: ['cf-connecting-ip', 'x-forwarded-for'], others: expect.any(Number) });
       expect(JSON.stringify(log.mock.calls)).not.toMatch(/203\.0\.113\.7|payer@example|Test Payer|5355550101/);
     } finally {
       log.mockRestore();

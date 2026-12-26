@@ -52,20 +52,16 @@ describe('the origin of a request in the log', () => {
     const headers = new Headers({
       'cf-ipcountry': 'CU', 'x-forwarded-for': '203.0.113.7', 'CF-Connecting-IP': '203.0.113.7', authorization: 'Bearer secret', apikey: 'key', 'content-type': 'application/json',
     });
-    expect(originHeaders(headers)).toEqual({ ipcountry: 'CU', names: ['cf-connecting-ip', 'cf-ipcountry', 'x-forwarded-for'] });
-    expect(JSON.stringify(originHeaders(headers))).not.toMatch(/203\.0\.113\.7|secret|key/);
+    expect(originHeaders(headers)).toEqual({ ipcountry: 'CU', names: ['cf-connecting-ip', 'cf-ipcountry', 'x-forwarded-for'], others: 3 });
+    expect(JSON.stringify(originHeaders(headers))).not.toMatch(/203\.0\.113\.7|secret|apikey|authorization/);
   });
   it('says so when the country does not arrive', () => {
-    expect(originHeaders(new Headers({ 'x-forwarded-for': '203.0.113.7' }))).toEqual({ ipcountry: null, names: ['x-forwarded-for'] });
+    expect(originHeaders(new Headers({ 'x-forwarded-for': '203.0.113.7' }))).toEqual({ ipcountry: null, names: ['x-forwarded-for'], others: 0 });
   });
   it('writes nothing a caller makes up', () => {
-    const headers = new Headers({ 'cf-ipcountry': 'Juan Prueba +5355550199', 'x-5355550199-juan': '1' });
+    const headers = new Headers({ 'cf-ipcountry': 'Juan Prueba +5355550199', 'x-5355550199-juan': '1', 'x-maria-perez': '1', 'cf-maria-perez': '1', 'x-real-ip': '203.0.113.7' });
     for (let i = 0; i < 90; i++) headers.set(`x-${'a'.repeat(200)}${i}`, '1');
-    for (const letter of 'abcdefghijklmnopqrstuvwxyz') for (const other of 'ab') headers.set(`x-${letter}${other}`, '1');
-    const { ipcountry, names } = originHeaders(headers);
-    expect(ipcountry).toBe('other');
-    expect(names).toHaveLength(25);
-    expect(names.join()).not.toMatch(/\d|aaaa/);
+    expect(originHeaders(headers)).toEqual({ ipcountry: 'other', names: ['cf-ipcountry', 'x-real-ip'], others: 93 });
   });
 });
 

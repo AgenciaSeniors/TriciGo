@@ -74,7 +74,7 @@ Both functions refuse some countries by reading `cf-ipcountry`. The rule is as i
 
 - Supabase documents `cf-ipcountry` as one of the headers its gateway writes in the logs. It does not say whether a function receives it, and offers no country to a function. What a function does receive is the person's address, in `x-forwarded-for` (`rate_limits` keeps keys such as `create-netopia-pi:<ip>`).
 - **When reading `function_edge_logs`, look at the method:** the web also sends an OPTIONS, which answers 200 before the rule.
-- Each payment that is opened now logs `[netopia] payer`: the intent, the country of the card and where it came from (`form` or `phone`), the `cf-ipcountry` the function got, and the **names** of the headers that could carry a country, never their values. The first payment after the deploy says what arrives:
+- Each payment that is opened now logs `[netopia] payer`: the intent, the country of the card and where it came from (`form` or `phone`), the `cf-ipcountry` the function got, which headers of a fixed list arrived (the ones that could carry a country) and how many others, never a value nor a name of anybody else. The first payment after the deploy says what arrives:
 
 ```sql
 select timestamp, event_message from logs
