@@ -36,7 +36,7 @@ async function metadata<T>(load: Metadata<T>, parent: AbortSignal): Promise<T | 
 
 /** Give each independent card its own deadline and query identity. */
 /** undefined: still asking; null: it could not be read. They are not the same thing to say (TG-15). */
-export function usePanelAnswer<T>(load: Metadata<T>, revision = 0, enabled = true) {
+export function usePanelAnswer<T>(load: Metadata<T>, revision: number | string = 0, enabled = true) {
   const { role } = usePanelRole();
   const key = useMemo(() => ({ load, revision, role, enabled }), [load, revision, role, enabled]);
   const [result, setResult] = useState<{ key: typeof key; value: T | null }>();

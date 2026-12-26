@@ -353,6 +353,94 @@ describe('a later read that fails keeps what the earlier one brought (TG-155)', 
     expect(screenText()).toContain('4,444');
   });
 
+  // Codex on #2123, second round.
+  it('/settings/pricing: a price that changed between two tabs is the same in the matrix and in the list', async () => {
+    broken = false;
+    rows = [RULE, { ...RULE, id: 'p2', service_type: 'auto_standard' }];
+    // The rule of the car changes while the page is open, and from then on the matrix cannot be read.
+    backend.onPath('/rest/v1/pricing_rules', (req) => {
+      const service = /service_type=eq\.(\w+)/.exec(req.path)?.[1];
+      return broken && !service ? json({ message: BROKEN }, { status: 400 })
+        : restRowsResponse(req, rows.filter((r) => !service || r.service_type === service));
+    });
+    const prices = (text: string) => screenText().split(text).length - 1;
+    await open(PricingPage);
+    await waitFor(() => expect(prices('1,111')).toBe(4)); // two rules, in the matrix and in the list
+    await press(getButton('Moto'));
+    await waitFor(() => expect(prices('1,111')).toBe(3));
+    rows = [RULE, { ...RULE, id: 'p2', service_type: 'auto_standard', base_fare_cup: 4444 }];
+    await press(getButton('Auto'));
+    await waitFor(() => expect(prices('4,444')).toBe(2));
+    expect(prices('1,111')).toBe(1); // the motorbike's, in the matrix
+    broken = true;
+    await press(getButton('Moto'));
+    await waitFor(() => expect(screenText()).toContain(at('common.load_error')));
+    expect(prices('4,444')).toBe(1); // still in the matrix, without its list
+  });
+
+  it.each(['deactivated', 'edited', 'deleted'])('/settings/pricing: the bicycle that follows a motorbike rule is not drawn as before when that one is %s', async (how) => {
+    broken = false;
+    rows = [RULE, { ...RULE, id: 'b1', service_type: 'bicicleta_envio', derived_from: RULE.id, base_fare_cup: 888, min_fare_cup: 2666 }];
+    serve('pricing_rules');
+    backend.onPath('/rest/v1/rpc/get_fresh_exchange_rate', () => json(500));
+    await open(PricingPage);
+    await waitFor(() => expect(screenText()).toContain('2,666'));
+    if (how === 'edited') {
+      await press(getButton(at('common.edit')));
+      await typeInto(getField(at('pricing.col_base')), '4444');
+    }
+    const act = how === 'deactivated' ? at('common.active') : how === 'edited' ? at('common.save') : at('pricing.delete_rule');
+    if (how !== 'deleted') broken = true;
+    await press(queryAllButtons(act)[0]!);
+    if (how === 'deleted') {
+      broken = true;
+      await press(document.querySelector('[role="dialog"]')!.querySelectorAll('button')[1]!);
+    }
+    await waitFor(() => expect(notice()).toBeTruthy());
+    const bicycle = [...document.querySelectorAll('tr')].find((row) => row.textContent?.includes(at('pricing.follows_moto')))!;
+    expect(bicycle.textContent).toContain(at('common.load_error'));
+    for (const old of ['888', '2,666', at('common.active')]) expect(bicycle.textContent).not.toContain(old);
+
+    broken = false;
+    rows = [{ ...RULE, id: 'b1', service_type: 'bicicleta_envio', derived_from: RULE.id, base_fare_cup: 777, min_fare_cup: 2555 }];
+    await press(getButton(at('common.retry')));
+    await waitFor(() => expect(screenText()).toContain('2,555'));
+  });
+
+  it.each(['rain', 'the whole surcharge'])('/settings/weather: a read from before %s was changed does not take it back', async (what) => {
+    broken = false;
+    rows = [
+      { key: 'weather_surge_enabled', value: 'true' }, { key: 'weather_surge_multiplier', value: '1' },
+      { key: 'weather_manual_surge_until', value: null }, { key: 'weather_manual_surge_multiplier', value: 1.7 },
+    ];
+    let hold: Promise<void> | null = null;
+    backend.onPath('/rest/v1/platform_config', async (req) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return json(rows);
+      const mine = hold;
+      const answer = broken && !mine ? json({ message: BROKEN }, { status: 400 }) : restRowsResponse(req, rows);
+      if (mine) await mine;
+      return answer;
+    });
+    backend.onPath('/rest/v1/rpc/set_manual_rain_surge', () => json({ until: '2099-01-01T18:30:00+00:00', multiplier: 1.7 }));
+    await open(WeatherPage);
+    await waitFor(() => expect(screenText()).toContain('1.00x'));
+    let answerNow!: () => void;
+    hold = new Promise<void>((resolve) => { answerNow = resolve; });
+    await press(getButton(at('panel_settings.refresh')));
+    hold = null;
+    broken = true;
+    const [button, after] = what === 'rain'
+      ? [at('weather.manual_turn_on'), at('weather.manual_turn_off')] : ['Desactivar', 'Desactivado: la tarifa nunca sube'];
+    await press(getButton(button));
+    await press(document.querySelector('[role="dialog"]')!.querySelectorAll('button')[1]!);
+    await waitFor(() => expect(notice()).toBeTruthy());
+    expect(screenText()).toContain(after);
+    answerNow();
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    expect(notice()).toBeTruthy();
+    expect(screenText()).toContain(after);
+  });
+
   it('/settings/pricing: after the first rule, a read that fails does not say there are none', async () => {
     broken = false;
     serve('pricing_rules');

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { serverNowMs } from '@tricigo/api/serverClock';
@@ -77,21 +77,33 @@ export default function WeatherPage() {
   const [readError, setReadError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
+  // Reads can answer in another order than they were asked, and one asked before a write brings what
+  // was there before it. Only one asked after the last that counted, and after the last write, counts.
+  const reads = useRef({ asked: 0, settled: 0 });
+  const counts = (read: number) => {
+    if (read <= reads.current.settled) return false;
+    reads.current.settled = read;
+    return true;
+  };
+  const written = () => { reads.current.settled = reads.current.asked; };
+
   // A failed read changes nothing on screen but the notice: the values and their time are still
   // those of the last read that worked. Without one, the page shows no state to act on.
   const refresh = useCallback(async () => {
+    const read = ++reads.current.asked;
     try {
       const [w, configs] = await Promise.all([
         adminService.getWeatherStatus(),
         adminService.getPlatformConfig(),
       ]);
+      if (!counts(read)) return;
       setWeather(w);
       const enabledRaw = configs.find((c) => c.key === 'weather_surge_enabled')?.value;
       setEnabled(!(enabledRaw != null && /false/i.test(String(enabledRaw))));
       setLastUpdated(new Date());
       setReadError(null);
     } catch (err) {
-      setReadError(getErrorMessage(err));
+      if (counts(read)) setReadError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -110,6 +122,7 @@ export default function WeatherPage() {
     setSaving(true);
     try {
       await adminService.updatePlatformConfig('weather_surge_enabled', String(next));
+      written();
       setEnabled(next);
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
@@ -125,6 +138,7 @@ export default function WeatherPage() {
     setSaving(true);
     try {
       const { until, multiplier } = await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      written();
       // What the server answered, in case the read that follows fails.
       setWeather((prev) => prev && { ...prev, manualUntil: until, manualMultiplier: multiplier });
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));

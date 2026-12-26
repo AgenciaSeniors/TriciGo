@@ -130,6 +130,15 @@ function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) =>
   );
 }
 
+/** A rule kept on screen after a read that failed. Unread: it follows one that was changed since, and the server wrote it. */
+type KeptRule = PricingRule & { unread?: boolean };
+
+/** The same rules, with what was read of them later. */
+function withRead<Rule extends PricingRule>(rules: Rule[], read: Rule[]): Rule[] {
+  const later = new Map(read.map((rule) => [rule.id, rule]));
+  return rules.map((rule) => later.get(rule.id) ?? rule);
+}
+
 /** The value, or the last one there was while it is null (being read, or not read), and a way to correct that one. */
 function useLastRead<T>(value: T | null) {
   const [last, setLast] = useState(value);
@@ -189,26 +198,27 @@ export default function PricingPage() {
   // After a failed read the list hook has no rows. The last ones read for this same tab and page
   // stay on screen; without them the rules are unknown, not "none".
   const view = `${filter}|${page}|${pageSize}`;
-  const [lastRead, setLastRead] = useLastRead(useMemo(() => read && { view, rows: read }, [read, view]));
+  const [lastRead, setLastRead] = useLastRead(
+    useMemo(() => read && { view, rows: read as KeptRule[] }, [read, view]));
   const kept = failed && lastRead?.view === view ? lastRead.rows : null;
-  const rules = kept ?? listRows;
+  const rules: KeptRule[] = kept ?? listRows;
   const unread = failed && !kept;
 
   // The matrix keeps its unfiltered page independently of the service tab. A dash in it says that
   // a service has no price in that band, so it is drawn only from rules that were read.
   const unfiltered = usePanelAnswer(useCallback(() =>
-    adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
+    adminService.getPricingRules(page, pageSize), [page, pageSize]), `${revision}|${filter}`, filter !== 'all');
   const [lastMatrix, setMatrixRules] = useLastRead(filter === 'all' ? read : unfiltered ?? null);
   // Read apart, the two can be of different moments: a rule has one price on the page, the one of the list.
-  const matrixRules = useMemo(() => {
-    if (!lastMatrix || filter === 'all' || !read || unfiltered) return lastMatrix;
-    const listed = new Map(read.map((rule) => [rule.id, rule]));
-    return lastMatrix.map((rule) => listed.get(rule.id) ?? rule);
-  }, [lastMatrix, filter, read, unfiltered]);
+  // The matrix keeps it, also when the tab changes and that list is gone.
+  const matrixRules = useMemo(() => lastMatrix && read ? withRead(lastMatrix, read) : lastMatrix, [lastMatrix, read]);
+  useEffect(() => {
+    if (read) setMatrixRules((prev) => prev && withRead(prev, read));
+  }, [read, unfiltered, setMatrixRules]);
 
   /** After a write: the rows that stay if the next read fails carry it, so that no edit starts from an old price. */
-  function reread(change: (rows: PricingRule[]) => PricingRule[]) {
-    setLastRead((prev) => prev && { ...prev, rows: change(prev.rows) });
+  function reread(id: string, change: (rows: KeptRule[]) => KeptRule[]) {
+    setLastRead((prev) => prev && { ...prev, rows: change(prev.rows).map((r) => (r.derived_from === id ? { ...r, unread: true } : r)) });
     setMatrixRules((prev) => prev && change(prev));
     refresh();
   }
@@ -249,7 +259,7 @@ export default function PricingPage() {
         if (original && updates[field] === original[field]) delete updates[field];
       }
       await adminService.updatePricingRule(editingId, updates);
-      reread((rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
+      reread(editingId, (rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
     } catch (err) {
       showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
@@ -262,7 +272,7 @@ export default function PricingPage() {
   async function toggleActive(rule: PricingRule) {
     try {
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
-      reread((rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
+      reread(rule.id, (rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
@@ -276,7 +286,7 @@ export default function PricingPage() {
       setConfirmModal(prev => ({...prev, open: false}));
       try {
         await adminService.deletePricingRule(rule.id);
-        reread((rows) => rows.filter((r) => r.id !== rule.id));
+        reread(rule.id, (rows) => rows.filter((r) => r.id !== rule.id));
       } catch (err) {
         showToast('error', t('pricing.error_deleting'));
       }
@@ -572,6 +582,7 @@ export default function PricingPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">{labelFor(t, SERVICE_TYPE_LABEL, r.service_type)}</td>
+                  {r.unread ? <td colSpan={6} className="px-4 py-3 text-ink-muted">{t('common.load_error')}</td> : <>
                   <td className="px-4 py-3">
                     {editingId === r.id ? cupInput('base_fare_cup') : formatCUP(r.base_fare_cup)}
                   </td>
@@ -650,6 +661,7 @@ export default function PricingPage() {
                       {r.is_active ? t('common.active') : t('common.inactive')}
                     </button>
                   </td>
+                  </>}
                   <td className={`${STICKY_ACTION_CELL} px-4 py-3`}>
                     {r.derived_from ? (
                       <span className="text-xs text-ink-muted">{t('pricing.follows_moto')}</span>
