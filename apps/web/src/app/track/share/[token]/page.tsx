@@ -83,6 +83,8 @@ function SharedTrip({ token }: { token: string }) {
   const { shownAddress } = useShownAddress();
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
+  // The last read of the package failed: it is asked for again until it answers.
+  const [packageFailed, setPackageFailed] = useState(false);
   // The delivery as read AFTER this page knew the ride was completed, the only read that
   // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
   const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
@@ -143,7 +145,9 @@ function SharedTrip({ token }: { token: string }) {
       setRide((prev) => keepEnded(prev, late && !ended && prev ? { ...rideData, ...liveFields(prev) } : rideData));
       setFailed(false);
       void packageRead.then((data) => {
-        if (data !== undefined && !linkDeadRef.current && order === shownRef.current.order) setDelivery(data);
+        if (linkDeadRef.current || order !== shownRef.current.order) return;
+        setPackageFailed(data === undefined);
+        if (data !== undefined) setDelivery(data);
       });
     } catch {
       if (!linkDeadRef.current) setFailed(true);
@@ -192,11 +196,11 @@ function SharedTrip({ token }: { token: string }) {
   // canonical post-BUG-277 pattern. One small request returns ride
   // status (drives the stepper) + the latest driver GPS sample. Stops
   // once the ride reaches a terminal state, whoever saw it: the poll or fetchRide,
-  // which runs again on a language change. While the photo of a delivery is on screen it goes on,
-  // more slowly: it is the only thing left that a dead link has to take away.
+  // which runs again on a language change. While the photo of a delivery or the shop that sent it is
+  // on screen it goes on, more slowly: they are all that is left for a dead link to take away.
   const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
   const deliveryPhoto = ride?.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
-  const pollMs = !ride || linkDead ? null : !rideEnded ? POLL_MS : deliveryPhoto ? PHOTO_CHECK_MS : null;
+  const pollMs = !ride || linkDead ? null : !rideEnded ? POLL_MS : deliveryPhoto || business ? PHOTO_CHECK_MS : null;
   useEffect(() => {
     if (pollMs === null) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
@@ -304,6 +308,21 @@ function SharedTrip({ token }: { token: string }) {
     const interval = setInterval(read, 3000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [needsFinalDelivery, token]);
+
+  // Without the package nothing says that this is a delivery, nor whose it is.
+  const retryPackage = packageFailed && !linkDead;
+  useEffect(() => {
+    if (!retryPackage) return;
+    let cancelled = false;
+    const interval = setInterval(() => {
+      deliveryService.getPublicDeliveryByToken(token).then((data) => {
+        if (cancelled) return;
+        setDelivery(data);
+        setPackageFailed(false);
+      }, () => { /* the next tick tries again */ });
+    }, POLL_MS);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [retryPackage, token]);
 
   // Only a delivery can be of a business, so a passenger ride never asks. Tried again while it fails.
   const needsBusiness = !!(finalDelivery ?? delivery) && business === undefined && !linkDead;

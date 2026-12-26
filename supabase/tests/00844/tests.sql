@@ -38,11 +38,12 @@ DECLARE
   p text := '99999999-0000-4000-8000-000000000003'; x text := '99999999-0000-4000-8000-000000000004';
   r text := '99999999-0000-4000-8000-000000000005';
   pilot  boolean := to_regclass('public.business_holds') IS NOT NULL;  -- run.sh also runs this without 00847
-  usual  text := 'Yanet, Cora te envia un paquete via TriciGo. ETA ~10 min. Sigue tu envio: https://tricigo.com/track/share/<token> Codigo para recibir: 4821';
+  usual  text := 'TriciGo: Cora te envía un paquete. Síguelo: https://tricigo.com/track/share/<token> Código para recibirlo: 4821';
   accept text := 'SELECT public.accept(%L)';
   texts  text := 'SELECT rehearsal.texts(%L)';
   -- What a later change of the table of 00847 could do to the lookup.
   no_read text := 'ALTER TABLE public.business_holds RENAME COLUMN corporate_account_id TO account_id';
+  read_again text := 'ALTER TABLE public.business_holds RENAME COLUMN account_id TO corporate_account_id';
   named  text := format('AS %s ;; SELECT public.admin_set_business_message_name(%L, ''Pizzería O''''Reilly 22'') ;; AS %s', eva, a, raul);
   v_ride text;
 BEGIN
@@ -52,8 +53,8 @@ BEGIN
       format(accept || ' ;; ' || texts, v_ride, v_ride), usual);
     PERFORM rehearsal.t('A2 its page still names who sends it, ' || right(v_ride, 1), NULL, NULL,
       format(accept || ' ;; SELECT customer_first_name FROM public.get_public_delivery_by_token(public.token(%L))', v_ride, v_ride), 'Cora');
-    PERFORM rehearsal.t('A3 completing it still writes another link, ' || right(v_ride, 1), raul, NULL,
-      format(accept || ' ;; SELECT set_config(''rehearsal.was'', public.token(%L), true) ;; SELECT public.complete(%L) ;; SELECT public.token(%L) ~ ''^[0-9a-f]{24}$'' AND public.token(%L) <> current_setting(''rehearsal.was'')', v_ride, v_ride, v_ride, v_ride, v_ride), 'true');
+    PERFORM rehearsal.t('A3 completing it keeps its link for 48 hours, ' || right(v_ride, 1), raul, NULL,
+      format(accept || ' ;; SELECT set_config(''rehearsal.was'', public.token(%1$L), true) ;; SELECT public.complete(%1$L) ;; SELECT share_token = current_setting(''rehearsal.was'') AND share_token_expires_at = now() + interval ''48 hours'' FROM public.rides WHERE id = %1$L', v_ride), 'true');
     PERFORM rehearsal.t('A4 the rider still stops sharing it, ' || right(v_ride, 1), cora, 'authenticated',
       format(accept || ' ;; UPDATE public.rides SET share_token = NULL, share_token_expires_at = NULL WHERE id = %L RETURNING ''revoked''', v_ride, v_ride), 'revoked');
     PERFORM rehearsal.t('A5 and shares it again, ' || right(v_ride, 1), cora, 'authenticated',
@@ -95,13 +96,22 @@ BEGIN
   PERFORM rehearsal.t('B9 out of the pilot with the parcel on the way, it is still a shipment', raul, NULL,
     format(named || ' ;; UPDATE public.business_pilot_accounts SET enrolled = false ;; ' || accept || ' ;; SELECT count(*) FROM public.sms WHERE text LIKE ''%%Pizzería%%''', s), '2');
 
+  -- A delivery that a company pays for, and no way to tell whether it is a shipment.
   FOREACH v_ride IN ARRAY ARRAY[s, o] LOOP
-    PERFORM rehearsal.t('B10 with the holds unreadable drivers accept and finish, ' || right(v_ride, 1), raul, NULL,
-      format(no_read || ' ;; ' || accept || ' ;; SELECT set_config(''rehearsal.was'', public.token(%1$L), true) ;; SELECT public.driver_leaves(%1$L) ;; SELECT public.accept(%1$L, ''d1d1d1d1-0000-4000-8000-000000000002'') ;; SELECT public.complete(%1$L) ;; SELECT status || '' '' || (share_token = current_setting(''rehearsal.was'')) || '' '' || (SELECT string_agg(outcome, '','') FROM public.rpc_attempt_log) FROM public.rides WHERE id = %1$L', v_ride),
-      'completed true lookup_failed,lookup_failed');
+    PERFORM rehearsal.t('B10 with the holds unreadable the usual message does not go, nor the name of anybody, ' || right(v_ride, 1), raul, NULL,
+      format(named || ' ;; ' || no_read || ' ;; ' || accept || ' ;; ' || texts, v_ride, v_ride),
+      'TriciGo: Un negocio te envía un paquete. Síguelo: https://tricigo.com/track/share/<token> // TriciGo: Código para recibir tu paquete: 4821');
+    PERFORM rehearsal.t('B11 drivers accept and finish it, and it is on record, ' || right(v_ride, 1), raul, NULL,
+      format(no_read || ' ;; ' || accept || ' ;; SELECT set_config(''rehearsal.was'', public.token(%1$L), true) ;; SELECT public.driver_leaves(%1$L) ;; SELECT public.accept(%1$L, ''d1d1d1d1-0000-4000-8000-000000000002'') ;; SELECT public.complete(%1$L) ;; SELECT status || '' '' || (share_token = current_setting(''rehearsal.was'')) || '' '' || (SELECT string_agg(outcome, '','') FROM public.rpc_attempt_log) || '' '' || (SELECT count(*) FROM public.sms) FROM public.rides WHERE id = %1$L', v_ride),
+      'completed true lookup_failed,lookup_failed 2');
   END LOOP;
-  PERFORM rehearsal.t('B11 and a revoked link does not come back meanwhile', raul, NULL,
-    format(accept || ' ;; SELECT public._business_link_revoke(%1$L) ;; ' || no_read || ' ;; SELECT public.complete(%1$L) ;; SELECT status || '' '' || COALESCE(share_token, ''none'') FROM public.rides WHERE id = %1$L', s), 'completed none');
+  PERFORM rehearsal.t('B12 once they can be read, the link goes again with the name', raul, NULL,
+    format(named || ' ;; ' || no_read || ' ;; ' || accept || ' ;; ' || read_again || ' ;; DELETE FROM public.sms ;; SELECT public._business_link_send(%L) ;; ' || texts, s, s, s),
+    'TriciGo: Pizzería O''Reilly 22 te envía un paquete. Síguelo: https://tricigo.com/track/share/<token>');
+  PERFORM rehearsal.t('B13 a revoked link does not come back meanwhile', raul, NULL,
+    format(accept || ' ;; SELECT public._business_link_revoke(%1$L) ;; ' || no_read || ' ;; SELECT public.driver_leaves(%1$L) ;; SELECT public.accept(%1$L) ;; SELECT status || '' '' || COALESCE(share_token, ''none'') FROM public.rides WHERE id = %1$L', s), 'accepted none');
+  PERFORM rehearsal.t('B14 with the ride''s mark unwritable the driver still takes it, and no message goes', raul, NULL,
+    format('ALTER TABLE public.rides ADD CHECK (delivery_recipient_notified_at IS NULL) ;; ' || accept || ' ;; SELECT status || '' '' || (SELECT count(*) FROM public.sms) || '' '' || (SELECT string_agg(outcome, '','') FROM public.rpc_attempt_log) FROM public.rides WHERE id = %L', s, s), 'accepted 0 claim_failed');
 
   -- ── The page. ──
   PERFORM rehearsal.t('C1 the page does not name the employee', NULL, NULL,
@@ -127,7 +137,7 @@ BEGIN
   PERFORM rehearsal.t('D6 and lasts until the end like the first', raul, NULL,
     format(accept || ' ;; SELECT public._business_link_revoke(%L) ;; SELECT public._business_link_renew(%L) ;; SELECT set_config(''rehearsal.was'', public.token(%L), true) ;; SELECT public.complete(%L) ;; SELECT public.token(%L) = current_setting(''rehearsal.was'')', s, s, s, s, s, s), 'true');
   PERFORM rehearsal.t('D7 renewing leaves the door closed behind', raul, NULL,
-    format(accept || ' ;; SELECT public._business_link_revoke(%L) ;; SELECT public._business_link_renew(%L) ;; SELECT public._business_link_revoke(%L) ;; SELECT public.complete(%L) ;; SELECT public.token(%L)', s, s, s, s, s, s), '<null>');
+    format(accept || ' ;; SELECT public._business_link_revoke(%1$L) ;; SELECT public._business_link_renew(%1$L) ;; SELECT public._business_link_revoke(%1$L) ;; SELECT public.driver_leaves(%1$L) ;; SELECT public.accept(%1$L) ;; SELECT public.token(%1$L)', s), '<null>');
   PERFORM rehearsal.t('D8 a link that works is not replaced', NULL, NULL, format(accept || ' ;; SELECT public._business_link_renew(%L)', s, s), 'has_link');
   PERFORM rehearsal.t('D9 nor made before a driver takes it', NULL, NULL, format('SELECT public._business_link_renew(%L)', s), 'not_on_the_way');
   PERFORM rehearsal.t('D10 nor after it is delivered', NULL, NULL,

@@ -6,7 +6,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -30,6 +30,12 @@ let backend: FakeSupabase;
 /** While true the link opens; false is what the server answers once it is revoked. */
 let open: boolean;
 
+const PARCEL = {
+  customer_first_name: null, recipient_first_name: 'Yanet', package_description: 'Una pizza', package_category: null,
+  pickup_photo_url: null, delivery_photo_url: null,
+};
+const timeout = () => json({ code: '57014', message: 'timeout' }, { status: 500 });
+
 function serve(status: string, delivery: boolean, business: () => Response) {
   backend.onPath('/rest/v1/rpc/get_shared_ride_by_token', () => json(open ? [{
     id: '33333333-3333-4333-8333-333333333333', status, service_type: 'moto_standard',
@@ -37,10 +43,7 @@ function serve(status: string, delivery: boolean, business: () => Response) {
     pickup_address: 'Obispo 55', dropoff_address: 'Línea 12', estimated_duration_s: 600, driver_first_name: 'Raúl',
   }] : []));
   backend.onPath('/rest/v1/rpc/get_shared_trip_state', () => json(open ? [{ status }] : []));
-  backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => json(open && delivery ? [{
-    customer_first_name: null, recipient_first_name: 'Yanet', package_description: 'Una pizza', package_category: null,
-    pickup_photo_url: null, delivery_photo_url: null,
-  }] : []));
+  backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => json(open && delivery ? [PARCEL] : []));
   backend.onPath('/rest/v1/rpc/get_delivery_business_by_token', business);
 }
 const shop = (name: string | null) => () => json(open ? [{ business_name: name }] : []);
@@ -71,12 +74,38 @@ describe('/track/share/<token> of a business shipment', () => {
   });
 
   it('asks again until the server answers, and then no more', async () => {
-    serve('in_progress', true, () => (asked() < 2 ? json({ code: '57014', message: 'timeout' }, { status: 500 }) : shop('La Casa')()));
+    serve('in_progress', true, () => (asked() < 2 ? timeout() : shop('La Casa')()));
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}La Casa`), 8000);
     const before = polls();
     await waitFor(() => expect(polls()).toBeGreaterThan(before), 8000);
     expect(asked()).toBe(2);
+  });
+
+  it('asks again for the package while it fails, and then names the shop', async () => {
+    serve('in_progress', true, shop('La Casa'));
+    let reads = 0;
+    backend.onPath('/rest/v1/rpc/get_public_delivery_by_token', () => (++reads < 3 ? timeout() : json([PARCEL])));
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')}La Casa`), 9000);
+    const before = polls();
+    await waitFor(() => expect(polls()).toBeGreaterThan(before), 8000);
+    expect(reads).toBe(3);
+  });
+
+  it('forgets the shop of a finished delivery without a photo when the link is revoked', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      serve('completed', true, shop('La Casa'));
+      await renderScreen(SharedTrackingPage);
+      await waitFor(() => expect(screenText()).toContain(`${web('track.sent_by')} La Casa`));
+      open = false;
+      await advance(15_000);
+      await waitFor(() => expect(screenText()).toContain(web('track.invalid_link')));
+      expect(screenText()).not.toContain('La Casa');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an open page forgets the shop too when the link is revoked', async () => {

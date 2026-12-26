@@ -5,8 +5,7 @@
 --   A shipment of the pilot would tell its recipient what a personal delivery tells
 --   (docs/superpowers/specs/2026-12-23-tg5-plan-review.md, P2-8): one SMS with the tracking link and
 --   the delivery code together, and the first name of the employee who asked for it. Its page gives
---   out that name too. And completing a ride writes a new share_token, so the link of the recipient
---   dies when the parcel arrives, and one the shop had revoked is alive again.
+--   out that name too. And a link the shop had revoked is alive again when the next driver accepts.
 --
 -- WHAT, only for a shipment of the pilot
 --   1. The name of the shop is one that TriciGo staff wrote (admin_set_business_message_name), kept in
@@ -16,18 +15,19 @@
 --   2. Two SMS when a driver accepts, one with the link and one with the code. The trigger takes
 --      rides.delivery_recipient_notified_at first, which is what notify_delivery_recipient_on_accept
 --      looks at before sending the usual one, so that function is not touched (00819 patches it).
---      A shipment of a test account texts nobody, as in 00718.
+--      A shipment of a test account texts nobody, as in 00718. If it cannot tell whether a delivery that
+--      a company pays for is a shipment, the usual SMS does not go either: these two do, without a name.
 --   3. The public page gets the name of the shop (get_delivery_business_by_token) and no longer the
 --      name of the employee (get_public_delivery_by_token).
 --   4. The link of a shipment changes only through _business_link_revoke, _business_link_renew and
---      _business_link_send. Completing the ride keeps it, and a revoked one does not come back with
---      the next driver nor at the end. A direct write of the app is refused. And a link that stopped
+--      _business_link_send. Completing the ride keeps it (00831), and a revoked one does not come back
+--      with the next driver nor at the end. A direct write of the app is refused. And a link that stopped
 --      working is kept in retired_share_tokens, so no other ride can ever answer at it: the recipient
 --      still has the SMS.
 --
 --   A ride is a shipment of the pilot when it has a row in business_holds (00847), never because the
---   company is in the pilot: that can change while the parcel is on the way. Until 00847 exists there
---   are none, so applying this changes nothing for anybody. It can go before or after 00845 to 00847.
+--   company is in the pilot: that can change while the parcel is on the way. While no company is in the
+--   pilot there are none, so applying this changes nothing for anybody.
 --   The triggers look first at whether a company pays for the ride: the rest never reach them, but for
 --   one search by key of a new link among the retired ones.
 --
@@ -157,14 +157,19 @@ DECLARE
   v_body  text;
   v_key   text;
 BEGIN
-  SELECT b.message_name, r.share_token, dd.recipient_phone, dd.delivery_otp, u.is_test
-    INTO v_name, v_token, v_phone, v_code, v_test
+  SELECT r.share_token, dd.recipient_phone, dd.delivery_otp, u.is_test
+    INTO v_token, v_phone, v_code, v_test
     FROM public.rides r
     LEFT JOIN public.users u ON u.id = r.customer_id
     LEFT JOIN public.delivery_details dd ON dd.ride_id = r.id
-    LEFT JOIN public.business_pilot_accounts b ON b.corporate_account_id = public._business_shipment_account(r.id)
    WHERE r.id = p_ride_id
    LIMIT 1;
+  BEGIN
+    SELECT b.message_name INTO v_name FROM public.business_pilot_accounts b
+     WHERE b.corporate_account_id = public._business_shipment_account(p_ride_id);
+  EXCEPTION WHEN OTHERS THEN  -- the message goes without the name
+    v_name := NULL;
+  END;
   IF COALESCE(v_test, true) THEN  -- 00718: the tester types the number, and it can be anyone's
     RETURN 'test_sender';
   ELSIF COALESCE(v_phone, '') = '' THEN
@@ -212,9 +217,17 @@ DECLARE
   v_what   text;
   v_result text;
 BEGIN
-  IF public._business_shipment_account(NEW.id) IS NULL THEN
-    RETURN NEW;  -- an ordinary delivery: notify_delivery_recipient_on_accept, right after this
-  END IF;
+  BEGIN
+    IF public._business_shipment_account(NEW.id) IS NULL THEN
+      RETURN NEW;  -- an ordinary delivery: notify_delivery_recipient_on_accept, right after this
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    -- It may be a shipment, and the usual message names the employee and carries the link and the code
+    -- together. The two below go instead, now and without a name: a company pays for this ride, so
+    -- "Un negocio" is true of either. _business_link_send sends the link again, with the name.
+    PERFORM public.log_rpc_attempt('business_recipient_sms', NEW.customer_id, NEW.id, 'lookup_failed',
+      jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
+  END;
   -- Once per shipment. It also keeps the ordinary message from going out.
   UPDATE public.rides SET delivery_recipient_notified_at = now()
    WHERE id = NEW.id AND delivery_recipient_notified_at IS NULL;
@@ -236,8 +249,10 @@ BEGIN
     END IF;
   END LOOP;
   RETURN NEW;
-EXCEPTION WHEN OTHERS THEN  -- a notice never stops a driver from accepting: the usual one goes instead
-  PERFORM public.log_rpc_attempt('business_recipient_sms', NEW.customer_id, NEW.id, 'lookup_failed',
+EXCEPTION WHEN OTHERS THEN
+  -- A notice never stops a driver from accepting. Only the claim can get here, and the usual message starts
+  -- with the same one: it does not go either.
+  PERFORM public.log_rpc_attempt('business_recipient_sms', NEW.customer_id, NEW.id, 'claim_failed',
     jsonb_build_object('sqlstate', SQLSTATE, 'error', SQLERRM));
   RETURN NEW;
 END;
@@ -284,9 +299,9 @@ BEGIN
   BEGIN
     v_shipment := public._business_shipment_account(NEW.id) IS NOT NULL;
   EXCEPTION WHEN OTHERS THEN
-    -- This runs inside the accept and the charge of every ride a company pays for: a table of the pilot that
-    -- cannot be read never stops them. Taken as a shipment, so that no revoked link comes back; an ordinary
-    -- delivery would only keep the link it has.
+    -- This runs inside the accept of every ride a company pays for: a table of the pilot that cannot be read
+    -- never stops it. Taken as a shipment, so that no revoked link comes back; an ordinary delivery would
+    -- only keep the link it has.
     RAISE WARNING '[business_link] ride %: % %', NEW.id, SQLSTATE, SQLERRM;
     v_shipment := true;
   END;
@@ -301,7 +316,7 @@ BEGIN
     RETURN NEW;
   END IF;
   -- The first driver creates it (generate_share_token_on_accept). After that nobody else does: not the
-  -- next driver, if it was revoked, nor complete_ride_and_pay.
+  -- next driver, if it was revoked, nor any other function of the server.
   IF OLD.share_token IS NULL AND OLD.status = 'searching' AND NEW.status = 'accepted'
      AND OLD.delivery_recipient_notified_at IS NULL THEN
     RETURN NEW;
