@@ -37,6 +37,8 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   if (url.hostname !== 'fake.invalid') throw new TypeError('Network request failed');
   const table = url.pathname.split('/').pop()!;
   if (table === 'get_weather_surge') return reply(1);
+  // The server prices the stops (00829): across the bay the device has no price of its own (#2128).
+  if (table === 'preview_stops_surcharge') return reply(500);
   if (table === 'feature_flags') {
     if (flagFault === 'error') return new Response('{"message":"down"}', { status: 500, headers: { 'content-type': 'application/json' } });
     if (flagFault === 'no network') throw new TypeError('Network request failed');
@@ -210,9 +212,6 @@ describe('the price and the note say the same', () => {
     expect(await quote('vedado', 'habana-vieja', 'triciclo_basico')).not.toHaveProperty('vehicle_route');
   });
 });
-
-// The double refuses preview_stops_surcharge and estimate_waypoint_surcharge_preview: the price of the
-// stop is the device's. Vedado, El Morro, Habana Vieja: 26 km more by the bay, there and back.
 
 // Codex on #2076: with the switch turned off and the read failing, the price kept the way round.
 it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a switch that cannot be read (%s) is off for the price too', async (fault) => {
