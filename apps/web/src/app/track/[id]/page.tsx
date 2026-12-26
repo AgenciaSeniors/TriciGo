@@ -473,13 +473,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
     setEstimatingStop(false);
   };
 
-  const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
+  const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }, knownId?: string) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
     setStopTooFar(null);
     setEstimatingStop(true);
     // The id of its row, the same in every try: one whose answer was lost cannot leave a second stop.
-    const id = rideService.newStopId();
+    const id = knownId ?? rideService.newStopId();
     let chooseAnother = false;
     const quote = ++stopQuoteRef.current;
     const dropped = () => quote !== stopQuoteRef.current;
@@ -496,6 +496,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
       // TG-397: with this stop the ride is longer than the longest one we do.
       if (isRideTooFarError(err)) {
         setStopTooFar(getErrorMessage(err, t));
+        setPendingStop(null);
         chooseAnother = true;
         return;
       }
@@ -1487,7 +1488,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
             fare: ride.payment_method === 'tricicoin' ? formatTRC(pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup),
           }}
           busy={addingStop}
+          estimating={estimatingStop}
           failure={addStopFailure}
+          onRetry={() => { void handleSelectStop(pendingStop, pendingStop.id); }}
           onConfirm={() => { void confirmAddStop(); }}
           onClose={() => setPendingStop(null)}
         />

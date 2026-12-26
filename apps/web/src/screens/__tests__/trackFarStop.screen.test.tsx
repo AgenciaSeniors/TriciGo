@@ -391,3 +391,25 @@ describe('the minutes a stop adds', () => {
     await waitFor(() => expect(screenText()).toContain('+0 min'));
   });
 });
+
+// TG-89 (review of #2128, B1): without the server's answer, the page priced a stop across the bay in a
+// straight line. That is the tunnel, which a motorcycle may not take: 1,271 CUP for one that costs 17,481.
+describe('a stop across the bay whose cost the server does not answer', () => {
+  const CASABLANCA = { address: 'Casablanca', latitude: 23.1436, longitude: -82.3419 };
+  const NO_COST = 'No pudimos calcular ahora cuánto cuesta la parada.';
+  const dialog = () => document.querySelector('[role="dialog"]')?.textContent ?? '';
+
+  it('has no amount, and has the real one when it is asked for again', async () => {
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 237 }]));
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'down' }, { status: 503 }));
+    await choose(CASABLANCA);
+    await waitFor(() => expect(dialog()).toContain(NO_COST));
+    expect(dialog()).not.toContain('CUP');
+
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(dialog()).toContain('17,481 CUP'));
+    expect(dialog()).not.toContain(NO_COST);
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+  });
+});

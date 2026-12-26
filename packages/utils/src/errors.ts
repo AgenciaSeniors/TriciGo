@@ -80,6 +80,11 @@ export function getErrorMessage(err: unknown, t?: (key: string, opts?: Record<st
         : `El viaje mide más de ${km} km, el máximo que hacemos. Cambia la recogida o el destino.`;
     }
 
+    // TG-89: the server did not answer what a stop round the bay costs.
+    if (e.code === 'STOPS_PRICE_UNAVAILABLE') {
+      return t ? t('common:errors.stops_price_unavailable') : 'No pudimos calcular cuánto cuesta la parada. Inténtalo de nuevo.';
+    }
+
     // createRide's SERVICE_TYPE_INACTIVE (00816): the server says it only in Spanish.
     if (e.code === 'SERVICE_TYPE_INACTIVE') {
       return t ? t('common:errors.service_type_inactive') : 'Este servicio no está disponible en este momento. Elige otro.';

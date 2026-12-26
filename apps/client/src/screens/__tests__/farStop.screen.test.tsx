@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, Dimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import type { GeoPoint } from '@tricigo/utils';
 
 const chosen = vi.hoisted(() => ({ stop: null as unknown }));
@@ -172,4 +172,28 @@ it.each([[1, 'row'], [2, 'column-reverse']])('with text at %s times, the two but
   expect(rowOf('Confirmar parada', 'Cancelar').flexDirection).toBe(direction);
   expect(rowOf('Distancia adicional', ' km').flexWrap).toBe('wrap');
   expect(rowOf('Tarifa adicional estimada', 'CUP').flexWrap).toBe('wrap');
+});
+
+// TG-89 (review of #2128, B1): without the server's answer, the app priced a stop across the bay in a
+// straight line. That is the tunnel, which a motorcycle may not take: 1,271 CUP for one that costs 17,481.
+describe('a stop across the bay whose cost the server does not answer', () => {
+  const CASABLANCA: GeoPoint = { latitude: 23.1436, longitude: -82.3419 };
+  const SERVER_RIDE = { ...RIDE, service_type: 'moto_standard', surge_multiplier: 1, estimated_fare_trc: 1544, pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
+  const NO_COST = 'No pudimos calcular ahora cuánto cuesta la parada.';
+
+  it('has no amount, and has the real one when it is asked for again', async () => {
+    useRideStore.getState().setActiveRide({ ...RIDE, service_type: 'moto_standard' } as never);
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 237 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [SERVER_RIDE]));
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ message: 'down' }, { status: 503 }));
+    await choose(CASABLANCA);
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    expect(screenText()).not.toContain('Tarifa adicional');
+
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('17,481 CUP'));
+    expect(screenText()).not.toContain(NO_COST);
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+  });
 });

@@ -4057,6 +4057,24 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
     expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + expected);
   });
 
+  // TG-89: the fallback in a straight line is the price of the tunnel, which a motorcycle may not take.
+  it.each([
+    ['the server does not know the function', { code: 'PGRST202', message: 'Could not find the function' }],
+    ['the server does not answer', { code: '', message: 'TypeError: Network request failed' }],
+  ])('has no price for a stop across the bay for a tricycle when %s, and has it on the next try', async (_name, error) => {
+    const MORRO = { lat: 23.1503, lng: -82.3569 };
+    const REGLA = { lat: 23.1246, lng: -82.3333 };
+    mockRpc.mockImplementation((fn: string) => Promise.resolve({ data: null, error: fn === 'preview_stops_surcharge' ? error : null }));
+    for (const stop of [MORRO, REGLA]) {
+      await expect(rideService.getLocalFareEstimate({ ...base, waypoints: [stop] })).rejects.toMatchObject({ code: 'STOPS_PRICE_UNAVAILABLE' });
+    }
+    // Without a stop, and with one on this shore, the ride keeps its price.
+    await expect(rideService.getLocalFareEstimate(base)).resolves.toMatchObject({ stops_surcharge_cup: 0 });
+
+    mockRpc.mockImplementation((fn: string) => Promise.resolve({ data: fn === 'preview_stops_surcharge' ? 17481 : null, error: null }));
+    await expect(rideService.getLocalFareEstimate({ ...base, waypoints: [REGLA] })).resolves.toMatchObject({ stops_surcharge_cup: 17481 });
+  });
+
   it('does not ask for a surcharge when there are no stops', async () => {
     mockRpc.mockImplementation(() => Promise.resolve({ data: null, error: null }));
     await rideService.getLocalFareEstimate({ ...base, waypoints: [] });

@@ -30,6 +30,26 @@ SELECT t AS trip, (ARRAY['moto_standard', 'moto_deportiva', 'triciclo_basico', '
        (ARRAY[1, 1.7, 2.2])[1 + t % 3]::numeric AS surge
 FROM generate_series(1, 240) t;
 
+-- 3,000 paths of five points: the city, the harbour, and one bank and the other.
+CREATE TABLE rehearsal.webs AS
+SELECT g, (SELECT array_agg(ST_SetSRID(ST_MakePoint(CASE g % 3 WHEN 0 THEN -82.42 + random() * 0.14 WHEN 1 THEN -82.36 + random() * 0.03 ELSE -82.37 + random() * 0.08 END,
+                                                   CASE g % 3 WHEN 0 THEN 23.09 + random() * 0.08 WHEN 1 THEN 23.115 + random() * 0.035 ELSE 23.115 + random() * 0.045 END), 4326) ORDER BY s) FROM generate_series(1, 5) s) AS p
+FROM generate_series(1, 3000) g;
+-- The fare with no stop, with one, two and three, and then with two, one and none again.
+CREATE FUNCTION rehearsal.there_and_back(p_service text, p float8[], q float8[], p_stops jsonb) RETURNS int[] LANGUAGE plpgsql AS $$
+DECLARE v uuid := rehearsal.book(p_service, p, q, '[]'); f int[] := ARRAY[rehearsal.fare(v)];
+BEGIN
+  FOR i IN 0 .. 2 LOOP
+    INSERT INTO public.ride_waypoints (ride_id, sort_order, location) VALUES (v, i, ST_SetSRID(ST_MakePoint((p_stops -> i ->> 'lng')::float8, (p_stops -> i ->> 'lat')::float8), 4326));
+    f := f || rehearsal.fare(v);
+  END LOOP;
+  FOR i IN REVERSE 2 .. 0 LOOP
+    DELETE FROM public.ride_waypoints WHERE ride_id = v AND sort_order = i;
+    f := f || rehearsal.fare(v);
+  END LOOP;
+  RETURN f;
+END $$;
+
 DO $t$
 DECLARE
   n int; m int; bad text; r record; a int; b int; c int; v uuid; w uuid; j jsonb;
@@ -73,6 +93,30 @@ BEGIN
   a := rehearsal.quote('moto_standard', catedral, ARRAY[23.15072, -82.35621], '[{"lat": 23.1185, "lng": -82.3425}]');
   b := rehearsal.quote('moto_standard', catedral, ARRAY[23.15072, -82.35621], '[{"lat": 23.1225, "lng": -82.2975}]');
   IF a > 5 OR b > 403 * 3 THEN PERFORM rehearsal.ko('B6 a stop on the way round adds little', a || ' and ' || b); END IF;
+  -- ── One more stop never makes the trip cheaper ──
+  -- Codex on #2128: Cathedral, El Morro, Regla and back was 27.1 km, and without Regla 35.3.
+  a := rehearsal.quote('triciclo_basico', catedral, catedral, morro);
+  b := rehearsal.quote('triciclo_basico', catedral, catedral, morro || '[{"lat": 23.1300, "lng": -82.3321}]');
+  c := rehearsal.quote('triciclo_basico', catedral, catedral, '[{"lat": 23.1300, "lng": -82.3321}]' || morro);
+  IF b < a OR c < a OR b <> c THEN PERFORM rehearsal.ko('B8 Regla after El Morro, or before, does not lower the price', a || ' > ' || b || ', ' || c); END IF;
+  -- 3,000 trips with three stops, a third around the harbour, in every order and with each stop taken off.
+  SELECT count(*), max(m.whole || ' m, without a stop ' || m.less) INTO n, bad FROM (
+    SELECT public._vehicle_path_m('triciclo_basico', ST_MakeLine(ARRAY[g.p[1], g.p[o[1]], g.p[o[2]], g.p[o[3]], g.p[5]])) whole,
+           GREATEST(public._vehicle_path_m('triciclo_basico', ST_MakeLine(ARRAY[g.p[1], g.p[o[2]], g.p[o[3]], g.p[5]])),
+                    public._vehicle_path_m('triciclo_basico', ST_MakeLine(ARRAY[g.p[1], g.p[o[1]], g.p[o[3]], g.p[5]])),
+                    public._vehicle_path_m('triciclo_basico', ST_MakeLine(ARRAY[g.p[1], g.p[o[1]], g.p[o[2]], g.p[5]]))) less
+    FROM rehearsal.webs g, (VALUES (ARRAY[2,3,4]), (ARRAY[2,4,3]), (ARRAY[3,2,4]), (ARRAY[3,4,2]), (ARRAY[4,2,3]), (ARRAY[4,3,2])) v(o)) m
+  WHERE m.whole < m.less - 1;
+  IF n > 0 THEN PERFORM rehearsal.ko('B9 a stop never makes a path shorter, in any order', n || ' of 18000: ' || bad); END IF;
+  -- And never shorter than the straight line, nor another the other way.
+  SELECT count(*) INTO n FROM rehearsal.webs g, LATERAL (SELECT ST_MakeLine(g.p) l) x, LATERAL (SELECT public._vehicle_path_m('moto_standard', l) go, public._vehicle_path_m('moto_standard', ST_Reverse(l)) back) y
+  WHERE y.go < ST_Length(x.l::geography) - 0.01 OR abs(y.go - y.back) > 0.01;
+  IF n > 0 THEN PERFORM rehearsal.ko('B10 the same there and back', n::text); END IF;
+  -- With a ride: each stop added raises or keeps the price, and taking them off one by one gives back each price.
+  SELECT count(*), max(t.trip || ': ' || z.f::text) INTO n, bad FROM (SELECT * FROM rehearsal.trips WHERE jsonb_array_length(stops) = 3 AND service <> 'auto_standard' LIMIT 40) t,
+    LATERAL rehearsal.there_and_back(t.service, t.p, t.q, t.stops) z(f) WHERE NOT (f[1] <= f[2] AND f[2] <= f[3] AND f[3] <= f[4] AND f[5] = f[3] AND f[6] = f[2] AND f[7] = f[1]);
+  IF n > 0 THEN PERFORM rehearsal.ko('B11 adding a stop never lowers the fare, and taking it off gives back the one before', n || ', ' || bad); END IF;
+
   -- A pin in the sea beside the line does not add 60 km a leg.
   a := rehearsal.quote('moto_standard', ARRAY[23.39, -82.358], ARRAY[23.39, -82.358], '[{"lat": 23.39, "lng": -82.356}]');
   IF a > 403 * 1.3 * 31 THEN PERFORM rehearsal.ko('B7 a pin in the sea has a limit', a::text); END IF;

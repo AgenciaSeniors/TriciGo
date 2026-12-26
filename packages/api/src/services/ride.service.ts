@@ -38,6 +38,7 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  stopsMayGoRoundBay,
   rideTooFarCause,
   usablePosition,
   plausibleRoute,
@@ -614,7 +615,8 @@ async function fetchFinishedRideDriver(
  * inserts the stops. Asked to the server (preview_stops_surcharge, the formula
  * of _waypoint_pricing) so the quote is the price charged; while 00633 is not
  * applied, the same formula on the device, with straight lines that can differ
- * from the server's by a few pesos.
+ * from the server's by a few pesos. Not across the bay: there that is the price of the tunnel
+ * (TG-89), so without an answer there is no price.
  */
 async function previewStopsSurcharge(args: {
   serviceType: ServiceTypeSlug;
@@ -646,6 +648,7 @@ async function previewStopsSurcharge(args: {
     ...args.stops.map((stop) => ({ latitude: stop.lat, longitude: stop.lng })),
     args.dropoff,
   ];
+  assertStopsPricedHere(points, args.serviceType);
   let pathM = 0;
   for (let i = 0; i < points.length - 1; i++) pathM += haversineDistance(points[i]!, points[i + 1]!);
   const extraRoadM = Math.max(pathM - haversineDistance(args.pickup, args.dropoff), 0) * 1.3;
@@ -788,6 +791,13 @@ function parseCancelRideResult(data: unknown): CancelRideResult {
     ...(result.status ? { status: result.status } : {}),
     ...(typeof result.redispatched === 'boolean' ? { redispatched: result.redispatched } : {}),
   };
+}
+
+/** TG-89: the device cannot price a stop that may take the vehicle round the bay. */
+function assertStopsPricedHere(points: GeoPoint[], service: string | null | undefined): void {
+  if (stopsMayGoRoundBay(points.map((p) => ({ lat: p.latitude, lng: p.longitude })), service)) {
+    throw new AppError('stops_price_unavailable', 'STOPS_PRICE_UNAVAILABLE', 400);
+  }
 }
 
 /** RIDE_TOO_FAR: over the longest ride TriciGo does. getErrorMessage says it in the rider's language. */
@@ -3624,6 +3634,7 @@ export const rideService = {
       longitude: ride.dropoff_lng as number,
     };
     const newStop = { latitude, longitude };
+    assertStopsPricedHere([lastStop, newStop, dropoff], ride.service_type as string);
 
     // Extra haversine distance = (last→new) + (new→dropoff) − (last→dropoff)
     const oldLegM = haversineDistance(lastStop, dropoff);
