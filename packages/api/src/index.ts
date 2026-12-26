@@ -28,7 +28,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -200,6 +200,7 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  cubaMonthNow,
   CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,

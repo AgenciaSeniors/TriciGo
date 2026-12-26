@@ -161,3 +161,13 @@ describe('client Cuenta Corporativa, removing an employee', { timeout: 30_000 },
     expect(asked()[0]![1]).toBe(lines.join('\n\n'));
   });
 });
+
+// It said "employee" and "admin", as the database keeps them, in every language.
+it.each(['es', 'en', 'pt'])('the list names the role of each person in %s', { timeout: 30_000 }, async (language) => {
+  await i18n.changeLanguage(language);
+  await openEmployees();
+  const labels = Array.from(document.querySelectorAll('[aria-label]'), (node) => node.getAttribute('aria-label'));
+  expect(labels).toEqual(expect.arrayContaining([rider('corporate.role_admin'), rider('corporate.role_employee')]));
+  expect(labels).not.toContain('admin');
+  expect(labels).not.toContain('employee');
+});

@@ -228,6 +228,8 @@
     "or_with_phone": "o con teléfono",
     "continue_with_google": "Continuar con Google",
     "continue_with_apple": "Continuar con Apple",
+    "entering_with_google": "Entrando con Google…",
+    "entering_with_apple": "Entrando con Apple…",
     "google": "Google",
     "apple": "Apple",
     "driver_tagline": "Tu app para conducir en Cuba",
@@ -748,7 +750,7 @@
     "benefit_ride": "Saber cuándo tu conductor está en camino",
     "benefit_wallet": "Confirmaciones de pagos y recargas",
     "enable_button": "Activar notificaciones",
-    "open_settings_button": "Abrir Ajustes",
+    "open_settings_button": "Abrir Configuración",
     "permission_body": "Te avisaremos cuando un conductor acepte tu viaje, llegue al punto de recogida, y cuando recibas mensajes. No enviaremos spam.",
     "permission_body_denied": "Las notificaciones están desactivadas. Actívalas en Ajustes para enterarte cuando un conductor acepte tu viaje, llegue al punto de recogida, y cuando recibas mensajes.",
     "skip_button": "Ahora no",
@@ -808,6 +810,7 @@
   "errors": {
     "ride_too_far": "El viaje mide más de {{km}} km, el máximo que hacemos. Cambia la recogida o el destino.",
     "ride_too_far_stops": "Con las paradas, el viaje mide más de {{km}} km, el máximo que hacemos. Quita una parada o elige otra más cercana.",
+    "service_type_inactive": "Este servicio no está disponible en este momento. Elige otro.",
     "upload_failed": "No pudimos subir el archivo. Revisa tu conexión e inténtalo de nuevo.",
     "upload_too_large": "El archivo pesa más de {{mb}} MB. Elige uno más liviano o toma una foto nueva.",
     "upload_unsupported_type": "No podemos subir ese tipo de archivo. Elige una foto (JPG, PNG, WEBP o HEIC) o un PDF.",
@@ -1440,5 +1443,9 @@
       "a11y": "{{temp}} grados",
       "a11y_city": "{{temp}} grados, {{city}}"
     }
+  },
+  "account_unread": {
+    "title": "No pudimos cargar tu cuenta",
+    "body": "Tu sesión sigue abierta. Revisa tu conexión: lo seguimos intentando."
   }
 }

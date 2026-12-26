@@ -27,6 +27,9 @@ import { cubaTimeZone, formatPhoneForDisplay, orderSupportPhones, readErrorKey, 
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
 
+/** A contact row: 44 points in a plain style. From a style function, iOS dropped them (19 points tall). */
+const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
+
 const FAQ_KEYS = ['faq_q1', 'faq_q2', 'faq_q3'] as const;
 
 const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
@@ -200,7 +203,7 @@ export default function DriverHelpScreen() {
                 return (
                   // The card follows the theme like its text. It is not one element for a screen
                   // reader: the question is a button that says if it is open, and then the answer.
-                  <Card accessible={false} key={key} variant="outlined" padding="md" className="mb-3">
+                  <Card key={key} variant="outlined" padding="md" className="mb-3">
                     <Pressable
                       onPress={() => setExpandedIdx(isExpanded ? null : idx)}
                       accessibilityRole="button"
@@ -227,32 +230,38 @@ export default function DriverHelpScreen() {
               })}
 
               {/* Contact info */}
-              <Card accessible={false} variant="outlined" padding="md" className="mt-1 mb-6">
+              <Card variant="outlined" padding="md" className="mt-1 mb-6">
                 <Text variant="body" color="primary" className="font-semibold mb-2">{t('profile.help_contact')}</Text>
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
                     copying them by hand. */}
                 <Pressable
-                  className="flex-row items-center mb-1"
                   onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Soporte%20TriciGo`)}
                   accessibilityRole="link"
                   accessibilityLabel={SUPPORT_EMAIL}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                  style={CONTACT_TOUCH}
                 >
-                  <Ionicons name="mail-outline" size={18} color={midnightEmber.screen.text.tertiary} />
-                  <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{SUPPORT_EMAIL}</Text>
+                  {({ pressed }) => (
+                    <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                      <Ionicons name="mail-outline" size={18} color={midnightEmber.screen.text.tertiary} />
+                      <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{SUPPORT_EMAIL}</Text>
+                    </View>
+                  )}
                 </Pressable>
                 {supportPhones.map((phone) => (
                   <Pressable
                     key={phone}
-                    className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
                     accessibilityLabel={formatPhoneForDisplay(phone)}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                    style={CONTACT_TOUCH}
                   >
-                    <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
-                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
+                    {({ pressed }) => (
+                      <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                        <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
+                        <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
+                      </View>
+                    )}
                   </Pressable>
                 ))}
               </Card>

@@ -32,7 +32,7 @@ vi.mock('react-native', async (importOriginal) => {
   return {
     ...rn,
     Pressable: recording('Pressable', (props) => drawn.pressables.push(props)),
-    View: recording('View', (props) => { if (props.accessibilityRole === 'summary') drawn.cards.push(props); }),
+    View: recording('View', (props) => { if (String(props.className).includes('rounded-2xl')) drawn.cards.push(props); }),
   };
 });
 vi.mock('nativewind', async () => (await import('./support/phoneAppearance')).nativewind);
@@ -112,7 +112,7 @@ it('a question is a 44 dp button that says if it is open', async () => {
   // A card that is one element for a screen reader hides the button, and the links of the contact card.
   const withButtons = drawn.cards.filter((card) => !String(card.className).includes('mb-2'));
   expect(withButtons.length).toBeGreaterThan(0);
-  for (const card of withButtons) expect(card.accessible).toBe(false);
+  for (const card of withButtons) expect(card.accessible).toBeFalsy();
 
   await press(getByText(question()));
   expect(states()).toEqual([false, true, false]);
