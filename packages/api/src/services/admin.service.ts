@@ -670,10 +670,11 @@ function ledgerRow(tx: Record<string, unknown>) {
   // balanced double-entry txn this equals one leg's magnitude; for a
   // multi-leg txn (e.g. transfer + commission split) it reflects the full
   // amount instead of just the largest single leg (max-abs hid that).
-  const amount = entries.reduce((sum, e) => {
-    const a = Number(e.amount) || 0;
-    return a > 0 ? sum + a : sum;
-  }, 0);
+  const amounts = entries.map((e) => Number(e.amount) || 0);
+  const credited = amounts.reduce((sum, a) => (a > 0 ? sum + a : sum), 0);
+  // Some have only debits (the refund of a recharge, an adjustment that takes money away): what
+  // left, with its sign. The sum of the credits was 0, and nothing else in the row said how much.
+  const amount = credited || amounts.reduce((sum, a) => sum + a, 0);
   const { ledger_entries: _entries, ...rest } = tx;
   return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
 }

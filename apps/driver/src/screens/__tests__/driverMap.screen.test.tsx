@@ -203,7 +203,7 @@ beforeEach(async () => {
   phoneSchemeStore.setState({ scheme: 'light' });
   nextTrip += 1;
   useDriverRideStore.setState({ activeTrip: { id: `trip-${nextTrip}` } as never });
-  useTripSheetStore.setState({ rideId: `trip-${nextTrip}`, height: 260 });
+  useTripSheetStore.setState({ rideId: `trip-${nextTrip}`, place: { px: 260 } });
   vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1 });
   // Under react-native-web in jsdom the phone always asks for less motion.
   vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
@@ -620,14 +620,14 @@ describe('the camera', () => {
     await advance(3000);
     const { paddingTop } = fakeMap.camera().padding as Record<string, number>;
     await setProps({ driverLocation: null });
-    await act(async () => useTripSheetStore.setState({ height: 420 }));
+    await act(async () => useTripSheetStore.setState({ place: { px: 420 } }));
     const { padding, ...rest } = fakeMap.camera();
     expect(padding).toMatchObject({ paddingBottom: 436 });
     // What was in the lower part of the free map stays there.
     expect((padding as Record<string, number>).paddingTop).toBeLessThan(paddingTop!);
     expect((padding as Record<string, number>).paddingTop).toBeGreaterThan(72);
     for (const key of ['centerCoordinate', 'bounds', 'zoomLevel']) expect(rest).not.toHaveProperty(key);
-    await act(async () => useTripSheetStore.setState({ height: 260 }));
+    await act(async () => useTripSheetStore.setState({ place: { px: 260 } }));
     expect(fakeMap.camera().padding, 'and back').toMatchObject({ paddingTop, paddingBottom: 276 });
   });
 
@@ -687,7 +687,7 @@ describe('the camera', () => {
       await fakeMap.loads();
       await setProps({ driverLocation: at(640, 400) });
       expect(fakeMap.view(), 'a position of the driver does not').toMatchObject(LOOKED);
-      await act(async () => useTripSheetStore.setState({ height: 420 }));
+      await act(async () => useTripSheetStore.setState({ place: { px: 420 } }));
       expect(fakeMap.view()).toMatchObject({ ...LOOKED, padding: { paddingBottom: 436 } });
       await setProps({ followMode: true });
       await advance(3000);

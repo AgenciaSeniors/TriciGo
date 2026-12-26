@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
+import { TRICICOIN_NAME } from '@tricigo/utils';
 import { isReasonValid } from '@/lib/actionReason';
 import { AdminDialog, DialogButton } from './AdminDialog';
 
@@ -136,7 +137,7 @@ export function AdjustWalletModal({
               onClick={() => setAccountType('customer_cash')}
               className={segment(accountType === 'customer_cash', 'bg-ink text-surface')}
             >
-              {t('admin_ops.account_customer', { defaultValue: 'Pasajero (wallet)' })}
+              {t('admin_ops.account_customer', { defaultValue: 'Pasajero' })}
             </button>
             <button
               type="button"
@@ -145,7 +146,7 @@ export function AdjustWalletModal({
               onClick={() => setAccountType('tricicoin')}
               className={segment(accountType === 'tricicoin', 'bg-ink text-surface')}
             >
-              {t('admin_ops.account_driver', { defaultValue: 'Conductor (cuota)' })}
+              {t('admin_ops.account_driver', { defaultValue: 'Conductor' })}
             </button>
           </div>
         </div>
@@ -179,7 +180,7 @@ export function AdjustWalletModal({
       </div>
 
       <label className="mt-4 flex flex-col gap-1">
-        <span className={label}>{t('admin_ops.amount_label', { defaultValue: 'Monto (CUP)' })}</span>
+        <span className={label}>{t('admin_ops.amount_label', { defaultValue: 'Monto (TriciCoin)' })}</span>
         <input
           ref={amountRef}
           type="number"
@@ -221,12 +222,12 @@ export function AdjustWalletModal({
           <p className="mt-1 text-sm text-ink">
             {direction === 'credit' ? '+' : '−'}
             <span className="font-mono">{amount.toLocaleString('es-CU')}</span>
-            <span className="ml-1 text-ink-muted">CUP</span>
+            <span className="ml-1 text-ink-muted">{TRICICOIN_NAME}</span>
             <span className="mx-2 text-ink-subtle">→</span>
             <span className="text-ink-muted">
               {accountType === 'tricicoin' || accountType === 'driver_cash'
-                ? t('admin_ops.account_driver', { defaultValue: 'Cuota conductor' })
-                : t('admin_ops.account_customer', { defaultValue: 'Wallet pasajero' })}
+                ? t('admin_ops.preview_driver', { defaultValue: 'saldo de trabajo del conductor' })
+                : t('admin_ops.preview_customer', { defaultValue: 'saldo del pasajero' })}
             </span>
           </p>
         </div>

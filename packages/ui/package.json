@@ -52,6 +52,7 @@
     "./Switch": "./src/Switch.tsx",
     "./Text": "./src/Text.tsx",
     "./TintedCard": "./src/TintedCard.tsx",
+    "./statusBarIcons": "./src/statusBarIcons.ts",
     "./ticketBubble": "./src/ticketBubble.ts",
     "./UnsentNotice": "./src/UnsentNotice.tsx",
     "./Skeleton": "./src/Skeleton.tsx",
