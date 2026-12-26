@@ -90,6 +90,26 @@ async function pricedAuto() {
   return createRide;
 }
 
+// Fourth review of #1578, B1: the browser answered where it is while the rider was writing another origin.
+it.each([['erased', ''], ['edited', 'El Capit'], ['written before choosing any', 'Hotel N']])('the position of the browser comes late, with the origin %s: the text stays and nothing can be requested', async (how, text) => {
+  let answer: ((p: unknown) => void) | null = null;
+  vi.stubGlobal('navigator', Object.assign(Object.create(window.navigator), { geolocation: { getCurrentPosition: (ok: never) => { answer = ok; } } }));
+  try {
+    if (how === 'written before choosing any') {
+      await renderScreen(HomeScreen);
+      await waitFor(() => textElement('Auto'), 10000);
+    } else await pricedAuto();
+    expect(answer).toBeTypeOf('function');
+    await typeInto(field('origin'), text);
+    asked = [];
+    await React.act(async () => { answer!({ coords: { latitude: 23.111, longitude: -82.44 } }); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(field('origin').value).toBe(text);
+    expect(asked).toHaveLength(0);
+    expect(requestButton().disabled).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+}, 40000);
+
 const EDITS: Array<[End, string, string]> = [
   ['origin', 'erased', ''],
   ['origin', 'edited', 'El Capit'],

@@ -667,6 +667,28 @@ describe('the prices could not be read', () => {
     expect(requestButton().textContent).toContain('480');
   }, 30000);
 
+  // Fourth review of #1578, R1.
+  it('only one could not be read, and not the chosen one: it can be asked again', async () => {
+    await askForPrices();
+    const batch = pending; pending = [];
+    await React.act(async () => {
+      for (const p of batch) {
+        if (p.service === 'auto_standard') p.reject(new TypeError('Failed to fetch'));
+        else p.resolve(fare(450));
+      }
+    });
+    await waitFor(() => expect(card('Auto').textContent).toContain(tr('home.web_no_price', { ns: 'rider' })));
+    expect(card('Auto').title).toBe(unread());
+    expect(requestButton().textContent).toContain('450');
+
+    await press(retry()!);
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0), 5000);
+    await answerAll(() => 480);
+    expect(card('Auto').textContent).toContain('480');
+    expect(card('Auto').title).toBe('');
+    expect(retry()).toBeUndefined();
+  }, 30000);
+
   it('a service without a price in the server is still «No disponible», with nothing to retry', async () => {
     await askForPrices();
     await rejectAll(() => new AppError('no', 'SERVICE_NOT_PRICED', 409));

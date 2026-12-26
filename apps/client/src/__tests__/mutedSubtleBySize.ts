@@ -305,7 +305,8 @@ export function subtleUses(source: string, file = 'file.tsx', opts: SubtleOption
     const step = ts.isElementAccessExpression(node) ? unwrap(node.argumentExpression) : undefined;
     const name = ts.isPropertyAccessExpression(node) ? node.name.text : step && ts.isStringLiteralLike(step) ? step.text : undefined;
     if (name !== undefined && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) {
-      const isToken = ts.isIdentifier(node.expression) && node.expression.text === TOKEN && (name === 'light' || name === 'dark');
+      const base = unwrap(node.expression);
+      const isToken = ts.isIdentifier(base) && base.text === TOKEN && (name === 'light' || name === 'dark');
       const inScope = !opts.tokenScopes || (scope !== undefined && opts.tokenScopes.includes(scope));
       if (SUBTLE.has(name) || (isToken && inScope)) {
         const use = judge(sf, node);

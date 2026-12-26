@@ -950,6 +950,18 @@ function WebHomeScreen() {
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
   }, [anyPriceUnread]);
+  const retryPrices = (
+    <button
+      type="button"
+      onClick={() => setAllEstimates({})}
+      style={{
+        display: 'block', margin: '4px auto 0', minHeight: 44, padding: '0 20px', borderRadius: 12, cursor: 'pointer',
+        border: `1px solid ${c.border}`, background: c.surface, color: c.text, fontSize: 14, fontWeight: 600,
+      }}
+    >
+      {t('common:retry', { defaultValue: 'Reintentar' })}
+    </button>
+  );
 
   // Another price for any other reason (the route, the delivery vehicle, a new
   // tariff) drops it too. No price while it is asked again is not another price.
@@ -1000,10 +1012,10 @@ function WebHomeScreen() {
     [bookingRoute.coordinates],
   );
 
-  // The pickup of now, for a position of the browser that answers later: the effect below kept the one of
-  // the first render, which is always none, and the pickup the rider had chosen was replaced (TG-8).
-  const pickupNow = useRef(pickup);
-  pickupNow.current = pickup;
+  // The position of the browser can answer minutes later. It fills a pickup nobody has touched: not one that
+  // was chosen (TG-8), nor the text the rider is writing after dropping it.
+  const pickupTouched = useRef(false);
+  if (pickup) pickupTouched.current = true;
 
   // Auto-geolocation on first load
   useEffect(() => {
@@ -1018,8 +1030,7 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
-        // Only set if pickup hasn't been set by user in the meantime
-        if (!pickupNow.current) {
+        if (!pickupTouched.current) {
           handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
           // Fly map to user's location at street-level zoom
           mapViewRef.current?.flyTo(loc.longitude, loc.latitude, 16);
@@ -1844,7 +1855,7 @@ function WebHomeScreen() {
                   value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
                   onClear={dropPickup}
-                  onEdit={() => { if (pickup || pickupAddress) dropPickup(); }}
+                  onEdit={() => { pickupTouched.current = true; if (pickup || pickupAddress) dropPickup(); }}
                   onFocus={() => setSelectionStep('pickup')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#22c55e' }} />}
                   proximity={pickup}
@@ -1983,9 +1994,11 @@ function WebHomeScreen() {
                       aria-label={motoLocked ? t(svc.nameKey, { defaultValue: svc.defaultName }) : undefined}
                       onClick={() => { if (!cannotChoose) setServiceType(svc.slug); }}
                       aria-disabled={motoLocked ? undefined : cannotChoose}
-                      title={unavailable && hasBothLocations && !motoLocked
-                        ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
-                        : undefined}
+                      title={!unavailable || !hasBothLocations || motoLocked
+                        ? undefined
+                        : unread
+                        ? t('home.web_price_unread', { defaultValue: 'No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.' })
+                        : t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })}
                       style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
@@ -2055,6 +2068,8 @@ function WebHomeScreen() {
                   );
                 })}
               </div>
+              {/* The chosen service has its price: this one is for the cards that say «Sin precio». */}
+              {anyPriceUnread && !priceUnread && retryPrices}
             </div>
 
             {/* TG-36: the same lines and reasons as on the phone (00725: the airport's minimum). */}
@@ -2204,18 +2219,7 @@ function WebHomeScreen() {
                     : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}
-              {priceUnread && (
-                <button
-                  type="button"
-                  onClick={() => setAllEstimates({})}
-                  style={{
-                    display: 'block', margin: '4px auto 0', minHeight: 44, padding: '0 20px', borderRadius: 12, cursor: 'pointer',
-                    border: `1px solid ${c.border}`, background: c.surface, color: c.text, fontSize: 14, fontWeight: 600,
-                  }}
-                >
-                  {t('common:retry', { defaultValue: 'Reintentar' })}
-                </button>
-              )}
+              {priceUnread && retryPrices}
               {selectedEstimate && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
