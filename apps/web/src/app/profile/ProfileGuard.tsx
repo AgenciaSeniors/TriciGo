@@ -1,50 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n/web';
-import { redirectToLogin } from '@/lib/loginReturn';
+import type { ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { SignedIn } from '@/components/SignedIn';
 
 /**
- * BUG-015 fix: auth guard for all profile/* pages (profile/layout.tsx).
- * Redirects unauthenticated users to /login.
+ * Pages of /profile that show nothing of the account. They open at once, also
+ * without a session or a connection: whoever needs help may have neither.
  */
-export default function ProfileGuard({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const { t } = useTranslation('common');
-  const [authChecked, setAuthChecked] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+const OPEN_PAGES = ['/profile/help', '/profile/about'];
 
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setIsAuthenticated(true);
-      } else {
-        redirectToLogin(router);
-      }
-      setAuthChecked(true);
-    });
-  }, [router]);
-
-  if (!authChecked || !isAuthenticated) {
-    return (
-      <div style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--bg)',
-      }}>
-        <div style={{ textAlign: 'center', color: 'var(--text-tertiary, #999)' }}>
-          <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
-          </div>
-          <p style={{ fontSize: '0.875rem' }}>{t('loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+/** The guard of every page under /profile (BUG-015, TG-17). */
+export default function ProfileGuard({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  return OPEN_PAGES.includes(pathname) ? <>{children}</> : <SignedIn>{children}</SignedIn>;
 }

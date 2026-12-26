@@ -16,6 +16,11 @@ import { renderToString } from 'react-dom/server';
 
 const blog = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock('@/lib/blogView', () => ({ readBlogView: blog.view }));
+// A change to the shared passenger listings must reach the article, too.
+vi.mock('@/lib/storeLinks', () => ({
+  PLAY_STORE_CLIENT: 'https://example.com/android',
+  APP_STORE_CLIENT: 'https://example.com/ios',
+}));
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -91,9 +96,12 @@ describe('blog post body', () => {
 
   it('shows the four steps of the guide as an ordered list', async () => {
     const html = await render(GUIDE);
-    const list = html.match(/<ol[^>]*>([\s\S]*?)<\/ol>/)?.[1] ?? '';
-    expect([...list.matchAll(/<li[^>]*>/g)]).toHaveLength(4);
-    expect(list).toContain('Elige triciclo, moto o auto.');
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    // The first list of the page is the way back to the blog.
+    const list = [...root.querySelectorAll('ol')].find((ol) => !ol.closest('nav'))!;
+    expect(list.querySelectorAll('li')).toHaveLength(4);
+    expect(list.textContent).toContain('Elige triciclo, moto o auto.');
     expect(html).toMatch(/<p[^>]*>[\s\S]*Pedir un viaje con TriciGo es fácil\.[\s\S]*<\/p>/);
     expect(html).toContain('href="mailto:soporte@tricigo.com"');
   });
@@ -133,10 +141,36 @@ describe('blog post body', () => {
     expect(html).not.toContain('<script>');
   });
 
+  it.each([
+    ['style', 'style="position:fixed;inset:0;z-index:9999"'],
+    ['our own overlay class', 'class="modal-overlay"'],
+  ])('does not let a post cover the page with a link (%s)', async (_, attribute) => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(`<p>Hola</p><a href="https://example.com" title="Ver" ${attribute}>Ver</a>`);
+    const link = root.querySelector('.blog-article-body a[href="https://example.com"]')!;
+    expect(link.textContent).toBe('Ver');
+    expect(link.getAttribute('title')).toBe('Ver');
+    expect(link.hasAttribute('style')).toBe(false);
+    expect(link.hasAttribute('class')).toBe(false);
+  });
+
   it('never turns text into markup', async () => {
     const html = await render('Usa <x-tag onclick=alert(1)> si 3 < 5.\nOtra línea.');
     expect(html).not.toContain('<x-tag');
     expect(html).toContain('&lt;x-tag');
+  });
+
+  it('uses the shared passenger listings for the Android and iPhone downloads', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(GUIDE);
+    const links = root.querySelectorAll('section[aria-label="Pide tu viaje"] a[target="_blank"]');
+    expect(Array.from(links, link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Descargar la app para Android', 'https://example.com/android'],
+      ['Descargar la app para iPhone', 'https://example.com/ios'],
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute('rel')?.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+    }
   });
 
   it('ends with a call to book and a way to share the post', async () => {

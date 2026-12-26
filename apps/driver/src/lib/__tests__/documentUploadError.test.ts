@@ -2,7 +2,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, FunctionsFetchError } from '@supabase/supabase-js';
 import { i18n } from '@tricigo/i18n';
 import { AppError, driverService, setSupabaseClient, uploadFileFromUri } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
 import { bootI18n } from '../i18nStartup';
 import { documentUploadErrorMessage } from '../documentUploadError';
 import { vehicleErrorText } from '../vehicleLabel';
@@ -123,13 +122,25 @@ describe('documentUploadErrorMessage', () => {
     expect(documentUploadErrorMessage(err, missing)).toBe((err as AppError).message);
   });
 
-  it('leaves any other failure to getErrorMessage', () => {
-    const tc = i18n.getFixedT('en', 'common');
-    const other = new Error('db_error: connection failure');
-    expect(documentUploadErrorMessage(other, tc)).toBe(getErrorMessage(other));
-    expect(vehicleErrorText(other, tc)).toBe(getErrorMessage(other));
-    const forbidden = new AppError('forbidden', 'FORBIDDEN', 403);
-    expect(documentUploadErrorMessage(forbidden, tc)).toBe(getErrorMessage(forbidden));
+  // TG-390: the upload worked and the row did not, or the save never reached the database. The
+  // driver read PostgREST's own words, and our Spanish whatever the app's language.
+  it.each([
+    ['es', { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, 'Error del servidor. Inténtalo más tarde.'],
+    ['en', { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, 'Server error. Try again later.'],
+    ['pt', { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, 'Erro do servidor. Tente mais tarde.'],
+    ['es', { code: '', message: 'TypeError: Network request failed' }, 'Error de conexión. Verifica tu red.'],
+    ['en', { code: '', message: 'TypeError: Network request failed' }, 'Connection error. Check your network.'],
+    ['pt', { code: '', message: 'TypeError: Network request failed' }, 'Erro de conexão. Verifique sua rede.'],
+    ['en', new AppError('forbidden', 'FORBIDDEN', 403), 'Session expired. Please sign in again.'],
+  ] as const)('%s, %o: our own text', (lng, err, text) => {
+    expect(documentUploadErrorMessage(err, i18n.getFixedT(lng, 'common'))).toBe(text);
+    expect(vehicleErrorText(err, i18n.getFixedT(lng, 'driver'))).toBe(text);
+  });
+
+  it('keeps the reason our server gives for a refusal', () => {
+    const refusal = { code: 'P0001', message: 'Desconéctate antes de cambiar el tipo o la chapa del vehículo.' };
+    expect(documentUploadErrorMessage(refusal, i18n.getFixedT('es', 'common'))).toBe(refusal.message);
+    expect(vehicleErrorText(refusal, i18n.getFixedT('es', 'driver'))).toBe(refusal.message);
   });
 });
 

@@ -57,9 +57,12 @@ export const colors = {
   },
 
   error: {
+    /** The light theme's error box. Never a text colour: on dark it reads as white. */
     light: '#FEE2E2',
     DEFAULT: '#EF4444',
     dark: '#991B1B',
+    /** Error text on a dark surface (Eduardo, 23/12; TG-100). */
+    onDark: '#FCA5A5',
   },
 
   info: {
@@ -125,6 +128,19 @@ export const colors = {
     verified: '#22C55E',
     pending: '#F59E0B',
     rejected: '#EF4444',
+  },
+
+  // Loading placeholders (Skeleton in @tricigo/ui): seen, and lighter than the
+  // page that comes after them. Eduardo chose this tone on 2026-12-23. The one
+  // before (#7A726B and #6B7F8F) reached the 3:1 of a control, and weighed more
+  // than the page. A placeholder says nothing and is not touched, so that rule
+  // is not for it. 1.35:1 or more on every surface, also at the faint end of
+  // the pulse (SKELETON_OPACITY.min = 0.85): light 1.37:1 on the cuban elev2
+  // #F4EEE2, 1.55:1 on white; dark 1.45:1 on #18203A. They started as #E2E8F0
+  // and #262626 at 40-80 % opacity, 1.03-1.27:1, which nobody saw (TG-115).
+  skeleton: {
+    light: '#CFC7B9',
+    dark: '#33405F',
   },
 } as const;
 
@@ -321,7 +337,7 @@ export const cubanDark = {
   ink: {
     primary: '#F4F0EA',     // Texto — crema tibia, no white clínico
     secondary: '#B7C4CF',   // Secondary
-    subtle: '#6B7F8F',      // Placeholders
+    subtle: '#8A9BAA',      // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
   },
   accent: {
     orange: '#FF4D00',

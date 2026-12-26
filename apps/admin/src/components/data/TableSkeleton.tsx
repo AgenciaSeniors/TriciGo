@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslation } from '@tricigo/i18n';
 import type { DataColumn } from './DataTable';
 
 type Props<T> = {
@@ -13,8 +14,10 @@ type Props<T> = {
  * to real data is visually stable.
  */
 export function TableSkeleton<T>({ columns, rowCount = 6 }: Props<T>) {
+  const { t } = useTranslation('admin');
   return (
-    <div role="status" aria-label="Cargando datos">
+    <div role="status">
+      <span className="sr-only">{t('common.loading')}</span>
       <div className="hidden md:block">
         <table className="w-full">
           <tbody>
@@ -22,7 +25,9 @@ export function TableSkeleton<T>({ columns, rowCount = 6 }: Props<T>) {
               <tr key={r} className="border-t border-line first:border-t-0">
                 {columns.map((col, c) => {
                   const hide =
-                    col.hideBelow === 'lg'
+                    col.hideBelow === 'xl'
+                      ? 'hidden xl:table-cell'
+                      : col.hideBelow === 'lg'
                       ? 'hidden lg:table-cell'
                       : col.hideBelow === 'md'
                         ? 'hidden md:table-cell'

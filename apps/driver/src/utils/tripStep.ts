@@ -7,6 +7,8 @@
  * two big orange buttons that meant the same.
  */
 
+import { readableTextOn } from '@tricigo/theme';
+
 /** The step's button at full weight, or stepped back (outlined) while another action leads. */
 export type StepEmphasis = 'primary' | 'secondary';
 
@@ -65,6 +67,8 @@ export interface StepButtonLook {
   forceDark: boolean;
   /** The phase's color as the background, at full weight only; an outlined button has none. */
   style?: { backgroundColor: string; minHeight: number } | { minHeight: number };
+  /** What reads on that background at 4.5:1 or more; an outlined button keeps its own. */
+  labelColor?: string;
 }
 
 /**
@@ -75,5 +79,12 @@ export function stepButtonLook(emphasis: StepEmphasis, phaseColor?: string): Ste
   if (emphasis === 'secondary') {
     return { variant: 'outline', forceDark: true, ...(phaseColor ? { style: { minHeight: 56 } } : {}) };
   }
-  return { variant: 'primary', forceDark: false, ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}) };
+  return {
+    variant: 'primary',
+    forceDark: false,
+    ...(phaseColor ? {
+      labelColor: readableTextOn(phaseColor),
+      style: { backgroundColor: phaseColor, minHeight: 56 },
+    } : {}),
+  };
 }

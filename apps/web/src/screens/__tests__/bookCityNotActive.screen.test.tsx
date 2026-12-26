@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const navigation = vi.hoisted(() => ({
@@ -37,6 +37,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 vi.setConfig({ testTimeout: 30_000 });
 const WAIT_MS = 10_000;
@@ -77,6 +78,7 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
   window.history.replaceState({}, '', '/book?service=moto_standard');
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
   }));
@@ -90,7 +92,7 @@ afterEach(() => {
 async function requestButton() {
   await renderScreen(BookPage);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);
@@ -117,7 +119,7 @@ describe('web /book, a city that is not active', () => {
     expect(fields).toContain('Paseo del Prado');
     // And it can be asked for again from the same page.
     await act(async () => { await i18n.changeLanguage('es'); });
-    await press(await waitFor(() => getButton('Solicitar viaje ahora'), WAIT_MS));
+    await press(await waitFor(() => getRequestButton(), WAIT_MS));
     await waitFor(() => expect(rideInserts()).toHaveLength(2), WAIT_MS);
     expect((rideInserts()[1]!.body as Record<string, unknown>).service_type).toBe('moto_standard');
   });
@@ -130,7 +132,7 @@ describe('web /book, a city that is not active', () => {
     const request = await requestButton();
     await press(request);
 
-    await waitFor(() => expect(screenText()).toContain('Sin conexión'), WAIT_MS);
+    await waitFor(() => expect(screenText()).toContain('Error de conexión'), WAIT_MS);
     expect(screenText()).not.toContain('Todavía no hay viajes en esta ciudad.');
   });
 });

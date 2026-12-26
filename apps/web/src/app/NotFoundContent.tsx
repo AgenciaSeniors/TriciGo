@@ -6,10 +6,6 @@ import { useTranslation } from '@tricigo/i18n/web';
 // The server sends it in Spanish; a language saved in the browser is applied
 // after mount, like on the rest of the site: the web's useTranslation renders the
 // first pass in Spanish, so hydration matches (src/__tests__/hydrationLanguage.test.tsx).
-//
-// The links use the text colours and not the orange of the other buttons:
-// white on --primary, or --primary on white, reads at 3.33:1, under the 4.5:1
-// that text of this size needs (src/__tests__/notFoundPage.test.tsx).
 export function NotFoundContent() {
   const { t } = useTranslation('web');
   return (
@@ -28,14 +24,10 @@ export function NotFoundContent() {
       </h1>
       <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '2rem' }}>{t('not_found.body')}</p>
       <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-        <Link href="/" className="btn-base" style={{ background: 'var(--text-primary)', color: 'var(--bg)' }}>
+        <Link href="/" className="btn-base btn-primary-solid">
           {t('not_found.home')}
         </Link>
-        <Link
-          href="/blog"
-          className="btn-base"
-          style={{ color: 'var(--text-primary)', border: '1.5px solid var(--text-primary)' }}
-        >
+        <Link href="/blog" className="btn-base btn-secondary-outline">
           {t('not_found.blog')}
         </Link>
       </div>

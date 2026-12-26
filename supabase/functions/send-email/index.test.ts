@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real send-email handler. Two things are replaced:
@@ -146,6 +148,29 @@ describe('send-email rate limit', () => {
 });
 
 // The driver's two e-mails (TG-3, 00724): the triggers send only the template key and the data.
+describe('send-email unsubscribe headers', () => {
+  const sendWith = async (list_unsubscribe?: unknown) => {
+    bucket(true);
+    const res = await handler(new Request('https://example.supabase.co/functions/v1/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SERVICE_KEY },
+      body: JSON.stringify({ template: 'win_back', data: { days_since_last_ride: 9 }, recipient_email: 'ana@example.com', list_unsubscribe }),
+    }));
+    expect(res.status).toBe(200);
+    const [, init] = resend.mock.calls[0] as unknown as [string, { body: string }];
+    return JSON.parse(init.body).headers;
+  };
+
+  it('puts the address of a marketing e-mail in the headers that mail apps read', async () => {
+    const url = 'https://example.supabase.co/functions/v1/marketing-unsubscribe?u=1&t=2';
+    expect(await sendWith(url)).toEqual({ 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
+  });
+
+  it.each([[undefined], ['https://x.co>\r\nBcc: a@x.co'], ['mailto:a@x.co'], [7]])('sends without them otherwise: %j', async (value) => {
+    expect(await sendWith(value)).toBeUndefined();
+  });
+});
+
 describe('send-email driver templates', () => {
   function templateEmail(template: string, data: Record<string, unknown>): Request {
     return new Request('https://example.supabase.co/functions/v1/send-email', {
@@ -192,5 +217,23 @@ describe('send-email driver templates', () => {
     const mail = sent();
     expect(subject(mail.subject)).toBe('¡Tu cuenta TriciGo Conductor fue aprobada!');
     expect(mail.html).toContain('1,000 CUP');
+  });
+});
+
+describe('send-email: the automatic ride receipt (00817)', () => {
+  it('turns what the database recorded into the lines of the price, in the language of the rider', async () => {
+    const payloads = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../tests/00817/payloads.json', import.meta.url)), 'utf8'),
+    ) as Record<string, unknown>;
+    const res = await handler(new Request('https://example.supabase.co/functions/v1/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SERVICE_KEY },
+      body: JSON.stringify(payloads['stops, raise, discounts, waiting, rain and a wallet that falls short, en']),
+    }));
+    expect(res.status).toBe(200);
+    const sent = JSON.parse(String((resend.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { subject: string; html: string };
+    expect(sent.subject).toBe('Your TriciGo ride receipt');
+    expect(sent.html).toContain('Stops surcharge');
+    expect(sent.html).toContain('9,837 CUP');
   });
 });

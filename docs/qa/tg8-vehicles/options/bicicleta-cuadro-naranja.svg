@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-11 -24 22 48" width="22" height="48">
+  <title>Bicicleta: an orange frame and a black box</title>
+  <defs>
+    <g id="body">
+      <rect x="-1.6" y="-22.25" width="3.2" height="13.5" rx="1.6"/>
+      <rect x="-1.4" y="-13" width="2.8" height="24"/>
+      <rect x="-1.6" y="13" width="3.2" height="9.25" rx="1.6"/>
+      <path d="M0-0.2C1.3-0.2 1.6 1 2 2.2C2.4 3.2 3.1 3.8 3.1 4.7C3.1 5.8 2 6.2 0 6.2C-2 6.2-3.1 5.8-3.1 4.7C-3.1 3.8-2.4 3.2-2 2.2C-1.6 1-1.3-0.2 0-0.2Z"/>
+      <rect x="-5" y="-3.4" width="10" height="1.6"/>
+      <rect x="-6" y="-3.9" width="2.8" height="2.6" rx="0.8"/>
+      <rect x="3.2" y="-3.9" width="2.8" height="2.6" rx="0.8"/>
+      <rect x="-7" y="7" width="14" height="12.6" rx="2.4"/>
+    </g>
+  </defs>
+  <g id="rim" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-linecap="round">
+    <use href="#body" stroke-width="3.5"/>
+    <path d="M-8.1-10.2C-7.4-12-5.6-13.5-2.8-13.5L2.8-13.5C5.6-13.5 7.4-12 8.1-10.2" fill="none" stroke-width="5.8"/>
+  </g>
+  <g id="black" fill="#111111">
+    <use href="#body"/>
+    <path d="M-8.1-10.2C-7.4-12-5.6-13.5-2.8-13.5L2.8-13.5C5.6-13.5 7.4-12 8.1-10.2" fill="none" stroke="#111111" stroke-width="2.3" stroke-linecap="round"/>
+  </g>
+  <rect id="orange" fill="#FF4D00" x="-0.75" y="-20.4" width="1.5" height="18.8"/>
+  <path fill="none" stroke="#FFFFFF" stroke-width="1" d="M-5.2 11.2L5.2 11.2"/>
+  <g id="front"><circle cx="0" cy="-13.5" r="1.7" fill="#FFFFFF"/></g>
+</svg>

@@ -7,7 +7,7 @@ import en from '@tricigo/i18n/locales/en/global-error.json';
 import pt from '@tricigo/i18n/locales/pt/global-error.json';
 import { readSavedLanguage } from '@/lib/webLanguageStorage';
 import { useResolvedTheme } from '@/lib/webTheme';
-import { montserrat } from './webFonts';
+import { inter } from './webFonts';
 
 // This document replaces the layout. Neither its CSS nor the language
 // provider is guaranteed to be available, even when the browser is online.
@@ -41,7 +41,7 @@ export default function GlobalError({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body
-        className={montserrat.className}
+        className={inter.className}
         style={{
           margin: 0,
           backgroundColor: dark ? '#0d0d1a' : '#fff',
@@ -70,7 +70,7 @@ export default function GlobalError({
           </p>
           <button
             type="button"
-            className={montserrat.className}
+            className={inter.className}
             onClick={reset}
             style={{
               background: dark ? '#FF6D38' : '#FF4D00',

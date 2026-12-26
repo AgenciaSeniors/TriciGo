@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { Fragment, useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, isSamePlace, ownName, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import type { StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { fromNominatim, fromSearchBox, mergeAddressResults, type AddressResult, type NominatimItem } from '@/lib/addressResults';
+import './address-field.css';
 
 // suggestCrossStreets and parseCubanAddress imported from @tricigo/utils (Supabase-backed, ~5ms)
 
@@ -47,6 +48,15 @@ export interface PickedAddressResult extends AddressResult {
    * sent as a name.
    */
   displayName?: string;
+}
+
+/** A row the empty box offers: a suggestion, a saved place or a recent address. */
+interface OfferedRow {
+  group: 'suggested' | 'saved' | 'recent';
+  icon: string;
+  title: string;
+  detail: string | null;
+  result: PickedAddressResult;
 }
 
 interface AddressAutocompleteProps {
@@ -163,7 +173,6 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   const [dropdownVisible, setDropdownVisible] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const listboxRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useRef(`address-listbox-${Math.random().toString(36).slice(2, 9)}`).current;
   const mapboxCacheRef = useRef<Map<string, AddressResult[]>>(new Map());
@@ -269,9 +278,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
 
   // Scroll active item into view
   useEffect(() => {
-    if (activeIndex >= 0 && listboxRef.current) {
-      const item = listboxRef.current.children[activeIndex] as HTMLElement | undefined;
-      item?.scrollIntoView({ block: 'nearest' });
+    if (activeIndex >= 0) {
+      // By id: the list also has the title of each group, so an index of its children is off.
+      document.getElementById(`${listId}-option-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [activeIndex]);
 
@@ -409,7 +418,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled, cornerSettled] = await Promise.allSettled([
         fetchSearchBox(q, controller.signal, categorySearch),
         searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
-        searchStreetsSupabase(q, proximity ?? null, 8).then((items) =>
+        searchStreetsSupabase(q, proximity ?? null, 8, undefined, controller.signal).then((items) =>
           items.map((r) => ({ ...fromSearchBox(r, 'supabase'), place_name: r.place_name || r.address }))),
         searchNominatimEnhanced(q, controller.signal),
         corner
@@ -606,21 +615,53 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     onClear?.();
   }
 
+  // What the empty box offers, in the order it is drawn: suggested, saved, recent.
+  // One list, so the arrows and Enter reach every row and not only the search results.
+  const offered: OfferedRow[] = query.length > 0 ? [] : [
+    ...(predictions ?? []).slice(0, 3).map((p): OfferedRow => ({
+      group: 'suggested', icon: '⭐', title: shownAddress(p.address), detail: null,
+      result: { ...storedResult(p.address, p.latitude, p.longitude), pickSource: 'prediction' },
+    })),
+    ...(savedLocations ?? []).map((loc): OfferedRow => ({
+      group: 'saved', icon: getSavedIcon(loc), title: savedPlaceLabel(loc, placeNames), detail: shownAddress(loc.address),
+      // B12: the alias is the owner's, never the place's name.
+      result: { ...storedResult(loc.address, loc.latitude, loc.longitude), pickSource: 'saved', details: loc.details?.trim() || null },
+    })),
+    ...recentAddresses.map((r): OfferedRow => {
+      const stored = storedResult(r.address, r.latitude, r.longitude, r.place_name);
+      return {
+        group: 'recent', icon: '🕐', title: stored.place_name,
+        detail: stored.place_name !== stored.address && stored.place_name !== noAddress ? shownAddress(r.address) : null,
+        result: { ...stored, pickSource: 'recent' },
+      };
+    }),
+  ];
+  const offeredTitles: Record<OfferedRow['group'], string> = {
+    suggested: t('web.suggested_destinations', { defaultValue: 'Sugeridos para ti' }),
+    saved: t('web.saved_locations_header', { defaultValue: 'Lugares guardados' }),
+    recent: t('rider:ride.recent_addresses', { defaultValue: 'Recientes' }),
+  };
+  const rowCount = query.length > 0 ? results.length : offered.length;
+
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (!isOpen) return;
 
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setActiveIndex((prev) => (prev < results.length - 1 ? prev + 1 : 0));
+        if (rowCount > 0) setActiveIndex((prev) => (prev < rowCount - 1 ? prev + 1 : 0));
         break;
       case 'ArrowUp':
         e.preventDefault();
-        setActiveIndex((prev) => (prev > 0 ? prev - 1 : results.length - 1));
+        if (rowCount > 0) setActiveIndex((prev) => (prev > 0 ? prev - 1 : rowCount - 1));
         break;
       case 'Enter':
         e.preventDefault();
-        if (activeIndex >= 0 && results[activeIndex]) {
+        if (query.length === 0) {
+          // Nothing is picked from the empty box until the arrows point at it.
+          const row = offered[activeIndex];
+          if (row) handleSelect(row.result);
+        } else if (activeIndex >= 0 && results[activeIndex]) {
           selectSearchRow(results[activeIndex]);
         } else if (results.length > 0) {
           selectSearchRow(results[0]);
@@ -650,6 +691,12 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       aria-haspopup="listbox"
       aria-owns={listId}
       style={{ position: 'relative' }}
+      onBlur={(e) => {
+        // Leaving with Tab closes the list: it used to stay open over the next
+        // buttons. A tap has no next focus on some phones, and it is handled above.
+        const next = e.relatedTarget;
+        if (next instanceof Node && !e.currentTarget.contains(next)) { setIsOpen(false); setActiveIndex(-1); }
+      }}
     >
       {label && (
         <label
@@ -755,22 +802,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
               type="button"
               onClick={handleClear}
               aria-label={t('rider:ride.clear_search_a11y', { defaultValue: 'Borrar búsqueda' })}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 28,
-                height: 28,
-                borderRadius: '50%',
-                border: 'none',
-                background: 'var(--border-light)',
-                cursor: 'pointer',
-                color: 'var(--text-tertiary)',
-                padding: 0,
-                transition: 'background 0.15s',
-              }}
-              onMouseOver={(e) => (e.currentTarget.style.background = 'var(--border)')}
-              onMouseOut={(e) => (e.currentTarget.style.background = 'var(--border-light)')}
+              className="address-clear"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -803,106 +835,29 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
             transition: 'opacity 0.15s ease',
           }}
         >
-          <ul id={listId} ref={listboxRef} role="listbox" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-            {/* Predicted destinations (from ride history) when query is empty */}
-            {query.length === 0 && predictions && predictions.length > 0 && (
-              <>
-                <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {t('web.suggested_destinations', { defaultValue: 'Sugeridos para ti' })}
+          <ul id={listId} role="listbox" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+            {/* Suggested destinations, saved places and recent addresses, while the box is empty */}
+            {offered.map((row, i) => (
+              <Fragment key={`${row.group}-${i}`}>
+                {offered[i - 1]?.group !== row.group && (
+                  <li role="presentation" className="address-group">{offeredTitles[row.group]}</li>
+                )}
+                <li
+                  id={`${listId}-option-${i}`}
+                  role="option"
+                  aria-selected={i === activeIndex}
+                  className="address-row"
+                  onClick={() => handleSelect(row.result)}
+                  onMouseEnter={() => setActiveIndex(i)}
+                >
+                  <span className="address-row-icon" aria-hidden="true">{row.icon}</span>
+                  <span className="address-row-text">
+                    <span className="address-row-title">{row.title}</span>
+                    {row.detail && <span className="address-row-detail">{row.detail}</span>}
+                  </span>
                 </li>
-                {predictions.slice(0, 3).map((p, i) => (
-                  <li
-                    key={`pred-${i}`}
-                    role="option"
-                    onClick={() => handleSelect({ ...storedResult(p.address, p.latitude, p.longitude), pickSource: 'prediction' })}
-                    style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.75rem', minHeight: 48, cursor: 'pointer', transition: 'background 0.1s ease' }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--primary-rgb, 255,140,0), 0.08)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <span style={{ flexShrink: 0, fontSize: '1.1rem' }} aria-hidden="true">⭐</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(p.address)}</div>
-                    </div>
-                  </li>
-                ))}
-              </>
-            )}
-            {/* Saved locations when query is empty */}
-            {query.length === 0 && savedLocations && savedLocations.length > 0 && (
-              <>
-                <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {t('web.saved_locations_header', { defaultValue: 'Ubicaciones guardadas' })}
-                </li>
-                {savedLocations.map((loc, i) => (
-                  <li
-                    key={`saved-${i}`}
-                    role="option"
-                    aria-selected={i === activeIndex}
-                    onClick={() => handleSelect({
-                      // B12: the alias is the owner's, never the place's name.
-                      ...storedResult(loc.address, loc.latitude, loc.longitude),
-                      pickSource: 'saved',
-                      details: loc.details?.trim() || null,
-                    })}
-                    onMouseEnter={() => setActiveIndex(i)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.6rem',
-                      padding: '0.65rem 0.75rem',
-                      minHeight: 48,
-                      cursor: 'pointer',
-                      background: i === activeIndex ? 'rgba(var(--primary-rgb, 255,140,0), 0.08)' : 'transparent',
-                      borderBottom: i < savedLocations.length - 1 ? '1px solid var(--border-light)' : 'none',
-                      transition: 'background 0.1s ease',
-                    }}
-                  >
-                    <span style={{ flexShrink: 0, fontSize: '1.2rem' }} aria-hidden="true">{getSavedIcon(loc)}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>{savedPlaceLabel(loc, placeNames)}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(loc.address)}</div>
-                    </div>
-                  </li>
-                ))}
-              </>
-            )}
-            {/* Recent addresses when query is empty */}
-            {query.length === 0 && recentAddresses.length > 0 && (
-              <>
-                <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {t('rider:ride.recent_addresses', { defaultValue: 'Recientes' })}
-                </li>
-                {recentAddresses.map((r, i) => {
-                  const stored = storedResult(r.address, r.latitude, r.longitude, r.place_name);
-                  return (
-                  <li
-                    key={`recent-${i}`}
-                    role="option"
-                    onClick={() => handleSelect({ ...stored, pickSource: 'recent' })}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.6rem',
-                      padding: '0.65rem 0.75rem',
-                      minHeight: 48,
-                      cursor: 'pointer',
-                      transition: 'background 0.1s ease',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--primary-rgb, 255,140,0), 0.08)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <span style={{ flexShrink: 0, fontSize: '1.1rem' }} aria-hidden="true">🕐</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 500, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stored.place_name}</div>
-                      {stored.place_name !== stored.address && stored.place_name !== noAddress && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(r.address)}</div>
-                      )}
-                    </div>
-                  </li>
-                  );
-                })}
-              </>
-            )}
+              </Fragment>
+            ))}
             {/* Search results */}
             {query.length > 0 && results.length > 0 ? (
               results.map((r, i) => (
@@ -914,74 +869,21 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
                   aria-disabled={resultsCurrent ? undefined : true}
                   onClick={() => selectSearchRow(r)}
                   onMouseEnter={() => setActiveIndex(i)}
-                  style={{
-                    opacity: resultsCurrent ? 1 : 0.5,
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '0.6rem',
-                    padding: '0.65rem 0.75rem',
-                    minHeight: 48,
-                    cursor: 'pointer',
-                    background: i === activeIndex ? 'rgba(var(--primary-rgb, 255,140,0), 0.08)' : 'transparent',
-                    borderBottom: i < results.length - 1 ? '1px solid var(--border-light)' : 'none',
-                    transition: 'background 0.1s ease',
-                    boxSizing: 'border-box',
-                  }}
+                  className={`address-row${resultsCurrent ? '' : ' address-row--stale'}`}
                 >
-                  <span
-                    style={{
-                      flexShrink: 0,
-                      fontSize: '1.1rem',
-                      lineHeight: '1.4',
-                      marginTop: '0.05rem',
-                    }}
-                    aria-hidden="true"
-                  >
-                    {getResultIcon(r)}
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontWeight: 500,
-                        fontSize: '0.88rem',
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {highlightMatch(rowName(r), query)}
-                    </div>
+                  <span className="address-row-icon" aria-hidden="true">{getResultIcon(r)}</span>
+                  <span className="address-row-text">
+                    <span className="address-row-title">{highlightMatch(rowName(r), query)}</span>
                     {(() => {
                       const secondary = shownAddress(formatSecondaryAddress(r));
-                      if (!secondary || isSameText(secondary, rowName(r))) return null;
-                      return (
-                        <div
-                          style={{
-                            fontSize: '0.75rem',
-                            color: 'var(--text-tertiary)',
-                            marginTop: '0.1rem',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {secondary}
-                        </div>
-                      );
+                      return !secondary || isSameText(secondary, rowName(r)) ? null
+                        : <span className="address-row-detail">{secondary}</span>;
                     })()}
-                  </div>
+                  </span>
                 </li>
               ))
             ) : showNoResults ? (
-              <li
-                style={{
-                  padding: '1rem 0.75rem',
-                  textAlign: 'center',
-                  fontSize: '0.85rem',
-                  color: 'var(--text-tertiary)',
-                }}
-              >
+              <li role="presentation" className="address-empty">
                 {t('web.address_no_results', { defaultValue: 'No se encontraron direcciones' })}
               </li>
             ) : null}
@@ -996,22 +898,14 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
                 : null;
               if (!label) return null;
               return (
-                <li style={{
-                  padding: '0.4rem 0.75rem',
-                  fontSize: '0.7rem',
-                  fontStyle: 'italic',
-                  color: 'var(--text-tertiary)',
-                  borderTop: '1px solid var(--border-subtle)',
-                }}>{label}</li>
+                <li role="presentation" className="address-source">{label}</li>
               );
             })()}
           </ul>
           {query.length === 0 && (
-            <div role="group" aria-label={t('web.search_categories')} style={{ padding: 12 }}>
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginBottom: 8 }}>
-                {t('web.search_categories')}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+            <div role="group" aria-label={t('web.search_categories')} className="address-near">
+              <div className="address-group">{t('web.search_categories')}</div>
+              <div className="address-categories">
                 {SEARCH_CATEGORIES.map((category) => (
                   <button
                     key={category.key}
@@ -1019,9 +913,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
                     aria-label={t(`web.cat_${category.key}`)}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => changeQuery(category.term)}
-                    style={{ minHeight: 44, padding: 8, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}
+                    className="address-category"
+                    style={{ minHeight: 44 }}
                   >
-                    <span aria-hidden="true">{CATEGORY_ICONS[category.key]}</span>{' '}
+                    <span aria-hidden="true">{CATEGORY_ICONS[category.key]}</span>
                     {t(`web.cat_${category.key}`)}
                   </button>
                 ))}

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar el perfil del conductor de un viaje",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "driver-profile"
@@ -16,9 +16,11 @@
 ---
 
 1. En la app, toca la tarjeta del conductor durante el viaje. También puedes abrir el detalle de un viaje anterior y tocar **Ver perfil del conductor** si aparece.
-2. Revisa la valoración y los datos disponibles del vehículo. En un viaje anterior puede aparecer el vehículo actual del conductor, aunque haya usado otro en ese viaje. Si falla la carga, toca **Reintentar**.
-3. Durante el viaje puedes usar **Chat** si aparece. Para **Llamar** hace falta un número disponible. Cuando se termina el viaje, el perfil deja de ofrecer esas dos opciones.
-
-Para informar de un problema, abre el perfil desde el viaje correspondiente y toca **Reportar un problema**. Según las opciones disponibles, se abre el formulario de disputa o la ayuda para ese viaje.
+2. Revisa la valoración, las reseñas recientes y los datos del vehículo. En un viaje anterior puede aparecer el vehículo que el conductor usa ahora, aunque haya usado otro en ese viaje. Si falla la carga, toca **Reintentar**.
+3. Durante el viaje puedes usar **Chat** si aparece. Para **Llamar** hace falta un número disponible. Cuando termina el viaje, el perfil deja de ofrecer esas dos opciones.
 
 En la web, inicia sesión y abre el seguimiento del viaje. Si la tarjeta de **Tu conductor** tiene enlace, ábrela para leer las **Reseñas recientes**.
+
+## Informar de un problema
+
+Espera a que termine el viaje, abre el perfil desde ese viaje y toca **Reportar un problema**. Se abre el formulario de disputa. Mientras el viaje sigue en curso, o si se canceló, ese formulario no se puede enviar. En ese caso, [escribe a soporte](../ayuda/contacto.es.md).

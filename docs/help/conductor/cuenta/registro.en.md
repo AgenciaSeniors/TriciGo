@@ -1,7 +1,7 @@
 ---
 {
   "title": "Submit your driver application and check its status",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "driver-sign-up"
@@ -17,11 +17,17 @@
 }
 ---
 
-The `/conductores` page on the TriciGo website links to your phone’s app store. Open the driver app to apply.
+To install the driver app, open [tricigo.com/conductores](https://tricigo.com/conductores) and tap the button for your phone's store. You sign up in the app.
 
-1. In **Your info**, complete your personal details and check your phone number. If you select **Change**, confirm the new number with the code sent by text.
-2. In **Vehicle**, choose the vehicle type and enter its details. For a motorcycle or tricycle without a plate, select **My vehicle has no license plate**. Cars require a plate.
-3. In **Documents**, upload your ID, verification selfie, driver’s license, vehicle registration and a vehicle photo. The **Operating license** is optional at this step. If an upload fails, tap that document to select it again.
-4. In **Review**, check your details and all five required uploads. Tap **Read the Terms and Conditions**. If you agree, check the box and tap **Submit application**. Receiving promotions is optional.
+1. In **Your info**, fill in your personal details and check your phone number. If you tap **Change**, you will have to confirm the new number with a code by text.
+2. In **Vehicle**, choose the type and fill in the details. If your motorcycle or tricycle has no plate, select **My vehicle has no license plate**. A car needs a plate.
+3. In **Documents**, upload your ID, the verification selfie, your driver's license, the vehicle registration and a photo of the vehicle. The **Operating license** is optional at this step. If you chose **Bicycle**, you only need the ID, the selfie and the photo. If an upload fails, tap the document to choose it again.
+4. In **Review**, check your details and that no document is missing. Read the [terms and conditions](https://tricigo.com/terms) in a browser. If you agree, tick the box and tap **Submit application**. Receiving news by email is optional.
 
-When you see **We're reviewing your application**, wait for a decision. If the form appears again, check which step is incomplete. If you see **Application rejected**, read the reason if shown and choose **Upload documents again** to make corrections. If you need to check which document to provide, tap **Contact support** on the rejection screen.
+When you see **We're reviewing your application**, wait for the decision. If the app shows you the form again, check which step is missing.
+
+## If your application is rejected
+
+1. Look in your phone's notifications and in your email for which document did not pass and why. If you cannot find it, tap **Contact support**.
+2. On **Application rejected**, tap **Upload documents again**. Replace the file, even if it says **Uploaded**, and tap **Next**.
+3. The app asks for your details and the vehicle's again. Fill them in, tick the box and tap **Submit application**. Nobody reviews it again until you send it.

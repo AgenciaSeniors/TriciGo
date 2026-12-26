@@ -114,7 +114,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
       <Text variant="h4" className="mb-1">
         {target === 'pickup'
           ? t('ride.details_title_pickup', { defaultValue: 'Detalles de la recogida' })
@@ -146,7 +146,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
             key={word}
             onPress={() => appendWord(word)}
             accessibilityRole="button"
-            className="px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800"
+            className="px-3 py-1.5 rounded-full bg-neutral-100 dark:bg-cuban-dark-elev1"
           >
             <Text variant="caption" color="primary">{word}</Text>
           </Pressable>

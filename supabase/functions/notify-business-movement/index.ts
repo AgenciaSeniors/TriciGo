@@ -171,11 +171,12 @@ Deno.serve(async (req) => {
     // 5. Compose email
     const isCredit = amount >= 0;
     const symbol = isCredit ? '+' : '';
-    // All spendable wallets hold TriciCoin (TC, 1:1 with CUP). Label the
-    // amount by the moved account so a tricicoin/customer_cash adjustment
-    // isn't mislabeled "CUP". platform_revenue (or unknown) stays CUP.
+    // All spendable wallets hold TriciCoin (1:1 with CUP), and that is the only
+    // name of the unit in a text (TG-469). Label the amount by the moved account
+    // so a tricicoin/customer_cash adjustment isn't mislabeled "CUP".
+    // platform_revenue (or unknown) stays CUP.
     const TC_ACCOUNTS = ['tricicoin', 'customer_cash', 'corporate_cash', 'driver_cash', 'driver_quota'];
-    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TC' : 'CUP';
+    const unit = accountType && TC_ACCOUNTS.includes(accountType) ? 'TriciCoin' : 'CUP';
     const subject = `[TriciGo] ${eventLabel(event_type)}: ${symbol}${formatCup(amount)} ${unit} — ${targetName.split(' (')[0]}`;
     const html = `
 <!DOCTYPE html>
@@ -225,7 +226,14 @@ Deno.serve(async (req) => {
       try {
         const r = await fetch('https://api.resend.com/emails', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${resendApiKey}` },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${resendApiKey}`,
+            // The panel asks for this alert again when it sends a movement again (00864), because the first
+            // answer, and its alert with it, may have been lost. For 24 hours Resend answers a key it already
+            // sent with that same e-mail, and sends nothing. One that failed is not kept, so it goes out.
+            'Idempotency-Key': `${event_type}/${transaction_id}/${to}`,
+          },
           body: JSON.stringify({
             from: 'TriciGo <noreply@tricigo.com>',
             reply_to: 'soporte@tricigo.com', // replies reach the support inbox

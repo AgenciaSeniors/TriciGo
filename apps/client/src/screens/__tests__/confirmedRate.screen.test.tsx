@@ -34,8 +34,9 @@ const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const initialOS = Platform.OS;
 const account = { id: ACCOUNT, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
   balance_usd_cents: 0, held_balance_usd_cents: 0, migration_rate: null, anchor_usd_cents: null, unbacked_cup: 2251 };
-const movement = { id: 'payment', type: 'ride_payment', status: 'posted', reference_id: null, metadata: {},
-  description: 'Test payment', created_at: new Date().toISOString(), ledger_entries: [{ account_id: ACCOUNT, amount: -2463 }] };
+const movement = { account_id: ACCOUNT, account_type: 'customer_cash', transaction_id: 'payment', created_at: new Date().toISOString(),
+  txn_type: 'ride_payment', txn_status: 'posted', reference_category: 'ride', kind: 'ride', net_amount: -2463, leg_amounts: [-2463],
+  ride_id: null, payment_intent_id: null, gift_note: null, gift_reversed: null, has_more: false };
 const ride = { id: RIDE_ID, customer_id: RIDER.id, status: 'completed', service_type: 'triciclo_basico', payment_method: 'cash',
   ride_mode: 'passenger', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', driver_id: null,
   pickup_location: 'POINT(-82.3599 23.1352)', dropoff_location: 'POINT(-82.3964 23.1375)',
@@ -52,7 +53,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([movement]));
   backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
   backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
   await AsyncStorage.setItem('@tricigo/wallet_v2_banner_dismissed', '1');
@@ -73,12 +74,43 @@ describe('TG-167 rider wallet optional conversions', () => {
     expect(screenText()).not.toContain('≈');
   });
 
-  it.each(['ios', 'web'])('uses a stored migration rate for transaction captions on %s', async (os) => {
+  // TG-102: one rate per screen. The wallet's stamped migration rate (600 here) priced the
+  // movements while the balance used today's rate (970): two dollars on one screen.
+  it.each(['ios', 'web'])('prices the balance and the movements at the same rate on %s', async (os) => {
     (Platform as { OS: string }).OS = os;
-    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 970 }]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 600 }]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
-    expect(screenText()).toContain('2,463 TriciCoin');
+    // The web wallet shows no dollar line under the balance.
+    if (os === 'ios') expect(screenText()).toContain('≈ $2.32');
+    expect(screenText()).not.toContain('$4.11');
+  });
+
+  // TG-102 R1-01: the CUP balance is the source of truth. balance_usd_cents is computed by the
+  // 00285 trigger at the wallet's migration_rate (1,800 / 600 = $3.00); converting it back at
+  // today's rate showed 2,910 CUP for a 1,800 CUP balance.
+  const migrated = { ...account, balance: 1800, held_balance: 600, migration_rate: 600,
+    balance_usd_cents: 300, held_balance_usd_cents: 100, unbacked_cup: 1800 };
+  it('shows the CUP balance and values it and the held part at today\'s rate', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [migrated]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ $1.86'));
+    expect(screenText()).toContain('1,800 TriciCoin');
+    expect(screenText()).toContain('600 TriciCoin');
+    expect(screenText()).toContain('≈ $0.62');
+    expect(screenText()).not.toContain('2,910');
+    expect(screenText()).not.toContain('$3.00');
+    expect(screenText()).not.toContain('$1.00');
+  });
+
+  it('keeps the CUP balance and the held part visible with no rate', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [migrated]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('1,800 TriciCoin'));
+    expect(screenText()).toContain('600 TriciCoin');
+    expect(screenText()).not.toContain('$');
   });
 
   it('loads CUP while FX is pending, then recovers on refresh and keeps the last confirmed display', async () => {
@@ -113,11 +145,11 @@ describe('TG-167 rider wallet optional conversions', () => {
     expect(screenText()).not.toContain('$4.74');
   });
 
-  it('preserves stored USD cents but omits the CUP subtitle and recharge credit while FX is unknown', async () => {
+  it('keeps the CUP balance and omits the dollars and recharge credit while FX is unknown', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, balance_usd_cents: 300 }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('3.00'));
-    expect(screenText()).not.toContain('1,560');
+    await waitFor(() => expect(screenText()).toContain('2,251 TriciCoin'));
+    expect(screenText()).not.toContain('3.00');
     await press(getButton('Recargar'));
     await waitFor(() => expect(screenText()).toContain('Pagas $'));
     expect(screenText()).not.toContain('Acreditas');
@@ -129,14 +161,66 @@ describe('TG-167 historical rates belong to the ride', () => {
   beforeEach(() => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
   });
-  it('the list keeps both charged totals and tips but converts only the row with a stored real 520', async () => {
+  // TG-102: one rate per screen. Each row used its ride's stored rate, so the list showed
+  // several rates at once (980, 970...). Every row now uses the screen's one read of today's rate.
+  it('the list keeps both charged totals and converts every row at the same rate', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
       { ...ride, exchange_rate_usd_cup: null }, { ...ride, id: '44444444-4444-4444-8444-444444444444', exchange_rate_usd_cup: 520 },
     ]));
     await renderScreen(RidesScreen);
     await waitFor(() => expect(screenText()).toContain('Origen de prueba'));
     expect(screenText().match(/1,040 CUP/g)).toHaveLength(2);
-    expect(screenText().match(/≈ \$2\.00/g)).toHaveLength(1);
+    await waitFor(() => expect(screenText().match(/≈ \$1\.07/g)).toHaveLength(2));
+    expect(screenText()).not.toContain('$2.00');
+  });
+
+  // TG-102 R1-02: the list follows the app's rule (booking, active ride, completion, the driver's
+  // summary): a ride paid with TriciCoin in TriciCoin, any other in CUP. The number comes from the CUP
+  // field: a legacy ride (before 00379) holds USD cents in final_fare_trc (466), which the list printed
+  // as "466 TriciCoin". A current ride holds the CUP number in both fields (R1-05): same total.
+  it.each(['ios', 'web'])('a ride paid with TriciCoin shows its total and tip in TriciCoin, legacy or current, on %s', async (os) => {
+    (Platform as { OS: string }).OS = os;
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...ride, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466 },
+      { ...ride, id: '44444444-4444-4444-8444-444444444444', payment_method: 'tricicoin',
+        estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 4568 },
+    ]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText().match(/4,608 TriciCoin/g)).toHaveLength(2));
+    expect(screenText().match(/\+40 TriciCoin/g)).toHaveLength(2);
+    expect(screenText()).not.toMatch(/\d CUP|506 TriciCoin/);
+  });
+
+  it.each(['cash', 'mixed'])('a %s ride keeps CUP in the list', async (method) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...ride, payment_method: method, estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 4568 },
+    ]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('4,608 CUP'));
+    expect(screenText()).toContain('+40 CUP');
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  });
+
+  // TG-102 R1-03: "Reintentar" read the rides again but not the rate, so the dollars stayed away
+  // until the screen regained focus.
+  it('"Reintentar" reads today\'s rate again with the rides', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(RidesScreen);
+    const retry = await waitFor(() => getButton('Reintentar'));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: null }]));
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ $1.07'));
+  });
+
+  it('the list shows no dollars while today\'s rate is unknown, not the stored ones', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    expect(screenText()).not.toContain('≈');
   });
   it.each([null, 0, -970])('detail preserves total with invalid/missing stored rate %s', async (rate) => {
     setSearchParams({ id: RIDE_ID });

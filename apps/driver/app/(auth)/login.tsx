@@ -1,20 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Image, Pressable, KeyboardAvoidingView, Platform, ScrollView, Animated, Linking, Modal } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
+import { LoginHeader, LoginScroll, LOGIN_SKY } from '@tricigo/ui/LoginHeader';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
-import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
+import { useSocialSignIn } from '@/lib/useSocialSignIn';
 import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
@@ -26,10 +26,13 @@ import {
   withoutCubanCode,
   type OtpCountdown,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
-const vehicleRow = require('../../assets/login-hero.png');
+const loginPhoto = require('../../assets/login-hero.jpg');
+
+/** The sides only: the photo's sky runs behind the status bar. */
+const SIDES = ['left', 'right'] as const;
 
 // Sign in with Apple uses the NATIVE iOS sheet (expo-apple-authentication) +
 // Supabase signInWithIdToken — the flow Apple requires on iOS (App Store
@@ -37,17 +40,6 @@ const vehicleRow = require('../../assets/login-hero.png');
 // shown). The button is gated on native availability (`appleAvailable`), so it
 // only renders on iOS where Sign in with Apple is supported. The legacy web
 // OAuth `authService.signInWithApple` stays for the web app only.
-
-// BUG-201 fallback: openAuthSessionAsync can return the redirect URL without
-// the OS ever firing the Linking event, so useAuthDeepLink never runs and the
-// session is silently lost. Parse the tokens out of the returned URL and set
-// the session manually.
-async function setSessionFromAuthResult(result: WebBrowser.WebBrowserAuthSessionResult) {
-  if (result.type !== 'success' || !('url' in result) || !result.url) return;
-  // Same path as the OS link listener: never replaces another account's
-  // session; the login started below is taken without asking.
-  await handleAuthLink(result.url);
-}
 
 export default function LoginScreen() {
   const { t } = useTranslation('common');
@@ -59,7 +51,6 @@ export default function LoginScreen() {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [socialLoading, setSocialLoading] = useState(false);
   const [legalType, setLegalType] = useState<'terms' | 'privacy' | null>(null);
   const { t: tWeb } = useTranslation('web');
 
@@ -74,6 +65,20 @@ export default function LoginScreen() {
       .then(setAppleAvailable)
       .catch(() => setAppleAvailable(false));
   }, []);
+  const social = useSocialSignIn({
+    appleNative: appleAvailable,
+    onFailed: (err) => {
+      console.warn('[SocialSignIn] error', stripUrlSecrets(String(err)));
+      // Say it instead of silently freeing the button: a dead-looking button
+      // reads as a bug to store reviewers and confuses people on a bad network.
+      Toast.show({
+        type: 'error',
+        text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
+        text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
+        visibilityTime: 3000,
+      });
+    },
+  });
 
   // Entrance animations
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -81,8 +86,8 @@ export default function LoginScreen() {
 
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
-      Animated.spring(slideAnim, { toValue: 0, damping: 20, stiffness: 200, mass: 1, useNativeDriver: true }),
+      Motion.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
+      Motion.spring(slideAnim, { toValue: 0, damping: 20, stiffness: 200, mass: 1, useNativeDriver: true }),
     ]).start();
   }, [fadeAnim, slideAnim]);
 
@@ -172,23 +177,19 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SIDES}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
-        <ScrollView
+        <LoginScroll
+          sky={LOGIN_SKY.driver}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Hero section — deep dark premium gradient */}
-          <LinearGradient
-            colors={['#0a0a0f', '#1a1a2e', '#0a0a0f']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ paddingTop: 60, paddingBottom: 40, paddingHorizontal: 24, borderBottomLeftRadius: 32, borderBottomRightRadius: 32 }}
-          >
+          {/* The Malecón at night */}
+          <LoginHeader photo={loginPhoto} sky={LOGIN_SKY.driver} paddingTop={28}>
             <View
               style={!isPhone ? { maxWidth: 420, width: '100%', alignSelf: 'center' } : undefined}
             >
@@ -206,8 +207,8 @@ export default function LoginScreen() {
               {/* Driver badge */}
               <View className="flex-row items-center mt-2 mb-1">
                 <View className="bg-primary-500 px-3 py-1.5 rounded-full flex-row items-center">
-                  <Ionicons name="car-sport" size={13} color="white" />
-                  <Text variant="badge" color="inverse" className="ml-1.5 font-bold uppercase tracking-wider">
+                  <Ionicons name="car-sport" size={13} color={colors.neutral[950]} />
+                  <Text variant="badge" className="ml-1.5 font-bold uppercase tracking-wider" style={{ color: colors.neutral[950] }}>
                     {td('common.driver_label')}
                   </Text>
                 </View>
@@ -218,25 +219,8 @@ export default function LoginScreen() {
                   {t('auth.driver_tagline')}
                 </Text>
               </Animated.View>
-
-              {/* Vehicle illustration — small, subtle, right-aligned (hi-res, gaps cleaned) */}
-              <Animated.View style={{ alignItems: 'flex-end', marginTop: 16, opacity: fadeAnim }}>
-                <Image
-                  source={vehicleRow}
-                  style={{ width: 250, height: 95, opacity: 1 }}
-                  resizeMode="contain"
-                />
-              </Animated.View>
             </View>
-          </LinearGradient>
-
-          {/* Orange accent line */}
-          <LinearGradient
-            colors={[colors.brand.orange, '#FF6B2C']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{ height: 3 }}
-          />
+          </LoginHeader>
 
           {/* Form section */}
           <Animated.View
@@ -262,13 +246,12 @@ export default function LoginScreen() {
               value={phone}
               onChangeText={handlePhoneChange}
               variant="dark"
-              autoFocus
               accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
             />
             <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
 
             {error ? (
-              <Text variant="bodySmall" color="error" className="mb-2">
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-2">
                 {error}
               </Text>
             ) : null}
@@ -278,6 +261,7 @@ export default function LoginScreen() {
               onPress={handleSendCode}
               loading={loading}
               disabled={phone.length < 7 || loading || blocked !== null}
+              forceDark
               fullWidth
               size="lg"
               className="mt-3"
@@ -310,53 +294,16 @@ export default function LoginScreen() {
                 the white HIG variant on the dark background. */}
             <View className="gap-3">
               <Pressable
-                className="flex-row items-center justify-center gap-2 rounded-2xl bg-[#1a1a2e] border border-white/[0.12] active:bg-[#252540] min-h-[52px]"
-                disabled={socialLoading || loading}
-                onPress={async () => {
-                  setSocialLoading(true);
-                  try {
-                    const redirectTo = Platform.OS === 'web' ? window.location.origin : 'tricigo-driver://auth/callback';
-                    if (__DEV__) console.log('[GoogleSignIn] redirectTo', redirectTo);
-                    await markLoginStarted('oauth');
-                    const data = await authService.signInWithGoogle(redirectTo);
-                    if (__DEV__) console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
-                    if (Platform.OS !== 'web' && data?.url) {
-                      // BUG-201/202 (1+2): openAuthSessionAsync auto-closes when
-                      // the URL matches `redirectTo`. If the user reports the
-                      // sheet not closing, the result.type/url logged below
-                      // tells us whether: (a) we never received the redirect
-                      // ('cancel'/'dismiss') — likely scheme not registered
-                      // properly, or (b) we got a different URL — Supabase or
-                      // Google sent us elsewhere.
-                      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-                      // Without the fragment: on success it holds the session (access and refresh
-                      // tokens), and Sentry keeps console logs as breadcrumbs of later errors.
-                      if (__DEV__) console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
-                      // BUG-201 fallback: if browser returned with a callback URL
-                      // but the OS-level handler didn't fire the Linking event,
-                      // process the URL manually so the session is set anyway.
-                      await setSessionFromAuthResult(result);
-                    }
-                  } catch (err) {
-                    console.warn('[GoogleSignIn] error', String(err));
-                    setSocialLoading(false);
-                    // Surface the failure instead of silently resetting the
-                    // spinner — a dead-looking social button reads as a bug to
-                    // store reviewers and confuses users on a real network error.
-                    Toast.show({
-                      type: 'error',
-                      text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
-                      text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
-                      visibilityTime: 3000,
-                    });
-                  }
-                  setTimeout(() => setSocialLoading(false), 30000);
-                }}
+                className="flex-row items-center justify-center gap-2 rounded-2xl bg-cuban-dark-elev1 border border-white/[0.12] active:bg-cuban-dark-elev2 min-h-[52px]"
+                style={{ opacity: social.working && social.working !== 'google' ? 0.5 : 1 }}
+                disabled={social.working !== null || loading}
+                onPress={() => { void social.start('google'); }}
                 accessibilityRole="button"
-                accessibilityLabel={t('auth.sign_in_google', { defaultValue: 'Iniciar sesión con Google' })}
+                accessibilityLabel={social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}
+                accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'google' }}
               >
                 <Ionicons name="logo-google" size={20} color="#4285F4" />
-                <Text variant="body" color="inverse" className="font-medium">{socialLoading ? '...' : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}</Text>
+                <Text variant="body" color="inverse" className="font-medium">{social.working === 'google' ? t('auth.entering_with_google', { defaultValue: 'Entrando con Google…' }) : t('auth.continue_with_google', { defaultValue: 'Continuar con Google' })}</Text>
               </Pressable>
               {/* Entrar con el correo: la salida cuando el SMS no llega. El
                   2026-08-15 la ruta de D7 a ETECSA dejó de entregar 15 h y los
@@ -366,7 +313,9 @@ export default function LoginScreen() {
                   Perfil → Editar perfil. El layout va en un View interno con
                   estilo-objeto, no en la función-estilo del Pressable. */}
               <Pressable
-                disabled={socialLoading || loading}
+                style={{ opacity: social.working ? 0.5 : 1 }}
+                accessibilityState={{ disabled: social.working !== null || loading }}
+                disabled={social.working !== null || loading}
                 onPress={() => router.push('/(auth)/email-login')}
                 accessibilityRole="button"
                 accessibilityLabel={t('auth.sign_in_email', { defaultValue: 'Entrar con mi correo' })}
@@ -382,7 +331,7 @@ export default function LoginScreen() {
                       borderRadius: 16,
                       borderWidth: 1,
                       borderColor: 'rgba(255,255,255,0.12)',
-                      backgroundColor: pressed ? '#252540' : '#1a1a2e',
+                      backgroundColor: pressed ? cubanDark.bg.elev2 : cubanDark.bg.elev1,
                     }}
                   >
                     <Ionicons name="mail-outline" size={20} color={colors.brand.orange} />
@@ -395,67 +344,15 @@ export default function LoginScreen() {
               {(appleAvailable || Platform.OS === 'android') && (
               <Pressable
                 className="flex-row items-center justify-center gap-2 rounded-2xl bg-white active:bg-neutral-100 min-h-[52px]"
-                disabled={socialLoading || loading}
-                onPress={async () => {
-                  setSocialLoading(true);
-                  try {
-                    if (appleAvailable) {
-                      // iOS: native Sign in with Apple sheet → exchange the
-                      // identity token. The auth listener picks up SIGNED_IN
-                      // and routes — no manual redirect handling.
-                      const credential = await AppleAuthentication.signInAsync({
-                        requestedScopes: [
-                          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-                          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-                        ],
-                      });
-                      if (!credential.identityToken) throw new Error('No Apple identity token');
-                      // Apple hands the name back ONLY on the first
-                      // authorization and never inside the identity token, so
-                      // it has to be forwarded here or it is lost for good.
-                      // Onboarding's personal-info screen pre-fills from
-                      // users.full_name, so this is what puts the driver's name
-                      // in that field instead of an empty box.
-                      const fullName = [
-                        credential.fullName?.givenName,
-                        credential.fullName?.familyName,
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                        .trim();
-                      await authService.signInWithAppleIdToken(credential.identityToken, {
-                        fullName,
-                      });
-                    } else {
-                      // Android: no native Apple module — use the web OAuth flow
-                      // in an in-app browser, mirroring Google. Returns via the
-                      // tricigo-driver:// deep link; BUG-201 fallback sets session.
-                      const redirectTo = 'tricigo-driver://auth/callback';
-                      await markLoginStarted('oauth');
-                      const data = await authService.signInWithApple(redirectTo);
-                      if (data?.url) {
-                        const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-                        await setSessionFromAuthResult(result);
-                      }
-                    }
-                  } catch (err) {
-                    setSocialLoading(false);
-                    // User dismissed the native Apple sheet — not an error, stay quiet.
-                    if ((err as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return;
-                    Toast.show({
-                      type: 'error',
-                      text1: t('auth.social_login_failed_title', { defaultValue: 'No se pudo iniciar sesión' }),
-                      text2: t('auth.social_login_failed_body', { defaultValue: 'Prueba de nuevo o usa tu número de teléfono.' }),
-                      visibilityTime: 3000,
-                    });
-                  }
-                  setTimeout(() => setSocialLoading(false), 30000);
-                }}
+                style={{ opacity: social.working && social.working !== 'apple' ? 0.5 : 1 }}
+                disabled={social.working !== null || loading}
+                onPress={() => { void social.start('apple'); }}
                 accessibilityRole="button"
-                accessibilityLabel={t('auth.sign_in_apple', { defaultValue: 'Iniciar sesión con Apple' })}
+                accessibilityLabel={social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}
+                accessibilityState={{ disabled: social.working !== null || loading, busy: social.working === 'apple' }}
               >
                 <Ionicons name="logo-apple" size={20} color="#000" />
-                <Text variant="body" className="font-medium" style={{ color: '#000' }}>{socialLoading ? '...' : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}</Text>
+                <Text variant="body" className="font-medium" style={{ color: '#000' }}>{social.working === 'apple' ? t('auth.entering_with_apple', { defaultValue: 'Entrando con Apple…' }) : t('auth.continue_with_apple', { defaultValue: 'Continuar con Apple' })}</Text>
               </Pressable>
               )}
             </View>
@@ -484,7 +381,7 @@ export default function LoginScreen() {
               </Text>
             </Text>
           </Animated.View>
-        </ScrollView>
+        </LoginScroll>
       </KeyboardAvoidingView>
 
       {/* Legal Content Modal */}

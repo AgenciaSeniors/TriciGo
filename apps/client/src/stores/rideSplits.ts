@@ -67,13 +67,16 @@ export function createSplitReader(
   };
 }
 
-/** Mirror a successful add_tip response in the current ride only. */
+/**
+ * The tip that the server says the ride has, in the current ride only. It is a total and never goes down,
+ * so an answer that arrives after a newer one changes nothing.
+ */
 export function withConfirmedTip<T extends { id: string; tip_amount?: number | null }>(
   ride: T | null,
   rideId: string,
   amount: number,
 ): T | null {
-  return ride?.id === rideId ? { ...ride, tip_amount: (ride.tip_amount ?? 0) + amount } : ride;
+  return ride?.id === rideId ? { ...ride, tip_amount: Math.max(ride.tip_amount ?? 0, amount) } : ride;
 }
 
 /**

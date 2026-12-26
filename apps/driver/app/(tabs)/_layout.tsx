@@ -4,9 +4,12 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { usePhoneScheme } from '@/stores/theme.store';
+import { mapSceneStyle } from '@/lib/mapScene';
 import { tabBarHidden } from '@/lib/tabBar';
+import { homeTabBarHeight } from '@/utils/homeSheet';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
@@ -19,6 +22,7 @@ export default function TabLayout() {
   // Perfil) aren't relevant while driving and steal ~80pt of screen.
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const inActiveTrip = tabBarHidden(activeTrip);
+  const phoneScheme = usePhoneScheme();
 
   return (
     <>
@@ -26,18 +30,21 @@ export default function TabLayout() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.brand.orange,
-          tabBarInactiveTintColor: colors.neutral[500],
+          // neutral[500] was at 3.87:1 on the bar.
+          tabBarInactiveTintColor: colors.neutral[400],
+          // A name has 72 points at 360 wide: with the phone's text at 130 % it read «Gananc…».
+          tabBarAllowFontScaling: false,
           tabBarStyle: inActiveTrip
             ? { display: 'none' }
             : {
-                backgroundColor: '#141418',
+                backgroundColor: cubanDark.bg.paper,
                 borderTopColor: 'rgba(255,255,255,0.06)',
                 borderTopWidth: 1,
                 paddingBottom: 8 + insets.bottom,
                 paddingTop: 8,
-                height: 64 + insets.bottom,
+                height: homeTabBarHeight(insets.bottom),
                 ...(Platform.OS === 'web'
-                  ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(20,20,24,0.92)' } as any
+                  ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(10,14,26,0.92)' } as any
                   : {}),
               },
           tabBarLabelStyle: {
@@ -52,6 +59,7 @@ export default function TabLayout() {
           name="index"
           options={{
             title: t('common.home_tab', { defaultValue: 'Inicio' }),
+            sceneStyle: mapSceneStyle(phoneScheme),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="navigate" size={size} color={color} />
             ),
@@ -84,6 +92,8 @@ export default function TabLayout() {
           name="trips"
           options={{
             title: t('trips_history.title'),
+            // The page's title does not fit in the bar in Portuguese ("Minhas viagens").
+            tabBarLabel: t('common.trips_tab', { defaultValue: 'Mis viajes' }),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="list" size={size} color={color} />
             ),

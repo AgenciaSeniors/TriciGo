@@ -22,14 +22,21 @@ every city at zero without a separate warning.
 ## Zones and state changes
 
 The zone page calls `adminService.getZones`, which omits the polygon.
-The edit form passes only the name to `updateZone`. Type is read-only.
+The edit form passes only the name to `updateZone`, and only when the
+person changed it. Type is read-only.
 This page has no fare controls. City edits save name and time zone.
 Both screens request a fresh list after saving an edit.
 
-In each table the status button writes `is_active` separately and
-updates the row on success. Canceling an open edit cannot roll back
-that write. A failed toggle reports an error and leaves the local
-badge unchanged.
+In each table the status is written on its own, after a question that
+says what stops working: migration 00238 rejects rides picked up in an
+inactive city. A failed write reports an error and leaves the badge
+unchanged. In the zone page the question stays open to try again, and
+the name is edited in a window, so nothing is cut on a phone. Canceling
+an open edit cannot roll back a status change.
+
+A zone with a row in `zone_fare_minimums`, such as the airport, can only
+be turned on or off by a super admin (00725, DETAIL
+`zone_super_admin_only`). Any admin can still rename it.
 
 ## Local checks
 
@@ -37,4 +44,5 @@ The route guard returned the expected results for both paths and all
 four roles. For a simulated screen check use an inactive city with one
 missing coordinate and a failed ride lookup. Expect the city to remain
 listed, its bounds to be incomplete and its count to read zero. Mock a
-successful toggle and cancel a name edit. Verify the new status remains.
+status change that fails, then one that succeeds. The zone's question
+stays open after the first and closes after the second.

@@ -27,7 +27,10 @@ import {
 import { useCorporateRequestDraft } from '@/lib/useCorporateRequestDraft';
 import {
   CORPORATE_REQUEST_COMMENT_MAX,
+  CORPORATE_REQUEST_RIDES_MAX,
   corporateRequestCommentTooLong,
+  corporateRequestRidesText,
+  corporateRequestRidesTooMany,
   getErrorMessage,
   isValidCubanPhone,
   normalizeCubanPhone,
@@ -119,6 +122,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
 
   // The server caps the whole request (00791); this limit always fits in it.
   const commentTooLong = corporateRequestCommentTooLong(comments);
+  const ridesTooMany = corporateRequestRidesTooMany(estimatedRides);
   // Same rule as the web forms (#1401): a Cuban mobile, sent in E.164 (TG-134).
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
   const canSubmit =
@@ -126,6 +130,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
     !!contactPhone.trim() &&
     !phoneInvalid &&
     !commentTooLong &&
+    !ridesTooMany &&
     !!sector &&
     !!size &&
     !submitting &&
@@ -145,12 +150,13 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       try {
         const outcome = await draft.submit({
           name: name.trim(),
+          contact_name: contactName.trim() || undefined,
           contact_phone: normalizeCubanPhone(contactPhone.trim()),
           contact_email: contactEmail.trim() || undefined,
           tax_id: taxId.trim() || undefined,
           sector,
           employees_count_range: size,
-          estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
+          estimated_rides_per_month: estimatedRides.trim() ? Number(estimatedRides) : undefined,
           operating_hours_start: hoursStart.trim() || undefined,
           operating_hours_end: hoursEnd.trim() || undefined,
           preferred_payment: payment || undefined,
@@ -190,7 +196,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
-          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+          : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
       }`}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
@@ -278,6 +284,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         </Text>
         <Input
           label={t('corporate.form_contact_name_label', { defaultValue: 'Nombre del responsable' })}
+          maxLength={200}
           value={contactName}
           onChangeText={setContactName}
         />
@@ -308,9 +315,10 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
         <Input
           label={t('corporate.form_estimated_rides_label', { defaultValue: 'Viajes estimados por mes' })}
           value={estimatedRides}
-          onChangeText={setEstimatedRides}
+          onChangeText={(text) => setEstimatedRides(corporateRequestRidesText(text))}
           keyboardType="numeric"
           placeholder={t('corporate.form_estimated_rides_placeholder', { defaultValue: 'Ej: 200' })}
+          error={ridesTooMany ? t('corporate.form_rides_too_many', { max: CORPORATE_REQUEST_RIDES_MAX.toLocaleString('en-US') }) : undefined}
         />
         <Text variant="caption" color="secondary" className="mt-3 mb-1">
           {t('corporate.form_hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}
@@ -354,7 +362,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError, shownA
             className={`w-5 h-5 rounded border-2 items-center justify-center ${
               requiresInvoice
                 ? 'bg-primary-500 border-primary-500'
-                : 'border-neutral-300 dark:border-neutral-600'
+                : 'border-neutral-300 dark:border-cuban-dark-ink-3'
             }`}
           >
             {requiresInvoice && <Text className="text-white text-xs">✓</Text>}

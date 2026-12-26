@@ -1,7 +1,7 @@
 ---
 {
   "title": "Add a vehicle and choose which one to use",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "vehicles"
@@ -14,14 +14,18 @@
 }
 ---
 
-Open **Profile** and tap **My vehicles**. Once your driver account is approved, you can have up to three vehicles and work with one at a time.
+In **Profile**, tap **My vehicles**. With an approved account you can have up to three, and you work with one at a time.
 
 1. Tap **Add vehicle** and fill in the details. If your motorcycle or tricycle has no plate, select **My vehicle has no license plate**.
-2. Upload a vehicle photo and the registration. For a vehicle without a plate, you can use a purchase invoice in place of the registration. Add the operating license if applicable. Tap **Send for review**.
-3. Once approved, check which card says **You work with this one**. To switch, finish your trip, go offline and tap **Work with this one** on the vehicle you want to use. Pending offers expire when you switch. If you ride for Moto Deportiva, you can only choose a motorcycle.
+2. Upload a photo of the vehicle and the registration. If it has no plate, the purchase invoice also works. For a bicycle, its photo is enough. Add the operating license if you need one and tap **Send for review**.
+3. Once it is approved, finish your ride, go offline and tap **Work with this one** on the one you are going to use. Its card will say **You work with this one**. Pending offers expire when you switch. If you ride for Moto Deportiva, you can only choose a motorcycle.
 
-To correct the registration or photo, tap **Edit** on that vehicle's card. If it was rejected, check the reason. Under **Verification photos**, add one photo of the vehicle, one of the registration or eligible invoice, and one of your driver's license. Tap **Save settings**.
+## Correct a vehicle
 
-Changing the type or plate sends that vehicle back for review. If you currently work with it, finish your trip and go offline before making the change. It will be deselected. You can choose another approved vehicle while you wait.
+Tap **Edit** on its card. If it was rejected, read the reason first. Under **Verification photos**, upload the **Vehicle photo**, the **License plate photo**, which is where the registration goes, and the **Driver's license**. If it has no plate, the second one is called **Registration or purchase invoice**. A bicycle only needs its photo. Tap **Save settings**.
 
-To remove a vehicle, tap **Delete** and confirm. If it is the one you work with, first finish your trip and go offline. Your past trips are preserved.
+If you change the type or the plate, that vehicle goes back to review. If it is the one you use, finish your ride and go offline first. While you wait, you can work with another approved one.
+
+## Remove a vehicle
+
+Tap **Delete** and confirm. If it is the one you use, finish your ride and go offline first. Then choose another one with **Work with this one** so you can go online. Your past rides are kept.

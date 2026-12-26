@@ -15,7 +15,7 @@
 
 import type mapboxgl from 'mapbox-gl';
 import type { SymbolLayerSpecification } from 'mapbox-gl';
-import { driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
+import { driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, VEHICLE_ARTWORK_LENGTH, VEHICLE_MARKER_LENGTH } from '@tricigo/utils';
 
 const MARKER_DIR = '/images/vehicles/markers';
 
@@ -26,22 +26,8 @@ export const DRIVER_GLOW_IMAGE_ID = 'driver-glow-moto_deportiva';
 export const DRIVER_GLOW_IMAGE_URL = `${MARKER_DIR}/moto_deportiva_glow@2x.png`;
 export const DRIVER_GLOW_PIXEL_RATIO = 2;
 
-/** CSS px of the moto marker canvas the glow PNG is measured against. */
-const GLOW_REFERENCE_PX = 48;
-/** CSS px of a moto in the mockup. The Moto Deportiva is 10% larger than it,
- *  44 px: about the circle of the other vehicles (45 px, with a 28 px image
- *  inside), which it does not have. */
-const MOTO_DEPORTIVA_PX = 40;
-
-/** The vehicle PNG a driver marker type draws. */
-export function driverMarkerImageUrl(markerType: string): string {
-  return `${MARKER_DIR}/${driverMarkerLook(markerType).vehicle}@2x.png`;
-}
-
-/** Side in CSS px of a glowing marker's vehicle image. */
-export function glowingVehiclePx(markerType: string): number {
-  return Math.round(MOTO_DEPORTIVA_PX * driverMarkerLook(markerType).scale);
-}
+/** The glow PNG is made around the moto of the markers, nose to tail, in CSS px. */
+const GLOW_AROUND_PX = VEHICLE_ARTWORK_LENGTH.moto!;
 
 /** The glow layer, and the layer it goes before (none when the style lacks
  *  it: mapbox-gl reports an unknown `beforeId` as an error and skips the
@@ -57,10 +43,12 @@ export function driverGlowLayer(
       source: DRIVER_GLOW_SOURCE_ID,
       layout: {
         'icon-image': DRIVER_GLOW_IMAGE_ID,
-        'icon-size': glowingVehiclePx(markerType) / GLOW_REFERENCE_PX,
+        // The glow keeps its proportion to the moto, whatever the moto measures (TG-8).
+        'icon-size': (VEHICLE_MARKER_LENGTH.trip * driverMarkerLook(markerType).scale) / GLOW_AROUND_PX,
         'icon-rotate': ['get', 'heading'],
         'icon-rotation-alignment': 'map',
-        'icon-pitch-alignment': 'map',
+        // Upright with the moto when the map is tilted: aligned with the map it lay down.
+        'icon-pitch-alignment': 'viewport',
         // Never hidden by, and never hiding, a label in collision.
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -150,8 +138,12 @@ export function setDriverGlowPosition(
   map: Pick<mapboxgl.Map, 'getSource'>,
   position: { lng: number; lat: number; rotation: number } | null,
 ): void {
-  const source = map.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
-  source?.setData(position
-    ? driverGlowFeature(position.lng, position.lat, position.rotation)
-    : { type: 'FeatureCollection', features: [] });
+  try {
+    const source = map.getSource(DRIVER_GLOW_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+    source?.setData(position
+      ? driverGlowFeature(position.lng, position.lat, position.rotation)
+      : { type: 'FeatureCollection', features: [] });
+  } catch {
+    // The map was removed: mapbox-gl throws, and the glow went with it.
+  }
 }

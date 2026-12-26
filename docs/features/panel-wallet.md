@@ -16,6 +16,14 @@ a full reference_id UUID. An invalid partial entry leaves the prior query
 in place. The displayed reference is abbreviated. Each CSV export uses
 only the current page of rows.
 
+The circulation figure comes from `get_admin_wallet_stats` (00349). It adds up
+every active wallet, including test accounts and the platform accounts, and
+the filters do not change it.
+
+A receipt row appears only after its PDF is uploaded
+(`generate-recharge-receipt`). Rows without a PDF are old top-ups loaded by
+migration 00241 and never get one. Company top-ups produce no receipt.
+
 The receipts view starts at 50 rows. The submitted search matches part of
 receipt_no or stripe_payment_intent_id. The count and PDF count include
 test rows. Monetary sums exclude test accounts and require a complete

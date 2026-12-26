@@ -1,9 +1,17 @@
 import { act, useState } from 'react';
-import type { TextProps } from 'react-native';
+import { StyleSheet, type TextProps } from 'react-native';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
+import { contrast } from './colour';
 import { expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { i18n } from '@tricigo/i18n';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
+
+const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark' }));
+vi.mock('nativewind', async original => ({
+  ...await original<typeof import('nativewind')>(),
+  useColorScheme: () => ({ colorScheme: theme.scheme }),
+}));
 
 // React Native Web renders aria-current but does not translate the native
 // selected state. Observe the props at the native text boundary as well.
@@ -74,3 +82,18 @@ for (const { ns, variant, keys } of [
     }
   });
 }
+
+it.each(['light', 'dark'] as const)('keeps the search caption readable on %s paper', async scheme => {
+  theme.scheme = scheme;
+  const steps = [{ key: 'searching', label: 'Searching' }, { key: 'next', label: 'Next' }];
+  labels.clear();
+  await renderScreen(() => <StatusStepper steps={steps} currentStep="searching" />);
+  const label = labels.get('Searching') as TextProps & { className: string };
+  const inline = StyleSheet.flatten(label.style)?.color;
+  // The screen harness records NativeWind classes without applying them.
+  if (!inline) expect(label.className).toContain('text-primary-500');
+  const ink = inline ?? colors.primary[500];
+  const paper = scheme === 'dark' ? cubanDark.bg.paper : cubanLight.bg.paper;
+  expect(contrast(String(ink), paper)).toBeGreaterThanOrEqual(4.5);
+  if (scheme === 'dark') expect(ink).toBe(colors.primary[500]);
+});

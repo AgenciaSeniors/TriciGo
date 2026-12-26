@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar y guardar una página legal en ambos idiomas",
-  "date": "2026-12-18",
+  "date": "2026-12-20",
   "audience": "panel/admin",
   "features": [
     "panel-content"
@@ -12,8 +12,10 @@
 }
 ---
 
-1. En **Páginas legales y FAQ**, identifica la entrada que necesitas. Comprueba si estás en **Términos y Condiciones** o en **Política de Privacidad** antes de pulsar **Editar**.
-2. Compara el título y el contenido en español e inglés con los textos aprobados. Los dos idiomas se guardan juntos. Si falta una traducción o una aprobación, pulsa **Cancelar**.
-3. Pulsa **Guardar cambios** solo cuando ambas versiones estén listas. El cambio se guarda directamente, sin pasar por un borrador. Vuelve a abrir la entrada y comprueba los dos textos.
+En **Páginas legales y FAQ** puedes revisar los términos y la privacidad. Aunque el título diga «FAQ», las preguntas frecuentes no se editan aquí. Para publicar una noticia, usa **Blog**.
 
-Si cambias **Preguntas Frecuentes**, las preguntas de la ayuda de las apps se actualizan por separado. Para publicar una noticia, usa **Blog**.
+1. Busca **Términos y Condiciones** o **Política de Privacidad** y pulsa **Editar** en la entrada correcta.
+2. Compara los títulos y textos en español e inglés con las versiones aprobadas. Si falta una traducción o la revisión legal, pulsa **Cancelar**.
+3. Si cambias los términos, coordina la actualización del contrato en rumano con el equipo técnico antes de guardar. El aviso aparece solo en los términos. Guardar esta página no actualiza el anexo rumano.
+4. Si el cambio es importante, acuerda cómo se pedirá una nueva aceptación antes de publicar. Si ese paso sigue pendiente, pulsa **Cancelar**.
+5. Pulsa **Guardar cambios** cuando todo esté listo. Ambos idiomas se guardan juntos, sin borrador. Vuelve a abrir la entrada y comprueba las dos versiones.

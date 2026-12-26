@@ -512,8 +512,6 @@ verify_jwt = true
 # handler also re-checks the JWT (getUser) + that user_id is the caller.
 [functions.create-stripe-payment-intent]
 verify_jwt = true
-[functions.create-ride-payment-link]
-verify_jwt = true
 [functions.search-places-google]
 verify_jwt = true
 # TG-3: the "Email receipt" button. Checks the caller is a party of the ride inside.
@@ -549,6 +547,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.team-digest-unsubscribe]
 verify_jwt = false
+[functions.marketing-unsubscribe]
+verify_jwt = false
 [functions.team-invitation-code]
 verify_jwt = false
 [functions.notify-document-rejection]
@@ -558,6 +558,8 @@ verify_jwt = true
 [functions.import-mapbox-poi]
 verify_jwt = true
 [functions.register-login-device]
+verify_jwt = true
+[functions.quote-business-delivery]
 verify_jwt = true
 
 [analytics]

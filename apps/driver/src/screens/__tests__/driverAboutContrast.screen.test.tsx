@@ -3,6 +3,7 @@ import { useColorScheme } from 'nativewind';
 import { describe, expect, it, vi } from 'vitest';
 import { getByText, renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
+import { cubanLight, cubanDark } from '@tricigo/theme';
 import { setThemeMode, useSystemThemeSync, useThemeStore } from '@/stores/theme.store';
 import AboutScreen from '../../../app/profile/about';
 import {
@@ -36,7 +37,7 @@ describe.each(['light', 'dark'] as const)('About description on a %s phone', (ph
     const ink = textColor(paragraph, nw, scheme);
     if (!ink) throw new Error('The About description has no text color');
     // The screen-test safe area drops the page background classes.
-    const page = parseColor(scheme === 'dark' ? '#0d0d1a' : '#ffffff')!;
+    const page = parseColor(scheme === 'dark' ? cubanDark.bg.paper : cubanLight.bg.paper)!;
     const card = backgroundBehind(paragraph, nw, scheme, page);
     expect(contrast(ink.color, card), `${hex(ink.color)} on ${hex(card)}`).toBeGreaterThanOrEqual(4.5);
   });

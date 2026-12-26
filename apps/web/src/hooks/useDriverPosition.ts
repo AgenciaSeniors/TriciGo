@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getSupabaseClient } from '@tricigo/api';
 
 export interface DriverPosition {
@@ -8,7 +8,7 @@ export interface DriverPosition {
   longitude: number;
   heading: number | null;
   speed: number | null;
-  /** Wall-clock ms of the GPS fix (server side). */
+  /** The date of the sample. The driver's phone may have written it: it tells one sample from another, not how old it is. */
   recordedAt: number;
 }
 
@@ -16,99 +16,137 @@ export interface DriverPositionState {
   position: DriverPosition | null;
   /** ms timestamp of the last poll that returned data. */
   lastSampleAt: number | null;
-  /** No fresh sample for > STALE_MS. */
+  /** When the server last heard from the driver, on this device's clock. Null when nobody knows. */
+  seenAt: number | null;
+  /** The server last heard from the driver more than a minute ago, or does not know when. */
   isStale: boolean;
 }
 
+const NO_POSITION: DriverPositionState = { position: null, lastSampleAt: null, seenAt: null, isStale: false };
 const POLL_MS = 1000;
-const STALE_MS = 30_000;
-const TIMEOUT_MS = 3_000;
+/** As in the app. */
+const STALE_MS = 60_000;
+/** A question that has not been answered by now is given up, and asked again. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/** Polls skipped after each refusal of the server in a row (TG-356): asking again right away gets the same. */
+const REFUSED_BACKOFF_POLLS = [2, 4, 8, 16, 30] as const;
 
 /**
- * Web port of the mobile client's `useDriverPosition` (BUG-277 polling-only
- * architecture). Polls the `get_driver_position` RPC at 1 Hz — the SAME source
- * of truth the driver app writes via `update_driver_position`. Replaces the
- * dead `driver-location-${driverId}` broadcast channel the web used to listen
- * on (the GPS loop no longer emits it), which is why the driver marker never
- * moved on the authenticated tracking page.
+ * A moment on two clocks. The steady one ignores a clock set by hand but can stop while the device
+ * sleeps; the wall clock is the other way round. The longer of the two times since a moment never
+ * makes a position look more recent than it is.
+ */
+interface Moment { steady: number; wall: number }
+const thisMoment = (): Moment => ({ steady: performance.now(), wall: Date.now() });
+const msSince = (m: Moment): number => Math.max(performance.now() - m.steady, Date.now() - m.wall);
+
+interface PositionRow {
+  latitude: number | null; longitude: number | null; heading?: number | null;
+  speed?: number | null; recorded_at?: string | null;
+  /** Seconds since the server heard from the driver, by its clock (00741). Null when it cannot tell. */
+  age_s?: number | null;
+}
+
+/** How old an answer is by now, in ms: what the server said, plus the time since it was asked. */
+function ageMs(row: PositionRow, hasAge: boolean, askedAt: Moment): number | null {
+  if (hasAge) return row.age_s == null ? null : row.age_s * 1000 + msSince(askedAt);
+  // A server without 00741 does not say it: the time since its last answer. Never the date of the
+  // sample against this clock: with a device one hour ahead, as many in Cuba, every position is old.
+  return msSince(askedAt);
+}
+
+/**
+ * Where the driver is, asked once a second (BUG-277: no Realtime), as the app's
+ * `useDriverPosition`. The server says how old the position is (`get_driver_position_v2`, 00741):
+ * it used to count only the seconds without an answer, and the server answers the last known point
+ * for as long as the ride lasts, so a driver whose phone died was shown as live.
  */
 export function useDriverPosition(driverId: string | null | undefined, active: boolean): DriverPositionState {
-  const [position, setPosition] = useState<DriverPosition | null>(null);
-  const [lastSampleAt, setLastSampleAt] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const recordedAtRef = useRef<number | null>(null);
+  const [state, setState] = useState<DriverPositionState>(NO_POSITION);
 
   useEffect(() => {
-    if (!driverId || !active) {
-      setPosition(null);
-      setLastSampleAt(null);
-      recordedAtRef.current = null;
-      return;
-    }
+    setState(NO_POSITION);
+    if (!driverId || !active) return;
+
     const supabase = getSupabaseClient();
-    let cancelled = false;
+    const unmount = new AbortController();
+    let hasAge = true;
+    let answer: { row: PositionRow; hasAge: boolean; askedAt: Moment } | null = null;
+    let inFlight = false;
+    let refusals = 0;
+    let skip = 0;
 
-    async function fetchWithRetry() {
-      const callOnce = () => {
-        const rpc = supabase.rpc('get_driver_position', { p_driver_id: driverId });
-        const timeout = new Promise<{ data: null; error: { message: string } }>((resolve) =>
-          setTimeout(() => resolve({ data: null, error: { message: `timeout ${TIMEOUT_MS}ms` } }), TIMEOUT_MS),
-        );
-        return Promise.race([rpc, timeout]) as Promise<{ data: unknown; error: { message?: string } | null }>;
-      };
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const result = await callOnce();
-          if (!result?.error && result?.data) {
-            const rows = result.data;
-            const row = (Array.isArray(rows) ? rows[0] : rows) as {
-              latitude?: number; longitude?: number; heading?: number | null;
-              speed?: number | null; recorded_at?: string | null;
-            } | null;
-            if (row && row.latitude != null && row.longitude != null) {
-              return {
-                latitude: row.latitude,
-                longitude: row.longitude,
-                heading: row.heading ?? null,
-                speed: row.speed ?? null,
-                recordedAt: row.recorded_at ? new Date(row.recorded_at).getTime() : Date.now(),
-              } as DriverPosition;
-            }
-            return null;
-          }
-          if (attempt < 2) await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
-        } catch {
-          if (attempt < 2) await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
-        }
+    const ask = async (withAge: boolean) => {
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      unmount.signal.addEventListener('abort', abort, { once: true });
+      const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+      const askedAt = thisMoment();
+      try {
+        const { data, error } = await supabase
+          .rpc(withAge ? 'get_driver_position_v2' : 'get_driver_position', { p_driver_id: driverId })
+          .abortSignal(controller.signal);
+        return { data: data as PositionRow[] | PositionRow | null, error, askedAt };
+      } finally {
+        clearTimeout(timer);
+        unmount.signal.removeEventListener('abort', abort);
       }
-      return null;
-    }
-
-    const poll = async () => {
-      const pos = await fetchWithRetry();
-      if (cancelled || !pos) return;
-      // Relaxed dedup — skip only true duplicates (same server timestamp).
-      if (recordedAtRef.current === pos.recordedAt) {
-        setLastSampleAt(Date.now());
-        return;
-      }
-      recordedAtRef.current = pos.recordedAt;
-      setPosition(pos);
-      setLastSampleAt(Date.now());
     };
 
-    poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => { cancelled = true; clearInterval(id); };
+    const age = () => {
+      const old = answer && ageMs(answer.row, answer.hasAge, answer.askedAt);
+      return { isStale: !!answer && (old == null || old > STALE_MS), seenAt: old == null ? null : Date.now() - old };
+    };
+
+    const poll = async () => {
+      // The position gets old with no new sample, and with no answer at all.
+      setState((prev) => {
+        if (!prev.position) return prev;
+        const { isStale } = age();
+        return isStale === prev.isStale ? prev : { ...prev, isStale };
+      });
+      // One question at a time: on a slow network, answers came back in any order.
+      if (inFlight) return;
+      if (skip > 0) { skip -= 1; return; }
+      inFlight = true;
+      try {
+        let result = await ask(hasAge);
+        if (hasAge && result.error?.code === 'PGRST202') {
+          hasAge = false;
+          result = await ask(false);
+        }
+        if (unmount.signal.aborted) return;
+        if (result.error?.code === '42501') {
+          skip = REFUSED_BACKOFF_POLLS[Math.min(refusals, REFUSED_BACKOFF_POLLS.length - 1)]!;
+          refusals += 1;
+        }
+        // The last known position stays, and gets old.
+        if (result.error) return;
+        refusals = 0;
+        const row = Array.isArray(result.data) ? result.data[0] : result.data;
+        if (!row || row.latitude == null || row.longitude == null) return;
+        answer = { row, hasAge, askedAt: result.askedAt };
+        const recordedAt = row.recorded_at ? Date.parse(row.recorded_at) : Date.now();
+        const position: DriverPosition = {
+          latitude: row.latitude, longitude: row.longitude, heading: row.heading ?? null, speed: row.speed ?? null, recordedAt,
+        };
+        setState((prev) => ({
+          // The same sample is the same position: the map and the minutes do not start again.
+          position: prev.position?.recordedAt === recordedAt ? prev.position : position,
+          lastSampleAt: Date.now(),
+          ...age(),
+        }));
+      } catch {
+        // The connection: the same, and the next poll asks again.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const id = setInterval(() => { void poll(); }, POLL_MS);
+    return () => { unmount.abort(); clearInterval(id); };
   }, [driverId, active]);
 
-  // Lightweight ticker so `isStale` recomputes without a fresh sample.
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNow(Date.now()), 5_000);
-    return () => clearInterval(id);
-  }, [active]);
-
-  const isStale = lastSampleAt != null && now - lastSampleAt > STALE_MS;
-  return { position, lastSampleAt, isStale };
+  return state;
 }

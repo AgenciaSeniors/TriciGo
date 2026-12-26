@@ -6,6 +6,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
 import { StoreButtons } from '@/components/ui/StoreButtons';
 import { UBER_CUBA } from '@/lib/uber-cuba-content';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
@@ -44,11 +45,7 @@ export default async function UberCubaPage() {
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>¿Hay Uber en Cuba?</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: '¿Hay Uber en Cuba?' }]} />
 
       {/* Hero */}
       <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
@@ -95,12 +92,12 @@ export default async function UberCubaPage() {
 
       {/* Internal links */}
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
-        Conoce los servicios de TriciGo —{' '}
+        Conoce los servicios de TriciGo (
         <Link href="/triciclo" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>triciclo</Link>,{' '}
         <Link href="/moto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>moto</Link>,{' '}
         <Link href="/auto" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>auto</Link> y{' '}
         <Link href="/mensajeria" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>mensajería</Link>
-        {' '}— o mira la{' '}
+        ) o mira la{' '}
         <Link href="/transporte" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>cobertura por provincia</Link>
         {published.includes('transporte-cuba-turistas') && (
           <>

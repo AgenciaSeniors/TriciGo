@@ -49,6 +49,12 @@ function isOn(el: HTMLElement): boolean {
   return el.getAttribute('aria-checked') === 'true';
 }
 
+/** While its save is on the way: it takes no press, and keeps the focus of the keyboard. */
+function isSaving(el: HTMLElement): boolean {
+  expect(el.hasAttribute('disabled')).toBe(false);
+  return el.getAttribute('aria-disabled') === 'true';
+}
+
 beforeEach(async () => {
   prefs = { ride_updates: true, chat_messages: false, payment_updates: true, promotions: false, driver_approval: true };
   patches = [];
@@ -101,10 +107,8 @@ beforeEach(async () => {
 
 async function openSettings() {
   await renderScreen(SettingsPage);
-  // The switches are disabled until the preferences arrive.
-  await waitFor(() => {
-    if (categorySwitch('profile.notif_rides').hasAttribute('disabled')) throw new Error('still loading');
-  });
+  // There is no switch to press until the preferences arrive.
+  await waitFor(() => categorySwitch('profile.notif_rides'));
 }
 
 describe('web notification settings', () => {
@@ -163,10 +167,10 @@ describe('web notification settings', () => {
       await press(categorySwitch('profile.notif_chat'));
       await press(categorySwitch('profile.notif_chat'));
       expect(patchRequests).toBe(1);
-      expect(categorySwitch('profile.notif_chat').hasAttribute('disabled')).toBe(true);
+      expect(isSaving(categorySwitch('profile.notif_chat'))).toBe(true);
       await settle(pending, 500);
       await waitFor(() => {
-        if (categorySwitch('profile.notif_chat').hasAttribute('disabled')) throw new Error('still saving');
+        if (isSaving(categorySwitch('profile.notif_chat'))) throw new Error('still saving');
       });
       expect(isOn(categorySwitch('profile.notif_chat'))).toBe(prefs.chat_messages);
       expect(prefs.chat_messages).toBe(false);
@@ -179,13 +183,13 @@ describe('web notification settings', () => {
       await openSettings();
       holdPatches = true;
       await press(categorySwitch('profile.notif_chat'));
-      expect(categorySwitch('profile.notif_promos').hasAttribute('disabled')).toBe(false);
+      expect(isSaving(categorySwitch('profile.notif_promos'))).toBe(false);
       await press(categorySwitch('profile.notif_promos'));
       expect(patchRequests).toBe(2);
       await settle(pending, 200);
       await settle(pending, 200);
       await waitFor(() => {
-        if (categorySwitch('profile.notif_chat').hasAttribute('disabled')) throw new Error('still saving');
+        if (isSaving(categorySwitch('profile.notif_chat'))) throw new Error('still saving');
       });
       expect(isOn(categorySwitch('profile.notif_chat'))).toBe(prefs.chat_messages);
       expect(isOn(categorySwitch('profile.notif_promos'))).toBe(prefs.promotions);
@@ -195,22 +199,15 @@ describe('web notification settings', () => {
 
     it('does the same for the SMS switch', async () => {
       await openSettings();
-      const smsButton = () => {
-        const row = Array.from(document.body.querySelectorAll('p'))
-          .find((p) => p.textContent === tr('web.sms'))
-          ?.closest('div')?.parentElement;
-        const button = row?.querySelector('button');
-        if (!button) throw new Error('no SMS switch');
-        return button as HTMLElement;
-      };
+      const smsButton = () => categorySwitch('web.sms');
       holdPatches = true;
       await press(smsButton());
       await press(smsButton());
       expect(smsRequests).toBe(1);
-      expect(smsButton().hasAttribute('disabled')).toBe(true);
+      expect(isSaving(smsButton())).toBe(true);
       await settle(pendingSms, 500);
       await waitFor(() => {
-        if (smsButton().hasAttribute('disabled')) throw new Error('still saving');
+        if (isSaving(smsButton())) throw new Error('still saving');
       });
       // The 500 rolls the switch back to the value saved in the fixture (off).
       expect(smsButton().getAttribute('aria-checked')).toBe('false');

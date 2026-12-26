@@ -1,7 +1,7 @@
 ---
 {
   "title": "Atualizar seu nome, e-mail e foto de passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "profile"
@@ -15,9 +15,13 @@
 }
 ---
 
-1. Abra seu perfil no app de passageiro e toque em **Editar perfil**.
-2. Confira **Nome completo** e **E-mail**. Use pelo menos dois caracteres para o nome. O campo **Telefone** é somente para leitura nessa tela.
-3. Toque em **Salvar** no app ou em **Salvar alterações** na web. Se o botão do app estiver desativado, confira se digitou o nome completo e alterou algum campo.
-4. Se mudou o e-mail, abra o link de confirmação enviado ao novo endereço. Se aparecer um erro, confira o endereço digitado. O nome pode já ter sido salvo.
+1. Abra seu perfil e toque em **Editar perfil**.
+2. Mude o **Nome completo** ou o **E-mail**. O nome precisa de pelo menos duas letras. O **Telefone** não pode ser alterado aqui.
+3. Toque em **Salvar** no app ou em **Salvar alterações** no site. No app, o botão fica desativado enquanto você não mudar nada.
+4. Se mudou o e-mail, abra o link que chega no endereço novo. Ele dura 24 horas. Se não chegar ou tiver vencido, volte ao seu perfil e toque em **Reenviar link** ao lado do seu e-mail.
 
-Para atualizar a foto no app, toque em **Alterar foto**, tire uma foto ou escolha uma imagem e ajuste o recorte. O envio começa quando você confirma o recorte. Espere a nova foto aparecer antes de sair.
+Se aparecer um erro ao salvar, confira o e-mail digitado. O nome pode já ter sido salvo.
+
+O e-mail serve para receber recibos e avisos da sua conta. Para entrar como passageiro, use seu telefone, o Google ou a Apple.
+
+Para trocar a foto no app, toque em **Alterar foto**, tire uma ou escolha uma imagem e ajuste o recorte. Espere a foto nova aparecer antes de sair.

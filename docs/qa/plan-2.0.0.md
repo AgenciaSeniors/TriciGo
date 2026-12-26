@@ -245,7 +245,7 @@ Cada bug medio que no se arregle antes del 20/12 necesita una decisión escrita 
 - **Un flujo de punta a punta del pasajero en CI (TG-45): hecho.** #1321 agregó `apps/client/src/screens/__tests__/bookRide.screen.test.tsx`, que pide un viaje en el inicio del pasajero con el servidor de mentira de `packages/screen-test` y corre en cada PR. Los flujos de Maestro (`.maestro/flows/`) se borraron por decisión de Eduardo (5-12): usaban un paquete que no existe (`com.tricigo.client`), ningún workflow los corría, y el de entrar escribía un número cubano posible, que contra producción le habría mandado un SMS a esa persona.
 - **Un smoke con Playwright (TG-46)** de las páginas principales de la web y del panel, con una sesión de prueba. Hoy el build solo pide 9 rutas sin navegador (`scripts/ci/smoke-next.sh`), y un 200 no prueba que la página funcione.
 - **Pruebas de handler (TG-47) para las Edge Functions de dinero y de acceso que no tienen:**
-  - dinero: `create-netopia-payment-intent`, `create-netopia-recharge-intent`, `create-stripe-payment-intent`, `create-stripe-recharge-intent`, `process-stripe-webhook`, `create-ride-payment-link`, `resolve-recharge-recipient`, `generate-recharge-receipt` y `mint-netopia-proxy-credential`;
+  - dinero: `create-netopia-payment-intent`, `create-netopia-recharge-intent`, `create-stripe-payment-intent`, `create-stripe-recharge-intent`, `process-stripe-webhook`, `resolve-recharge-recipient`, `generate-recharge-receipt` y `mint-netopia-proxy-credential`;
   - acceso: `confirm-email`, `request-password-reset`, `send-login-email-link`, `set-password-after-otp`, `upload-delivery-photo`, `broadcast-emergency`, `verify-whatsapp-otp` y `generate-driver-contract`.
 
   `storage-upload` ya tiene la suya en #1304.

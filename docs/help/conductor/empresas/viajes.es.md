@@ -1,7 +1,7 @@
 ---
 {
   "title": "Comprobar tu vínculo con una flota",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "corporate"
@@ -12,9 +12,11 @@
 }
 ---
 
-1. En la app del conductor, abre **Perfil** → **Corporativo**. Busca **Tu flota** o **Tus flotas** si perteneces a varias.
-2. Revisa el nombre de la flota, quién la administra y el nombre con el que te registraron, cuando aparezcan. Cada tarjeta muestra tu vínculo con esa flota. Si dice **Pendiente**, vuelve a comprobarlo más tarde. **Activo** indica que ya estás vinculado.
-3. Desliza hacia abajo para actualizar. Si la información no carga, usa **Reintentar**. Si falta el nombre de una flota, confirma cuál es con la persona que la administra antes de hacer cambios.
-4. Si decides desvincularte, busca **Salir de la flota** en la tarjeta correspondiente. Comprueba la flota antes de confirmar. Para seguir en ella, cancela la salida.
+1. En la app de conductor, abre **Perfil** → **Corporativo**. Busca **Tu flota**, o **Tus flotas** si estás en varias. Si en su lugar ves el formulario para registrar una flota, todavía no estás en ninguna. No lo llenes.
+2. Revisa el nombre de la flota, quién la administra y el nombre con el que te registraron. Si la tarjeta dice **Pendiente**, vuelve a mirar más tarde. **Activo** indica que ya estás vinculado.
+3. Desliza hacia abajo para actualizar. Si la información no carga, toca **Reintentar**.
+4. Si quieres dejar una flota, toca **Salir de la flota** en su tarjeta y confirma.
 
-Si conduces para otra flota y quieres registrar la tuya, busca **Montar mi propia flota** debajo de las tarjetas. Puedes iniciar la solicitud sin salir de la flota actual.
+Si esperabas estar en una flota y no la ves, pide a quien la administra que compruebe si te agregó con el mismo número con el que entras en la app.
+
+Para registrar la tuya, toca **Montar mi propia flota** debajo de las tarjetas. No tienes que salir de la actual, pero cuando envíes la solicitud esta pantalla mostrará solo tu flota. Si quieres salir de la otra, hazlo antes.

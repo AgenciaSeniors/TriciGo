@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectSearchRows, type SearchRow } from '../searchRowSelection';
+import { searchRowKeys, selectSearchRows, visibleRowCap, type SearchRow } from '../searchRowSelection';
 
 // QA R7-02: a place the rider had visited showed twice in the search, once
 // as the recent row and once as the search result. The cases marked R1-01 and
@@ -120,5 +120,40 @@ describe('selectSearchRows compares the text that came (TG-105)', () => {
       expect(selectSearchRows([recent(kept), house], 6), kept).toEqual([house]);
     }
     expect(selectSearchRows([recent('Calle Cuba #404, La Habana'), house], 6)).toHaveLength(2);
+  });
+});
+
+describe('visibleRowCap (TG-408)', () => {
+  const found = Array.from({ length: 6 }, (_, i) => poi(`Lugar ${i}`, i * 500));
+
+  it.each([
+    ['no history', 0, 6],
+    ['one match in the history', 1, 7],
+    ['two', 2, 8],
+    ['more than the history slots', 5, 8],
+  ])('a national search gives the history its own rows: %s', (_, count, cap) => {
+    const history = Array.from({ length: count }, (__, i) => recent(`Reciente ${i}`, 10_000 + i * 500));
+    const rows = [...history, ...found];
+    expect(visibleRowCap(rows, 'reparto bahia', true)).toBe(cap);
+    // Every row the search chose is on the list, the reserved last one too.
+    expect(selectSearchRows(rows, cap).filter((row) => row.source === 'poi')).toHaveLength(6);
+  });
+
+  it('keeps the length of the list with an origin in Cuba or with history alone', () => {
+    expect(visibleRowCap([recent('Reciente'), ...found], 'hotel nacional', false)).toBe(6);
+    expect(visibleRowCap([recent('Reciente'), ...found], 'hotel nacional habana', false)).toBe(8);
+    expect(visibleRowCap([recent('Uno'), recent('Dos', 500)], 'calle nueva larga', true)).toBe(6);
+    expect(visibleRowCap([], 'hotel', true)).toBe(6);
+  });
+});
+
+describe('searchRowKeys', () => {
+  it('gives each row its own key: same door, and completions without a point', () => {
+    const completion = (address: string): SearchRow => ({ address, latitude: NaN, longitude: NaN, needsResolution: true, priority: 4, source: 'poi' });
+    const rows = [poi('Bar Uno'), poi('Tienda Uno'), recent('Bar Uno, Vedado'), completion('Línea e/ L'), completion('Línea e/ M')];
+    const keys = searchRowKeys(rows);
+    expect(new Set(keys).size).toBe(rows.length);
+    // The key of a row does not depend on the rows of other places around it.
+    expect(searchRowKeys([poi('Otro', 900), rows[3]!])[1]).toBe(keys[3]);
   });
 });

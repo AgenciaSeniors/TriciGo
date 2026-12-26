@@ -14,12 +14,12 @@ import type {
   VehicleType,
   SearchingDriverPresence,
   DriverAcceptedBroadcast,
-  PartnerDiscount,
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
 import type { RideWithRedispatch } from '@tricigo/api/services/ride';
-import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
+import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/rideDetail';
+import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
@@ -27,7 +27,6 @@ import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from
 export type RideFlowStep =
   | 'idle'
   | 'selecting'
-  | 'reviewing'
   | 'searching'
   | 'active'
   | 'completed';
@@ -166,14 +165,6 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
-/**
- * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
- * form, which prices it again, takes its place (TG-10 review v5, B1).
- */
-function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
-  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
-}
-
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -212,6 +203,114 @@ interface PromoResult {
   discountAmount: number;
   promotionId?: string;
   error?: string;
+  /** The fare the answer was asked for (promoFareOf). Read the result with promoResultOf. */
+  fareCup?: number;
+}
+
+/**
+ * The fare a promo code is validated against and its result belongs to: the one
+ * of the vehicle on screen, without the stops (00633). 0 when there is none.
+ */
+export function promoFareOf(s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate'>): number {
+  // TG-106: a delivery is priced on its vehicle. Without one there is no price
+  // to put a code on; the flat mensajería fare is no vehicle's.
+  if (s.draft.serviceType === 'mensajeria' && !s.draft.delivery.deliveryVehicleType) return 0;
+  return discountBaseCup(selectedFareOf(s) ?? s.fareEstimate);
+}
+
+/**
+ * Who put the code in the field (TG-84). Set by the action that writes the field, never deduced
+ * from an equal text: the home, the sign-up promotion, a link (or a promo card the rider tapped),
+ * a code carried from a canceled ride, or the rider's typing. An empty 'typed' field is one the
+ * rider emptied: nothing fills it in again in that booking. 'replacement' is the empty field of the
+ * Moto that takes the place of a ride: the home does not fill it in, the sign-up promotion does.
+ */
+export type PromoOrigin = 'home' | 'signup' | 'link' | 'carried' | 'typed' | 'replacement';
+
+/**
+ * The code in the field. `id` changes with every write, also one with the same text: an answer
+ * asked for another entry is not this one's. `origin: null` is a booking's field nobody wrote yet,
+ * the only one the home may fill in. `autoCheck`: the sheet may check it by itself. The last answer
+ * decides: an accepted code is checked again on another price, and one that was refused or could not
+ * be checked waits for a tap; a vehicle, payment or destination change, or opening the sheet, gives
+ * nothing back. `tapped`: the rider tapped "Aplicar" on it, so a refusal is said and not hidden;
+ * `taps`: how many times, because each one asks again what a ride on its way was confirmed with.
+ * `checkFailed` (TG-467): a check nobody tapped for got no answer, so the code is in the field with
+ * no discount. It belongs to this entry only, and any answer about it takes it away.
+ */
+export interface PromoEntry {
+  id: number;
+  origin: PromoOrigin | null;
+  autoCheck: boolean;
+  tapped: boolean;
+  taps: number;
+  checkFailed: boolean;
+}
+
+/**
+ * Whether this is the rider's first booking, from the home's read of the ride history (TG-84):
+ * `empty` only after a read that returned a list with no completed ride. Pending and failed reads
+ * prove nothing.
+ */
+export type FirstBookingProof = 'pending' | 'failed' | 'empty' | 'completed';
+
+let promoEntrySeq = 0;
+let motoReplacementSeq = 0;
+function newPromoEntry(origin: PromoOrigin | null): PromoEntry {
+  return { id: ++promoEntrySeq, origin, autoCheck: true, tapped: false, taps: 0, checkFailed: false };
+}
+
+/** A new code in the field: no answer about it, and no check of an earlier one counts for it. */
+function writePromoField(code: string, origin: PromoOrigin | null) {
+  return { promoCode: code, promoResult: null, promoEntry: newPromoEntry(origin) };
+}
+
+/**
+ * The code the home put in the field, while nothing proves now that it may count: the sign-up
+ * promotion that goes before it is not known, or the history does not prove a first booking.
+ * It is not checked by itself, gives no discount and is not sent with the ride.
+ */
+export function promoCodeHeld(s: Pick<RideState, 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>): boolean {
+  return s.promoEntry.origin === 'home' && (!s.signupPromoKnown || s.homeHistory.proof !== 'empty');
+}
+
+/**
+ * The code in the field is the home's and nobody asked for it with a tap: the sheet put it there, and
+ * the sheet answers for its use. It goes with a ride only when it is known that it takes something off.
+ */
+export function promoIsAutomatic(s: Pick<RideState, 'promoEntry'>): boolean {
+  return s.promoEntry.origin === 'home' && !s.promoEntry.tapped;
+}
+
+/** A refusal (or failure) answered for a fare: it holds at any fare and stays until the code changes. */
+export function isLastingPromoRefusal(r: PromoResult | null): boolean {
+  return !!r && !r.valid && r.fareCup != null;
+}
+
+/**
+ * The answer about the code in the field that counts now, for the screen and the
+ * request. A discount counts only on the fare it was computed from (TG-84): the
+ * trip is priced again every 60 s. A rejection is about the code and the rider,
+ * so it holds at any fare. The code and the booking need no check here: another
+ * code or another booking clears the result. A code of the home on hold gives no
+ * discount, but what a tap answered about it stays on screen.
+ */
+export function promoResultOf(
+  s: Pick<RideState, 'draft' | 'allFareEstimates' | 'fareEstimate' | 'promoResult' | 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>,
+): PromoResult | null {
+  const r = s.promoResult;
+  if (!r) return null;
+  return r.valid && (promoCodeHeld(s) || r.fareCup !== promoFareOf(s)) ? null : r;
+}
+
+/**
+ * The code in the field could not be checked by itself and nothing answered about it since
+ * (TG-467): the sheet says so next to the price, and a tap on "Aplicar" tries again.
+ */
+export function promoCheckFailedOf(
+  s: Pick<RideState, 'promoCode' | 'promoResult' | 'promoEntry' | 'signupPromoKnown' | 'homeHistory'>,
+): boolean {
+  return s.promoEntry.checkFailed && !s.promoResult && !!s.promoCode.trim() && !promoCodeHeld(s);
 }
 
 function rideTimestampMicros(at: string | null | undefined): number {
@@ -221,68 +320,6 @@ function rideTimestampMicros(at: string | null | undefined): number {
 }
 
 /** Both server clocks matter: neither a lower row version nor an older timestamp can land. */
-/**
- * TG-170: the groups of the driver card that getRideWithDriver could not read because of a
- * transient failure (`detail_unresolved` from @tricigo/api). Client-only, never persisted.
- */
-export type RideDetailGroup = 'driver' | 'profile' | 'vehicle';
-const DETAIL_GROUP_FIELDS: Record<RideDetailGroup, readonly (keyof RideWithDriver)[]> = {
-  driver: ['driver_user_id', 'driver_rating', 'driver_total_rides'],
-  profile: ['driver_name', 'driver_avatar_url'],
-  vehicle: ['vehicle_make', 'vehicle_model', 'vehicle_color', 'vehicle_plate', 'vehicle_photo_url', 'vehicle_year'],
-};
-
-/** The groups a driver card still has to read again (empty when it is complete). */
-export function unresolvedDetailGroups(card: RideWithDriver | null | undefined): RideDetailGroup[] {
-  const groups = (card as { detail_unresolved?: unknown } | null | undefined)?.detail_unresolved;
-  return Array.isArray(groups) ? groups.filter((g): g is RideDetailGroup => g in DETAIL_GROUP_FIELDS) : [];
-}
-
-/**
- * Which vehicle a ride row means: its vehicle id, 'none' for an explicit null (00713: the ride has
- * no vehicle) or 'legacy-active' when the row has no vehicle_id column (before 00713, the driver's
- * active vehicle). Explicit null and a missing column are different keys.
- */
-export function rideVehicleKey(row: Partial<Ride> | null | undefined): string {
-  if (!row || !Object.prototype.hasOwnProperty.call(row, 'vehicle_id')) return 'legacy-active';
-  return (row as { vehicle_id?: string | null }).vehicle_id ?? 'none';
-}
-
-/** The key a driver card belongs to: (ride, driver, vehicle). Fields never merge across keys. */
-export function rideDetailKey(row: Partial<Ride> | null | undefined): string {
-  return `${row?.id ?? ''}|${row?.driver_id ?? ''}|${rideVehicleKey(row)}`;
-}
-
-/**
- * TG-170: put a fresh driver card over the one on screen. Within the same key, a group the fresh
- * read could not reach keeps the last good fields; every resolved group (legitimate nulls
- * included) replaces them. A different key never borrows anything.
- */
-export function mergeRideDetail(previous: RideWithDriver | null, fresh: RideWithDriver): RideWithDriver {
-  const groups = unresolvedDetailGroups(fresh);
-  if (!previous || groups.length === 0 || rideDetailKey(previous) !== rideDetailKey(fresh)) return fresh;
-  const merged: Record<string, unknown> = { ...fresh };
-  for (const group of groups) {
-    for (const field of DETAIL_GROUP_FIELDS[group]) {
-      if (merged[field] == null && previous[field] != null) merged[field] = previous[field];
-    }
-  }
-  return merged as unknown as RideWithDriver;
-}
-
-/** The card after its ride moved to another vehicle with the same driver: no old vehicle field. */
-function withoutVehicle(card: RideWithDriver, ride: Ride): RideWithDriver {
-  const vehicleId = (ride as { vehicle_id?: string | null }).vehicle_id ?? null;
-  const cleared: Record<string, unknown> = { ...card, vehicle_id: vehicleId };
-  for (const field of DETAIL_GROUP_FIELDS.vehicle) cleared[field] = null;
-  const others = unresolvedDetailGroups(card).filter((g) => g !== 'vehicle');
-  // A new vehicle id still has to be read; an explicit null is final (no legacy lookup).
-  const groups = vehicleId ? [...others, 'vehicle' as const] : others;
-  if (groups.length > 0) cleared.detail_unresolved = groups;
-  else delete cleared.detail_unresolved;
-  return cleared as unknown as RideWithDriver;
-}
-
 function isOlderRide(incoming: Ride, held: Ride): boolean {
   return (incoming.version != null && held.version != null && incoming.version < held.version)
     || rideTimestampMicros(incoming.updated_at) < rideTimestampMicros(held.updated_at);
@@ -301,8 +338,8 @@ interface RideState {
   /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
-  bookingStep: 'selecting' | 'reviewing' | null;
-  motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
+  bookingStep: 'selecting' | null;
+  motoReplacement: { id: number; guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
   startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
   finishMotoReplacement: () => void;
@@ -330,7 +367,16 @@ interface RideState {
 
   // Promo state
   promoCode: string;
+  /** The last answer about the code in the field. What counts now is promoResultOf. */
   promoResult: PromoResult | null;
+  /** Changes with each new booking: an answer asked for in an earlier one is not this one's. */
+  promoBooking: number;
+  /** Owned by the pending validation, across mounts and draft resets. */
+  promoValidating: boolean;
+  /** Who wrote the code in the field, and whether the sheet may still check it by itself. */
+  promoEntry: PromoEntry;
+  /** The home's proof of a first booking, for the account it was read for. */
+  homeHistory: { userId: string | null; proof: FirstBookingProof };
   /**
    * 00665: the promotion of the user's signup code, as the server would apply
    * it now. Account-level, so draft resets keep it; the booking sheet reloads
@@ -338,17 +384,12 @@ interface RideState {
    */
   signupPromo: SignupPromotion | null;
   /**
-   * TG-106: a code that was applied to a ride the rider then canceled. The
-   * server returns the code's use on a cancel (00658/00665), so it stays in the
-   * field and the next booking validates it without a tap, like the signup code.
+   * Whether this opening of the sheet knows if there is one (useSignupPromotion).
+   * While it does not (on its way, or a read that failed), the code the home filled
+   * in stays in the field but neither counts nor is checked (TG-84): a ride with
+   * another code goes without the sign-up promotion.
    */
-  carriedPromoCode: string | null;
-
-  // Partner-place discount for the current destination (00559). Display only —
-  // the charged amount is recomputed server-side from the ride's dropoff, so
-  // nothing here is sent with createRide. Promo and partner do not stack: the
-  // larger of the two wins, which is resolved in the same trigger.
-  partnerDiscount: PartnerDiscount | null;
+  signupPromoKnown: boolean;
 
   // Multi-type fare estimates for comparison UI
   allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
@@ -394,12 +435,33 @@ interface RideState {
   dropFares: (slugs: ServiceTypeSlug[]) => void;
   clearFares: () => void;
   setError: (error: string | null) => void;
+  /** The rider typed in the field. The same text changes nothing. */
   setPromoCode: (code: string) => void;
+  /** A code from a link, a promo card or the sign-up promotion: a new entry even with the same text. */
+  choosePromoCode: (code: string, origin: 'link' | 'signup') => void;
+  /** The home's first promotion, only into a field nobody wrote in this booking, and with a first booking proved. */
+  prefillHomePromo: (code: string) => void;
+  /** The home's code goes out of the field, and the home does not fill it in again in this booking. */
+  removeHomePromo: () => void;
+  /** A tap on "Aplicar". A held home code is the rider's own from then on. */
+  tapPromoCode: (entryId: number) => void;
+  /** Whether the sheet may check this entry by itself: what its last answer decided. */
+  setPromoAutoCheck: (entryId: number, autoCheck: boolean) => void;
+  /** A check nobody tapped for got no answer: no discount, no more checks by itself, and the sheet says so (TG-467). */
+  failPromoAutoCheck: (entryId: number) => void;
+  /** A change of vehicle, payment or route: a discount goes (it was for another fare), a refusal stays. */
+  dropPromoDiscount: () => void;
+  setHomeHistory: (userId: string | null, proof: FirstBookingProof) => void;
   setPromoResult: (result: PromoResult | null) => void;
-  setSignupPromo: (promo: SignupPromotion | null) => void;
-  /** TG-106: keep an applied code for the next booking after the rider cancels. */
+  setPromoValidating: (validating: boolean) => void;
+  /** `known`: the server said it. False for a read on its way or that failed. */
+  setSignupPromo: (promo: SignupPromotion | null, known: boolean) => void;
+  /**
+   * TG-106: a code that was applied to a ride the rider then canceled. The server returns the
+   * code's use on a cancel (00658/00665), so it stays in the field and the next booking validates
+   * it without a tap, like the signup code.
+   */
   carryPromoCode: (code: string) => void;
-  setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
   addWaypoint: () => void;
@@ -433,7 +495,40 @@ interface RideState {
 }
 
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
-  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'promoEntry' | 'promoResult'>;
+
+/** The home's code goes out of a booking once the history shows a completed ride. */
+function withoutDisprovedHomeCode(
+  s: Pick<RideState, 'homeHistory'>,
+  booking: Pick<RideState, 'promoCode' | 'promoEntry'>,
+): Partial<Pick<RideState, 'promoCode' | 'promoResult' | 'promoEntry'>> {
+  if (s.homeHistory.proof !== 'completed' || booking.promoEntry.origin !== 'home' || !booking.promoCode) return {};
+  return { promoCode: '', promoResult: null, promoEntry: newPromoEntry('home') };
+}
+
+/**
+ * What a ride of the account that just ended says about its history: the next booking is not the
+ * first one (TG-84). The home's own read may be from before, or not come until the rider is back on it.
+ */
+function afterCompletedRide(s: RideState, ride: Ride): Partial<RideState> {
+  const userId = ride.customer_id ?? s.homeHistory.userId;
+  if (ride.status !== 'completed' || !userId || (s.homeHistory.userId && s.homeHistory.userId !== userId)) return {};
+  return s.homeHistory.proof === 'completed' ? {} : withHomeHistory(s, userId, 'completed');
+}
+
+/** The proof, and the home's code out of the field (and of a booking on hold) when there is a completed ride. */
+function withHomeHistory(s: RideState, userId: string | null, read: FirstBookingProof): Partial<RideState> {
+  // A completed ride stays one: a read that started before it ended does not take it back.
+  const known = !!userId && s.homeHistory.userId === userId && s.homeHistory.proof === 'completed';
+  const homeHistory = { userId, proof: known ? 'completed' as const : read };
+  if (homeHistory.proof !== 'completed') return { homeHistory };
+  const paused = s.motoReplacement?.pausedBooking;
+  return {
+    homeHistory,
+    ...withoutDisprovedHomeCode({ homeHistory }, s),
+    ...(paused && { motoReplacement: { ...s.motoReplacement!, pausedBooking: { ...paused, ...withoutDisprovedHomeCode({ homeHistory }, paused) } } }),
+  };
+}
 
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
@@ -460,10 +555,13 @@ export const useRideStore = create<RideState>((set, get) => {
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
+  promoBooking: 0,
+  promoValidating: false,
+  promoEntry: newPromoEntry(null),
+  homeHistory: { userId: null, proof: 'pending' },
   signupPromo: null,
-  carriedPromoCode: null,
+  signupPromoKnown: false,
 
-  partnerDiscount: null,
   allFareEstimates: null,
   splits: [],
   searchingDrivers: [],
@@ -475,7 +573,7 @@ export const useRideStore = create<RideState>((set, get) => {
   setFlowStep: (flowStep) => set((s) => ({
     flowStep,
     bookingStep: !s.guestRidesEnabled && !s.trackingRideSlots ? null
-      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'selecting' ? flowStep
       : flowStep === 'idle' ? null : s.bookingStep,
   })),
 
@@ -493,13 +591,12 @@ export const useRideStore = create<RideState>((set, get) => {
       allFareEstimates: s.allFareEstimates,
       farePricedAt: s.farePricedAt,
       promoCode: s.promoCode,
-      carriedPromoCode: s.carriedPromoCode,
+      promoEntry: s.promoEntry,
       promoResult: s.promoResult,
-      partnerDiscount: s.partnerDiscount,
     };
     s.setActiveRide(null);
     set({
-      motoReplacement: { guestRequired, pausedBooking },
+      motoReplacement: { id: ++motoReplacementSeq, guestRequired, pausedBooking },
       flowStep: 'selecting',
       bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
       draft: {
@@ -520,8 +617,10 @@ export const useRideStore = create<RideState>((set, get) => {
       },
       ...NO_FARES,
       error: null,
-      partnerDiscount: null,
-      ...(pausedBooking && { promoCode: '', carriedPromoCode: null, promoResult: null }),
+      // The replacement is another booking: no answer asked for the paused one (or the replaced
+      // ride) lands in it. Its field starts written, so the home does not fill it in.
+      promoBooking: s.promoBooking + 1,
+      ...(pausedBooking && writePromoField('', 'replacement')),
     });
   },
 
@@ -532,6 +631,10 @@ export const useRideStore = create<RideState>((set, get) => {
       bookingStep: null,
       draft: { ...s.draft, guest: null },
       ...s.motoReplacement.pausedBooking,
+      ...(s.motoReplacement.pausedBooking && withoutDisprovedHomeCode(s, s.motoReplacement.pausedBooking)),
+      // The resumed booking is another one too: an answer asked before the pause, or for the
+      // replacement, is not its own.
+      promoBooking: s.promoBooking + 1,
       pendingFares: [],
       error: null,
     };
@@ -541,13 +644,13 @@ export const useRideStore = create<RideState>((set, get) => {
 
   // A rating already given or closed stays closed: a read that started before it closed (the restart
   // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
-  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id]
+  queueRideReview: (ride) => set((s) => ({ ...afterCompletedRide(s, ride), ...(s.closedReviewIds[ride.id]
     || (s.pendingReviewsById[ride.id] && isOlderRide(ride, s.pendingReviewsById[ride.id]!))
     || (s.activeRide?.id === ride.id && isOlderRide(ride, s.activeRide)) ? {} : {
     pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
     ...(s.activeRide?.id === ride.id && s.activeRide.status === 'completed'
       && ride.status === 'completed' && s.activeRide.driver_id === ride.driver_id && { activeRide: ride }),
-  })),
+  }) })),
 
   selectRide: (rideId) => {
     const s = get();
@@ -589,7 +692,13 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
-      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
+      // TG-478: who travelled belongs to that ride. Left in the draft, a family trip
+      // turned off the Moto of the next one, or told its driver three were coming.
+      // A booking kept open beside the ride (bookingStep) keeps its own.
+      if (!get().bookingStep) {
+        set((st) => ({ draft: { ...st.draft, passengerCount: 1, shareRide: false } }));
+      }
+      s.setFlowStep(get().bookingStep ?? 'idle');
     }
   },
 
@@ -604,7 +713,7 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
     s.setActiveRide(null);
-    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
+    s.setFlowStep(get().bookingStep ?? 'selecting');
   },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
@@ -710,6 +819,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
     set((s) => ({
       activeRide,
+      ...(activeRide && afterCompletedRide(s, activeRide)),
       ...(activeRide && s.pendingReviewsById[activeRide.id] && {
         pendingReviewsById: { ...s.pendingReviewsById, [activeRide.id]: activeRide },
       }),
@@ -818,6 +928,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
     if (released || assignmentChanged) void clearDriverPositionCache();
     set((s) => ({ activeRide: ride,
+      ...afterCompletedRide(s, ride),
       ...(ride.status === 'completed' && s.pendingReviewsById[ride.id] && {
         pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
       }),
@@ -882,11 +993,9 @@ export const useRideStore = create<RideState>((set, get) => {
         flowStep: 'idle',
         draft: freshDraft(s.defaultPaymentMethod),
         ...NO_FARES,
-        promoCode: '',
-        carriedPromoCode: null,
-        promoResult: null,
+        ...writePromoField('', null),
+        promoBooking: s.promoBooking + 1,
 
-        partnerDiscount: null,
         splits: [],
         activeRide: null,
         rideWithDriver: null,
@@ -924,15 +1033,40 @@ export const useRideStore = create<RideState>((set, get) => {
   // on screen or rides with the booking under another code. The same code is a
   // no-op (returning `s` skips the update).
   setPromoCode: (promoCode) =>
-    set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null })),
-  setPromoResult: (promoResult) => set({ promoResult }),
-  setSignupPromo: (signupPromo) => set({ signupPromo }),
+    set((s) => (s.promoCode === promoCode ? s : writePromoField(promoCode, 'typed'))),
+  choosePromoCode: (code, origin) => set(writePromoField(code, origin)),
+  prefillHomePromo: (code) =>
+    set((s) => {
+      const c = code.trim();
+      if (!c || !s.signupPromoKnown || s.homeHistory.proof !== 'empty' || s.promoEntry.origin !== null || s.promoCode.trim()) return s;
+      return writePromoField(c, 'home');
+    }),
+  removeHomePromo: () =>
+    set((s) => (s.promoEntry.origin === 'home' && s.promoCode ? writePromoField('', 'home') : s)),
+  tapPromoCode: (entryId) =>
+    set((s) => (s.promoEntry.id === entryId
+      ? { promoEntry: { ...s.promoEntry, tapped: true, taps: s.promoEntry.taps + 1, ...(promoCodeHeld(s) && { origin: 'typed' as const }) } } : s)),
+  setPromoAutoCheck: (entryId, autoCheck) =>
+    set((s) => (s.promoEntry.id === entryId && s.promoEntry.autoCheck !== autoCheck
+      ? { promoEntry: { ...s.promoEntry, autoCheck } } : s)),
+  failPromoAutoCheck: (entryId) =>
+    set((s) => (s.promoEntry.id === entryId
+      ? { promoResult: null, promoEntry: { ...s.promoEntry, autoCheck: false, checkFailed: true } } : s)),
+  dropPromoDiscount: () =>
+    set((s) => (!s.promoResult || isLastingPromoRefusal(s.promoResult) ? s : { promoResult: null })),
+  setHomeHistory: (userId, proof) => set((s) => withHomeHistory(s, userId, proof)),
+  // An answer about the code in the field ends what a failed check said about it (TG-467).
+  setPromoResult: (promoResult) =>
+    set((s) => (promoResult && s.promoEntry.checkFailed
+      ? { promoResult, promoEntry: { ...s.promoEntry, checkFailed: false } }
+      : { promoResult })),
+  setPromoValidating: (promoValidating) => set({ promoValidating }),
+  setSignupPromo: (signupPromo, signupPromoKnown) => set({ signupPromo, signupPromoKnown }),
   carryPromoCode: (code) =>
     set(() => {
       const c = code.trim();
-      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
+      return c ? writePromoField(c, 'carried') : {};
     }),
-  setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
       // Bug 23: Save previous payment method before switching to corporate so we can restore it on deselect
@@ -1044,11 +1178,9 @@ export const useRideStore = create<RideState>((set, get) => {
       draft: { ...freshDraft(s.defaultPaymentMethod), ridePreferences: s.draft.ridePreferences },
       ...NO_FARES,
       error: null,
-      promoCode: '',
-      carriedPromoCode: null,
-      promoResult: null,
+      ...writePromoField('', null),
+      promoBooking: s.promoBooking + 1,
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
     }));
@@ -1079,12 +1211,12 @@ export const useRideStore = create<RideState>((set, get) => {
       rideWithDriver: null,
       isLoading: false,
       error: null,
-      promoCode: '',
-      carriedPromoCode: null,
-      promoResult: null,
+      ...writePromoField('', null),
+      promoBooking: s.promoBooking + 1,
       signupPromo: null,
+      signupPromoKnown: false,
+      homeHistory: { userId: null, proof: 'pending' },
 
-      partnerDiscount: null,
       splits: [],
       prefetchedPickup: null,
       searchingDrivers: [],

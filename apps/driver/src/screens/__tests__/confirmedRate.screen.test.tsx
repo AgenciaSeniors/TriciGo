@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
@@ -25,9 +25,10 @@ beforeEach(async () => {
     id: ACCOUNT, balance: 5371, held_balance: 0, balance_usd_cents: null, migration_rate: null,
     anchor_usd_cents: 148, unbacked_cup: 3925,
   }]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([{
-    id: 'bonus', type: 'promo_credit', status: 'posted', description: 'Test bonus', created_at: new Date().toISOString(),
-    ledger_entries: [{ account_id: ACCOUNT, amount: 5000 }],
+  // TG-122: the screen reads the net movement per account (00778).
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([{
+    transaction_id: 'bonus', account_id: ACCOUNT, txn_type: 'promo_credit', kind: 'bonus', txn_status: 'posted',
+    net_amount: 5000, leg_amounts: [5000], created_at: new Date().toISOString(), has_more: false,
   }]));
   backend.onPath('/rest/v1/exchange_rates', () => json(null));
   backend.onPath('/rest/v1/platform_config', () => json(null));
@@ -72,12 +73,77 @@ describe('TG-167 driver optional FX', () => {
     expect(screenText()).not.toContain('10.33');
   });
 
-  it.each([null, 0, -970])('a non-paid trip with stored rate %s keeps only its original CUP', async (rate) => {
+  it.each([null, 0, -970])('a canceled trip with a fee and stored rate %s keeps only its original CUP', async (rate) => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
       id: '44444444-4444-4444-8444-444444444444', driver_id: PROFILE, status: 'canceled',
       pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba', payment_method: 'cash',
-      estimated_fare_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+      estimated_fare_cup: 2000, cancellation_fee_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
     }]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    expect(screenText()).not.toContain('≈');
+  });
+});
+
+// TG-102: one rate per screen. Each trip card used its ride's stored rate, so the list mixed
+// rates (980, 1,336 in QA). Every card now uses one read of today's rate.
+describe('TG-102 driver trips list: one rate', () => {
+  // The detail already said it (TG-123): the list showed the estimate as if it had been charged.
+  it('a canceled trip says its fee, or that nothing was charged', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...trip('44444444-4444-4444-8444-444444444444', 970), cancellation_fee_cup: 200 },
+      { ...trip('55555555-5555-4555-8555-555555555555', 970), cancellation_fee_cup: 0 },
+    ]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText()).toContain('Tarifa de cancelación: 200 CUP'));
+    expect(screenText()).toContain('No se cobró nada');
+    expect(screenText()).not.toContain('2,000 CUP');
+    expect(screenText().match(/≈/g)).toHaveLength(1);
+  });
+
+  const trip = (id: string, rate: number) => ({
+    id, driver_id: PROFILE, status: 'canceled', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba',
+    payment_method: 'cash', estimated_fare_cup: 2000, cancellation_fee_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+  });
+
+  it('converts every card at today\'s rate, not at each ride\'s stored one', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      trip('44444444-4444-4444-8444-444444444444', 520), trip('55555555-5555-4555-8555-555555555555', 1336),
+    ]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText().match(/1,040 CUP/g)?.length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screenText().match(/≈ 1\.07 USD/g)).toHaveLength(2));
+    expect(screenText()).not.toContain('2.00 USD');
+    expect(screenText()).not.toContain('0.78 USD');
+  });
+
+  // TG-102 R1-03: "Reintentar" and a profile that arrives late read the trips but not the rate.
+  it('"Reintentar" reads today\'s rate again with the trips', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(TripsScreen);
+    const retry = await waitFor(() => getButton('Reintentar'));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
+    await press(retry);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 1.07 USD'));
+  });
+
+  it('a profile that arrives after the screen mounts reads the rate too', async () => {
+    useDriverStore.setState({ profile: null });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
+    await renderScreen(TripsScreen);
+    await act(async () => useDriverStore.setState({ profile: { id: PROFILE, user_id: DRIVER } as never }));
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    await waitFor(() => expect(screenText()).toContain('≈ 1.07 USD'));
+  });
+
+  it('shows no dollars while today\'s rate is unknown, even with a stored one', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
     await renderScreen(TripsScreen);
     await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
     expect(screenText()).not.toContain('≈');

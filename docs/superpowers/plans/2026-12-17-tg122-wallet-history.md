@@ -128,12 +128,13 @@ Branch `claude/tg122-wallet-history-j94uyu`. Evidence and commands: `2026-12-17-
 - `@tricigo/utils`: `classifyWalletMovement`, `walletMovementGroup`, `movementMatchesFilter`, `WALLET_MOVEMENT_FILTERS`, `formatSignedCUP`, `formatSignedTriciCoin` and `giftReviewReasons` (same name only; no amount threshold, Eduardo 2026-12-18).
 - `@tricigo/api`: `walletService.getMovements` (with the degraded 00729 read on PGRST202 for "Todos" only), `getGiftMovement`, `getHistoryAccounts` and `getMonthRideValue`.
 
+**Done on the web (23 December 2026, `claude/web-wallet-reads`, with TG-454).** `/wallet` reads `getMovements` with the server's filters ("Regalos" included), lists the signed net of each movement and no 0 rows, and shows the D43 card from `getMonthRideValue`. D34: a value that rounds to $0.00 is not shown, and an anchor under one cent is not called protected (`walletUsdBreakdown`, shared with the apps). The notification of a gift opens `/wallet?gift=<transfer id>`, with the gift above the history. A second wallet of the same person still has no history on the web: it is not in the ticket's acceptance.
+
 **Left.**
 
 - Section 1, second and last items, client side: the read-only history switch for a second wallet and the historical `driver_cash` / `driver_quota`, and the focused gift shown above the history. The server and service parts exist.
-- Section 2, all screens: Next.js `/wallet`, rider wallet (Expo web and native), driver credit, export and earnings movements, the three gift inboxes passing the transfer ID. Localized labels and filter copy in es/en/pt, the unavailable and retry states, the CSV through `historyExport.ts`.
-- Section 2, D43 card ("Valor de los viajes", "Promedio por viaje", i18next count forms) on top of `getMonthRideValue`.
-- Section 2, D34: `walletUsdBreakdown` still shows protection for an anchor that rounds to $0.00 and has no "hide the whole line" output.
+- Section 2, the other screens: rider wallet (Expo web and native), driver credit, export and earnings movements, the two apps' gift inboxes passing the transfer ID. Localized labels and filter copy in es/en/pt, the unavailable and retry states, the CSV through `historyExport.ts`.
+- Section 2, the D43 card and hiding the $0.00 line (D34) in the apps.
 - Section 3, the whole panel: signed wallet lines in `admin.service.ts`, the circulation fix in `get_admin_wallet_stats` (needs the live body from the coordinator), the adjustment modal, the receipt summary RPC, the gift review flags and the reversed tab copy. `giftReviewReasons` is ready for the gifts page.
 - Section 4: replace the remaining manual sign plus magnitude calls with the signed formatters on each screen.
 - Section 5 screen, CSV and panel fixtures, and section 6 steps 5 and 6 (repository checks by the coordinator, QA smoke).

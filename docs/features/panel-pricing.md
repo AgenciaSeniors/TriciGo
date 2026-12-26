@@ -9,6 +9,15 @@ Reading the current rate requires no changes.
 ## Catalog and rules
 
 `/settings/service-types` calls `adminService.getServiceTypeConfigs`.
+It edits one service at a time in a window that sends only the fields
+the person changed: a stored name with a space at its end is not a
+change. A price must be a whole number from 0: an empty field is
+refused, never saved as 0. An answer without the saved row is an error:
+RLS filters the update of somebody without permission to 0 rows.
+Turning a service off asks first. It stops new requests only: the apps
+do not quote it and `trg_rides_service_type_active` (00816) refuses the
+insert. A ride already requested is accepted, assigned, repriced and
+charged whatever `is_active` says.
 Bicycle delivery follows motorcycle prices. In `/settings/pricing`,
 `getPricingRulesPage` and `getPricingRulesTotal` apply the service filter.
 The table also displays zone, time window, applicable days and activation.

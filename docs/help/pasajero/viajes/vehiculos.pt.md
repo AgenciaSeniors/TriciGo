@@ -1,7 +1,7 @@
 ---
 {
   "title": "Escolher um veículo para a viagem",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "service-options"
@@ -17,8 +17,8 @@
 }
 ---
 
-1. Defina o ponto de embarque e o destino no aplicativo ou no site.
-2. Compare os preços de **Triciclo**, **Moto**, **Carro** e **Confort** no aplicativo. No site, a última opção se chama **Conforto**. Escolha a que preferir.
-3. Confira o veículo selecionado, os dois endereços e o valor antes de confirmar.
+1. Marque o ponto de embarque e o destino no app ou no site.
+2. Compare os preços de **Triciclo**, **Moto**, **Carro** e **Confort**. No site, a última opção se chama **Conforto**. Toque na opção que preferir.
+3. Antes de confirmar, confira o veículo selecionado, os dois endereços e o valor.
 
-Na página de um veículo, toque em **Pedir un viaje**. Na página que compara as opções com a Uber, toque em **Pedir un viaje con TriciGo**. Esses links em espanhol abrem o formulário. Escolha o veículo ali, mesmo que tenha vindo da página dele.
+Se você abriu a página de um veículo no site, toque em **Pedir un viaje**. Na página que compara as opções com a Uber, toque em **Pedir un viaje con TriciGo**. Essas páginas estão em espanhol. Nos dois casos, escolha o veículo no formulário mesmo que já tenha visto a página dele.

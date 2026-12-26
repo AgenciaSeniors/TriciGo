@@ -290,6 +290,11 @@ describe('requesterOwnPayment — the wallet and cash the requester paid (TG-111
     expect(requesterOwnPayment(ride({ is_split: false }), null)).toEqual({ walletCup: 3285, cashCup: 1284 });
   });
 
+  it('counts the tip in the wallet, where add_tip takes it from', () => {
+    expect(requesterOwnPayment(ride({ is_split: false, tip_amount: 300 }), null)).toEqual({ walletCup: 3585, cashCup: 1284 });
+    expect(requesterOwnPayment(ride({ tip_amount: 300 }), [split()])).toEqual({ walletCup: 1300, cashCup: 1284 });
+  });
+
   it('is unknown until the splits load', () => {
     expect(requesterOwnPayment(ride(), null)).toBeNull();
   });

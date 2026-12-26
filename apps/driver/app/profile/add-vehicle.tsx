@@ -214,7 +214,7 @@ export default function AddVehicleScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <View className="pt-4">
           <ProfileScreenHeader

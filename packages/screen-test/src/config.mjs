@@ -55,6 +55,7 @@ const NATIVE_STUBS = {
   '@react-native-community/netinfo': here('./stubs/netinfo.ts'),
   '@react-native-community/datetimepicker': here('./stubs/datetimepicker.tsx'),
   '@gorhom/bottom-sheet': here('./stubs/gorhom-bottom-sheet.tsx'),
+  'react-native-gesture-handler': here('./stubs/gesture-handler.tsx'),
   'expo-file-system': here('./stubs/expo-file-system.ts'),
   'expo-file-system/legacy': here('./stubs/expo-file-system.ts'),
   '@sentry/react-native': here('./stubs/sentry-react-native.ts'),

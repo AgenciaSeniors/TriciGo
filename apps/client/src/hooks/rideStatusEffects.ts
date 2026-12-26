@@ -10,7 +10,7 @@ import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { rideService, serverNowMs } from '@tricigo/api';
-import { triggerHaptic, trackEvent, playSound } from '@tricigo/utils';
+import { formatRideAmount, playSound, rideAmountsInTriciCoin, trackEvent, triggerHaptic } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
@@ -82,8 +82,8 @@ export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: numb
  *
  * There used to be TWO copies of this, and NEITHER could ever run:
  *   - one inside the 3s interval `confirmRide` starts, stored on a ref owned
- *     by ReviewingView/SelectingView — and `confirmRide` itself unmounts
- *     those via `setFlowStep('searching')`, so their cleanup cleared the
+ *     by SelectingView — and `confirmRide` itself unmounts it via
+ *     `setFlowStep('searching')`, so its cleanup cleared the
  *     interval before its first tick;
  *   - one inside the `subscribeToRide` callback, which has been a documented
  *     no-op since BUG-277 (realtime was removed to free OkHttp sockets).
@@ -101,6 +101,19 @@ export interface RideStatusEffectsOptions {
    * dropped after a logout, an account switch, a stopped watcher or another selected ride.
    */
   loadDriverDetail?: (ride: Ride) => void;
+}
+
+/**
+ * What was charged and how, short enough for the one line a toast has. The end of the ride,
+ * which opens with it, gives the two parts of a mixed payment and each person's in a split.
+ */
+function chargedLine(ride: Ride, fare: number): string {
+  const amount = formatRideAmount(ride, fare);
+  if (ride.is_split) return `${i18next.t('ride.split_ride_total', { ns: 'rider' })}: ${amount}`;
+  // The amount already names how it was paid.
+  if (rideAmountsInTriciCoin(ride)) return amount;
+  const method = i18next.t(`ride.payment_method_${ride.payment_method ?? 'cash'}`, { ns: 'rider', defaultValue: '' });
+  return method ? i18next.t('ride.payment_confirmed_body', { ns: 'rider', amount, method }) : amount;
 }
 
 export function fireRideStatusEffects(
@@ -181,17 +194,13 @@ export function fireRideStatusEffects(
     notify(copy('ride.trip_completed_notif'), '');
     invalidatePredictionCache().catch(() => {});
 
-    const fare = ride.final_fare_cup ?? ride.final_fare_trc;
+    // Never final_fare_trc: rides completed before 00379 hold USD cents there (TG-102).
+    const fare = ride.final_fare_cup;
     if (fare && fare > 0) {
-      const methodKey = `ride.payment_method_${ride.payment_method ?? 'cash'}`;
       Toast.show({
         type: 'success',
         text1: i18next.t('ride.payment_confirmed_title', { ns: 'rider' }),
-        text2: i18next.t('ride.payment_confirmed_body', {
-          ns: 'rider',
-          amount: fare,
-          method: i18next.t(methodKey, { ns: 'rider', defaultValue: ride.payment_method ?? 'cash' }),
-        }),
+        text2: chargedLine(ride, fare),
         visibilityTime: 5000,
       });
     }
@@ -255,6 +264,12 @@ export function fireRideStatusEffects(
       notice = {
         title: i18next.t('rider:ride.trip_interrupted_title', { defaultValue: 'Viaje interrumpido' }),
         body: i18next.t('rider:ride.trip_interrupted_msg', { defaultValue: 'El viaje fue interrumpido. Contacta a soporte si necesitas ayuda.' }),
+      };
+    } else if (ride.cancellation_reason === 'company_no_longer_pays') {
+      // 00855: the person left the company, or it was suspended. Nobody canceled the ride (TG-492).
+      notice = {
+        title: i18next.t('rider:ride.driver_canceled_title', { defaultValue: 'Viaje cancelado' }),
+        body: i18next.t('rider:ride.company_stopped_paying_msg'),
       };
     } else if (!ride.driver_id) {
       // No driver was ever assigned, so blaming one would be a lie. This is

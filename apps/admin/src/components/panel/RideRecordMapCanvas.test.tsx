@@ -2,9 +2,10 @@ import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import RideRecordMapCanvas, { LEAFLET_CSS_URL } from './RideRecordMapCanvas';
+vi.mock('@/components/maps/PanelTiles', () => ({ default: () => null }));
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: { children: ReactNode }) => <div data-testid="map">{children}</div>,
-  TileLayer: () => null, CircleMarker: () => null, Popup: () => null, Polyline: () => null,
+  CircleMarker: () => null, Popup: () => null, Polyline: () => null,
   useMap: () => ({ fitBounds: vi.fn(), setView: vi.fn() }),
 }));
 it('brings the Leaflet stylesheet with the ride map, so a ride opened directly renders contained tiles', async () => {

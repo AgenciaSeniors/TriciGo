@@ -150,7 +150,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet avoidKeyboard visible={visible} onClose={onClose}>
       <Text variant="h4" className="mb-4">
         {t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
       </Text>
@@ -180,7 +180,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
 
       {/* Current participants */}
       {splits.map((split) => (
-        <View key={split.id} className="flex-row items-center justify-between py-2 border-b border-neutral-100 dark:border-neutral-800">
+        <View key={split.id} className="flex-row items-center justify-between py-2 border-b border-neutral-100 dark:border-cuban-dark-border">
           <View className="flex-row items-center gap-2 flex-1">
             <Ionicons name="person-circle-outline" size={28} color={isDark ? darkColors.text.secondary : '#888'} />
             <View>

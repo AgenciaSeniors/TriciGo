@@ -23,7 +23,7 @@
 //   wallet through NETOPIA.
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton,
@@ -58,6 +58,9 @@ import CorporatePage from '@/app/profile/corporate/page';
 
 const USER = { id: '22222222-2222-4222-8222-222222222222' };
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333';
+// Both pages draw the same form (TG-17).
+const NAME_FIELD = 'Ej: Hotel Habana Libre';
+const COMMENTS_FIELD = 'Cualquier info que nos ayude a entender tu caso';
 const PHONE_FIELD = '+53 5XXXXXXX o 6XXXXXXX';
 const SEND = 'Enviar solicitud';
 const PHONE_INVALID = tr('corporate_request.phone_invalid', { ns: 'web' });
@@ -69,15 +72,11 @@ const RPC_PATH = '/rest/v1/rpc/submit_corporate_client_request';
 interface FormUnderTest {
   title: string;
   render(): Promise<unknown>;
-  /** Placeholder of the company name field. */
-  nameField: string;
-  /** Placeholder of the comments field. */
-  commentsField: string;
 }
 
 const FORMS: FormUnderTest[] = [
-  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage), nameField: 'Ej: Hotel Habana Libre', commentsField: 'Cualquier info que nos ayude a entender tu caso' },
-  { title: '/profile/corporate', render: () => renderScreen(CorporatePage), nameField: 'Ej: Hotel Palmares S.A.', commentsField: 'Cualquier detalle adicional…' },
+  { title: '/empresas/registro', render: () => renderScreen(EmpresasRegistroPage) },
+  { title: '/profile/corporate', render: () => renderScreen(CorporatePage) },
 ];
 
 let backend: FakeSupabase;
@@ -98,7 +97,7 @@ beforeEach(async () => {
 /** Opens the form and fills every required field but the phone. */
 async function openFilledForm(form: FormUnderTest) {
   await form.render();
-  const name = await waitFor(() => getField(form.nameField));
+  const name = await waitFor(() => getField(NAME_FIELD));
   await typeInto(name, 'Hotel Prueba');
   await press(getButton('Turismo'));
   await press(getButton('1 – 10'));
@@ -255,7 +254,7 @@ describe.each(FORMS)('company request form at $title', (form) => {
 
     expect(registerCalls().every((r) => r.path.startsWith(RPC_PATH))).toBe(true);
     expect(detailWrites()).toHaveLength(0);
-    expect((getField(form.nameField) as HTMLInputElement).value).toBe('Hotel Prueba');
+    expect((getField(NAME_FIELD) as HTMLInputElement).value).toBe('Hotel Prueba');
     expect((getField(PHONE_FIELD) as HTMLInputElement).value).toBe('5 123 4567');
   });
 
@@ -288,27 +287,41 @@ describe.each(FORMS)('company request form at $title', (form) => {
     expect(detailWrites()).toHaveLength(0);
   });
 
-  it('after the account changes, the draft is not sent for the new account', async () => {
+  // #2063, R1: the next person read the tax number, the phone and the e-mail of the one before.
+  it.each([
+    ['another account signs in', 'draft_other_account', () => backend.signIn(OTHER_USER)],
+    ['the account signs out', 'draft_signed_out', () => backend.client.auth.signOut({ scope: 'local' })],
+  ])('when %s, nothing of the draft is on the page, and it comes back with its account', async (_when, key, change) => {
+    // What the owner reads: how to get it back, not to reload and lose it.
+    const said = tr(`corporate_request.${key}`, { ns: 'web' });
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    await backend.signIn(OTHER_USER);
+    const typed = () => [...document.querySelectorAll<HTMLInputElement>('input, textarea')].map((el) => el.value).filter(Boolean);
+    expect(typed()).toEqual(expect.arrayContaining(['Hotel Prueba', '5 123 4567']));
 
-    await press(getButton(SEND));
-    await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
-
+    await act(async () => { await change(); });
+    await waitFor(() => expect(screenText()).toContain(said));
+    expect(screenText()).not.toContain(tr('corporate_request.page_session_changed', { ns: 'web' }));
+    expect(document.querySelector('form')).toBeNull();
+    expect(typed()).toEqual([]);
+    expect(document.body.innerHTML).not.toMatch(/Hotel Prueba|123 4567/);
     expect(registerCalls()).toHaveLength(0);
-    expect(detailWrites()).toHaveLength(0);
+
+    await act(async () => { await backend.signIn(USER); });
+    await waitFor(() => expect(getField(NAME_FIELD).value).toBe('Hotel Prueba'));
+    expect(getField(PHONE_FIELD).value).toBe('5 123 4567');
+    expect(screenText()).not.toContain(said);
   });
 
-  it('after a logout, the draft is not sent', async () => {
+  it('a session that ended before the page knew it does not send the draft either', async () => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    await backend.client.auth.signOut();
+    vi.spyOn(backend.client.auth, 'getSession').mockResolvedValue({ data: { session: null }, error: null });
 
     await press(getButton(SEND));
     await waitFor(() => expect(screenText()).toContain(SESSION_CHANGED));
-
     expect(registerCalls()).toHaveLength(0);
+    expect(detailWrites()).toHaveLength(0);
   });
 
   it('sends the draft owner as the expected user', async () => {
@@ -323,7 +336,7 @@ describe.each(FORMS)('company request form at $title', (form) => {
   it('takes a comment at the limit and says why one over is refused, under the field', async () => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '5 123 4567');
-    const comments = getField(form.commentsField);
+    const comments = getField(COMMENTS_FIELD);
 
     await typeInto(comments, 'a'.repeat(1001));
     expect(isDisabled(getButton(SEND))).toBe(true);
@@ -333,6 +346,30 @@ describe.each(FORMS)('company request form at $title', (form) => {
     expect(screenText()).not.toContain(COMMENT_TOO_LONG);
     await press(getButton(SEND));
     await waitFor(() => expect(registerCalls()).toHaveLength(1));
+  });
+
+  it('keeps whole rides per month, whatever is typed, and sends the number', async () => {
+    const phone = await openFilledForm(form);
+    await typeInto(phone, '55512345');
+    const rides = getField(tr('company_signup.rides_placeholder', { ns: 'web' })) as HTMLInputElement;
+    for (const [typed, kept] of [['1.500', '1500'], ['-3', '3'], ['unos', '']] as const) {
+      await typeInto(rides, typed);
+      expect(rides.value).toBe(kept);
+      expect(isDisabled(getButton(SEND))).toBe(false);
+    }
+    // Codex on #2032: a pasted 1000000 was sent as 100000.
+    const tooMany = tr('corporate_request.rides_too_many', { ns: 'web', max: '999,999' });
+    await typeInto(rides, '1000000');
+    expect(rides.value).toBe('1000000');
+    expect(document.getElementById('rides-error')?.textContent).toBe(tooMany);
+    expect(isDisabled(getButton(SEND))).toBe(true);
+    await typeInto(rides, '999999');
+    expect(document.getElementById('rides-error')).toBeNull();
+    expect(isDisabled(getButton(SEND))).toBe(false);
+    await typeInto(rides, '0');
+    await press(getButton(SEND));
+    await waitFor(() => expect(registerCalls()).toHaveLength(1));
+    expect(registerCalls()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 0);
   });
 
   it('does not offer to pay with "Tarjeta"', async () => {

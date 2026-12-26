@@ -1,6 +1,11 @@
 // Screen tests — stand-in for @react-native-async-storage/async-storage: an
 // in-memory map, emptied by the screen-test setup before each test.
-const items = new Map<string, string>();
+//
+// The map is on globalThis because a phone's storage outlives the app: a test that starts the app
+// again with vi.resetModules() loads this file again, and the new copy must read what the old one
+// wrote.
+const phone = globalThis as typeof globalThis & { __screenTestAsyncStorage?: Map<string, string> };
+const items = (phone.__screenTestAsyncStorage ??= new Map<string, string>());
 
 const AsyncStorage = {
   async getItem(key: string): Promise<string | null> {

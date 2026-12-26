@@ -75,7 +75,7 @@ beforeAll(() => {
 describe('wallet copy (R8-01)', () => {
   it('reads the keys of the native wallet and the recharge sheet', () => {
     expect(names(usedKeys(nativeWallet, 'common'))).toEqual(
-      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.filter_all']),
+      expect.arrayContaining(['common:wallet.balance_label', 'common:wallet.pay_with_card', 'common:wallet.txn_recharge']),
     );
   });
 
@@ -125,7 +125,7 @@ describe('ride detail copy (R8-01)', () => {
 
   it('reads the keys of the ride detail', () => {
     expect(names(keys)).toEqual(
-      expect.arrayContaining(['rider:ride.trip_fare', 'rider:delivery.otp_copy', 'common:copy_ride_id']),
+      expect.arrayContaining(['common:fare_detail.total_charged', 'rider:delivery.otp_copy', 'common:copy_ride_id']),
     );
   });
 

@@ -39,7 +39,7 @@ export function PersonCell({ id, driver, person, emptyLabel, showPhone }: Person
     >
       <span
         aria-hidden="true"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-500/10 text-xs font-semibold text-primary-700 dark:text-primary-400"
+        className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full bg-primary-500/10 text-[12px] font-semibold text-primary-700 dark:text-primary-400"
       >
         {label.charAt(0).toUpperCase()}
       </span>

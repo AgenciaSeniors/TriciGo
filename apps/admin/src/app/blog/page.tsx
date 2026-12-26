@@ -219,18 +219,22 @@ export default function BlogAdminPage() {
   }, [posts, sort]);
 
   const columns: DataColumn<BlogPost>[] = useMemo(
-    () => [
+    () => {
+      // A title of only spaces counts as missing. For the list only: the row and what is saved keep the text.
+      const titleOf = (p: BlogPost) =>
+        p.title_es?.trim() || p.title_en?.trim() || t('blog.no_title', { defaultValue: '(sin título)' });
+      return [
       {
         id: 'title_es',
         truncate: {
           maxWidth: '15rem',
-          text: (p) => [p.title_es || p.title_en, p.slug].filter(Boolean).join(' · '),
+          text: (p) => [titleOf(p), p.slug].filter(Boolean).join(' · '),
         },
         header: t('blog.col_title', { defaultValue: 'Título' }),
         cell: (p) => (
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium text-ink">
-              {p.title_es || p.title_en || t('blog.no_title', { defaultValue: '(sin título)' })}
+              {titleOf(p)}
             </span>
             <span className="truncate font-mono text-[11px] text-ink-muted">{p.slug}</span>
           </span>
@@ -273,7 +277,8 @@ export default function BlogAdminPage() {
         sortKey: 'created_at',
         width: '170px',
       },
-    ],
+    ];
+    },
     [t],
   );
 
@@ -284,7 +289,7 @@ export default function BlogAdminPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('blog.page_eyebrow', { defaultValue: 'Contenido · bitácora' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('blog.title', { defaultValue: 'Blog' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">

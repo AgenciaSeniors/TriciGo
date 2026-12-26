@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar e salvar uma página legal nos dois idiomas",
-  "date": "2026-12-18",
+  "date": "2026-12-20",
   "audience": "panel/admin",
   "features": [
     "panel-content"
@@ -12,8 +12,12 @@
 }
 ---
 
-1. Abra **Páginas legais e FAQ**. Confira se precisa de **Termos e Condições** ou **Política de Privacidade** antes de selecionar **Editar**.
-2. Compare os títulos e os textos em espanhol e inglês com as versões aprovadas. Os dois idiomas são salvos juntos. Se faltar uma tradução ou aprovação, selecione **Cancelar**.
-3. Selecione **Salvar alterações** somente quando as duas versões estiverem prontas. A alteração é salva diretamente, sem passar por um rascunho. Abra a página de novo e confira os dois textos.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-As perguntas da ajuda dos apps são atualizadas separadamente de **Perguntas Frequentes**. Para publicar notícias, use **Blog**.
+Use **Páginas legales y FAQ** para revisar os termos e a privacidade. Apesar do título, as perguntas frequentes não são editadas aqui. Para publicar notícias, use **Blog**.
+
+1. Localize **Términos y Condiciones** ou **Política de Privacidad** e selecione **Editar** na entrada correta.
+2. Compare os títulos e os textos em espanhol e inglês com as versões aprovadas. Se faltar uma tradução ou a revisão jurídica, selecione **Cancelar**.
+3. Se alterar os termos, coordene a atualização do contrato em romeno com a equipe técnica antes de salvar. O aviso aparece apenas nos termos. Salvar esta página não atualiza o anexo em romeno.
+4. Se a mudança for relevante, defina como solicitar um novo aceite antes da publicação. Se essa etapa estiver pendente, selecione **Cancelar**.
+5. Selecione **Guardar cambios** quando tudo estiver pronto. Os dois idiomas são salvos juntos, sem rascunho. Abra a entrada de novo e confira as duas versões.

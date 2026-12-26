@@ -15,8 +15,10 @@ const buttonStyle: React.CSSProperties = {
   background: '#fff',
   color: 'var(--primary-on-white)',
   outlineColor: 'var(--on-primary)',
-  fontWeight: 800,
-  fontSize: '0.95rem',
+  fontWeight: 700,
+  // Each name in one line at 360px.
+  fontSize: '0.9rem',
+  textAlign: 'center',
   textDecoration: 'none',
 };
 

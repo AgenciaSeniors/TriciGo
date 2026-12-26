@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ScrollView, RefreshControl } from 'react-native';
 import { Switch } from '@tricigo/ui/Switch';
 import Toast from 'react-native-toast-message';
@@ -15,22 +15,29 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
-import { useAuthStore } from '@/stores/auth.store';
+import { formatPhoneForDisplay, readErrorKey } from '@tricigo/utils';
+import { signedInUserId, useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { AddContactSheet } from '@/components/AddContactSheet';
+import { EMERGENCY_RED } from '@/lib/emergencyRed';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { TrustedContact } from '@tricigo/types';
 
 const MAX_CONTACTS = 5;
 
 export default function TrustedContactsScreen() {
+  const userId = useAuthStore(signedInUserId);
+  return <ContactList key={userId} userId={userId} />;
+}
+
+function ContactList({ userId }: { userId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
-  const user = useAuthStore((s) => s.user);
+  const latest = useRef(0);
+  const lastRead = useRef<'pending' | 'ok' | 'failed'>('pending');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,40 +45,65 @@ export default function TrustedContactsScreen() {
   const [addSheetVisible, setAddSheetVisible] = useState(false);
 
   const loadContacts = useCallback(async () => {
-    if (!user) { setLoading(false); return; }
+    if (!userId) return;
+    const read = ++latest.current;
+    lastRead.current = 'pending';
     try {
-      const data = await trustedContactService.getContacts(user.id);
+      const data = await trustedContactService.getContacts(userId);
+      if (read !== latest.current) return;
+      lastRead.current = 'ok';
       setContacts(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read !== latest.current) return;
+      lastRead.current = 'failed';
+      setError(readErrorKey(err, 'rider.trusted_contacts'));
     } finally {
-      setLoading(false);
+      if (read === latest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    loadContacts();
+    const reads = latest;
+    void loadContacts();
+    return () => { reads.current++; };
   }, [loadContacts]);
 
-  // Stale-on-mount: refetch contacts on focus / app foreground.
   useRefreshOnFocus(loadContacts);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(() => {
+    if (!userId) return;
     setRefreshing(true);
-    await loadContacts();
-    setRefreshing(false);
-  }, [loadContacts]);
+    void loadContacts();
+  }, [userId, loadContacts]);
+
+  // TG-481: a write waits for the server, and its question for a tap. By then another account can be
+  // signed in: nothing of this one is sent, shown or said.
+  const signedIn = () => signedInUserId(useAuthStore.getState()) === userId;
+
+  // A change the server confirmed. A read that started before it holds the old list: it is dropped,
+  // and asked again, because it can also bring what this change does not (TG-171, TG-481).
+  const applyWrite = (change: (now: TrustedContact[]) => TrustedContact[]) => {
+    if (!signedIn()) return;
+    setContacts(change);
+    if (lastRead.current !== 'ok') void loadContacts();
+  };
+
+  // The order of getContacts: the emergency ones first, then the oldest.
+  const handleAdded = (added: TrustedContact) => applyWrite((now) =>
+    [...now.filter((c) => c.id !== added.id), added].sort((a, b) => Number(b.is_emergency) - Number(a.is_emergency)));
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
-      setContacts((prev) =>
-        prev.map((c) => (c.id === contact.id ? updated : c)),
-      );
+      applyWrite((now) => now.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+      if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
     }
   };
 
@@ -85,11 +117,12 @@ export default function TrustedContactsScreen() {
           text: t('delete'),
           style: 'destructive',
           onPress: async () => {
+            if (!signedIn()) return;
             try {
               await trustedContactService.deleteContact(contact.id);
-              setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+              applyWrite((now) => now.filter((c) => c.id !== contact.id));
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
+              if (signedIn()) Toast.show({ type: 'error', text1: t('errors.contacts_load_failed') });
             }
           },
         },
@@ -103,7 +136,7 @@ export default function TrustedContactsScreen() {
       <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
         <View className="pt-4 flex-1" style={{ paddingBottom: insets.bottom }}>
           <ScreenHeader title={t('trusted_contacts.title')} onBack={() => router.back()} />
-          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />
+          <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); loadContacts(); }} />
         </View>
       </Screen>
     );
@@ -147,7 +180,7 @@ export default function TrustedContactsScreen() {
                     {contact.name}
                   </Text>
                   {contact.is_emergency && (
-                    <View className="bg-error px-2 py-0.5 rounded-full ml-2">
+                    <View className="px-2 py-0.5 rounded-full ml-2" style={{ backgroundColor: EMERGENCY_RED }}>
                       <Text variant="caption" color="inverse" className="text-xs">
                         {t('trusted_contacts.emergency_badge')}
                       </Text>
@@ -160,7 +193,7 @@ export default function TrustedContactsScreen() {
                 ) : null}
 
                 {/* Auto-share toggle with description */}
-                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+                <View className="flex-row items-center justify-between mt-2 pt-2 border-t border-neutral-100 dark:border-cuban-dark-border">
                   <View className="flex-1 mr-3">
                     <Text variant="caption" color="secondary">
                       {t('trusted_contacts.auto_share')}
@@ -183,7 +216,7 @@ export default function TrustedContactsScreen() {
                 onPress={() => handleDelete(contact)}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel={t('delete')}
+                accessibilityLabel={`${t('delete')}, ${contact.name}`}
               >
                 <Ionicons name="trash-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
               </Pressable>
@@ -202,7 +235,7 @@ export default function TrustedContactsScreen() {
         )}
 
         {/* Add button */}
-        {contacts.length < MAX_CONTACTS && (
+        {userId && contacts.length < MAX_CONTACTS && (
           <Button
             // Bugfix: ButtonProps doesn't accept `icon` — the prop was
             // silently dropped at runtime. Prepended a glyph to the
@@ -225,12 +258,12 @@ export default function TrustedContactsScreen() {
 
       </ScrollView>
 
-      {user && (
+      {userId && (
         <AddContactSheet
           visible={addSheetVisible}
           onClose={() => setAddSheetVisible(false)}
-          userId={user.id}
-          onAdded={loadContacts}
+          userId={userId}
+          onAdded={handleAdded}
         />
       )}
     </Screen>

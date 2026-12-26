@@ -28,12 +28,23 @@ offer a retry. See `apps/admin/src/screens/__tests__/panelMetrics.screen.test.ts
 
 The code page has no funnel period. In `marketing-stats.service.ts`,
 promotions group rides by promotion and referrals group invitations by
-referrer. A failed read can yield an empty list. Check the source before
-reporting zero activity. The source code tab uses
-`acquisitionCodeService.getStats`. Its CSV includes separate passenger
-and driver first ride counts. To check a conversion ratio locally, use
-a synthetic row with 20 signups and 5 first rides. The result is 25%
-regardless of the funnel date selection.
+referrer. The two tabs load independently. If any page fails, the affected
+tab clears its rows, hides the tab count and shows dashes on the cards.
+Retry starts that query from the first page. The empty state appears only
+after a successful read with no rows.
+
+To verify this locally, run the admin screen test
+`codePerformanceReads.screen.test.tsx`. Return 1,000 rides, then fail the
+next page. Check for a retry action and no partial total. Switch to a
+successful referral tab and verify that all 1,001 invitations count.
+
+The source code tab uses
+`acquisitionCodeService.getStats`. The first ride figure adds passengers
+and drivers, and the split shows under it. The CSV has them in separate
+columns. A driver who also rode as a passenger counts in both. The tab has
+its own error and empty states. To check a conversion ratio locally, use
+a synthetic row with 20 signups and 5 passenger first rides. The result
+is 25% regardless of the funnel date selection.
 
 These figures describe past activity. They do not establish whether a
 discount will still apply at delivery. Follow the precaution in

@@ -5,6 +5,9 @@
 // to PDF. Two variants share the same shell but diverge on the
 // pricing breakdown and on whose name is highlighted.
 //
+// TG-36: the lines, their words and their sum come from farePresentation,
+// the same as the screens and the e-mail. Nothing is worked out here.
+//
 // The receipt number is deterministic from the ride.id so the
 // same ride always produces the same TR-YYYY-XXXXXXXX label —
 // no DB sequence required at this layer. (When/if Cuban audit
@@ -17,6 +20,24 @@
 
 import { escapeHtml } from './htmlSafety';
 import { cubaTimeZone } from './date';
+import {
+  DRIVER_FARE_WORDS,
+  driverFareRows,
+  FARE_WORDS,
+  fareAmount,
+  fareLanguage,
+  fareLineAmount,
+  fareLinePhrase,
+  fareReasonPhrases,
+  RECEIPT_SERVICE_NAMES,
+  receiptPayment,
+  sayDriverFare,
+  sayFare,
+  type DriverFare,
+  type FareBreakdown,
+  type FareLanguage,
+  type PaidMixed,
+} from './farePresentation';
 
 export interface BaseReceiptData {
   /** Format: 'TR-2026-A1B2C3D4' — see deriveReceiptNo() */
@@ -28,11 +49,14 @@ export interface BaseReceiptData {
   /** Intermediate stops (mid-ride waypoints), in visit order. */
   stops?: string[];
   dropoffAddress: string;
+  /** The service slug, or a name already in the reader's language. */
   serviceType: string;
   distanceM: number;
   durationS: number;
-  /** 'cash' | 'tricicoin' | 'corporate' | 'mixed' (or already-localised) */
+  /** 'cash' | 'tricicoin' | 'corporate' | 'mixed', or a name already in the reader's language. */
   paymentMethod: string;
+  /** Mixed payment: what came from the wallet and what was cash (paidMixed). */
+  paid: PaidMixed | null;
   /** USD/CUP rate snapshot at ride completion. Null when unavailable. */
   exchangeRateUsdCup: number | null;
 }
@@ -41,33 +65,15 @@ export interface PassengerReceiptData extends BaseReceiptData {
   variant: 'passenger';
   driverName: string | null;
   vehiclePlate: string | null;
-  /** Pre-surge, pre-discount subtotal (= base + per-km*km + per-min*min). */
-  subtotalCup: number;
-  /** Surge multiplier; > 1 when surge applied. */
-  surgeMultiplier: number;
-  /** Computed: subtotal * (surgeMultiplier - 1). */
-  surgeAmountCup: number;
-  discountCup: number;
-  tipCup: number;
-  /** Final amount the passenger paid. */
-  totalCup: number;
-  /** Amount paid in TriciCoin (when payment_method involves the wallet). */
-  fareTrc: number | null;
+  /** The lines, their sum and the reasons (rideFareBreakdown). */
+  fare: FareBreakdown;
 }
 
 export interface DriverReceiptData extends BaseReceiptData {
   variant: 'driver';
   passengerName: string | null;
-  /** Total fare collected (gross, before commission). */
-  grossFareCup: number;
-  /** Platform commission rate (e.g. 0.15 for 15%). */
-  commissionRate: number;
-  /** commissionRate * grossFareCup, rounded to whole CUP. */
-  commissionCup: number;
-  /** Tip — passes through 100% to the driver. */
-  tipCup: number;
-  /** gross - commission + tip. */
-  netCup: number;
+  /** What the driver charged and what is left (driverFare). */
+  fare: DriverFare;
 }
 
 export type ReceiptData = PassengerReceiptData | DriverReceiptData;
@@ -84,8 +90,6 @@ export function deriveReceiptNo(rideId: string, dateISO: string): string {
   return `TR-${year}-${hex}`;
 }
 
-type Locale = 'en' | 'es';
-
 interface Labels {
   passengerTitle: string;
   driverTitle: string;
@@ -97,107 +101,81 @@ interface Labels {
   pickup: string;
   stop: string;
   dropoff: string;
-  distance: string;
-  duration: string;
-  fareBreakdown: string;
+  distanceTime: string;
   earningsBreakdown: string;
-  subtotal: string;
-  surge: string;
-  discount: string;
-  tip: string;
-  totalCharged: string;
-  grossFare: string;
-  commission: string;
-  netPay: string;
   payment: string;
-  paymentLabel: string;
   exchangeRateInfo: string;
-  oneUsdEquals: string;
   equivalent: string;
   rideRef: string;
   footer: string;
-  tipDriverNote: string;
 }
 
-function getLabels(locale: Locale): Labels {
-  if (locale === 'en') {
-    return {
-      passengerTitle: 'Ride Receipt',
-      driverTitle: 'Earnings Receipt',
-      date: 'Date',
-      service: 'Service',
-      driver: 'Driver',
-      vehicle: 'Vehicle',
-      passenger: 'Passenger',
-      pickup: 'Pickup',
-      stop: 'Stop',
-      dropoff: 'Dropoff',
-      distance: 'Distance',
-      duration: 'Duration',
-      fareBreakdown: 'Fare breakdown',
-      earningsBreakdown: 'Earnings breakdown',
-      subtotal: 'Subtotal (base + distance + time)',
-      surge: 'Bad weather',
-      discount: 'Discount',
-      tip: 'Tip',
-      totalCharged: 'Total charged',
-      grossFare: 'Gross fare',
-      commission: 'Platform commission',
-      netPay: 'Net pay',
-      payment: 'Payment method',
-      paymentLabel: 'Payment',
-      exchangeRateInfo: 'Exchange rate (informational)',
-      oneUsdEquals: '1 USD',
-      equivalent: 'USD equivalent',
-      rideRef: 'Ride ID',
-      footer: 'Thank you for riding with TriciGo!',
-      tipDriverNote: 'Tip — paid 100% to driver',
-    };
-  }
-  return {
-    passengerTitle: 'Comprobante de Viaje',
-    driverTitle: 'Comprobante de Ingreso',
+const LABELS: Record<FareLanguage, Labels> = {
+  es: {
+    passengerTitle: 'Comprobante de viaje',
+    driverTitle: 'Comprobante de ingreso',
     date: 'Fecha',
     service: 'Servicio',
     driver: 'Conductor',
     vehicle: 'Vehículo',
     passenger: 'Pasajero',
-    pickup: 'Origen',
+    pickup: 'Recogida',
     stop: 'Parada',
     dropoff: 'Destino',
-    distance: 'Distancia',
-    duration: 'Duración',
-    fareBreakdown: 'Detalle de la tarifa',
+    distanceTime: 'Distancia · Tiempo',
     earningsBreakdown: 'Desglose del ingreso',
-    subtotal: 'Subtotal (base + recorrido + tiempo)',
-    surge: 'Recargo por mal tiempo',
-    discount: 'Descuento',
-    tip: 'Propina',
-    totalCharged: 'Total cobrado',
-    grossFare: 'Tarifa bruta',
-    commission: 'Comisión TriciGo',
-    netPay: 'Pago neto',
     payment: 'Método de pago',
-    paymentLabel: 'Pago',
     exchangeRateInfo: 'Equivalencia (informativa)',
-    oneUsdEquals: '1 USD',
-    equivalent: 'Equivalente',
-    rideRef: 'ID viaje',
+    equivalent: 'Equivale a',
+    rideRef: 'ID del viaje',
     footer: '¡Gracias por viajar con TriciGo!',
-    tipDriverNote: 'Propina — 100% para el conductor',
-  };
-}
-
-const fmtCup = (cup: number): string =>
-  new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(cup)) + ' CUP';
+  },
+  en: {
+    passengerTitle: 'Ride receipt',
+    driverTitle: 'Earnings receipt',
+    date: 'Date',
+    service: 'Service',
+    driver: 'Driver',
+    vehicle: 'Vehicle',
+    passenger: 'Passenger',
+    pickup: 'Pickup',
+    stop: 'Stop',
+    dropoff: 'Destination',
+    distanceTime: 'Distance · Time',
+    earningsBreakdown: 'Earnings breakdown',
+    payment: 'Payment method',
+    exchangeRateInfo: 'Equivalence (for information)',
+    equivalent: 'Equals',
+    rideRef: 'Ride ID',
+    footer: 'Thank you for riding with TriciGo!',
+  },
+  pt: {
+    passengerTitle: 'Comprovante de viagem',
+    driverTitle: 'Comprovante de ganhos',
+    date: 'Data',
+    service: 'Serviço',
+    driver: 'Motorista',
+    vehicle: 'Veículo',
+    passenger: 'Passageiro',
+    pickup: 'Embarque',
+    stop: 'Parada',
+    dropoff: 'Destino',
+    distanceTime: 'Distância · Tempo',
+    earningsBreakdown: 'Detalhes do ganho',
+    payment: 'Método de pagamento',
+    exchangeRateInfo: 'Equivalência (informativa)',
+    equivalent: 'Equivale a',
+    rideRef: 'ID da viagem',
+    footer: 'Obrigado por viajar com a TriciGo!',
+  },
+};
 
 const fmtUsd = (usd: number): string => '$' + usd.toFixed(2) + ' USD';
 
-const fmtTrc = (trc: number): string =>
-  new Intl.NumberFormat('es-CU', { maximumFractionDigits: 0 }).format(Math.round(trc)) + ' TriciCoin';
+const DATE_LOCALE: Record<FareLanguage, string> = { es: 'es-CU', en: 'en-US', pt: 'pt-BR' };
 
-const fmtDate = (iso: string, locale: Locale): string =>
-  new Date(iso).toLocaleDateString(locale === 'en' ? 'en-US' : 'es-CU', {
+const fmtDate = (iso: string, language: FareLanguage): string =>
+  new Date(iso).toLocaleDateString(DATE_LOCALE[language], {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -221,132 +199,124 @@ function fmtDuration(durationS: number): string {
   return Math.round(durationS / 60).toString() + ' min';
 }
 
-function row(label: string, value: string, opts: { mute?: boolean; bold?: boolean; positive?: boolean; negative?: boolean } = {}): string {
-  const labelColor = opts.mute ? '#888' : '#444';
-  const valueColor = opts.negative ? '#22c55e' : opts.positive ? '#1a1a1a' : '#1a1a1a';
-  const valueWeight = opts.bold ? '700' : '500';
+// The brand orange is for the name and the total, large and bold (3.3:1 on white). Every other
+// text is black or this grey (7:1).
+const BRAND = '#FF4D00';
+const INK = '#1a1a1a';
+const GREY = '#595959';
+
+function row(label: string, value: string, opts: { mute?: boolean } = {}): string {
   return `<tr style="border-bottom:1px solid #f0f0f0;">
-    <td style="padding:8px 0;color:${labelColor};font-size:13px;">${escapeHtml(label)}</td>
-    <td style="padding:8px 0;text-align:right;color:${valueColor};font-weight:${valueWeight};font-size:13px;">${escapeHtml(value)}</td>
+    <td style="padding:8px 12px 8px 0;color:${opts.mute ? GREY : INK};font-size:13px;vertical-align:top;">${escapeHtml(label)}</td>
+    <td style="padding:8px 0;text-align:right;color:${INK};font-weight:500;font-size:13px;vertical-align:top;">${escapeHtml(value)}</td>
   </tr>`;
 }
 
 function totalRow(label: string, value: string): string {
   return `<tr>
-    <td style="padding:14px 0 4px;color:#1a1a1a;font-size:14px;font-weight:700;border-top:2px solid #F97316;">${escapeHtml(label)}</td>
-    <td style="padding:14px 0 4px;text-align:right;color:#F97316;font-size:22px;font-weight:800;border-top:2px solid #F97316;">${escapeHtml(value)}</td>
+    <td style="padding:14px 0 4px;color:${INK};font-size:14px;font-weight:700;border-top:2px solid ${BRAND};">${escapeHtml(label)}</td>
+    <td style="padding:14px 0 4px;text-align:right;color:${BRAND};font-size:22px;font-weight:800;border-top:2px solid ${BRAND};">${escapeHtml(value)}</td>
   </tr>`;
 }
 
-function shell(title: string, receiptNo: string, body: string, footer: string): string {
+function section(title: string): string {
+  return `<h2 style="margin:0 0 8px;font-size:15px;font-weight:700;color:${INK};">${escapeHtml(title)}</h2>`;
+}
+
+function shell(title: string, receiptNo: string, language: FareLanguage, body: string, footer: string): string {
   return `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:-apple-system,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1a1a1a;background:#fff;">
+<html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} ${escapeHtml(receiptNo)}</title></head>
+<body style="font-family:Inter,-apple-system,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:${INK};background:#fff;">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;">
     <div>
-      <h1 style="color:#F97316;margin:0;font-size:30px;font-weight:800;letter-spacing:-0.02em;">TriciGo</h1>
-      <p style="margin:6px 0 0;font-size:15px;font-weight:600;color:#1a1a1a;">${escapeHtml(title)}</p>
+      <h1 style="color:${BRAND};margin:0;font-size:30px;font-weight:800;letter-spacing:-0.02em;">TriciGo</h1>
+      <p style="margin:6px 0 0;font-size:15px;font-weight:600;color:${INK};">${escapeHtml(title)}</p>
     </div>
     <div style="text-align:right;">
-      <p style="margin:0;font-size:10px;color:#888;text-transform:uppercase;letter-spacing:0.08em;">N°</p>
-      <p style="margin:2px 0 0;font-size:13px;font-weight:700;color:#1a1a1a;font-family:monospace;">${escapeHtml(receiptNo)}</p>
+      <p style="margin:0;font-size:11px;color:${GREY};">N°</p>
+      <p style="margin:2px 0 0;font-size:13px;font-weight:700;color:${INK};font-family:monospace;">${escapeHtml(receiptNo)}</p>
     </div>
   </div>
   ${body}
-  <p style="text-align:center;color:#888;font-size:11px;margin-top:28px;">${escapeHtml(footer)}</p>
-  <p style="text-align:center;color:#bbb;font-size:9px;margin-top:4px;">TriciGo · Cuba · soporte@tricigo.com</p>
+  <p style="text-align:center;color:${GREY};font-size:12px;margin-top:28px;">${escapeHtml(footer)}</p>
+  <p style="text-align:center;color:${GREY};font-size:11px;margin-top:4px;">TriciGo · Cuba · soporte@tricigo.com</p>
 </body></html>`;
 }
 
-function passengerHtml(data: PassengerReceiptData, l: Labels, locale: Locale): string {
+/** The trip: who, when, from where to where. */
+function tripTable(data: ReceiptData, l: Labels, language: FareLanguage, people: [string, string | null][]): string {
   const distKm = (data.distanceM / 1000).toFixed(1);
-  const durStr = fmtDuration(data.durationS);
-  const tipShown = data.tipCup > 0;
-  const surgeShown = data.surgeMultiplier > 1 && data.surgeAmountCup > 0;
-  const discountShown = data.discountCup > 0;
-  const trcShown = data.fareTrc != null && data.fareTrc > 0;
-  const fxShown = data.exchangeRateUsdCup != null && data.exchangeRateUsdCup > 0;
-  const usdEq = fxShown ? data.totalCup / data.exchangeRateUsdCup! : null;
-
-  const meta = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
-    ${row(l.date, fmtDate(data.date, locale), { mute: true })}
-    ${row(l.service, data.serviceType, { mute: true })}
-    ${data.driverName ? row(l.driver, data.driverName, { mute: true }) : ''}
-    ${data.vehiclePlate ? row(l.vehicle, data.vehiclePlate, { mute: true }) : ''}
+  return `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
+    ${row(l.date, fmtDate(data.date, language), { mute: true })}
+    ${row(l.service, RECEIPT_SERVICE_NAMES[language][data.serviceType] ?? data.serviceType, { mute: true })}
+    ${people.map(([label, value]) => (value ? row(label, value, { mute: true }) : '')).join('')}
     ${row(l.pickup, data.pickupAddress, { mute: true })}
     ${(data.stops ?? []).map((s) => row(l.stop, s, { mute: true })).join('')}
     ${row(l.dropoff, data.dropoffAddress, { mute: true })}
-    ${row(`${l.distance} · ${l.duration}`, `${distKm} km · ${durStr}`, { mute: true })}
+    ${row(l.distanceTime, `${distKm} km · ${fmtDuration(data.durationS)}`, { mute: true })}
   </table>`;
-
-  const breakdown = `<h2 style="margin:0 0 8px;font-size:13px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:0.05em;">${l.fareBreakdown}</h2>
-  <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
-    ${row(l.subtotal, fmtCup(data.subtotalCup))}
-    ${surgeShown ? row(`${l.surge} (${data.surgeMultiplier.toFixed(1)}x)`, fmtCup(data.surgeAmountCup)) : ''}
-    ${discountShown ? row(l.discount, '-' + fmtCup(data.discountCup), { negative: true }) : ''}
-    ${tipShown ? row(l.tip, fmtCup(data.tipCup)) : ''}
-    ${totalRow(l.totalCharged, fmtCup(data.totalCup))}
-  </table>`;
-
-  const fx = fxShown ? `<div style="margin-top:14px;padding:10px 12px;background:#fafafa;border-radius:8px;font-size:11.5px;color:#666;">
-    <p style="margin:0 0 3px;font-weight:600;color:#1a1a1a;">${l.exchangeRateInfo}</p>
-    <p style="margin:0;">${l.oneUsdEquals} = ${fmtCup(data.exchangeRateUsdCup!)} (${fmtDate(data.date, locale).split(',')[0]})</p>
-    ${usdEq != null ? `<p style="margin:2px 0 0;">${l.equivalent}: ${fmtUsd(usdEq)}</p>` : ''}
-    ${trcShown ? `<p style="margin:2px 0 0;">${fmtTrc(data.fareTrc!)}</p>` : ''}
-  </div>` : '';
-
-  const payment = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:14px;">
-    ${row(l.payment, data.paymentMethod)}
-    ${row(l.rideRef, data.rideId, { mute: true })}
-  </table>`;
-
-  return shell(l.passengerTitle, data.receiptNo, meta + breakdown + fx + payment, l.footer);
 }
 
-function driverHtml(data: DriverReceiptData, l: Labels, locale: Locale): string {
-  const distKm = (data.distanceM / 1000).toFixed(1);
-  const durStr = fmtDuration(data.durationS);
-  const tipShown = data.tipCup > 0;
-  const fxShown = data.exchangeRateUsdCup != null && data.exchangeRateUsdCup > 0;
-  const usdEq = fxShown ? data.netCup / data.exchangeRateUsdCup! : null;
-
-  const meta = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px;">
-    ${row(l.date, fmtDate(data.date, locale), { mute: true })}
-    ${row(l.service, data.serviceType, { mute: true })}
-    ${data.passengerName ? row(l.passenger, data.passengerName, { mute: true }) : ''}
-    ${row(l.pickup, data.pickupAddress, { mute: true })}
-    ${(data.stops ?? []).map((s) => row(l.stop, s, { mute: true })).join('')}
-    ${row(l.dropoff, data.dropoffAddress, { mute: true })}
-    ${row(`${l.distance} · ${l.duration}`, `${distKm} km · ${durStr}`, { mute: true })}
-  </table>`;
-
-  const commissionPct = (data.commissionRate * 100).toFixed(0);
-
-  const breakdown = `<h2 style="margin:0 0 8px;font-size:13px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:0.05em;">${l.earningsBreakdown}</h2>
-  <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
-    ${row(l.grossFare, fmtCup(data.grossFareCup))}
-    ${row(`${l.commission} (${commissionPct}%)`, '-' + fmtCup(data.commissionCup), { negative: true })}
-    ${tipShown ? row(`${l.tip} — ${l.tipDriverNote}`, '+' + fmtCup(data.tipCup)) : ''}
-    ${totalRow(l.netPay, fmtCup(data.netCup))}
-  </table>`;
-
-  const fx = fxShown ? `<div style="margin-top:14px;padding:10px 12px;background:#fafafa;border-radius:8px;font-size:11.5px;color:#666;">
-    <p style="margin:0 0 3px;font-weight:600;color:#1a1a1a;">${l.exchangeRateInfo}</p>
-    <p style="margin:0;">${l.oneUsdEquals} = ${fmtCup(data.exchangeRateUsdCup!)}</p>
-    ${usdEq != null ? `<p style="margin:2px 0 0;">${l.netPay}: ${fmtUsd(usdEq)}</p>` : ''}
-  </div>` : '';
-
-  const payment = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:14px;">
-    ${row(l.paymentLabel, data.paymentMethod)}
-    ${row(l.rideRef, data.rideId, { mute: true })}
-  </table>`;
-
-  return shell(l.driverTitle, data.receiptNo, meta + breakdown + fx + payment, l.footer);
+function exchangeBox(data: ReceiptData, l: Labels, totalCup: number | null): string {
+  const rate = data.exchangeRateUsdCup;
+  if (rate == null || rate <= 0) return '';
+  return `<div style="margin-top:14px;padding:10px 12px;background:#fafafa;border-radius:8px;font-size:12px;color:${GREY};">
+    <p style="margin:0 0 3px;font-weight:600;color:${INK};">${l.exchangeRateInfo}</p>
+    <p style="margin:0;">1 USD = ${fareAmount(rate)}</p>
+    ${totalCup != null ? `<p style="margin:2px 0 0;">${l.equivalent} ${fmtUsd(totalCup / rate)}</p>` : ''}
+  </div>`;
 }
 
-export function generateReceiptHTML(data: ReceiptData, locale: Locale = 'es'): string {
-  const labels = getLabels(locale);
+function paymentTable(data: ReceiptData, l: Labels, language: FareLanguage): string {
+  return `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:14px;">
+    ${row(l.payment, receiptPayment(language, data.paymentMethod, data.paid))}
+    ${row(l.rideRef, data.rideId, { mute: true })}
+  </table>`;
+}
+
+function passengerHtml(data: PassengerReceiptData, l: Labels, language: FareLanguage): string {
+  const { fare } = data;
+  const reasons = fareReasonPhrases(fare.reasons);
+  const breakdown = `${section(FARE_WORDS[language].title)}
+  <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
+    ${fare.lines.map((line) => row(sayFare(language, fareLinePhrase(line)), fareLineAmount(line))).join('')}
+    ${totalRow(FARE_WORDS[language].total_charged, fareAmount(fare.totalCup))}
+  </table>
+  ${reasons.map((phrase) => `<p style="margin:4px 0 0;font-size:12px;color:${GREY};">${escapeHtml(sayFare(language, phrase))}</p>`).join('')}`;
+
+  return shell(
+    l.passengerTitle,
+    data.receiptNo,
+    language,
+    tripTable(data, l, language, [[l.driver, data.driverName], [l.vehicle, data.vehiclePlate]])
+      + breakdown + exchangeBox(data, l, fare.totalCup) + paymentTable(data, l, language),
+    l.footer,
+  );
+}
+
+function driverHtml(data: DriverReceiptData, l: Labels, language: FareLanguage): string {
+  const { fare } = data;
+  const breakdown = `${section(l.earningsBreakdown)}
+  <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
+    ${driverFareRows(fare).map((r) => row(sayDriverFare(language, r), r.amount)).join('')}
+    ${fare.keepsCup != null ? totalRow(DRIVER_FARE_WORDS[language].you_keep, fareAmount(fare.keepsCup)) : ''}
+  </table>`;
+
+  return shell(
+    l.driverTitle,
+    data.receiptNo,
+    language,
+    tripTable(data, l, language, [[l.passenger, data.passengerName]])
+      + breakdown + exchangeBox(data, l, fare.keepsCup)
+      + paymentTable(data, l, language),
+    l.footer,
+  );
+}
+
+/** `language` is the app's (i18n.language). Any other than English or Portuguese prints Spanish. */
+export function generateReceiptHTML(data: ReceiptData, language?: string | null): string {
+  const lang = fareLanguage(language);
   return data.variant === 'passenger'
-    ? passengerHtml(data, labels, locale)
-    : driverHtml(data, labels, locale);
+    ? passengerHtml(data, LABELS[lang], lang)
+    : driverHtml(data, LABELS[lang], lang);
 }

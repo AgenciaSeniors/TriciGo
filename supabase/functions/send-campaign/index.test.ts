@@ -18,6 +18,10 @@ const db = vi.hoisted(() => ({
   claimable: [] as string[],
   recipients: [] as string[],
   recipientsError: null as null | { message: string },
+  // promotions by id, and the error of reading them.
+  promotions: {} as Record<string, Record<string, unknown>>,
+  promotionsError: null as null | { message: string },
+  promotionReads: [] as string[],
   // campaign id -> message: campaign_recipient_ids rejects (an unexpected throw, not a returned error).
   recipientsThrow: {} as Record<string, string>,
   // Runs when campaign_recipient_ids is called, before it answers (e.g. the sweep flips the row).
@@ -52,6 +56,12 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     q.update = (row: Record<string, unknown>) => {
       pendingUpdate = row;
       return q;
+    };
+    q.maybeSingle = () => {
+      if (table !== 'promotions') return Promise.reject(new Error(`unexpected maybeSingle on ${table}`));
+      db.promotionReads.push(filters.id);
+      if (db.promotionsError) return Promise.resolve({ data: null, error: db.promotionsError });
+      return Promise.resolve({ data: db.promotions[filters.id] ?? null, error: null });
     };
     q.single = () => {
       if (table === 'users') {
@@ -156,6 +166,9 @@ beforeEach(() => {
   db.claimable = [CAMP, CAMP2];
   db.recipients = ['u1', 'u2', 'u3'];
   db.recipientsError = null;
+  db.promotions = {};
+  db.promotionsError = null;
+  db.promotionReads = [];
   db.recipientsThrow = {};
   db.beforeRecipients = null;
   db.claimError = null;
@@ -224,6 +237,85 @@ describe('send-campaign: who may send', () => {
       expect(await res.json()).toEqual({ error: 'campaign_id must be a uuid' });
     }
     expect(db.rpcCalls).toEqual([]);
+  });
+});
+
+describe('send-campaign: the code is checked right before sending (TG-142, D10)', () => {
+  const PROMO = 'b0000000-0000-4000-8000-000000000001';
+  const HOUR = 3_600_000;
+  const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const usable = (over: Record<string, unknown> = {}) => ({
+    is_active: true, is_public: true, grant_only: false, pending_approval: false,
+    valid_from: iso(-HOUR), valid_until: iso(HOUR), max_uses: 10, current_uses: 9, ...over,
+  });
+  beforeEach(() => {
+    db.campaigns[CAMP].promo_code_id = PROMO;
+  });
+
+  it('sends a campaign whose code still applies, with the code', async () => {
+    db.promotions[PROMO] = usable();
+    const res = await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(res.status).toBe(200);
+    expect(db.promotionReads).toEqual([PROMO]);
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'sent', push_sent: 3, email_sent: 2, last_error: null });
+    const [, email] = callsTo('send-bulk-email')[0];
+    expect(JSON.parse((email as RequestInit).body as string).promo_code_id).toBe(PROMO);
+  });
+
+  it.each([
+    ['promo_expired', { valid_until: iso(-1) }],
+    ['promo_scheduled', { valid_from: iso(HOUR) }],
+    ['promo_exhausted', { current_uses: 10 }],
+    ['promo_paused', { is_active: false }],
+    ['promo_pending', { is_active: false, pending_approval: true }],
+    ['promo_private', { is_public: false }],
+    ['promo_private', { is_public: false, grant_only: true }],
+  ])('%s: failed, nobody is read and nothing goes out through any channel (%o)', async (reason, over) => {
+    db.promotions[PROMO] = usable(over);
+    const res = await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: CAMP, status: 'failed', recipient_count: 0, sent_count: 0, last_error: reason });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.rpcCalls.map((c) => c.fn)).toEqual(['claim_campaigns']);
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'failed', push_sent: 0, email_sent: 0, last_error: reason });
+  });
+
+  it('a code that was deleted: failed, not sent without it', async () => {
+    await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'failed', last_error: 'promo_missing' });
+  });
+
+  it('a code that cannot be read: failed, not sent without knowing', async () => {
+    db.promotions[PROMO] = usable();
+    db.promotionsError = { message: 'connection reset' };
+    await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'failed', last_error: 'promo_unreadable' });
+  });
+
+  it('a push only campaign with a code that ended does not go out either', async () => {
+    db.campaigns[CAMP].channel = 'push';
+    db.promotions[PROMO] = usable({ valid_until: iso(-1) });
+    await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'failed', last_error: 'promo_expired' });
+  });
+
+  it('the scheduled run stops the one with the bad code and sends the next one', async () => {
+    db.promotions[PROMO] = usable({ current_uses: 10 });
+    const res = await call({ due: true }, { internal: true });
+    expect(res.status).toBe(202);
+    expect(db.campaigns[CAMP]).toMatchObject({ status: 'failed', last_error: 'promo_exhausted' });
+    expect(db.campaigns[CAMP2].status).toBe('sent');
+    expect(callsTo('send-push')).toHaveLength(1);
+  });
+
+  it('a campaign without a code does not read promotions', async () => {
+    db.campaigns[CAMP].promo_code_id = null;
+    await call({ campaign_id: CAMP }, { token: 'jwt-mkt1' });
+    expect(db.promotionReads).toEqual([]);
+    expect(lastUpdate(CAMP)).toMatchObject({ status: 'sent' });
   });
 });
 

@@ -2,12 +2,12 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
-import { tabBarHidden } from '@/lib/tabBar';
+import { tabBarHeight, tabBarHidden } from '@/lib/tabBar';
 
 export default function TabLayout() {
   const { t } = useTranslation('rider');
@@ -28,18 +28,22 @@ export default function TabLayout() {
         tabBarStyle: tabBarHidden(flowStep, route.name)
           ? { display: 'none' }
           : {
-              backgroundColor: isDark ? darkColors.background.primary : colors.background.primary,
-              borderTopColor: isDark ? darkColors.border.default : colors.neutral[200],
+              backgroundColor: isDark ? cubanDark.bg.paper : colors.background.primary,
+              borderTopColor: isDark ? cubanDark.border : colors.neutral[200],
               paddingBottom: 8 + insets.bottom,
               paddingTop: 8,
-              height: 60 + insets.bottom,
+              height: tabBarHeight(flowStep, route.name, insets.bottom),
             },
+        // A name has 72 points in a bar of 360: with large text they read "Mis via…" and "TriciCo…".
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: {
           fontFamily: 'Montserrat',
           fontSize: 11,
           fontWeight: '600',
         },
-        animation: 'fade',
+        // Not 'fade': two quick taps cut it halfway and left the second tab empty,
+        // with only the background, until the person changed tabs again (TG-13).
+        animation: 'none',
       })}
     >
       <Tabs.Screen
@@ -56,6 +60,8 @@ export default function TabLayout() {
         name="rides"
         options={{
           title: t('rides_history.title'),
+          // The page's title does not fit in the bar in Portuguese ("Minhas viagens").
+          tabBarLabel: t('tabs.rides'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="car" size={size} color={color} />
           ),

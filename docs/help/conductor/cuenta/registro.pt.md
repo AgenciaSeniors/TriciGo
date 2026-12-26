@@ -1,7 +1,7 @@
 ---
 {
   "title": "Enviar seu cadastro de motorista e acompanhar a análise",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "driver-sign-up"
@@ -17,11 +17,17 @@
 }
 ---
 
-A página `/conductores` no site da TriciGo leva à loja de aplicativos do seu celular. Abra o app de motorista para se cadastrar.
+Para instalar o app de motorista, abra [tricigo.com/conductores](https://tricigo.com/conductores) e toque no botão da loja do seu celular. O cadastro é feito no app.
 
-1. Em **Seus dados**, preencha as informações pessoais e confira o telefone. Se escolher **Alterar**, confirme o novo número com o código recebido por SMS.
-2. Em **Veículo**, selecione o tipo e informe os dados. Se sua moto ou seu triciclo não tiver placa, marque **Meu veículo não tem placa**. Para carros, a placa é obrigatória.
-3. Em **Documentos**, envie o documento de identidade, a selfie de verificação, a carteira de motorista, o registro do veículo e uma foto do veículo. A **Licença operativa** é opcional nesta etapa. Se o envio falhar, toque no documento para selecioná-lo novamente.
-4. Em **Revisão**, confira os dados e os cinco envios obrigatórios. Toque em **Ler os Termos e Condições**. Se concordar, marque a caixa e toque em **Enviar solicitação**. Receber promoções é opcional.
+1. Em **Seus dados**, preencha as informações pessoais e confira o telefone. Se tocar em **Alterar**, terá de confirmar o número novo com um código por SMS.
+2. Em **Veículo**, escolha o tipo e preencha os dados. Se sua moto ou seu triciclo não tiver placa, marque **Meu veículo não tem placa**. Um carro precisa de placa.
+3. Em **Documentos**, envie o documento de identidade, a selfie de verificação, a carteira de motorista, o registro do veículo e uma foto do veículo. A **Licença operativa** é opcional nesta etapa. Se você escolheu **Bicicleta**, bastam o documento de identidade, a selfie e a foto. Se um envio falhar, toque no documento para escolhê-lo de novo.
+4. Em **Revisão**, confira seus dados e se não falta nenhum documento. Leia os [termos e condições](https://tricigo.com/terms) no navegador. Se concordar, marque a caixa e toque em **Enviar solicitação**. Receber novidades por e-mail é opcional.
 
-Quando aparecer **Estamos analisando sua solicitação**, aguarde a decisão. Se o formulário aparecer de novo, confira qual etapa está incompleta. Se aparecer **Solicitação rejeitada**, leia o motivo, se disponível, e escolha **Enviar documentos novamente** para fazer as correções. Se tiver dúvida sobre qual documento enviar, toque em **Falar com o suporte** na tela de recusa.
+Quando aparecer **Estamos analisando sua solicitação**, espere a decisão. Se o app mostrar o formulário de novo, confira qual etapa falta.
+
+## Se a sua solicitação for recusada
+
+1. Procure nas notificações do celular e no seu e-mail qual documento não passou e por quê. Se não encontrar, toque em **Falar com o suporte**.
+2. Em **Solicitação rejeitada**, toque em **Enviar documentos novamente**. Troque o arquivo, mesmo que apareça **Enviado**, e toque em **Próximo**.
+3. O app pede de novo seus dados e os do veículo. Preencha tudo, marque a caixa e toque em **Enviar solicitação**. Ninguém volta a analisá-la até você enviar.

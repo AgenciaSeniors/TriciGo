@@ -24,9 +24,9 @@ const RIDES = Array.from({ length: 8 }, (_, i) => ({
   final_fare_cup: 1500, estimated_fare_cup: 1500, service_type: 'triciclo_basico',
 }));
 const TRANSACTIONS = Array.from({ length: 8 }, (_, i) => ({
-  id: `txn-${i}`, type: 'adjustment', status: 'posted', description: `Movimiento ${i}`,
-  reference_type: null, reference_id: null, metadata: {}, created_at: CREATED_AT,
-  ledger_entries: [{ account_id: ACCOUNT_ID, amount: 100 }],
+  account_id: ACCOUNT_ID, account_type: 'customer_cash', transaction_id: `txn-${i}`, created_at: CREATED_AT,
+  txn_type: 'transfer_out', txn_status: 'posted', reference_category: 'wallet_transfer', kind: 'gift', net_amount: 100, leg_amounts: [100],
+  ride_id: null, payment_intent_id: null, gift_note: `Movimiento ${i}`, gift_reversed: false, has_more: false,
 }));
 
 beforeEach(async () => {
@@ -38,7 +38,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
     id: ACCOUNT_ID, user_id: RIDER.id, account_type: 'customer_cash', balance: 800, held_balance: 0,
   }]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json(TRANSACTIONS));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json(TRANSACTIONS));
   useAuthStore.getState().setUser(RIDER as never);
   useRideStore.setState({ flowStep: 'idle' });
   await backend.signIn(RIDER);
@@ -51,7 +51,7 @@ describe.each([34, 48])('rider tabs with bottom inset %i', { timeout: 30_000 }, 
     ['rides', RidesScreen, 'Recogida 7'],
     ['wallet', WalletScreen, 'Movimiento 7'],
   ] as const) {
-    it.each(['idle', 'active', 'searching', 'reviewing'] as const)(`${name}: %s protects the end of a long list`, async (flowStep) => {
+    it.each(['idle', 'active', 'searching'] as const)(`${name}: %s protects the end of a long list`, async (flowStep) => {
       useRideStore.setState({ flowStep });
       await renderScreen(Screen);
       await waitFor(() => getByText(lastLabel));
@@ -74,7 +74,7 @@ describe.each([34, 48])('rider tabs with bottom inset %i', { timeout: 30_000 }, 
     useAuthStore.setState({ isLoading });
     await renderScreen(ProfileScreen);
     expect(screenSafeAreaPadding().bottom).toBe(0);
-    for (const flowStep of ['active', 'searching', 'reviewing'] as const) {
+    for (const flowStep of ['active', 'searching'] as const) {
       await act(async () => useRideStore.setState({ flowStep }));
       expect(screenSafeAreaPadding().bottom).toBe(bottom);
     }

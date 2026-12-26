@@ -1,24 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Map as MapIcon } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { Zone } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
+import { ActiveBadge } from '@/components/data/ActiveBadge';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { BackToSettings } from '@/components/settings/BackToSettings';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
-import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
+import { DialogField } from '@/components/ui/DialogField';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { opsErrorMessage } from '@/lib/opsErrors';
 
 // No 'surge' label: zone surge was dropped in 00376 and 00790 moved the last such zone to
 // 'operational' (TG-138). An unknown type shows its raw value.
-const TYPE_BADGE: Record<string, string> = {
-  operational: 'bg-green-100 text-green-700',
-  restricted: 'bg-red-100 text-red-700',
-};
-
-const TYPE_LABEL_KEY: Record<string, string> = {
-  operational: 'zones.type_operational',
-  restricted: 'zones.type_restricted',
+const TYPE: Record<string, { labelKey: string; look: string }> = {
+  operational: { labelKey: 'zones.type_operational', look: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' },
+  restricted: { labelKey: 'zones.type_restricted', look: 'bg-red-500/10 text-red-700 dark:text-red-400' },
 };
 
 type ZoneRow = Omit<Zone, 'boundary'>;
@@ -29,44 +31,59 @@ export default function ZonesPage() {
   const [zones, setZones] = useState<ZoneRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<{ name: string }>({ name: '' });
+  const [editing, setEditing] = useState<ZoneRow | null>(null);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingToggle, setPendingToggle] = useState<ZoneRow | null>(null);
+  const formId = useId();
+  const beginRequest = useRequestGuard();
 
-  // Extracted so the error banner's "Reintentar" can actually retry. It was
-  // wired to `setError(null)` — the fetch lived inside the effect, so there
-  // was nothing to call and the button only hid the error, behaving
-  // identically to the × beside it.
   const fetchZones = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      setZones(await adminService.getZones());
+      const data = await adminService.getZones();
+      if (isLatest()) setZones(data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (isLatest()) setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, []);
+  }, [beginRequest]);
 
-  useEffect(() => { fetchZones(); }, [fetchZones]);
+  useEffect(() => { void fetchZones(); }, [fetchZones]);
 
   function startEdit(zone: ZoneRow) {
-    setEditingId(zone.id);
-    setEditForm({ name: zone.name });
+    setEditing(zone);
+    setName(zone.name);
+    setNameError('');
+    setSaveError(null);
   }
 
   async function handleSave() {
-    if (!editingId) return;
+    if (!editing || saving) return;
+    const next = name.trim();
+    if (!next) {
+      setNameError(t('zones.error_name'));
+      return;
+    }
+    // Not touched (a stored «Centro » is not a change), or it says the same as before.
+    if (name === editing.name || next === editing.name) {
+      setEditing(null);
+      return;
+    }
     setSaving(true);
+    setSaveError(null);
     try {
-      await adminService.updateZone(editingId, editForm);
-      const data = await adminService.getZones();
-      setZones(data);
-      setEditingId(null);
+      await adminService.updateZone(editing.id, { name: next });
+      setEditing(null);
+      showToast('success', t('common.changes_saved'));
+      void fetchZones();
     } catch (err) {
-      // Error handled by UI
-      showToast('error', 'Error al guardar');
+      setSaveError(opsErrorMessage(err, t));
     } finally {
       setSaving(false);
     }
@@ -75,109 +92,90 @@ export default function ZonesPage() {
   async function toggleActive(zone: ZoneRow) {
     try {
       await adminService.updateZone(zone.id, { is_active: !zone.is_active });
-      setZones((prev) => prev.map((z) => z.id === zone.id ? { ...z, is_active: !z.is_active } : z));
+      setZones((prev) => prev.map((z) => z.id === zone.id ? { ...z, is_active: !zone.is_active } : z));
+      setPendingToggle(null);
     } catch (err) {
-      // The comment here used to read "Error handled by UI" — no UI handled it.
-      showToast('error', getErrorMessage(err));
+      // The question stays open: the same button tries again.
+      showToast('error', opsErrorMessage(err, t));
     }
   }
 
+  const columns: DataColumn<ZoneRow>[] = useMemo(() => [
+    { id: 'name', header: t('zones.col_name'), primary: true, cell: (z) => <span className="font-medium">{z.name}</span> },
+    {
+      id: 'type',
+      header: t('zones.col_type'),
+      cell: (z) => (
+        <span className={`inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-2xs font-medium ${TYPE[z.type]?.look ?? 'bg-surface-sunken text-ink-muted'}`}>
+          {TYPE[z.type] ? t(TYPE[z.type]!.labelKey) : z.type}
+        </span>
+      ),
+    },
+    { id: 'active', header: t('zones.col_active'), cell: (z) => <ActiveBadge active={z.is_active} /> },
+  ], [t]);
+
   return (
-    <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
-      {error && (
-        <AdminErrorBanner
-          message={error}
-          onRetry={fetchZones}
-          onDismiss={() => setError(null)}
-        />
-      )}
-      <h1 className="text-3xl font-bold mb-6">{t('zones.title')}</h1>
-
-      <p className="text-sm text-ink-muted mb-4">
-        {t('zones.map_note')}
-      </p>
-
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-sunken border-b border-line">
-            <tr>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('zones.col_name')}</th>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('zones.col_type')}</th>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('zones.col_active')}</th>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('common.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {zones.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="text-center py-12 text-ink-subtle">
-                  {loading ? t('common.loading') : t('zones.no_zones')}
-                </td>
-              </tr>
-            ) : (
-              zones.map((z) => (
-                <tr key={z.id} className="border-b border-line hover:bg-surface-sunken">
-                  <td className="px-4 py-3 font-medium">
-                    {editingId === z.id ? (
-                      <input
-                        aria-label={t('zones.col_name')}
-                        className="w-40 px-2 py-1 border border-line bg-surface text-ink rounded text-sm"
-                        value={editForm.name}
-                        onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                      />
-                    ) : z.name}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_BADGE[z.type] ?? 'bg-surface-sunken text-ink-muted'}`}>
-                      {TYPE_LABEL_KEY[z.type] ? t(TYPE_LABEL_KEY[z.type]!) : z.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      onClick={() => toggleActive(z)}
-                      aria-label={z.is_active ? `${t('common.deactivate', { defaultValue: 'Deactivate' })} ${z.name}` : `${t('common.activate', { defaultValue: 'Activate' })} ${z.name}`}
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        z.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
-                      }`}
-                    >
-                      {z.is_active ? t('common.active') : t('common.inactive')}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3">
-                    {editingId === z.id ? (
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleSave}
-                          disabled={saving}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50"
-                        >
-                          {t('common.save')}
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
-                        >
-                          {t('common.cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => startEdit(z)}
-                        className="text-sm text-primary-500 hover:underline"
-                      >
-                        {t('common.edit')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+    <div className="flex flex-col gap-5">
+      <div>
+        <BackToSettings />
+        <h1 className="font-display text-[1.625rem] font-semibold tracking-[-0.02em] text-ink md:text-[1.875rem]">
+          {t('zones.title')}
+        </h1>
+        <p className="mt-0.5 max-w-3xl text-[0.8125rem] text-ink-muted">{t('zones.map_note')}</p>
       </div>
+
+      <DataTable<ZoneRow>
+        columns={columns}
+        rows={zones}
+        keyField="id"
+        loading={loading}
+        error={error}
+        onRetry={() => void fetchZones()}
+        empty={{ icon: MapIcon, title: t('zones.no_zones') }}
+        rowActions={[
+          { label: t('common.edit'), onClick: startEdit, ariaLabel: (z) => `${t('common.edit')} ${z.name}` },
+          { label: t('common.deactivate'), visible: (z) => z.is_active, onClick: setPendingToggle, ariaLabel: (z) => `${t('common.deactivate')} ${z.name}` },
+          { label: t('common.activate'), visible: (z) => !z.is_active, onClick: setPendingToggle, ariaLabel: (z) => `${t('common.activate')} ${z.name}` },
+        ]}
+      />
+
+      <AdminDialog
+        open={!!editing}
+        title={t('zones.edit_title', { name: editing?.name ?? '' })}
+        onClose={() => setEditing(null)}
+        busy={saving}
+        actions={
+          <>
+            <DialogButton onClick={() => setEditing(null)} disabled={saving}>{t('common.cancel')}</DialogButton>
+            <DialogButton tone="primary" type="submit" form={formId} disabled={saving}>
+              {saving ? t('common.saving') : t('common.save')}
+            </DialogButton>
+          </>
+        }
+      >
+        <form id={formId} noValidate onSubmit={(e) => { e.preventDefault(); void handleSave(); }} className="flex flex-col gap-3">
+          <DialogField
+            label={t('zones.col_name')}
+            value={name}
+            error={nameError}
+            onChange={(value) => { setName(value); setNameError(''); setSaveError(null); }}
+            disabled={saving}
+          />
+          {saveError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{saveError}</p>}
+        </form>
+      </AdminDialog>
+
+      <AdminConfirmModal
+        open={!!pendingToggle}
+        title={pendingToggle
+          ? t(pendingToggle.is_active ? 'zones.deactivate_title' : 'zones.activate_title', { name: pendingToggle.name })
+          : ''}
+        message={pendingToggle ? t(pendingToggle.is_active ? 'zones.deactivate_confirm' : 'zones.activate_confirm') : ''}
+        confirmLabel={t(pendingToggle?.is_active ? 'common.deactivate' : 'common.activate')}
+        variant={pendingToggle?.is_active ? 'danger' : 'default'}
+        onConfirm={() => (pendingToggle ? toggleActive(pendingToggle) : undefined)}
+        onCancel={() => setPendingToggle(null)}
+      />
     </div>
   );
 }

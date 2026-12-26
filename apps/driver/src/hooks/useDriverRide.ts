@@ -2,13 +2,15 @@ import { clearPendingRideClose, getPendingRideCloses, loadPendingRideCloses, rea
 import { getDriverOnlineStatus, recheckConnectivity, subscribeConnectivity } from '@/lib/connectivity';
 import { serverNowMs } from '@tricigo/api/serverClock';
 import { useEffect, useRef, useCallback } from 'react';
+import { useLastRideStore } from '@/stores/lastRide.store';
+import { reliableRideNet } from '@/utils/lastRideEarning';
 import { Alert, AppState } from 'react-native';
 import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, presenceService, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
+import { driverRideAmount, formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
@@ -20,7 +22,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useDriverStore } from '@/stores/driver.store';
 import { offerAttemptKey, DRIVER_ACTIVE_STATUSES, useDriverRideStore } from '@/stores/ride.store';
 import { isAccountSignedIn, ownsTrip, tripOwner, type TripOwner } from '@/stores/tripOwner';
-import { holdsDestinationArrival } from '@/utils/destinationConfirmation';
+import { arrivalWords, arrivalYes, arrivalYesTooFar, destinationConfirmationState, holdsDestinationArrival, type ArrivalWait } from '@/utils/destinationConfirmation';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
 import type {
@@ -242,9 +244,29 @@ function clearAcceptAttempt(rideId: string): void {
 /** Earlier charged trips already said with another trip on screen, in this run of the app. */
 const toldChargeIds = new Set<string>();
 
+/**
+ * The arrival requests whose yes the driver was told about, or found on the sheet when the ride came on
+ * screen (arrivalYes' key, one per request). It lives as long as the app, like toldChargeIds: another ride,
+ * another account or a new profile object do not make him hear the same yes twice (TG-403).
+ */
+const toldArrivalYes = new Set<string>();
+
+/** A state of the arrival wait, said with the words of the sheet (TG-403). */
+function sayArrival(kind: 'waiting' | 'rejected' | 'confirmed', target: ArrivalTarget, trip: Ride, withDetail = true): void {
+  const words = arrivalWords(kind, target, trip.requester_rides_along === false);
+  if (kind !== 'waiting') triggerHaptic(kind === 'confirmed' ? 'success' : 'warning');
+  Toast.show({
+    type: kind === 'confirmed' ? 'success' : 'info',
+    text1: i18next.t(words.titleKey),
+    ...(withDetail ? { text2: i18next.t(words.detailKey) } : {}),
+    visibilityTime: kind === 'confirmed' ? 6000 : 4000,
+  });
+}
+
 /** Test seam: forget which notices were said, as a process that dies does. */
 export function __forgetTripNotices(): void {
   toldChargeIds.clear();
+  toldArrivalYes.clear();
   lastAssignedNoticeAt = 0;
   activeTripBaseline = null;
 }
@@ -316,10 +338,15 @@ export function reconcilePendingRideCloses(driverId: string): Promise<void> {
 }
 
 /** Say that a ride appeared on screen without the driver accepting an offer. */
-function announceAssignedRide(): void {
+function announceAssignedRide(trip: Pick<Ride, 'ride_mode' | 'status'>): void {
   lastAssignedNoticeAt = Date.now();
   triggerHaptic('success');
   playSound('new_request');
+  // TG-447: a shipment already on its way is the return of a parcel, or this driver's trip on another phone.
+  if (trip.ride_mode === 'cargo' && trip.status === 'in_progress') {
+    Toast.show({ type: 'info', text1: i18next.t('driver:parcel.in_hand_title'), text2: i18next.t('driver:parcel.in_hand_body'), visibilityTime: 6000 });
+    return;
+  }
   Toast.show({
     type: 'success',
     text1: i18next.t('driver:trip.support_assigned_title', { defaultValue: 'Soporte te asignó un viaje' }),
@@ -451,11 +478,36 @@ export function useDriverRideInit() {
       if (trip?.driver_id === profile!.id && DRIVER_ACTIVE_STATUSES.includes(trip.status)) void rememberOpenTrip(profile!.id, trip.id);
     };
     keepOpenTrip(useDriverRideStore.getState().activeTrip);
-    const offTripChange = useDriverRideStore.subscribe(({ activeTrip: now }, { activeTrip: before }) => {
-      if (now?.id === before?.id) return;
-      if (now) { keepOpenTrip(now); earlierChargeToTell = true; }
+    const offTripChange = useDriverRideStore.subscribe(({ activeTrip: now, isAdvancing }, { activeTrip: before, isAdvancing: wasAdvancing }) => {
+      if (now?.id === before?.id) {
+        if (now !== before || (wasAdvancing && !isAdvancing)) tellArrivalYes();
+        return;
+      }
+      if (now) {
+        // It comes with the yes on it: the sheet says it, and it is not news.
+        const yes = arrivalYes(now);
+        if (yes) toldArrivalYes.add(yes.key);
+        keepOpenTrip(now);
+        earlierChargeToTell = true;
+      }
       else if (AppState.currentState === 'active') void checkUnseenTrips();
     });
+
+    /**
+     * The passenger said yes to «Llegué», on a server with 00783 (without it, see reconcileTrip). Said once
+     * per request, whoever read it: the poll, the sync of the app coming back, a step's answer. It used to
+     * hang from a time that changed between two ticks of the poll, so a yes read by the sync was never told
+     * (TG-403). With the app away, or while a tap of the driver travels (its answer may already be the
+     * arrival), it waits. Past the distance the server takes a yes at, it does not send him to tap.
+     */
+    function tellArrivalYes(): void {
+      const { activeTrip: trip, isAdvancing } = useDriverRideStore.getState();
+      const yes = arrivalYes(trip);
+      if (!trip || !yes || toldArrivalYes.has(yes.key) || isAdvancing || AppState.currentState !== 'active') return;
+      toldArrivalYes.add(yes.key);
+      logger.info('[DriverRide] the passenger confirmed the arrival', { ride_id: trip.id, target: yes.target });
+      sayArrival('confirmed', yes.target, trip, !arrivalYesTooFar(trip, yes.target, useLocationStore.getState()));
+    }
 
     /**
      * Another trip is on screen and an earlier one was charged with its summary still to close: say what to
@@ -474,7 +526,7 @@ export function useDriverRideInit() {
       toldChargeIds.add(earlier.rideId);
       if (!row || !isChargedTo(row, owner.driverId)) return;
       const cash = row.payment_method === 'cash' ? row.final_fare_cup : row.payment_method === 'mixed' ? row.cash_amount_cup : null;
-      const amount = formatCUP(cash ?? row.final_fare_cup ?? 0);
+      const amount = cash != null ? formatCUP(cash) : driverRideAmount(row, row.final_fare_cup ?? 0);
       triggerHaptic('warning');
       Toast.show({
         type: 'info',
@@ -554,7 +606,7 @@ export function useDriverRideInit() {
           now: Date.now(),
         })) {
           logger.info('[Reconcile] Loaded a ride the driver did not accept here', { ride_id: trip.id });
-          announceAssignedRide();
+          announceAssignedRide(trip);
         }
 
         logger.info('[Reconcile] Result', {
@@ -641,6 +693,8 @@ export function useDriverRideInit() {
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active' && mounted) {
         checkActive();
+        // A yes the poll read while the app was away.
+        tellArrivalYes();
         // #9b: Android throttles the JS heartbeat timer while backgrounded, so
         // a driver returning to foreground can be stale (>3min) and miss/lose
         // offers (find_best_drivers + accept_ride_v2 both gate on heartbeat).
@@ -661,13 +715,10 @@ export function useDriverRideInit() {
 
     // BUG-287 fix C — periodic reconcile while a trip is active so the
     // driver can react to server-side changes that don't go through
-    // realtime (which is disabled per BUG-277). The most important
-    // change to surface: gps_override_confirmed_at flipping from null
-    // to a timestamp means the rider just tapped "Sí, lo veo" — we
-    // toast the driver so they know to retry "Llegué". Without this
-    // poll the driver would sit on the stale status and the rider's
-    // confirmation was effectively invisible to them.
-    let lastOverrideConfirmed: string | null = null;
+    // realtime (which is disabled per BUG-277): support moving the ride,
+    // the passenger's yes to «Llegué» (told by tellArrivalYes once the
+    // snapshot is on screen). Without this poll the driver would sit on
+    // the stale status.
     const reconcileTrip = async () => {
       if (!mounted) return;
       if (profile && getPendingRideCloses(profile.id).length) { await checkActive(); if (!mounted) return; }
@@ -746,39 +797,13 @@ export function useDriverRideInit() {
           return;
         }
 
-        // The rest only matters while waiting on rider confirmation
-        // (pre-pickup / pre-dropoff). Skip for accepted / arrived states.
-        const gateableStatus =
-          localTrip.status === 'driver_en_route'
-          || localTrip.status === 'in_progress';
-        if (!gateableStatus) return;
-
-        const freshConfirmedAt =
-          (fresh as { gps_override_confirmed_at?: string | null }).gps_override_confirmed_at ?? null;
-        const localConfirmedAt =
-          (before as { gps_override_confirmed_at?: string | null } | null)?.gps_override_confirmed_at ?? null;
-        // Notify the driver exactly once when the rider confirms
-        if (freshConfirmedAt && freshConfirmedAt !== lastOverrideConfirmed) {
-          lastOverrideConfirmed = freshConfirmedAt;
-          if (localConfirmedAt !== freshConfirmedAt) {
-            triggerHaptic('success');
-            const target = localTrip.status === 'driver_en_route' ? 'pickup' : 'destination';
-            Toast.show({
-              type: 'success',
-              text1: i18next.t('driver:trip.rider_confirmed_arrival_title', {
-                defaultValue: 'Pasajero confirmó',
-              }),
-              // One text per target: a key has one text in every language (TG-92).
-              text2: target === 'pickup'
-                ? i18next.t('driver:trip.rider_confirmed_arrival_sub_pickup', {
-                    defaultValue: 'Toca "Llegué al pasajero" de nuevo para avanzar',
-                  })
-                : i18next.t('driver:trip.rider_confirmed_arrival_sub_destination', {
-                    defaultValue: 'Toca "Llegué al destino" para completar',
-                  }),
-              visibilityTime: 6000,
-            });
-          }
+        // Without 00783 the row does not name the request, so a yes cannot be told by it (tellArrivalYes):
+        // it is told when its time changes on the row, as before TG-403. That server takes it for five
+        // minutes at either point.
+        if (hasArrivalRequestColumns(fresh)) return;
+        const target = fresh.status === 'driver_en_route' ? 'pickup' : fresh.status === 'in_progress' ? 'destination' : null;
+        if (target && fresh.gps_override_confirmed_at && fresh.gps_override_confirmed_at !== before?.gps_override_confirmed_at) {
+          sayArrival('confirmed', target, fresh);
         }
       } catch { /* best-effort, retry next tick */ }
     };
@@ -1203,6 +1228,12 @@ export function useDriverRideActions() {
           }),
           type: 'info',
         },
+        // 00861: his vehicle changed as he accepted. Saved a moment earlier, the offer is just gone.
+        vehicle_cannot_carry: {
+          title: i18next.t('driver:common.vehicle_cannot_carry'),
+          subtitle: i18next.t('driver:common.vehicle_cannot_carry_sub'),
+          type: 'info',
+        },
       };
       const entry = errorMessages[rawMsg];
       // TG-96 point 1: no answer is not a "no". The accept may have landed with its answer lost:
@@ -1315,7 +1346,7 @@ export function useDriverRideActions() {
       const loc = useLocationStore.getState();
       if (holdsDestinationArrival(activeTrip, useDriverRideStore.getState().arrivalWait, loc)) {
         if (resend) clearPendingTripStep(profile.id);
-        else Toast.show({ type: 'info', text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }), visibilityTime: 4000 });
+        else sayArrival('waiting', 'destination', activeTrip);
         return;
       }
     }
@@ -1555,6 +1586,8 @@ export function useDriverRideActions() {
             final_fare_cup: result.final_fare_cup, payment_method: result.payment_method ?? activeTrip.payment_method,
             cash_amount_cup: result.cash_amount_cup ?? undefined, wallet_amount_cup: result.wallet_amount_cup ?? undefined,
             wait_time_charge_cup: result.wait_time_charge_cup ?? undefined, wait_time_minutes: result.wait_time_minutes ?? undefined,
+            // TG-110 B1: the commission the server snapshotted, for the summary and the home.
+            commission_amount: Number.isFinite(result.commission_amount) ? result.commission_amount : undefined,
           }),
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? result.preparedDistanceM,
@@ -1592,7 +1625,7 @@ export function useDriverRideActions() {
         if (result?.gated && result.reason === 'pending_rider_confirmation') {
           // TG-160: keep the wait on the sheet, not only in a 4 s toast. The request UUID (00783)
           // lets the sheet ask the server whether the audited destination arrival is available.
-          useDriverRideStore.getState().setArrivalWait({
+          const wait: ArrivalWait = {
             rideId: activeTrip.id,
             target: result.target === 'pickup' || result.target === 'destination' ? result.target : null,
             requestId: typeof result.request_id === 'string' ? result.request_id : null,
@@ -1601,16 +1634,18 @@ export function useDriverRideActions() {
             // What the wait is for, so a later row that cleared the request retires it (review B1).
             rideVersion: typeof result.ride_version === 'number' ? result.ride_version : null,
             dropoff: activeTrip.dropoff_location ?? null,
-          });
+          };
+          useDriverRideStore.getState().setArrivalWait(wait);
           logger.info('[DriverRide] arrival waits for the passenger', { ride_id: activeTrip.id, target: result.target ?? null });
-          Toast.show({
-            type: 'info',
-            text1: i18next.t('driver:trip.awaiting_rider_confirm', { defaultValue: 'Esperando al pasajero' }),
-            text2: i18next.t('driver:trip.awaiting_rider_confirm_sub', {
-              distance: result.distance_m ?? 0,
-            }),
-            visibilityTime: 4000,
-          });
+          // The notice says what the sheet shows (TG-403). The passenger may have said no before, and the
+          // server keeps it; or yes while this answer travelled, which tellArrivalYes tells once the button is free.
+          // No distance here: the server's is a straight line, and the screen already gives the one of the road (TG-78).
+          const shown = destinationConfirmationState(useDriverRideStore.getState().activeTrip, wait, null, null);
+          if (shown.kind === 'waiting' || shown.kind === 'rejected') sayArrival(shown.kind, shown.target, activeTrip);
+          // The row on screen may still carry an earlier answer that ran out: this one is the server's word.
+          else if (shown.kind === 'none') {
+            sayArrival(wait.answer === 'rejected' ? 'rejected' : 'waiting', wait.target ?? (nextStatus === 'arrived_at_pickup' ? 'pickup' : 'destination'), activeTrip);
+          }
           // Don't update local trip status — wait for rider confirmation
           clearMyStep();
           release();
@@ -1827,7 +1862,7 @@ export function useDriverRideActions() {
       const code = (err as { code?: string })?.code;
       const text2 = code === 'DRIVER_CANCEL_NOTE_REQUIRED'
         ? i18next.t('driver:trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })
-        : undefined;
+        : code === 'PARCEL_ON_BOARD' ? i18next.t('driver:parcel.cancel_refused') : undefined;
       Toast.show({ type: 'error', text1: i18next.t('driver:trip.cancel_failed'), text2 });
       return 'failed';
     }
@@ -1839,7 +1874,32 @@ export function useDriverRideActions() {
     activeChannelIdRef.current = null;
     // The only thing that ends a charged trip for the app (TG-76).
     const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
-    if (driverId && activeTrip) void forgetOpenTrip(driverId, activeTrip.id);
+    // TG-110 m3 B1: the ride's owner is its driver_id, not the profile on screen now. A ride of the
+    // previous account still on screen after a change of account is forgotten from that account's
+    // open trips and never feeds the current one's "+2.210 CUP" (nor its late snapshot read).
+    const owner = activeTrip?.driver_id ?? driverId;
+    if (owner && activeTrip) void forgetOpenTrip(owner, activeTrip.id);
+    if (driverId && activeTrip && activeTrip.driver_id === driverId) {
+      // The home's "+2.210 CUP" (TG-110): only a figure the server stands behind.
+      const netCup = reliableRideNet(activeTrip);
+      useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup });
+      // TG-110 B1: a close confirmed by reading the ride (lost answer, offline replay, support) has no
+      // commission on the row, and no row has the subsidy of a promotion (TG-36). The server recorded
+      // both (the read of the summary, getDriverFareMoney): ask once, and only fill this ride's figure
+      // if it is still the last one closed, by this owner, and he is still on screen.
+      if (netCup === null && reliableRideNet({ ...activeTrip, commission_amount: 0, promo_subsidy_cup: 0 }) !== null) {
+        const closed = activeTrip as typeof activeTrip & { commission_amount?: number | null };
+        void Promise.resolve().then(() => rideService.getDriverFareMoney(closed.id)).then((money) => {
+          const figure = reliableRideNet({
+            ...closed, commission_amount: money.commissionCup ?? closed.commission_amount, promo_subsidy_cup: money.subsidyCup,
+          });
+          const last = useLastRideStore.getState().last;
+          if (figure === null || last?.rideId !== closed.id || last.driverId !== driverId) return;
+          if (useDriverStore.getState().profile?.id !== driverId) return;
+          useLastRideStore.getState().fillNet(driverId, closed.id, figure);
+        }).catch((err) => console.warn('[DriverRide] Could not read what the last ride left:', err));
+      }
+    }
     setActiveTrip(null);
   }, [driverId]);
 

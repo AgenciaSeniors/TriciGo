@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '@tricigo/api';
 import { formatCUP } from '@tricigo/utils';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -122,5 +122,37 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
     await home.unmount();
     await renderScreen(EarningsScreen);
     await waitFor(() => expect(screenText()).toContain(formatCUP(2559)));
+  });
+
+  // TG-36: what TriciGo pays for a promotion is in Hoy; a read that failed never shows a total without it.
+  it('counts the promotion subsidy, and shows no total while it cannot be read', async () => {
+    const completed = new Date(NOW.getTime() - 60_000).toISOString();
+    backend.onPath('/rest/v1/rides', (req) => (req.path.includes('completed_at=gte') && !req.path.includes('completed_at=lt.')
+      ? json([{
+          id: 'tg36', status: 'completed', created_at: completed, completed_at: completed, final_fare_cup: 1500, estimated_fare_cup: 2000,
+          discount_amount_cup: 500, shared_ride_discount_cup: 0, tip_amount: 0,
+          ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 225 }],
+        }])
+      : emptyRestResponse(req)));
+    // The home also shows the TriciCoin balance (TG-110): one that is not 0, so «0 CUP» can only be the day's.
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 7350, held_balance: 0 }]));
+    let fails = true;
+    const asked = vi.fn();
+    backend.onPath('/rest/v1/ledger_transactions', () => {
+      asked();
+      return fails ? json({ code: '57014', message: 'timeout' }, { status: 500 })
+        : json([{ idempotency_key: 'promo_subsidy:tg36', ledger_entries: [{ amount: 425 }] }]);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    await act(async () => { await new Promise((done) => setTimeout(done, 100)); });
+    // Neither the fare without it nor "0 CUP": it is not known, and it can be asked again.
+    expect(screenText()).not.toContain('1,275 CUP');
+    expect(screenText()).not.toMatch(/(^|\D)0 CUP/);
+    expect(screenText()).toContain(tr('earnings.amount_unread', { ns: 'driver' }));
+    fails = false;
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('1,700 CUP'));
   });
 });

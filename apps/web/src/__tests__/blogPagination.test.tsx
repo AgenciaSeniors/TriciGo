@@ -165,9 +165,10 @@ describe('/blog', () => {
     expect(root.querySelector('a[rel="prev"]')?.textContent).toContain('Más recientes');
   });
 
-  it('keeps a name when the title is blank and the excerpt is optional', async () => {
+  it('names a post without a title by its address, on the card and to a screen reader (TG-452)', async () => {
     const list = fakePosts(2).map((post, i) => ({
       ...post,
+      slug: i === 0 ? 'viaje-al-centro' : 'pedir-un-auto',
       title_es: ' ',
       excerpt_es: i === 0 ? 'Resumen breve' : null,
     }));
@@ -175,9 +176,10 @@ describe('/blog', () => {
     const root = document.createElement('div');
     root.innerHTML = await render({});
 
-    expect(Array.from(root.querySelectorAll('article'), article =>
-      article.closest('a')?.getAttribute('aria-label'),
-    )).toEqual(['Resumen breve', 'post-2']);
+    expect(Array.from(root.querySelectorAll('article h2'), (h2) => [h2.textContent, h2.closest('a')?.getAttribute('aria-label')])).toEqual([
+      ['Viaje al centro', 'Viaje al centro'],
+      ['Pedir un auto', 'Pedir un auto'],
+    ]);
   });
 
   // jsdom checks the layout rules. See docs/qa/tg17/blog for Chromium measurements.
@@ -300,10 +302,15 @@ describe('/blog metadata', () => {
     expect(await meta({ page: '1' })).toEqual({});
   });
 
-  it('gives page 2 onwards its own title and canonical', async () => {
-    expect(await meta({ page: '2' })).toEqual({
-      title: 'Blog, página 2',
-      alternates: { canonical: 'https://tricigo.com/blog?page=2' },
+  it.each(['2', '3'])('identifies page %s in the document and share previews', async (page) => {
+    const title = `Blog, página ${page}`;
+    const canonical = `https://tricigo.com/blog?page=${page}`;
+    const shareTitle = `${title} | TriciGo`;
+    expect(await meta({ page })).toEqual({
+      title,
+      alternates: { canonical },
+      openGraph: expect.objectContaining({ title: shareTitle, url: canonical }),
+      twitter: expect.objectContaining({ title: shareTitle, card: 'summary_large_image' }),
     });
   });
 

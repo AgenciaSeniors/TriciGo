@@ -461,6 +461,24 @@ describe('at the spacing of a real trip (a GPS fix every few metres)', () => {
     }
   });
 
+  // TG-403: the pin is 150 m north of the end of the street, and the driver turns in 40 m before it.
+  it.each([['and no stop left', []], ['with a stop still to make', [at(-82.377)]]] as const)('turning in for a pin off the road, %s', async (_name, stops) => {
+    const pin: GeoPoint = { latitude: LAT + 150 / 111_195, longitude: -82.376 };
+    const turnIn = -82.376 - 40 * M;
+    await act(async () => { void latest.startNavigation(pin, [...stops], { leg: 'dropoff' }); });
+    await answer(0, eastRoute());
+    const read: number[] = [];
+    for (let k = 0; k <= 5; k++) {
+      await moveTo({ latitude: LAT + ((pin.latitude - LAT) * k) / 30, longitude: turnIn + (40 * M * k) / 30 });
+      read.push(latest.remainingDistance_m);
+    }
+    // Straight in, it goes down; with the stop first, he has to come back to the street.
+    for (let i = 1; i < read.length; i++) {
+      if (stops.length) expect(read[i]!, read.join(', ')).toBeGreaterThan(read[i - 1]!);
+      else expect(read[i]!, read.join(', ')).toBeLessThan(read[i - 1]!);
+    }
+  });
+
   it('a fix along a step draws the screen once', async () => {
     await act(async () => { void latest.startNavigation(PICKUP, [], { leg: 'pickup' }); });
     await answer(0, eastRoute());

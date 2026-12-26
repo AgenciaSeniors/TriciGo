@@ -92,5 +92,6 @@ describe('safeInternalPath', () => {
     expect(all.length).toBeGreaterThan(40_000);
     expect(kept).toBeGreaterThan(10_000);
     expect(left).toEqual([]);
-  });
+    // Over 40 000 paths: 1.6 to 3.7 s in CI, where it shares 4 cores with the other suites.
+  }, 30_000);
 });

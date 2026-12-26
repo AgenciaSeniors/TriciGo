@@ -6,6 +6,8 @@
 // without database dependencies.
 // ============================================================
 
+import { cubaTimeZone } from './date';
+
 export interface FareParams {
   distanceKm: number;
   durationMin: number;
@@ -35,6 +37,8 @@ export interface PricingRuleMatch {
   per_km_rate_cup: number;
   per_minute_rate_cup: number;
   min_fare_cup: number;
+  /** Waiting at the pickup. Null: the service's rate. */
+  per_wait_minute_rate_cup?: number | null;
 }
 
 export interface DiscountParams {
@@ -309,6 +313,11 @@ export function pricingClock(date: Date, timeZone?: string): { hhmm: string; day
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
   return { hhmm: `${part('hour')}:${part('minute')}`, day: WEEKDAYS.indexOf(part('weekday')) };
+}
+
+/** Whether this device's clock reads Cuba's hour: then "(Cuba time)" next to an hour adds nothing. */
+export function deviceOnCubaTime(now: Date = new Date()): boolean {
+  return pricingClock(now).hhmm === pricingClock(now, cubaTimeZone(now)).hhmm;
 }
 
 /**

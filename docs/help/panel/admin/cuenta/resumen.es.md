@@ -1,7 +1,7 @@
 ---
 {
   "title": "Revisar el resumen diario del equipo y su distribución",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "digest"
@@ -23,4 +23,4 @@ Si el envío está activo, el resumen puede llegarte por la mañana al correo ve
 
 Si falta el correo, abre **Configuración de plataforma** en los ajustes y revisa **Resumen diario del equipo**. El campo **Resumen diario: enviar solo a esta cuenta** limita el envío a una sola cuenta. El envío de prueba cuenta para ese día. Solo un superadministrador puede guardar esos cambios y consultar la columna **Resumen diario** en la página del equipo en una pantalla amplia.
 
-Para darte de baja, abre **Dejar de recibir este resumen** al pie del correo y pulsa el botón del mismo nombre en la página. Espera la confirmación. Para reactivarlo, pulsa **Volver a recibirlo**. Si el enlace falla, vuelve a abrirlo desde el último correo. No compartas el enlace personal.
+Para darte de baja, abre **Dejar de recibir este resumen** al pie del correo y pulsa el botón del mismo nombre en la página. Espera la confirmación. Para reactivarlo enseguida, pulsa **Volver a recibirlo**. Si lo decides otro día, abre el enlace de un correo anterior, pulsa otra vez **Dejar de recibir este resumen** y después **Volver a recibirlo**. Si el enlace falla, vuelve a abrirlo desde el último correo. No compartas el enlace personal.

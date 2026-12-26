@@ -63,7 +63,15 @@ export default function PartnerPhotoInput({
     objectUrlRef.current = url;
     setPreview(url);
   }, []);
-  useEffect(() => () => { if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current); }, []);
+  // The form closed while the photo was on its way: its address is not for the next place.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+    };
+  }, []);
 
   /** Called with the already-cropped JPEG, at the published ratio. */
   const uploadCropped = async (blob: Blob) => {
@@ -75,6 +83,7 @@ export default function PartnerPhotoInput({
     setObjectUrl(URL.createObjectURL(blob));
     try {
       const url = await partnerPlaceService.uploadPhoto(blob, placeId);
+      if (gone.current) return;
       onChange(url);
       // Hand the <img> over to the real URL; the local preview has done its job.
       setObjectUrl(null);
@@ -83,7 +92,7 @@ export default function PartnerPhotoInput({
       setError(getErrorMessage(err));
     } finally {
       setUploading(false);
-      onUploadingChange?.(false);
+      if (!gone.current) onUploadingChange?.(false);
     }
   };
 

@@ -123,7 +123,7 @@ export default function ReportsPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
-          <h1 className="font-display text-[28px] font-semibold text-ink">{t('reports.title')}</h1>
+          <h1 className="font-display text-page-md font-semibold text-ink">{t('reports.title')}</h1>
           <p className="mt-1 text-sm text-ink-muted">{t('reports.page_description')}</p>
         </div>
         <button type="button" onClick={exportCSV} disabled={!complete} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-40">

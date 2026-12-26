@@ -31,6 +31,46 @@ describe('paymentService', () => {
   // TODO: Add tests for createRechargeIntent (NETOPIA path) — currently only
   // covered E2E via the sandbox dry-run, not via unit tests. Below, only its refusals.
 
+  // ─── Provider settings (TG-464) ───
+  describe('the settings of the payment provider', () => {
+    const DOWN = { code: '57014', message: 'Timed out' };
+    let rows: { key: string; value: unknown }[] | null;
+    let failed: typeof DOWN | null;
+    beforeEach(() => {
+      rows = [];
+      failed = null;
+      mockFrom.mockReturnValue({
+        select: vi.fn(() => ({
+          in: vi.fn(async (_col: string, keys: string[]) => ({ data: failed ? null : rows!.filter((r) => keys.includes(r.key)), error: failed })),
+          eq: vi.fn((_col: string, key: string) => ({
+            maybeSingle: vi.fn(async () => ({ data: failed ? null : rows!.find((r) => r.key === key) ?? null, error: failed })),
+          })),
+        })),
+      } as never);
+    });
+
+    it('a read that fails throws, and never says that a provider is enabled', async () => {
+      failed = DOWN;
+      await expect(paymentService.getPaymentProviderConfig('netopia')).rejects.toBe(DOWN);
+      await expect(paymentService.getActivePaymentProvider()).rejects.toBe(DOWN);
+      await expect(paymentService.getEnabledPaymentProviders()).rejects.toBe(DOWN);
+    });
+
+    it('a key that is not there keeps its default', async () => {
+      expect(await paymentService.getActivePaymentProvider()).toBe('netopia');
+      expect(await paymentService.getPaymentProviderConfig('netopia')).toEqual({
+        provider: 'netopia', enabled: true, publishableKey: '', minRechargeCup: 500, maxRechargeCup: 50000, feeUsd: 2, feeType: 'fixed',
+      });
+    });
+
+    it.each([[false], ['false'], ['"false"']])('a provider that is off (%j) is off', async (value) => {
+      rows = [{ key: 'netopia_enabled', value }, { key: 'stripe_enabled', value: true }, { key: 'active_payment_provider', value: 'stripe' }];
+      expect((await paymentService.getPaymentProviderConfig('netopia')).enabled).toBe(false);
+      expect(await paymentService.getEnabledPaymentProviders()).not.toContain('netopia');
+      expect(await paymentService.getActivePaymentProvider()).toBe('stripe');
+    });
+  });
+
   // ─── createRechargeIntent refused (TG-133) ───
   describe('createRechargeIntent when the function refuses', () => {
     /** The 451 of create-netopia-payment-intent for a card paid from Cuba, as it sends it. */

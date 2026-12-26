@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar os termos e a política de privacidade",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "legal"
@@ -19,9 +19,7 @@
 ---
 
 1. Abra seu perfil e entre em **Sobre o TriciGo**.
-2. Selecione **Termos de serviço** para conferir as condições de uso ou **Política de privacidade** para ler como seus dados são tratados. O texto pode aparecer em espanhol mesmo com o aplicativo em português.
-3. Se a página não carregar, confira a conexão e toque em **Tentar novamente** quando a opção aparecer. Você também pode abrir os [termos](https://tricigo.com/terms) ou a [política de privacidade](https://tricigo.com/privacy) no navegador.
+2. Escolha **Termos de serviço** para ler as condições de uso ou **Política de privacidade** para saber como seus dados são tratados. Os dois textos aparecem em espanhol, mesmo com o app em português.
+3. Se a página não carregar, confira a conexão e toque em **Tentar novamente** quando aparecer. Você também pode abrir os [termos](https://tricigo.com/terms) ou a [política de privacidade](https://tricigo.com/privacy) no navegador.
 
-Ao voltar de outra tela, aguarde a atualização do documento. O texto anterior pode continuar visível enquanto a nova versão carrega.
-
-O site tem páginas separadas para [reembolsos e cancelamentos](https://tricigo.com/refunds), [prevenção à lavagem de dinheiro e uso aceitável](https://tricigo.com/aml) e [cookies](https://tricigo.com/cookies). Na última página, você pode mudar sua escolha sobre cookies.
+O site tem páginas separadas para [reembolsos e cancelamentos](https://tricigo.com/refunds), [prevenção à lavagem de dinheiro e uso aceitável](https://tricigo.com/aml) e [cookies](https://tricigo.com/cookies). Na última, você pode mudar sua escolha sobre cookies. Essas três páginas estão só em espanhol.

@@ -1,0 +1,147 @@
+/* The fields of the booking form that live apart from the page. Everything one can touch is 44 px or more. */
+
+/* ── The hour of a ride for later ── */
+.schedule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schedule-toggle input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  /* Drawn here: with accent-color the browser picks the mark, and in the light theme it is white on the
+     orange, 3.3:1. What goes on the orange is black (--on-primary, the same in both themes). */
+  appearance: none;
+  border: 2px solid var(--text-secondary);
+  border-radius: 6px;
+  background: var(--bg-card) center / 18px no-repeat;
+  cursor: pointer;
+}
+
+.schedule-toggle input:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+
+/* Without the colours of the page, the box of the system. */
+@media (forced-colors: active) {
+  .schedule-toggle input {
+    appearance: auto;
+  }
+}
+
+.schedule-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin-top: 0.25rem;
+}
+
+.schedule-when input {
+  box-sizing: border-box;
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0.5rem min(0.75rem, 3vw);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: inherit;
+  /* 16 px or more: iOS zooms the page in on a field with smaller text. The browser draws the date in
+     one line and cuts what does not fit, so very large text stops at what the width holds. */
+  font-size: min(1rem, 6.5vw);
+}
+
+.schedule-when input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.schedule-when span {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.schedule-note {
+  margin: 0.375rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+/* ── The vehicle of a delivery ── */
+.delivery-vehicles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.375rem;
+}
+
+.delivery-vehicle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 56px;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.delivery-vehicle img {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.delivery-vehicle svg {
+  margin-inline-end: 0.4rem;
+  vertical-align: -0.1em;
+}
+
+.delivery-vehicle small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* Not the chosen one: on a phone the hover stays after the tap, and it took its colour away. */
+.delivery-vehicle:not(:disabled, [aria-pressed='true']):hover {
+  background: var(--bg-hover);
+}
+
+.delivery-vehicle[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--primary-alpha-10);
+}
+
+.delivery-vehicle:disabled {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.delivery-vehicle:disabled img {
+  opacity: 0.45;
+}

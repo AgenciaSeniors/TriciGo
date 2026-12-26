@@ -9,8 +9,9 @@
 
 export const RIDE_CONFIG = {
   MIN_DISTANCE_M: 200,
-  /** TG-357: the longest ride TriciGo prices, in metres (straight line). getLocalFareEstimate
-   *  refuses a longer one with the RIDE_TOO_FAR error code. */
+  /** TG-357: the longest ride TriciGo prices, in metres: the straight line from the pickup to the
+   *  destination through every stop (rideTooFarCause, TG-397). getLocalFareEstimate refuses a
+   *  longer one with the RIDE_TOO_FAR error code. */
   MAX_DISTANCE_M: 50_000,
   /** Interval of the persistent-search loop (reassurance toast + radius
    *  nudge). The search is NEVER auto-canceled — the server keeps

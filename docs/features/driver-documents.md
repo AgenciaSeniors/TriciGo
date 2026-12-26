@@ -11,7 +11,8 @@ app and stores. It has no upload form.
   can count as uploaded. A rejected application links back to the full
   document step from `onboarding/pending.tsx`.
 - Under Profile, `driverService.getDocumentVerificationStatus` reads
-  `driver_documents` newest first and keeps one row per document type.
+  `driver_documents` newest first and keeps one row per document type. The
+  registration, vehicle photo and operating license keep one per vehicle.
   The newest row wins even when an older one was verified. Only an
   unverified document with a rejection reason offers re-upload. Other
   unverified rows appear pending. The app
@@ -23,11 +24,10 @@ app and stores. It has no upload form.
   `driverService.uploadDocument` uploads a new object and inserts a row.
   Migrations 00650 and 00709 cover document ownership and file protection.
   The app translates a `document_locked` refusal from `storage-upload`.
-- The profile document list does not group by vehicle and its re-upload
-  omits the vehicle ID. Under migration 00745 the server associates new
-  vehicle documents with the chosen vehicle, otherwise the newest one
-  still on file, if any. For a specific vehicle, `profile/edit-vehicle.tsx`
-  sends its ID for the registration and photo. That form requires all three photos,
+- The profile document list names the vehicle of each vehicle document, and
+  its re-upload sends that vehicle's ID (TG-173). It stops if the vehicle or
+  the driver changed while the picker was open. `profile/edit-vehicle.tsx`
+  also sends the ID for the registration and photo. That form requires all three photos,
   including the driver’s license, and has no operating license slot.
 
 Check with synthetic documents and stubbed uploads. Compare rejected,

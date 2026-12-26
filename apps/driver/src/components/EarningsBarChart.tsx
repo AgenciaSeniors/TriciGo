@@ -16,7 +16,8 @@ import { formatCUP } from '@tricigo/utils';
 
 export interface BarChartDataPoint {
   label: string;
-  value: number;
+  /** Null when that day's earnings are not known: a dash instead of a bar. */
+  value: number | null;
   isToday?: boolean;
 }
 
@@ -57,7 +58,7 @@ export function EarningsBarChart({ data, height = 160, theme = 'dark' }: Earning
   const paddingTop = 8;
   const chartH = height - paddingBottom - paddingTop;
 
-  const maxValue = Math.max(...data.map((d) => d.value), 1);
+  const maxValue = Math.max(...data.map((d) => d.value ?? 0), 1);
   // One slot per bar across the plot, the bar centred in it: the bars and
   // their labels always end inside the SVG, however many there are.
   const barGap = 4;
@@ -135,20 +136,24 @@ export function EarningsBarChart({ data, height = 160, theme = 'dark' }: Earning
 
         {/* Bars */}
         {data.map((d, i) => {
-          const barH = Math.max((d.value / maxValue) * chartH, 2);
+          const barH = Math.max(((d.value ?? 0) / maxValue) * chartH, 2);
           const x = paddingLeft + i * slotWidth + (slotWidth - barWidth) / 2;
           const y = paddingTop + chartH - barH;
 
           return (
             <React.Fragment key={`bar-${i}`}>
-              <Rect
+              {d.value === null ? (
+                <SvgText x={x + barWidth / 2} y={paddingTop + chartH - 4} fill={labelText} fontSize={12} textAnchor="middle">
+                  —
+                </SvgText>
+              ) : <Rect
                 x={x}
                 y={y}
                 width={barWidth}
                 height={barH}
                 rx={3}
                 fill={d.isToday ? midnightEmber.accent[500] : inactiveBarFill}
-              />
+              />}
               {/* Label */}
               <SvgText
                 x={x + barWidth / 2}

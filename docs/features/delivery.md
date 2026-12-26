@@ -32,8 +32,9 @@ separate global delivery switch in the booking forms.
   the driver validates the code and uploads the delivery photo before
   completing the ride. A successful delivery upload requests advancement
   to the next ride step. The server checks proof and ride state (00720).
-  A fresh DriverTripView reads saved progress. A pending or failed read
-  can still show an earlier step (TG-172).
+  A fresh DriverTripView reads saved progress. While that read is
+  pending, or if it fails, the screen waits or offers a retry and never
+  asks for a saved proof again (TG-172).
 
 Use synthetic fixtures for an oversized package, missing recipient details,
 a rejected code and saved proof with a delayed or failed response. Compare

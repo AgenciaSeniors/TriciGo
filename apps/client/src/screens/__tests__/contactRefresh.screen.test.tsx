@@ -96,3 +96,38 @@ describe('Trusted contacts after the rider returns to the foreground', () => {
     expect(screenText()).not.toContain('Stale fixture');
   });
 });
+
+it.each(['one', 'none'])('recovers on active with %s contact(s)', async (count) => {
+  backend.onPath(path, failed);
+  await renderScreen(TrustedContactsScreen);
+  await waitFor(() => getButton(tr('retry')));
+  backend.onPath(path, () => count === 'one' ? rows('Recovered fixture') : json([]));
+  await resume();
+  expect(screenText()).toContain(count === 'one' ? 'Recovered fixture' : tr('trusted_contacts.no_contacts_desc'));
+});
+
+it.each(['rows', 'failure'])('ignores stale %s after a newer success', async (result) => {
+  await renderScreen(TrustedContactsScreen);
+  await waitFor(() => expect(screenText()).toContain('Initial fixture'));
+  const finishOlderRead = await holdFocusRead();
+  backend.onPath(path, () => rows('Latest fixture'));
+  await resume();
+  expect(screenText()).toContain('Latest fixture');
+  await finishOlderRead(result === 'rows' ? rows('Stale fixture') : failed());
+  expect(screenText()).toContain('Latest fixture');
+  expect(screenText()).not.toContain('Stale fixture');
+});
+
+it('clears old rows on account change and ignores the first account response', async () => {
+  await renderScreen(TrustedContactsScreen);
+  await waitFor(() => expect(screenText()).toContain('Initial fixture'));
+  const finish = await holdFocusRead();
+  backend.onPath(path, () => json([]));
+  await act(async () => {
+    useAuthStore.setState({ user: { id: '33333333-3333-4333-8333-333333333333' } as never });
+  });
+  await waitFor(() => expect(screenText()).toContain(tr('trusted_contacts.no_contacts_desc')));
+  await finish(rows('Old account'));
+  expect(screenText()).not.toContain('Old account');
+  expect(screenText()).not.toContain('Initial fixture');
+});

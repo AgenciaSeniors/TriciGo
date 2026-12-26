@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { shareImageFonts } from '@/lib/shareImageFonts';
 
 // Dynamic Open Graph / Twitter share card. Renders the real TriciGo wordmark
 // logo on a polished dark composition. Design direction (ui-ux-pro-max):
@@ -66,6 +67,6 @@ export default async function OpengraphImage() {
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

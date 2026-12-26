@@ -1,7 +1,7 @@
 ---
 {
   "title": "Message your driver",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "messages"
@@ -13,10 +13,16 @@
 }
 ---
 
-1. Once a driver accepts your trip, tap **Message** below the map in the app. On the website, choose **Messages** on the tracking page.
-2. Type up to 500 characters and press the send button. To use a quick reply, tap it once. It sends immediately without asking for confirmation.
-3. Before pickup, the app offers replies such as **On my way**. The app sends the wording you see. The website sends quick replies in Spanish even when it displays them in another language.
+1. Once a driver accepts your ride, tap **Message** below the map in the app. On the website, select **Messages** on the tracking page.
+2. Type up to 500 characters and tap the send button. If you prefer a quick reply, such as **On my way**, tap it only once: it is sent right away, without asking for confirmation.
+3. Quick replies reach the driver in Spanish, even if you see them in another language on your screen. Some only appear before pickup.
 
-A clock in the app or a pending label on the website means the send is still unconfirmed. If you lose your connection, the chat retries when you reconnect. One check means the message was sent. Two mean the driver opened the chat.
+## If the message does not go out
 
-Once the trip ends or is canceled, you can no longer send messages, including pending ones. To review the conversation on the website, open the trip details and choose **See the trip messages** if it appears under the driver’s details.
+A clock in the app or a pending notice on the website means it has not been sent yet. If you lose your connection, keep the chat open: the message goes out on its own when the signal returns. If you close the chat first, open it again so it can be sent.
+
+One check means the message was sent. Two mean the driver opened the chat, but you will see the second one when you come back to it.
+
+## When the ride ends
+
+Once the ride ends or is canceled, you can no longer send messages, not even the pending ones. To read the conversation on the website, open the ride details and select **See the trip messages** if it appears under the driver's details.

@@ -20,14 +20,14 @@ Una ronda es una pasada por la app como la haría una persona, buscando lo que e
 
 Puede haber varias rondas a la vez. Cada una tiene su número, su dispositivo y su parte de la app, y nunca usan la misma cuenta.
 
-**Dónde estamos (2026-12-04):** las rondas 1 a 9 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones, la accesibilidad, la billetera, el perfil, los ajustes, los idiomas, los envíos, dividir la tarifa y Moto Deportiva. La ronda 9 se hizo en un Pixel 6a con la app de Play. Los arreglos de las rondas 1 a 9 están en master y salieron por OTA, salvo R9-04 y R9-09, que siguen abiertos. 20 bugs figuran como "arreglado" y falta volver a probarlos. Nunca se probó en una ronda la app del conductor, iOS, la web ni el panel. La sección 9 dice qué falta probar.
+**Dónde estamos:** el estado de cada bug está en [el registro](bugs-rondas.md), y lo último que se probó en cada superficie, en su tarea de Jira (TG-12 a TG-15; TG-43 para las rondas 1 a 9). Un bug pasa a «verificado» solo cuando alguien lo volvió a probar en un dispositivo con la versión que trae el arreglo. Que su PR esté mergeado o que tenga una prueba automática no alcanza.
 
 ## 2. Herramientas
 
 | Herramienta | Para qué | Cómo conseguirla |
 |---|---|---|
 | Claude Code (app de escritorio o CLI) | Hace la ronda: maneja el teléfono, lee el código, escribe el reporte | claude.com/claude-code |
-| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo`. Es privado: Eduardo da el acceso |
+| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo`. Es público: los archivos de configuración y los reportes de las rondas no van al repo |
 | Node 20 o más nuevo y pnpm 9.15.4 | Instalar las dependencias y correr Metro | nodejs.org; `corepack enable` y `corepack prepare pnpm@9.15.4 --activate` |
 | Android SDK Platform-Tools (`adb`) | Conectar el teléfono, instalar el APK, leer la pantalla | developer.android.com/tools/releases/platform-tools, o con Android Studio |
 | Python 3 | `scripts/qa/adb_ui.py`, que lee la pantalla como texto (no necesita paquetes) | python.org |
@@ -52,9 +52,8 @@ Nada de esto está en el repo. Si falta algo, Claude no empieza y se lo dice al 
    - Para probar la app del conductor, esa misma cuenta tiene que ser un conductor aprobado y de prueba. La aprobación paga el bono de conductor (00691), así que Eduardo decide cómo aprobarla.
 4. **Si Claude va a tener acceso SQL a prod** (el MCP de Supabase). Con él se manejan los choferes y el pasajero QA de la tabla de abajo, que no pueden iniciar sesión. Sin él, un viaje de pasajero llega hasta "Buscando conductor" y ahí se queda. En la app del conductor no llegan ofertas, salvo que Eduardo cree el viaje.
 5. **Los APK de desarrollo** (dev client):
-   - Pasajero: no hay ninguno vigente. El del 11-11-2026 (run 42969497071, desde `cd0a3b0d`) ya no sirve: la 1.8.1 agregó un módulo nativo, `expo-store-review`.
-   - Conductor: no hay ninguno vigente. El último es del 31-07-2026.
-   - Se arman desde master con `gh workflow run android-dev-client-client.yml --ref master` y `gh workflow run android-dev-client-driver.yml --ref master` (10 a 15 minutos cada uno). Se bajan con `gh run download <run> --name tricigo-client-dev-apk` (o `tricigo-driver-dev-apk`). Lanzar un workflow lo decide Eduardo.
+   - Hay uno por app, del 10-12-2026 (desde `8681bf57`): pasajero, run 48546516817; conductor, run 48546523033. Se pueden bajar hasta el 10-03-2027. Al 23-12-2026 siguen sirviendo para `master`: desde entonces no entró ningún módulo nativo.
+   - Uno nuevo se arma desde master con `gh workflow run android-dev-client-client.yml --ref master` y `gh workflow run android-dev-client-driver.yml --ref master` (10 a 15 minutos cada uno). Los dos se bajan con `gh run download <run> --name tricigo-client-dev-apk` (o `tricigo-driver-dev-apk`). Lanzar un workflow lo decide Eduardo.
    - Un APK viejo sirve mientras no cambien los módulos nativos. Para saberlo: `git diff <commit del APK> origin/master -- apps/<app>/package.json apps/<app>/app.json` no tiene que mostrar dependencias, plugins ni permisos nuevos (la versión y los textos no importan).
 
 **Cuentas de prueba que ya existen** (todas `is_test`, sin SMS, con números de ficción, así que nadie puede iniciar sesión con ellas: se manejan solo por SQL):
@@ -72,7 +71,11 @@ Los choferes QA son de todo el equipo. Si dos rondas los manejan a la vez, se pi
 
 Si una prueba choca con una de estas reglas, no se hace. Se anota en el reporte como "no probado" y por qué.
 
-- **Antes de pedir cualquier viaje, confirmar que la cuenta es de prueba.** Con SQL: `SELECT is_test FROM users WHERE id = '<id>'`. Sin SQL, que lo confirme Eduardo.
+- **Antes de tocar nada, confirmar de quién es la cuenta que está abierta.** Tiene que ser la que Eduardo asignó para esta ronda. Que sea de prueba no alcanza: las dos de los revisores de las tiendas también lo son.
+  - Con SQL: `SELECT is_test FROM users WHERE id = '<id>'`. Sin SQL, que lo confirme Eduardo.
+  - Si la app abre con una sesión que no reconoces, no la recorras para averiguar de quién es. Para ahí y pregunta.
+  - Se repite después de reiniciar el teléfono, de cambiar de dispositivo o de recibirlo de otra persona.
+  - Si hiciste algo con una cuenta equivocada, no intentes deshacerlo: avísale a Eduardo qué pantalla era y a qué hora. La prueba queda como "no probado".
 - **Antes de crear un viaje por SQL, ver qué choferes de prueba están en línea:**
   ```sql
   SELECT u.full_name, dp.id FROM driver_profiles dp JOIN users u ON u.id = dp.user_id
@@ -196,7 +199,8 @@ Sirve sin teléfono, y es la única forma de probar sin internet. Lo mismo que `
 3. **Leer la pantalla como texto:** `python scripts/qa/adb_ui.py dump`, `find <texto>`, `tap <texto>`, `type <texto>` y `wait <texto>`. `logs` muestra los errores de la app desde el último `logs --clear`.
    - Las capturas (`adb_ui.py screenshot <archivo>`) quedan para las pantallas que `dump` no puede leer: el mapa, el radar de búsqueda y el viaje con chofer. Antes de leer una captura, achicarla a 360×800.
    - `type` escribe solo ASCII (el buscador ignora las tildes). Tocar el campo antes y confirmar que el teclado está abierto: `adb shell dumpsys input_method | grep mInputShown` tiene que dar `true`. Si no, las letras disparan atajos del dev client.
-   - Con el teclado abierto, cerrarlo (`key BACK`) antes de tocar un botón de abajo: `dump` da la posición del botón aunque el teclado lo tape.
+   - **En cada formulario, mirar si se llega al botón con el teclado abierto.** `dump` da la posición de un botón aunque el teclado lo tape, así que esto se ve en una captura: con el campo enfocado, deslizar el formulario y comprobar que el botón quede entero por encima del teclado. Si aparece solo al cerrar el teclado, es un bug. No hace falta enviar nada (en **Nuevo ticket**, por ejemplo, alcanza con ver **Enviar ticket**).
+   - Para tocar con el script un botón de abajo, cerrar antes el teclado (`key BACK`): si no, el toque cae en el teclado.
    - Para leer una notificación con `adb shell dumpsys notification --noredact`, mandar antes la app a segundo plano (`key HOME`): al frente, la app borra sus notificaciones.
 4. **Para un viaje con chofer** (solo con SQL), seguir `CLAUDE.md` § "Rondas de prueba en el emulador": el chofer QA se pone en línea cerca de la recogida, late con `driver_heartbeat` y acepta con `accept_ride_v2` actuando como esa cuenta. La oferta dura 60 s; si vence, el sistema la vuelve a mandar unos 2 minutos después.
 5. **Cada hallazgo se reproduce dos veces** antes de anotarlo. Si la causa se ve rápido en el código, va con archivo y línea. Si no, se anota sin causa: no hace falta encontrarla.
@@ -218,19 +222,20 @@ Al terminar, Claude escribe el reporte en un archivo fuera del repo (por ejemplo
 
 El reporte tiene cuatro partes:
 
-1. **Encabezado:** número de ronda, fecha, quién la hizo, el commit de `master` desde el que corrió Metro, la versión de los APK, el dispositivo (modelo y versión de Android, o el emulador) y la cuenta (nombre, sin el teléfono).
-2. **Tabla de resumen**, con las mismas columnas que la de `docs/qa/bugs-rondas.md`:
+1. **Encabezado:** número de ronda, fecha, quién la hizo, el commit de `master` desde el que corrió Metro (o la versión, si es la app de la tienda), la versión del APK, el dispositivo (modelo y versión de Android, o el emulador) y la cuenta (nombre, sin el teléfono). Las capturas y los registros van sin teléfonos, direcciones ni códigos de nadie.
+2. **Tabla de resumen**, con las mismas columnas que la de `docs/qa/bugs-rondas.md`. `<N>` es el número de la ronda.
 
    | ID | App | Dónde | Qué pasa | Estado |
    |---|---|---|---|---|
-   | R9-01 | Conductor | Tarjeta de la oferta | Qué se ve, en una línea | abierto |
+   | `R<N>-01` | Pasajero | Nuevo ticket | El teclado tapa «Enviar ticket», también al deslizar | abierto |
 
 3. **Una ficha por bug**, con este formato:
 
    ```
-   ### R9-01 · Título corto de lo que pasa
+   ### R<N>-01 · Título corto de lo que pasa
 
-   - **Ronda 9, AAAA-MM-DD.** Pantalla y app, y con qué cuenta o viaje.
+   - **Ronda <N>, AAAA-MM-DD.** Pantalla y app, y con qué cuenta o viaje.
+   - **Jira:** clave del Error, o «pendiente» si todavía no se cargó.
    - **Gravedad:** grave, media o menor (`docs/qa/plan-2.0.0.md`, sección 5).
    - **Qué pasa:** lo que se ve, con el texto exacto entre comillas.
    - **Esperado:** lo que tendría que pasar.

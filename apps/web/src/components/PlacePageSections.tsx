@@ -18,7 +18,7 @@ export function PlaceServices({ place }: { place: string }) {
   return (
     <>
       <h2 style={h2}>{T.services_title.replace('{{place}}', place)}</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '0.75rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr))', gap: '0.75rem' }}>
         {SERVICES.map((s) => (
           <Link
             key={s.slug}

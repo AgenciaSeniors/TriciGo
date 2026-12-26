@@ -3,6 +3,8 @@
 import { useTranslation } from '@tricigo/i18n/web';
 import { INCOMPATIBILITY_REASON_LABELS, deliveryAmount, type DeliveryVehicleOption, type PackageSpecs } from '@tricigo/utils';
 import type { PackageCategory, ServiceTypeSlug, VehicleType } from '@tricigo/types';
+import { ChoiceMark } from './ui/ChoiceMark';
+import './booking-fields.css';
 
 /** The vehicles a web delivery can go in (the picker shows the ones in `options`), with the slug it is priced at
  *  and the key of its name (web namespace) with its Spanish default. */
@@ -86,37 +88,25 @@ export function DeliveryVehiclePicker({ selected, onSelect, options, lang, price
 
   return (
     <>
-      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
+      <div className="delivery-vehicles">
         {choices.map((v) => {
           const reason = blockedReason(options.find((o) => o.type === v.type), lang);
-          const isSel = selected === v.slug;
           const price = priceFor(v.slug);
           return (
-            <button key={v.slug} type="button"
+            <button key={v.slug} type="button" className="delivery-vehicle"
               disabled={!!reason}
-              aria-pressed={isSel}
+              aria-pressed={selected === v.slug}
               aria-label={reason ? `${labelOf(v)}: ${reason}` : undefined}
               title={reason ?? undefined}
               onClick={() => onSelect(v.slug)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.35rem',
-                padding: '0.45rem 0.7rem', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600,
-                border: isSel ? '2px solid var(--primary)' : '1px solid var(--border)',
-                background: isSel ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                color: isSel ? 'var(--primary-text)' : 'var(--text-secondary)',
-                cursor: reason ? 'not-allowed' : 'pointer', opacity: reason ? 0.45 : 1, transition: 'all 0.15s',
-              }}
             >
-              <img src={v.icon} alt="" style={{ width: 22, height: 22, objectFit: 'contain' }} />
-              {labelOf(v)}
-              {price && <span style={{ fontSize: '0.65rem', opacity: 0.8 }}>{price}</span>}
+              <img src={v.icon} alt="" />
+              <span>{selected === v.slug && <ChoiceMark />}{labelOf(v)}{price && <> <small>{price}</small></>}</span>
             </button>
           );
         })}
       </div>
-      {note && (
-        <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>{note}</p>
-      )}
+      {note && <p role="status" className="schedule-note">{note}</p>}
     </>
   );
 }

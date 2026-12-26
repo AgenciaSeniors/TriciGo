@@ -48,7 +48,7 @@ export function ActivityRow({
         )}
       </div>
       {trailing && (
-        <div className="flex-shrink-0 text-right text-[11px] text-ink-muted">{trailing}</div>
+        <div className="max-w-[50%] shrink-0 text-right text-[11px] text-ink-muted">{trailing}</div>
       )}
     </div>
   );

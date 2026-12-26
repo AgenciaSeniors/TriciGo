@@ -28,29 +28,29 @@ export function SectionCard({
 }: Props) {
   return (
     <section className={`admin-card flex flex-col overflow-hidden ${className}`}>
-      <header className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
-        <div className="min-w-0 flex-1">
+      <header className="flex flex-wrap items-start justify-between gap-3 px-[16px] pb-3 pt-5 sm:px-[20px]">
+        <div className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">
           {eyebrow && (
-            <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="mb-1 font-mono text-[0.625rem] font-medium uppercase tracking-[0.18em] text-ink-subtle">
               {eyebrow}
             </p>
           )}
-          <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
+          <h2 className="font-display text-title-md font-semibold tracking-tight text-ink">
             {title}
           </h2>
-          {description && <p className="mt-1 text-[12px] text-ink-muted">{description}</p>}
+          {description && <p className="mt-1 text-xs text-ink-muted">{description}</p>}
         </div>
         {action && (
           <Link
             href={action.href}
-            className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
+            className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface px-[16px] py-1 text-[0.6875rem] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink lg:min-h-7 lg:px-[10px]"
           >
             {action.label}
-            <ArrowUpRight className="h-3 w-3" />
+            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
           </Link>
         )}
       </header>
-      <div className={bleed ? '' : 'px-5 pb-5'}>{children}</div>
+      <div className={bleed ? '' : 'px-[16px] pb-5 sm:px-[20px]'}>{children}</div>
     </section>
   );
 }

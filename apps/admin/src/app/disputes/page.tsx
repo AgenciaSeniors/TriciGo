@@ -10,6 +10,7 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { formatTRC, getErrorMessage } from '@tricigo/utils';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
@@ -57,6 +58,7 @@ export default function DisputesPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<PanelDispute | null>(null);
+  useUrlFilter<Filter>('status', ['open'], setStatusFilter);
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('disputes.filter_all', { defaultValue: 'Todas' }) },
@@ -175,6 +177,30 @@ export default function DisputesPage() {
     return () => { current = false; };
   }, [selectedId, fullData, showToast]);
 
+  // The team's notes are not in the row, which both parties read (00857): they are read apart. The
+  // field stays closed until they are here, so a save never replaces notes nobody saw.
+  const [notesOf, setNotesOf] = useState<{ disputeId: string; failed: boolean } | null>(null);
+  const [notesRound, setNotesRound] = useState(0);
+  /** Whether somebody typed since the notes were read: a new read never replaces a draft. */
+  const notesTyped = useRef(false);
+  useEffect(() => {
+    let current = true;
+    setNotesOf(null);
+    notesTyped.current = false;
+    if (!selectedId || !fullData) return;
+    caseOpsService.getDisputeNotes(selectedId).then(
+      (notes) => {
+        if (!current) return;
+        setAdminNotes(notes ?? '');
+        setNotesOf({ disputeId: selectedId, failed: false });
+      },
+      () => { if (current) setNotesOf({ disputeId: selectedId, failed: true }); },
+    );
+    return () => { current = false; };
+  }, [selectedId, fullData, notesRound]);
+  const notesReady = notesOf?.disputeId === selectedId && !notesOf?.failed;
+  const notesFailed = notesOf?.disputeId === selectedId && !!notesOf?.failed;
+
   // The proposal on screen and the one the refund button pays: only the selected dispute's, so a
   // proposal of another dispute never shows, not even in the render before the effect clears it.
   const escalation = fullData && loadedEscalation && loadedEscalation.disputeId === selectedId
@@ -197,14 +223,40 @@ export default function DisputesPage() {
     void refreshTray();
   };
 
+  /** Goes up with every choice made by hand: the dispute of a link never replaces it. */
+  const choices = useRef(0);
+
   const handleSelect = (d: PanelDispute) => {
+    choices.current += 1;
     setSelected(d);
-    setAdminNotes(d.admin_notes ?? '');
     setRefundAmount('');
     setResolutionNotes('');
     setResolution('full_refund');
     setFormErrors({});
   };
+
+  // The new-dispute push opens /disputes?dispute=<id> (00865): show that dispute, whatever the tab.
+  // Read from window.location, like the ticket of /support. The staff only: the push goes to them,
+  // and marketing cannot read the table.
+  const openLinked = useRef(handleSelect);
+  openLinked.current = handleSelect;
+  useEffect(() => {
+    if (!ready || !fullData) return;
+    const id = new URLSearchParams(window.location.search).get('dispute');
+    if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    let cancelled = false;
+    const before = choices.current;
+    const stale = () => cancelled || choices.current !== before;
+    disputeService.getDisputeById(id).then(
+      (dispute) => {
+        if (stale()) return;
+        if (dispute) openLinked.current(dispute as PanelDispute);
+        else showToast('error', t('disputes.dispute_not_found', { defaultValue: 'Esa disputa ya no existe.' }));
+      },
+      (err: unknown) => { if (!stale()) showToast('error', getErrorMessage(err)); },
+    );
+    return () => { cancelled = true; };
+  }, [ready, fullData, showToast, t]);
 
   const validateResolveForm = () => {
     const errors: Record<string, string> = {};
@@ -299,13 +351,11 @@ export default function DisputesPage() {
   const handleSaveAdminNotes = async () => {
     if (!selected) return;
     const disputeId = selected.id;
-    // The notes this call saves, not whatever the field holds when it returns.
-    const saved = adminNotes.trim() || null;
+    const before = choices.current;
     try {
       await caseOpsService.saveDisputeNotes(disputeId, selected.status, adminNotes);
-      patchSelected(disputeId, { admin_notes: saved });
-      // The tray row too: picking this dispute again fills the notes field from it.
-      setDisputes((rows) => rows.map((r) => (r.id === disputeId ? { ...r, admin_notes: saved } : r)));
+      // Picked again while it was saving: what was read then may be from before this save.
+      if (choices.current !== before && !notesTyped.current) setNotesRound((round) => round + 1);
       showToast('success', t('disputes.toast_notes_saved', { defaultValue: 'Notas guardadas' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
@@ -365,20 +415,21 @@ export default function DisputesPage() {
                 type="button"
                 onClick={() => handleSelect(d)}
                 aria-current={active ? 'true' : undefined}
-                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
+                className={`flex w-full items-start gap-[12px] px-[16px] py-3 text-left transition-colors ${
                   active ? 'bg-primary-500/[0.08]' : 'hover:bg-surface-sunken'
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
+                  className={`flex h-[36px] w-[36px] flex-shrink-0 items-center justify-center rounded-xl ${
                     active ? 'bg-primary-500/15 text-primary-500' : 'bg-surface-sunken text-ink-muted'
                   }`}
                 >
                   <Scale className="h-4 w-4" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">
+                  {/* With enlarged text the state goes under the title instead of taking its room. */}
+                  <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
                       {reasonLabel(d.reason)}
                     </span>
                     <StatusBadge domain="dispute" status={d.status} />
@@ -426,7 +477,7 @@ export default function DisputesPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('disputes.page_eyebrow', { defaultValue: 'Operación · disputas' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('disputes.title', { defaultValue: 'Disputas' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -444,6 +495,7 @@ export default function DisputesPage() {
         tabs={TABS}
         activeTab={statusFilter}
         onTabChange={(id) => {
+          choices.current += 1;
           setStatusFilter(id);
           setSelected(null);
         }}
@@ -455,7 +507,7 @@ export default function DisputesPage() {
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('disputes.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
-            <h2 className="font-display text-[15px] font-semibold text-ink">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t('disputes.tray_title', { defaultValue: 'Disputas' })} ({disputes.length})
             </h2>
           </div>
@@ -483,7 +535,7 @@ export default function DisputesPage() {
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
                     {t('disputes.field_reason', { defaultValue: 'Motivo' })}
                   </p>
-                  <h2 className="font-display text-[17px] font-semibold text-ink">
+                  <h2 className="font-display text-title-md font-semibold text-ink">
                     {reasonLabel(selected.reason)}
                   </h2>
                 </div>
@@ -527,7 +579,7 @@ export default function DisputesPage() {
               )}
 
               <section className="px-5 py-4">
-                <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                   {t('disputes.rider_version', { defaultValue: 'Versión del pasajero' })}
                 </h3>
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -551,7 +603,7 @@ export default function DisputesPage() {
               </section>
 
               <section className="px-5 py-4">
-                <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                   {t('disputes.driver_version', { defaultValue: 'Versión del conductor' })}
                 </h3>
                 <div className="rounded-xl border border-line bg-surface-sunken p-4">
@@ -585,10 +637,10 @@ export default function DisputesPage() {
               {escalation && (
                 <section className="px-5 pt-4">
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
-                    <h3 className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-800 dark:text-amber-400">
+                    <h3 className="mb-1 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-amber-800 dark:text-amber-400">
                       {t('disputes.escalation_title', { defaultValue: 'Reembolso propuesto' })}
                     </h3>
-                    <p className="font-display text-[15px] font-semibold text-ink">
+                    <p className="font-display text-title font-semibold text-ink">
                       {formatTRC(escalation.suggested_trc)} · {resolutionLabel(escalation.resolution)}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] text-ink-muted">{escalation.reason}</p>
@@ -618,7 +670,7 @@ export default function DisputesPage() {
               {canResolve && (
                 <section className="px-5 py-4">
                   <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4">
-                    <h3 className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-primary-700 dark:text-primary-400">
+                    <h3 className="mb-3 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-primary-700 dark:text-primary-400">
                       {t('disputes.resolve_title', { defaultValue: 'Resolver' })}
                     </h3>
                     <div className="flex flex-col gap-3">
@@ -690,6 +742,9 @@ export default function DisputesPage() {
                               : 'border-line focus:border-primary-500'
                           }`}
                         />
+                        <span className="text-[11px] text-ink-muted">
+                          {t('disputes.resolution_notes_public', { defaultValue: 'El pasajero y el conductor leen este texto.' })}
+                        </span>
                         {formErrors.resolutionNotes && (
                           <span className="text-[11px] text-red-500">
                             {formErrors.resolutionNotes}
@@ -721,7 +776,7 @@ export default function DisputesPage() {
                 selected.resolution && (
                   <section className="px-5 py-4">
                     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                      <h3 className="font-display text-[14px] font-semibold text-ink">
+                      <h3 className="font-display text-title-sm font-semibold text-ink">
                         {resolutionLabel(selected.resolution)}
                       </h3>
                       {selected.refund_amount_trc != null && selected.refund_amount_trc > 0 && (
@@ -738,21 +793,38 @@ export default function DisputesPage() {
                   </section>
                 )}
 
-              {canAct ? (
+              {fullData && notesFailed ? (
                 <section className="px-5 py-4">
-                  <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                  <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                    {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
+                  </h3>
+                  <p role="alert" className="text-[12.5px] text-ink-muted">
+                    {t('disputes.admin_notes_load_error', { defaultValue: 'No pudimos leer las notas internas.' })}
+                  </p>
+                  <button
+                    onClick={() => setNotesRound((round) => round + 1)}
+                    className="mt-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-surface-sunken"
+                  >
+                    {t('disputes.admin_notes_retry', { defaultValue: 'Leer las notas de nuevo' })}
+                  </button>
+                </section>
+              ) : canAct ? (
+                <section className="px-5 py-4">
+                  <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                     {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
                   </h3>
                   <textarea
-                    value={adminNotes}
-                    onChange={(e) => setAdminNotes(e.target.value)}
+                    value={notesReady ? adminNotes : ''}
+                    disabled={!notesReady}
+                    onChange={(e) => { notesTyped.current = true; setAdminNotes(e.target.value); }}
                     placeholder={t('disputes.admin_notes_placeholder', { defaultValue: 'Detalles de gestión, contactos, próximos pasos…' })}
                     className="min-h-[80px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
                   />
                   <div className="mt-2 flex justify-end">
                     <button
                       onClick={() => void handleSaveAdminNotes()}
-                      className="rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-surface-sunken"
+                      disabled={!notesReady}
+                      className="disabled:opacity-50 rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-surface-sunken"
                     >
                       {t('disputes.save_notes', { defaultValue: 'Guardar notas' })}
                     </button>
@@ -761,12 +833,12 @@ export default function DisputesPage() {
               ) : fullData ? (
                 // Read-only: the full detail without cases.act. Marketing's view has no notes.
                 <section className="px-5 py-4">
-                  <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+                  <h3 className="mb-2 font-mono text-eyebrow font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                     {t('disputes.admin_notes_title', { defaultValue: 'Notas internas' })}
                   </h3>
-                  {selected.admin_notes?.trim() ? (
+                  {!notesReady ? null : adminNotes.trim() ? (
                     <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
-                      {selected.admin_notes}
+                      {adminNotes}
                     </p>
                   ) : (
                     <p className="text-[12.5px] italic text-ink-subtle">

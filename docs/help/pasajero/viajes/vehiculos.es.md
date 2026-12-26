@@ -1,7 +1,7 @@
 ---
 {
   "title": "Elegir un vehículo para tu viaje",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "service-options"
@@ -21,4 +21,4 @@
 2. Compara los precios que aparecen para **Triciclo**, **Moto**, **Auto** y **Confort**. Toca la opción que prefieras.
 3. Antes de confirmar, revisa el vehículo seleccionado, las dos direcciones y el importe.
 
-Si abriste la página de un vehículo en la web, toca **Pedir un viaje**. En la página que compara opciones con Uber, toca **Pedir un viaje con TriciGo**. En ambos casos, elige el vehículo en el formulario aunque ya hayas consultado su página.
+Si abriste la página de un vehículo en la web, toca **Pedir un viaje**. En la página que compara opciones con Uber, toca **Pedir un viaje con TriciGo**. En los dos casos, elige el vehículo en el formulario aunque ya hayas visto su página.

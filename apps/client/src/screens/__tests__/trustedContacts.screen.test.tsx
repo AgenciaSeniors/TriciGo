@@ -73,11 +73,36 @@ describe('rider trusted contacts (TG-13)', () => {
   });
 
   async function askToDelete() {
-    await press(queryAllButtons(tr('delete'))[1]!);
+    await press(getButton(`${tr('delete')}, Contacto 2`));
     const [, message, actions] = vi.mocked(Alert.alert).mock.calls.at(-1)!;
     expect(message).toBe(tr('trusted_contacts.delete_confirm', { name: 'Contacto 2' }));
     return actions!;
   }
+
+  it.each(['toggle', 'delete'])('TG171 keeps a confirmed %s when an older focus read settles', async action => {
+    const old = [contact(1, false), contact(2, false)];
+    backend.onPath(path, () => json(old));
+    await open();
+    const reads: ((value: Response) => void)[] = [];
+    backend.onPath(path, req => {
+      if (req.method === 'PATCH') return json(contact(2, true));
+      if (req.method === 'DELETE') return new Response(null, { status: 204 });
+      return new Promise<Response>(resolve => { reads.push(resolve); });
+    });
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(reads).toHaveLength(1));
+    if (action === 'toggle') await press(sharingSwitch(2));
+    else {
+      const confirm = (await askToDelete()).find(option => option.style === 'destructive');
+      await act(async () => { await confirm!.onPress!(); });
+    }
+    // TG-481: the read the change cut short is asked again.
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[0]!(json(old)); });
+    expect(writes()).toHaveLength(1);
+    if (action === 'toggle') expect(sharingSwitch(2).checked).toBe(true);
+    else expect(screenText()).not.toContain('Contacto 2');
+  });
 
   it('requires confirmation, then frees one slot at the five-contact limit', async () => {
     backend.onPath(path, req => req.method === 'DELETE'
@@ -91,12 +116,12 @@ describe('rider trusted contacts (TG-13)', () => {
     expect(cancel).toBeDefined();
     await act(async () => { await cancel?.onPress?.(); });
     expect(writes()).toEqual([]);
-    expect(queryAllButtons(tr('delete'))).toHaveLength(5);
+    expect(queryAllButtons(new RegExp(`^${tr('delete')}, `))).toHaveLength(5);
     const confirm = (await askToDelete()).find(action => action.style === 'destructive');
     await act(async () => { await confirm!.onPress!(); });
     expect(writes()).toEqual([['DELETE', path, 'eq.contact-2', null]]);
     expect(screenText()).not.toContain('Contacto 2');
-    expect(queryAllButtons(tr('delete'))).toHaveLength(4);
+    expect(queryAllButtons(new RegExp(`^${tr('delete')}, `))).toHaveLength(4);
     expect(screenText()).not.toContain(tr('trusted_contacts.max_reached'));
     expect(getButton(add)).toBeDefined();
   });

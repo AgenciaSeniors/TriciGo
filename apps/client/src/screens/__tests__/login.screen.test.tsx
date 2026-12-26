@@ -12,6 +12,7 @@
 // Function, so the error it reacts to comes from the real authService.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
 import {
@@ -23,7 +24,7 @@ import {
   queryAllButtons,
   renderScreen,
   screenText,
-  typeInto,
+  typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
@@ -269,5 +270,48 @@ describe('rider login: integrated phone prefix (TG-104)', { timeout: 30_000 }, (
     expect(getField(PHONE_FIELD).parentElement?.textContent).toContain('+53');
     expect(screenText()).not.toContain('🇨🇺');
     expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
+  });
+});
+
+// TG-483: the photo runs behind the status bar, whose icons are white. Once the page
+// scrolls, a band of the sky's colour has to be there, or they are white on white.
+describe('rider login: the photo of the header', () => {
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  it('fills the header behind the logo, and is not something to stop at', async () => {
+    await renderScreen(LoginScreen);
+
+    const photo = byId('login-photo');
+    // React Native puts the pixels of the file under the style of an Image: with only one of the
+    // two sizes, the photo came out three times larger on a phone. jsdom has no such default.
+    expect([photo.style.width, photo.style.height]).toEqual(['100%', '100%']);
+    const box = photo.parentElement!;
+    expect([box.style.position, box.style.left, box.style.right, box.style.bottom]).toEqual(['absolute', '0px', '0px', '0px']);
+    const header = box.parentElement!;
+    expect(header.style.paddingBottom).toBe('38.5%');
+    expect(photo.getAttribute('aria-label')).toBeNull();
+    expect(header.textContent).toContain(tr('auth.tagline'));
+  });
+
+  // The keyboard opened by itself and covered "Enviar código", Google and Apple on an iPhone 17.
+  it('opens with every way in to choose from, and no keyboard over them', async () => {
+    await renderScreen(LoginScreen);
+    await waitFor(() => expect(document.querySelector('input')).not.toBeNull());
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('gives the status bar the colour of the sky only after scrolling', async () => {
+    await renderScreen(LoginScreen);
+    const band = byId('login-status-bar');
+    expect(getComputedStyle(band).backgroundColor).toBe('rgb(155, 37, 6)');
+    expect(Number(band.style.opacity)).toBe(0);
+
+    const scroller = band.previousElementSibling as HTMLElement;
+    await act(async () => {
+      Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 200 });
+      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(Number(band.style.opacity)).toBe(1);
   });
 });

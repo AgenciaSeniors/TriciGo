@@ -1,7 +1,7 @@
 ---
 {
   "title": "Adicionar motoristas e atualizar os dados da sua frota",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "fleet"
@@ -13,9 +13,9 @@
 }
 ---
 
-1. Abra **Perfil** → **Corporativo** no aplicativo do motorista. Procure a frota que você administra. Se ainda não solicitou o cadastro, informe o nome da frota, a cidade, os tipos de veículo e pelo menos um motorista no formulário. Selecione **Enviar solicitação de frota**.
-2. Com a frota **Em análise** ou **Aprovada**, selecione **Adicionar motorista**. Informe o nome completo e o celular cubano que o motorista usará no cadastro. A foto da carteira de habilitação é opcional. Selecione **Adicionar motorista** no formulário para concluir.
-3. Volte a **Motoristas**. Se o cadastro foi salvo, mas o envio da foto falhou, procure a linha do motorista e anexe a carteira ali enquanto o cadastro aguarda análise. Evite cadastrar a mesma pessoa de novo.
-4. Confira o estado de cada pessoa. **Convite enviado** indica que houve um envio para aquele número. Somente os motoristas com o estado **Ativo** contam como vinculados.
+1. No app de motorista, abra **Perfil** → **Corporativo**. Se você administra uma frota, verá os dados dela. Se ainda não a solicitou, preencha o formulário com o nome, a cidade, os tipos de veículo e pelo menos um motorista, e toque em **Enviar solicitação de frota**. Se já dirige para outra frota, toque primeiro em **Montar minha própria frota**.
+2. Com a frota **Em análise** ou **Aprovada**, toque em **Adicionar motorista**. Digite o nome completo e o celular cubano com que essa pessoa vai se cadastrar. A foto da carteira é opcional. Toque em **Adicionar motorista** no formulário para terminar.
+3. O app volta sozinho para a lista de **Motoristas**. Se o motorista foi salvo, mas a foto falhou, toque em **Enviar carteira** na linha dele enquanto aparecer **Aguardando análise**. Não o adicione de novo.
+4. Espere a análise. Adicionar alguém ainda não avisa essa pessoa. O TriciGo analisa a frota e cada motorista, e envia o convite quando aprova os dois. Então aparecerá **Convite enviado**. Se não chegou, toque em **Reenviar** quando esse botão aparecer. Só quem aparece como **Ativo** está vinculado.
 
-Para alterar a cidade, os veículos ou o horário, selecione **Editar dados da frota** e depois **Salvar alterações**. Se a frota estiver **Suspensa**, confira o motivo quando aparecer. As opções de adicionar motoristas e editar dados ficam indisponíveis.
+Para mudar a cidade, os veículos ou o horário, toque em **Editar dados da frota** e depois em **Salvar alterações**. Se a frota estiver **Suspensa**, leia o motivo, se aparecer. Enquanto isso, não é possível adicionar motoristas nem editar os dados.

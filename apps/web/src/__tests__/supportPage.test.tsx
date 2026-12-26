@@ -7,23 +7,25 @@
 // support, so whoever could not sign in (a login code that never arrives)
 // had nowhere to ask, and Google saw an almost empty page.
 //
-// Now the help is a Server Component: H1, how to reach support (the e-mail and
-// phone of /contact) and the frequently asked questions, reused word for word
-// from the rider app's help screen and the home FAQ. The tickets stay a client
-// component, shown when there is a session.
+// Now the help is a Server Component: H1, how to reach support (WhatsApp and the
+// e-mail) and the frequently asked questions: the approved ones,
+// reused word for word from the rider app's help screen and the home FAQ, and
+// then the ones the web's own Help had and /support did not (TG-18). The
+// tickets stay a client component, shown when there is a session.
 // ============================================================
 
 import { act, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import styles from '../components/ui/ui.module.css';
 import { HOME_FAQS } from '../lib/home-faq';
 
 vi.mock('next/link', () => ({
@@ -48,10 +50,23 @@ function homeFaq(question: string): { q: string; a: string } {
   return faq;
 }
 
-// Left out: app q4 and q10 (they name app-only tabs and settings), q5 ("Perfil >
-// Ayuda" does not exist on the web), q6 (lost_and_found_enabled is off in prod,
-// so the "Objeto perdido" button is hidden) and q7 (the contact block covers it).
-// There is no approved text for "no me llega el código por SMS".
+/** The questions of the web's Help that go last, in the order of the page. */
+function helpFaqs(lang: string): { q: string; a: string }[] {
+  const t = i18n.getFixedT(lang, 'web');
+  const help = (key: string) => ({ q: t(`help.${key}_question`), a: t(`help.${key}_answer`) });
+  return [
+    // The app's question, with an answer that holds for the web: when the code is typed.
+    { q: t('common:profile.faq_q9'), a: t('help.promo_answer', { apply: t('rider:ride.apply_promo') }) },
+    help('q6'),
+    help('q7'),
+    help('q5'),
+    help('q4'),
+    help('q2'),
+  ];
+}
+
+// Left out: app q4, q5, q6, q7 and q10 name tabs, settings and screens that only
+// the app has. There is no approved text for "no me llega el código por SMS".
 const EXPECTED_FAQS = [
   appFaq(1),
   appFaq(2),
@@ -59,11 +74,10 @@ const EXPECTED_FAQS = [
   homeFaq('¿Cómo pago mi viaje?'),
   homeFaq('¿Necesito tarjeta de crédito para viajar?'),
   appFaq(8),
-  appFaq(9),
+  ...helpFaqs('es'),
 ];
 
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
-const CONTACT_PHONE = '+5545998622511';
 
 /** The server HTML, parsed, to read text without HTML escaping. */
 function serverDom(): HTMLElement {
@@ -94,30 +108,43 @@ describe('/support renders its help on the server', () => {
     expect(faqsIn(serverDom())).toEqual(EXPECTED_FAQS);
   });
 
-  // jsdom checks the rules. Browser measurements are in docs/qa/tg17/support.
-  it('bounds the page gutters to leave room for the enlarged title', () => {
-    expect(serverDom().querySelector('main')!.style.paddingInline).toBe('min(1rem, 5vw)');
-  });
-
-  it('lets long questions and answers wrap inside each card at enlarged text sizes', () => {
-    const cards = serverDom().querySelectorAll<HTMLDetailsElement>('details.faq-item');
-    expect(cards).toHaveLength(EXPECTED_FAQS.length);
-    for (const card of cards) {
-      expect(card.querySelector('summary')).not.toBeNull();
-      expect(card.querySelector('p')).not.toBeNull();
-      expect(card.style.overflowWrap).toBe('anywhere');
-      expect(card.style.paddingInline).toBe('min(1.25rem, 5vw)');
+  // Its width, gutters and wrapping are the ones of every page of the account
+  // (accountUi.test.tsx). Browser measurements are in docs/qa/tg17/account.
+  it('draws the shared page, and each question is a heading that opens without JavaScript', () => {
+    const root = serverDom();
+    expect(root.querySelector('main')!.className).toBe(styles.page);
+    const topics = root.querySelectorAll('main details');
+    expect(topics).toHaveLength(EXPECTED_FAQS.length);
+    for (const topic of topics) {
+      expect(topic.id).not.toBe('');
+      expect(topic.hasAttribute('open')).toBe(false);
+      expect(topic.querySelector(':scope > summary > h3')).not.toBeNull();
+      expect(topic.querySelector(':scope > p')).not.toBeNull();
     }
   });
 
-  it('says how to write to support: the e-mail and phone of /contact, and a link to /contact', () => {
+  it('gives the contact once and before the questions, also without a session', () => {
+    const root = serverDom();
+    const contact = root.querySelector('#contacto')!;
+    expect(contact.textContent).toContain('WhatsApp');
+    expect(contact.textContent).toContain(SUPPORT_EMAIL);
+    expect(contact.compareDocumentPosition(root.querySelector('details')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Nothing loose after the last question. A search without an answer leads to the contact (helpTopics.screen.test.tsx).
+    const last = [...root.querySelectorAll('details')].at(-1)!;
+    const after = [...root.querySelectorAll('a, button')].filter(
+      (el) => !last.contains(el) && (last.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+    expect(after).toEqual([]);
+  });
+
+  it('says how to write to support: WhatsApp, the e-mail and a link to /contact, and no phone line', () => {
     const root = serverDom();
     const hrefs = [...root.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(hrefs.some((h) => h?.startsWith(`mailto:${SUPPORT_EMAIL}`))).toBe(true);
-    expect(hrefs).toContain(`tel:${CONTACT_PHONE}`);
+    expect(hrefs.some((h) => h?.startsWith('https://wa.me/53'))).toBe(true);
+    expect(hrefs.filter((h) => h?.startsWith('tel:'))).toEqual([]);
     expect(hrefs).toContain('/contact');
     expect(root.textContent).toContain(SUPPORT_EMAIL);
-    expect(root.textContent).toContain(CONTACT_PHONE);
   });
 
   it('is not a loading screen', () => {
@@ -142,12 +169,15 @@ describe('/support in the browser', () => {
     expect(login?.getAttribute('href')).toBe('/login?return=/support');
   });
 
-  it('when the session cannot be read: the sign-in card, not a placeholder forever', async () => {
+  // The sign-in card was wrong for who had a session and no connection to renew it (TG-17).
+  it('when the session cannot be read: it says so and tries again, not a placeholder forever', async () => {
     vi.spyOn(backend.client.auth, 'getSession').mockRejectedValueOnce(new Error('storage unavailable'));
     await renderScreen(SupportPage);
-    await waitFor(() => expect(screenText()).toContain('Inicia sesión para ver tus tickets'));
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain('No pudimos cargar tus tickets'));
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(faqsIn(document.body)).toEqual(EXPECTED_FAQS);
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Inicia sesión para ver tus tickets'));
   });
 
   it('with a session: the same help and the tickets of the account', async () => {
@@ -171,21 +201,21 @@ describe('/support in the browser', () => {
     await waitFor(() => expect(screenText()).toContain('No se acreditó mi recarga'));
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/support_tickets') && r.path.includes(userId))).toBe(true);
     expect(faqsIn(document.body)).toEqual(EXPECTED_FAQS);
-    expect(screenText()).toContain('+ Nuevo ticket');
+    expect(screenText()).toContain('Nuevo ticket');
     expect(screenText()).not.toContain('Inicia sesión para ver tus tickets');
   });
 });
 
 // The title, the contact labels and the questions follow the language the
 // visitor chose (web i18n); only Spanish is the default of the server HTML.
-// The five app questions are the rider app's own en/pt help texts; the two
-// that come from the home FAQ (Spanish only there) are written here.
+// The app questions are the rider app's own en/pt help texts, with the web's names for the car
+// services; the last six are the web's Help, and the two that come from the home FAQ (Spanish
+// only there) are written here.
 const TRANSLATED = {
   en: {
     title: 'Support',
     contact: 'Contact',
     emailLabel: 'Support email',
-    phoneLabel: 'Phone',
     contactLink: 'See the contact page',
     faqTitle: 'Frequently asked questions',
     home: [
@@ -203,7 +233,6 @@ const TRANSLATED = {
     title: 'Suporte',
     contact: 'Contato',
     emailLabel: 'E-mail de suporte',
-    phoneLabel: 'Telefone',
     contactLink: 'Ver a página de contato',
     faqTitle: 'Perguntas frequentes',
     home: [
@@ -222,8 +251,14 @@ const TRANSLATED = {
 function expectedFaqs(lang: 'en' | 'pt'): { q: string; a: string }[] {
   const t = i18n.getFixedT(lang, 'common');
   const app = (n: number) => ({ q: t(`profile.faq_q${n}`), a: t(`profile.faq_a${n}`) });
+  // The price answer names the two car services as /book does, which is not always the app's name.
+  const ride = i18n.getFixedT(lang, 'rider');
+  const web = i18n.getFixedT(lang, 'web');
+  const price = { q: app(2).q, a: app(2).a
+    .replace(ride('service_type.auto_standard'), web('book.service_auto'))
+    .replace(ride('service_type.auto_confort'), web('book.service_confort')) };
   const [pay, card] = TRANSLATED[lang].home;
-  return [app(1), app(2), app(3), pay, card, app(8), app(9)];
+  return [app(1), price, app(3), pay, card, app(8), ...helpFaqs(lang)];
 }
 
 describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
@@ -252,14 +287,13 @@ describe.each(['en', 'pt'] as const)('/support in %s', (lang) => {
   it('translates the title and the contact labels in the browser', async () => {
     const root = await browserPage();
     const text = root.textContent ?? '';
-    for (const word of [words.contact, words.emailLabel, words.phoneLabel, words.contactLink, words.faqTitle]) {
+    for (const word of [words.contact, words.emailLabel, 'WhatsApp', words.contactLink, words.faqTitle]) {
       expect(text).toContain(word);
     }
     expect(text).not.toContain('Correo de soporte');
     expect(text).not.toContain('Ver la página de contacto');
-    // The e-mail and the phone are the same in every language.
+    // The e-mail is the same in every language.
     expect(text).toContain(SUPPORT_EMAIL);
-    expect(text).toContain(CONTACT_PHONE);
   });
 
   it('translates the questions and their answers, in order', async () => {

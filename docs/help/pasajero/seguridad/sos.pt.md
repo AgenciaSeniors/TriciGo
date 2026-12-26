@@ -1,7 +1,7 @@
 ---
 {
   "title": "Usar o SOS durante uma viagem como passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "sos"
@@ -15,12 +15,12 @@
 }
 ---
 
-Se estiver em perigo em Cuba, ligue para a polícia pelo 106. Se o discador não abrir ou o app perder a conexão, disque o número diretamente.
+Se você está em perigo em Cuba, ligue para a polícia no 106. Se o telefone não abrir ou o app perder a conexão, disque o número diretamente.
 
-- Na tela da viagem no app, toque no botão vermelho SOS e confirme com **Polícia (106)**. Complete a chamada no telefone.
-- Se já abriu **Segurança** na barra da viagem, mantenha **SOS · Polícia (106)** pressionado por dois segundos. O SOS será ativado sem outra confirmação. Se tocou por engano, solte antes dos dois segundos.
-- Na web, abra o acompanhamento da viagem. Se aparecer **SOS**, pressione o botão e confirme. O dispositivo precisa fazer chamadas.
+- Na tela da viagem no app, toque no botão vermelho SOS e confirme com **Polícia (106)**. Complete a chamada no seu telefone.
+- Se já abriu **Segurança** na barra da viagem, mantenha pressionado **SOS · Polícia (106)** por dois segundos. Ao completar os dois segundos, ele é acionado sem outra confirmação. Se tocou por engano, solte antes.
+- No site, abra o acompanhamento da viagem. Se aparecer **SOS**, pressione o botão e confirme. Você precisa de um aparelho que possa fazer chamadas.
 
-A TriciGo tenta registrar o incidente e enviar um SMS aos contatos de confiança com compartilhamento automático ou alertas de emergência ativados. A localização pode ser a do veículo ou a do ponto de embarque, ou pode estar indisponível. Diga à polícia onde você está. O aviso do app não garante que alguém tenha recebido a mensagem.
+O TriciGo tenta registrar o incidente e avisar por SMS seus [contatos de confiança](contactos.pt.md). A localização pode faltar ou ser a do veículo ou a do ponto de embarque. Explique onde você está ao falar com a polícia. O aviso do app não garante que alguém tenha recebido a mensagem.
 
-Se você pediu a viagem para outra pessoa e não vai junto, o SOS dessa viagem não avisa seus contatos. Você pode ligar para 106. Use o SOS apenas em emergências reais.
+Reserve o SOS para emergências reais.

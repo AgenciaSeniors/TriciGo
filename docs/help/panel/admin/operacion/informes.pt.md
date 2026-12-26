@@ -13,7 +13,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Sistema**, abra **Reportes**. Em **Elige el período**, selecione 7, 30 ou 90 dias. O intervalo inclui hoje e agrupa os pedidos pela data em que foram feitos, no horário de Cuba.
 2. **Tendencia de ingresos** soma as tarifas finais em CUP das corridas concluídas. Veja a divisão dessas corridas em **Viajes por tipo de servicio** e **Viajes por método de pago**. A TriciGo calcula a comissão separadamente.

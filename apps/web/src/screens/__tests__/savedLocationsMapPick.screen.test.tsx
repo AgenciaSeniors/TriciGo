@@ -10,7 +10,6 @@ import { flush, getButton, getByText, getField, press, renderScreen, screenText,
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
-const gl = vi.hoisted(() => ({ listeners: new Map<string, Array<(e?: unknown) => void>>() }));
 const geocode = vi.hoisted(() => ({ gates: [] as Array<{ lat: number; release: (address: string) => void }> }));
 
 vi.mock('next/link', () => ({
@@ -22,32 +21,7 @@ vi.mock('next/dynamic', async () => {
 });
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
-vi.mock('mapbox-gl', () => {
-  class FakeMap {
-    private canvas = document.createElement('canvas');
-    getCanvas() { return this.canvas; }
-    addControl() {}
-    on(event: string, handler: (e?: unknown) => void) { gl.listeners.set(event, [...(gl.listeners.get(event) ?? []), handler]); }
-    off(event: string, handler?: unknown) { gl.listeners.set(event, (gl.listeners.get(event) ?? []).filter((h) => h !== handler)); }
-    remove() {}
-    flyTo() {}
-    fitBounds() {}
-    getStyle() { return { layers: [], sources: {} }; }
-    setStyle() {}
-    getSource() { return undefined; }
-    getLayer() { return undefined; }
-  }
-  class Popup { setHTML() { return this; } addTo() { return this; } remove() {} }
-  class Marker {
-    setLngLat() { return this; }
-    setPopup() { return this; }
-    addTo() { return this; }
-    remove() {}
-  }
-  class NavigationControl {}
-  class LngLatBounds { extend() { return this; } }
-  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, LngLatBounds } };
-});
+vi.mock('mapbox-gl', async () => (await import('./support/fakeMapbox')).mapboxModule);
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const real = await importOriginal<typeof import('@tricigo/utils')>();
   return {
@@ -59,6 +33,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 
 import SavedLocationsPage from '@/app/profile/saved-locations/page';
 import { clearPoiCaches } from '@tricigo/utils';
+import { finishStyle, onMap, resetMapbox } from './support/fakeMapbox';
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
 const A = { place_name: 'Capitolio Nacional', address: 'La Habana Vieja, La Habana', latitude: 23.1352, longitude: -82.3597 };
@@ -70,7 +45,7 @@ let saved: unknown[] = [];
 beforeEach(async () => {
   clearPoiCaches();
   localStorage.clear();
-  gl.listeners.clear();
+  resetMapbox();
   geocode.gates.length = 0;
   saved = [{ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, kind: 'other', details: null }];
   backend = installFakeSupabase();
@@ -96,15 +71,13 @@ const addressField = () => getField(tr('web.address', { ns: 'common' })) as HTML
 async function editMuseo() {
   await renderScreen(SavedLocationsPage);
   await waitFor(() => expect(screenText()).toContain('Museo'), 8000);
-  const edit = [...document.querySelectorAll('button')].find((b) => b.querySelector('svg') && b.parentElement?.textContent?.includes('Museo'));
-  await press(edit as HTMLElement);
+  await press(getButton(tr('web.edit_location_named', { ns: 'common', name: 'Museo' })));
   await flush();
 }
 async function clickMapOldPoint() {
   await press(getButton(tr('web.pick_from_map', { ns: 'common' })));
-  await act(async () => {
-    for (const h of gl.listeners.get('click') ?? []) h({ lngLat: { lat: OLD_CLICK.lat, lng: OLD_CLICK.lng } });
-  });
+  await finishStyle();
+  await onMap('click', { lngLat: { lat: OLD_CLICK.lat, lng: OLD_CLICK.lng } });
   await waitFor(() => expect(geocode.gates).toHaveLength(1), 8000);
 }
 async function answerOldClick() {
@@ -146,6 +119,22 @@ describe('review round 2: B11 a late map answer never replaces a newer choice', 
     await press(getButton(tr('save', { ns: 'common' })));
     await waitFor(() => expect(patches()).toHaveLength(1), 8000);
     expect(saved).toEqual([expect.objectContaining({ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude })]);
+  });
+
+  it('a search pick keeps its street line when the map is opened and left before it arrives', async () => {
+    await editMuseo();
+    let arrive: (() => void) | undefined;
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => new Promise<Response>((resolve) => {
+      arrive = () => resolve(json([{ main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'La Habana Vieja' }]));
+    }));
+    await typeInto(addressField(), 'Capitolio');
+    await press(await waitFor(() => getByText('Capitolio Nacional'), 8000));
+    await waitFor(() => expect(arrive).toBeDefined());
+    await press(getButton(tr('web.pick_from_map', { ns: 'common' })));
+    await press(getButton(tr('web.selecting_on_map', { ns: 'common' })));
+    expect(addressField().value).not.toContain('Prado');
+    await act(async () => { arrive!(); });
+    await waitFor(() => expect(addressField().value).toContain('Prado'), 8000);
   });
 
   it('map click, then cancel: the old answer does not write into the next form', async () => {

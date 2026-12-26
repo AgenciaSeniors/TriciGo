@@ -39,6 +39,21 @@
         "conductor": "viajes/conectarse"
       }
     },
+    "arrival-confirmation": {
+      "state": "on",
+      "flags": [
+        "destination_manual_arrival_enabled"
+      ],
+      "screens": [
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/(tabs)/index.tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
+      ],
+      "articles": {
+        "pasajero": "viajes/llegada",
+        "conductor": "viajes/llegada"
+      }
+    },
     "blocked-users": {
       "state": "on",
       "flags": [],
@@ -458,7 +473,7 @@
       }
     },
     "panel-competitors": {
-      "state": "on",
+      "state": "off",
       "flags": [],
       "screens": [
         "apps/admin/src/app/competitors/page.tsx"
@@ -1043,6 +1058,7 @@
         "apps/client/app/profile/settings.tsx",
         "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/settings.tsx",
+        "apps/web/src/app/correos/baja/page.tsx",
         "apps/web/src/app/profile/page.tsx",
         "apps/web/src/app/profile/settings/page.tsx"
       ],
@@ -1136,7 +1152,7 @@
       }
     },
     "trip-insurance": {
-      "state": "flag",
+      "state": "off",
       "flags": [
         "trip_insurance_enabled"
       ],

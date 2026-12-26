@@ -11,10 +11,10 @@
 // pantalla de login, pero entrar por ahí les crearía una cuenta NUEVA en vez de
 // recuperar la suya, porque su identidad de auth cuelga del teléfono.
 //
-// Esta función manda un enlace de acceso al correo que el usuario ya promovió a
-// identidad real desde su perfil (authService.addBackupEmail →
-// add-email-with-verification). El enlace abre la app por deep link y deja la
-// sesión puesta, sin pasar por SMS.
+// Esta función manda un enlace de acceso al correo de la cuenta cuando su dueño
+// ya probó que es suyo: lo confirmó desde su perfil (authService.addBackupEmail →
+// add-email-with-verification) o entró con esa misma dirección con Google o Apple.
+// El enlace abre la app por deep link y deja la sesión puesta, sin pasar por SMS.
 //
 // POR QUÉ NO signInWithOtp() DEL CLIENTE
 // Ese camino manda el correo por el servicio interno de Supabase, que en este
@@ -28,19 +28,23 @@
 // reescribe cuando no coincide. Cualquier contraseña propia quedaría pisada en
 // silencio en el próximo login por SMS. El enlace no toca ese mecanismo.
 //
-// ANTI-ENUMERACIÓN: responde siempre { success: true }, exista o no la cuenta —
-// mismo criterio que request-password-reset. Quien pruebe correos ajenos no
-// aprende nada.
+// ANTI-ENUMERACIÓN: responde siempre { success: true }, exista o no la cuenta, y
+// contesta antes de buscarla: el trabajo sigue después de la respuesta, así que
+// tampoco el tiempo dice nada. Quien pruebe correos ajenos no aprende nada.
 //
 // verify_jwt = false: la llama gente que justamente NO puede iniciar sesión.
 // El control es el rate limit + que el enlace viaje SOLO al correo registrado.
 // ============================================================
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 import { qpSafeUrl } from '../_shared/qp-safe-url.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
-import { BRAND_HEX } from '../_shared/brand.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
+import { loginLinkHtml, loginLinkSubject } from '../_shared/email-templates/login_link.ts';
+
+// Supabase Edge Runtime: keeps the worker alive for background work after the response.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 const PUBLIC_BASE_URL = Deno.env.get('PUBLIC_TRACKING_BASE_URL') ?? 'https://tricigo.com';
@@ -63,8 +67,94 @@ function getCorsHeaders(req: Request) {
   };
 }
 
-function esc(s: unknown): string {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/**
+ * El id de la cuenta a la que se le puede mandar el enlace para `email` (en minúsculas), o null.
+ *
+ * El enlace da acceso a la cuenta, así que hacen falta las dos cosas:
+ *
+ * 1. QUE SEA EL CORREO CON EL QUE ESA CUENTA ENTRA. generateLink busca por auth.users.email, no
+ *    por public.users: se parte de ahí, con la dirección exacta (nunca un patrón). GoTrue la
+ *    guarda en minúsculas y sin repetir.
+ * 2. QUE SU DUEÑO LO HAYA PROBADO (auditoría PR #960). Sin esto, un typo al escribir el correo en
+ *    el perfil le daba acceso a la cuenta al dueño real de esa casilla. La regla es la de todos
+ *    los correos (mailable_user_emails, 00635): lo confirmó con nuestro enlace, o es la misma
+ *    dirección de una identidad de Google o Apple que el proveedor verificó. Quien controla esa
+ *    identidad ya puede entrar con ella, así que el enlace no le abre nada nuevo a nadie. No
+ *    sirve el email_confirmed_at de GoTrue: la Estrategia B de verify-otp puede marcarlo sin
+ *    click del buzón. Si la regla no contesta, no se manda nada.
+ *    Hasta TG-3 solo contaba la confirmación con nuestro enlace: el 2026-12-24, 51 de los 132
+ *    correos que lo habían pedido en 30 días estaban probados con Google o Apple y no recibieron
+ *    nada.
+ */
+async function accountForLink(supaAdmin: SupabaseClient, email: string): Promise<string | null> {
+  // Las cuentas creadas por teléfono entran con phone_<n>@tricigo.app: esa casilla no existe.
+  if (email.endsWith('@tricigo.app')) return null;
+
+  const { data: userId, error } = await supaAdmin.rpc('lookup_auth_user_by_contact', {
+    p_email: email,
+    p_phone: null,
+  });
+  if (error) {
+    console.error('[send-login-email-link] account lookup failed:', error.message);
+    return null;
+  }
+  if (typeof userId !== 'string') return null;
+
+  const proven = await fetchMailableEmail(supaAdmin, userId);
+  return proven?.toLowerCase() === email ? userId : null;
+}
+
+/** Manda el enlace si hay una cuenta que pueda recibirlo. Lo que pase queda solo en el log. */
+async function mailLoginLink(email: string, redirectTo: string): Promise<void> {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+  const serviceRoleKey = getServiceKey();
+  const supaAdmin: SupabaseClient = createClient(supabaseUrl, serviceRoleKey);
+
+  const userId = await accountForLink(supaAdmin, email);
+  if (!userId) return;
+
+  const { data: profile } = await supaAdmin
+    .from('users').select('full_name').eq('id', userId).maybeSingle();
+
+  const { data: linkData, error: linkErr } = await supaAdmin.auth.admin.generateLink({
+    type: 'magiclink',
+    email,
+    options: { redirectTo },
+  });
+  if (linkErr || !linkData?.properties?.action_link) {
+    console.error('[send-login-email-link] generateLink failed:', linkErr?.message);
+    return;
+  }
+  // La cuenta pudo cambiar de correo entre la búsqueda y el enlace.
+  if (linkData.user?.id !== userId) {
+    console.error('[send-login-email-link] the link opens another account, not sent');
+    return;
+  }
+
+  // Nuestro canal (Resend), no el interno de Supabase: es el que aguanta volumen. El HTML va
+  // armado, por el camino de resolveTemplate() que acepta HTML: así un cambio de este correo no
+  // pide redesplegar send-email.
+  const res = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${serviceRoleKey}`,
+      apikey: serviceRoleKey,
+    },
+    body: JSON.stringify({
+      recipient_email: email,
+      subject: loginLinkSubject,
+      template: loginLinkHtml({
+        full_name: profile?.full_name,
+        // qpSafeUrl: el hashed_token de GoTrue es hex puro → `=f5…` se corrompe en la entrega
+        // sin la armadura (QP-eater de Resend/SES, E2E 2026-08-18).
+        login_link: qpSafeUrl(linkData.properties.action_link),
+      }),
+      data: {},
+    }),
+  });
+  // Sin el correo ni el enlace: este log lo lee el equipo.
+  if (!res.ok) console.error('[send-login-email-link] send-email answered', res.status);
 }
 
 Deno.serve(async (req) => {
@@ -91,6 +181,15 @@ Deno.serve(async (req) => {
 
     const normalized = email.trim().toLowerCase();
 
+    // Tope por conexión: sin él, alguien con una lista de correos hace que noreply@ le
+    // escriba a todos. Alto a propósito: muchos teléfonos salen por la misma IP de ETECSA,
+    // y la hora más cargada hasta el 2026-12-24 tuvo 25 correos entre todas las conexiones.
+    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+    const rlIp = await rateLimit(`login-email-link-ip:${clientIP}`, 60, 3600_000);
+    if (!rlIp.allowed) {
+      return json({ error: 'rate_limited', retry_after_ms: rlIp.retryAfterMs }, 429);
+    }
+
     // Tope por correo: el enlace da acceso a la cuenta, así que un atacante no
     // debe poder inundar la casilla de la víctima ni sondear a ciegas.
     const rl = await rateLimit(`login-email-link:${normalized}`, 3, 3600_000);
@@ -98,80 +197,11 @@ Deno.serve(async (req) => {
       return json({ error: 'rate_limited', retry_after_ms: rl.retryAfterMs }, 429);
     }
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const serviceRoleKey = getServiceKey();
-    const supaAdmin = createClient(supabaseUrl, serviceRoleKey);
-
-    // Solo cuentas cuyo correo es una identidad REAL. Las creadas por teléfono
-    // arrastran phone_<n>@tricigo.app: mandarles el enlace ahí no serviría (esa
-    // casilla no existe) y delataría que la cuenta existe.
-    // ilike (con % y _ escapados): filas legacy guardadas con mayúsculas
-    // matchean igual — con eq() ese conductor no recibía nada, en silencio.
-    const { data: dbUser } = await supaAdmin
-      .from('users')
-      .select('id, full_name, email, email_verified_at')
-      .ilike('email', normalized.replace(/[%_]/g, '\\$&'))
-      .maybeSingle();
-
-    const isSynthetic = normalized.endsWith('@tricigo.app');
-
-    // GATE DE VERIFICACIÓN (auditoría PR #960): el enlace da acceso a la
-    // cuenta, así que SOLO viaja a correos cuya posesión el dueño ya probó
-    // canjeando el token de confirm-email (users.email_verified_at). Sin este
-    // gate, un typo al escribir el correo en el perfil convertía al dueño real
-    // de esa casilla en alguien que podía pedir acceso a la cuenta ajena.
-    // Se gatea en NUESTRO flag y no en el email_confirmed_at de GoTrue porque
-    // la Estrategia B de verify-otp puede marcar aquel sin click del buzón.
-    // La respuesta no cambia (anti-enumeración): correo no verificado responde
-    // igual que correo inexistente.
-    if (dbUser && dbUser.email_verified_at && !isSynthetic) {
-      const { data: linkData, error: linkErr } = await supaAdmin.auth.admin.generateLink({
-        type: 'magiclink',
-        email: normalized,
-        options: { redirectTo },
-      });
-
-      if (!linkErr && linkData?.properties?.action_link) {
-        // qpSafeUrl: el hashed_token de GoTrue es hex puro → `=f5…` se corrompe
-        // en la entrega sin la armadura (QP-eater de Resend/SES, E2E 2026-08-18).
-        const safeLink = qpSafeUrl(linkData.properties.action_link);
-        const nombre = esc(dbUser.full_name ?? '').split(' ')[0];
-        const html =
-          '<!DOCTYPE html><html lang="es"><body style="font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111">'
-          + `<h2 style="color:${BRAND_HEX.primary};border-bottom:2px solid ${BRAND_HEX.primary};padding-bottom:8px">Entra a TriciGo</h2>`
-          + `<p>${nombre ? `Hola ${nombre}. ` : ''}Toca el botón para entrar a tu cuenta sin esperar el código por SMS.</p>`
-          + '<p style="margin:24px 0">'
-          + `<a href="${safeLink}" `
-          + `style="background:${BRAND_HEX.primary};color:${BRAND_HEX.onPrimary};padding:14px 28px;border-radius:8px;`
-          + 'text-decoration:none;font-weight:600;display:inline-block">Entrar a mi cuenta</a>'
-          + '</p>'
-          + '<p style="color:#555;font-size:14px">El enlace vence en 1 hora y sirve una sola vez. '
-          + 'Si no pediste entrar, ignora este correo: tu cuenta sigue segura.</p>'
-          + '<p style="color:#777;font-size:12px">TriciGo — movilidad urbana en Cuba. No responder.</p>'
-          + '</body></html>';
-
-        // Nuestro canal (Resend), no el interno de Supabase: es el que aguanta
-        // volumen. HTML crudo por el legacy path de resolveTemplate() en
-        // send-email, como ya hacen los watchdogs — evita tener que registrar un
-        // template nuevo y redesplegar send-email (21 archivos) por un correo.
-        await fetch(`${supabaseUrl}/functions/v1/send-email`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${serviceRoleKey}`,
-            apikey: serviceRoleKey,
-          },
-          body: JSON.stringify({
-            recipient_email: normalized,
-            subject: 'Tu enlace para entrar a TriciGo',
-            template: html,
-            data: {},
-          }),
-        }).catch(() => {});
-      } else {
-        console.error('[send-login-email-link] generateLink failed:', linkErr?.message);
-      }
-    }
+    const work = mailLoginLink(normalized, redirectTo).catch((err) => {
+      console.error('[send-login-email-link] error:', err);
+    });
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(work);
+    else await work;
 
     // Respuesta idéntica exista o no la cuenta (anti-enumeración).
     return json({ success: true }, 200);

@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import BlogReadError from './BlogReadError';
+import { articleTitle } from '@/lib/articleTitle';
 import { blogPageHref, parseBlogPage } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
 // Server-rendered so crawlers get the full post list (titles, excerpts, links)
@@ -46,9 +48,17 @@ export async function generateMetadata({
   if (searchQuery(q)) return { robots: { index: false, follow: true } };
   const n = parseBlogPage(page);
   if (n === null || n === 1) return {};
+  const title = `Blog, página ${n}`;
+  const url = `https://tricigo.com/blog?page=${n}`;
   return {
-    title: `Blog, página ${n}`,
-    alternates: { canonical: `https://tricigo.com/blog?page=${n}` },
+    title,
+    alternates: { canonical: url },
+    // Without it, a shared page 2 showed the title and the address of /blog (TG-430).
+    ...pageShareMetadata({
+      title: `${title} | TriciGo`,
+      description: 'Noticias, consejos y actualizaciones sobre movilidad urbana.',
+      url,
+    }),
   };
 }
 
@@ -102,6 +112,7 @@ export default async function BlogPage({
             // Without it WebKit keeps the field at its own minimum width and
             // pushes "Buscar" 5 px past a 360 px screen (TG-58).
             minWidth: 0,
+            minHeight: 44,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
@@ -112,6 +123,7 @@ export default async function BlogPage({
         <button
           type="submit"
           style={{
+            minHeight: 44,
             padding: '0.7rem 1.4rem',
             borderRadius: '0.75rem',
             border: 'none',
@@ -145,7 +157,7 @@ export default async function BlogPage({
           <p style={{ marginBottom: '1rem' }}>
             Prueba con otra palabra, por ejemplo «triciclo», «tarifas» o «mensajería».
           </p>
-          <Link href="/blog" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+          <Link href="/blog" className="tap-link">
             Ver todas las publicaciones
           </Link>
         </div>
@@ -157,7 +169,7 @@ export default async function BlogPage({
             <Link
               key={post.id}
               href={`/blog/${post.slug}`}
-              aria-label={post.title_es?.trim() || post.excerpt_es?.trim() || post.slug}
+              aria-label={articleTitle(post)}
               style={{ textDecoration: 'none', color: 'inherit' }}
             >
               <article style={{ border: '1px solid var(--border-light)', borderRadius: '1rem', overflow: 'hidden' }}>
@@ -165,20 +177,19 @@ export default async function BlogPage({
                   <div style={{ position: 'relative', width: '100%', height: 200 }}>
                     <Image
                       src={post.cover_image_url}
-                      alt={post.title_es || ''}
+                      alt={articleTitle(post)}
                       fill
                       sizes="(max-width: 800px) 100vw, 800px"
                       style={{ objectFit: 'cover' }}
                     />
                   </div>
                 ) : (
-                  // Branded fallback header for posts without a cover image, so
-                  // the listing stays uniform (mirrors the dynamic OG card).
+                  // Without a cover, the night blue and the wordmark of the image a shared
+                  // post shows (opengraph-image.tsx). Orange stays for the button.
                   <div
                     style={{
-                      width: '100%',
-                      height: 200,
-                      background: 'var(--gradient-primary)',
+                      height: 'clamp(120px, 25vw, 200px)',
+                      background: '#1a1a2e',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -189,13 +200,13 @@ export default async function BlogPage({
                       alt="TriciGo"
                       width={180}
                       height={43}
-                      style={{ width: 180, height: 'auto', opacity: 0.95 }}
+                      style={{ width: 180, height: 'auto' }}
                     />
                   </div>
                 )}
                 <div style={panelPadding}>
                   <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                    {post.title_es}
+                    {articleTitle(post)}
                   </h2>
                   <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '0.5rem' }}>
                     {post.excerpt_es}
@@ -229,7 +240,7 @@ export default async function BlogPage({
           }}
         >
           {slice.page > 1 ? (
-            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page - 1, query)} rel="prev" className="tap-link">
               ← Más recientes
             </Link>
           ) : (
@@ -239,7 +250,7 @@ export default async function BlogPage({
             {`Página ${slice.page} de ${slice.pages}`}
           </span>
           {slice.page < slice.pages ? (
-            <Link href={blogPageHref(slice.page + 1, query)} rel="next" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            <Link href={blogPageHref(slice.page + 1, query)} rel="next" className="tap-link">
               Anteriores →
             </Link>
           ) : (

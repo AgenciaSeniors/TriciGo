@@ -1,7 +1,7 @@
 ---
 {
   "title": "Consultar rotas por província ou a partir do aeroporto de Havana",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "transport"
@@ -16,9 +16,10 @@
 }
 ---
 
-Abra [Transporte em Cuba](https://tricigo.com/transporte) no site. O guia está em espanhol.
+Abra [Transporte em Cuba](https://tricigo.com/transporte) no site. Essas páginas estão em espanhol.
 
-- Para consultar uma região, procure **Elige tu provincia**. Escolha a província e depois a cidade, se estiver na lista. Toque em **Pedir un viaje** em qualquer uma das duas páginas.
-- Vai sair do aeroporto José Martí? Siga o link do aeroporto e escolha o destino, se estiver na lista. Toque em **Pedir mi viaje** na página do aeroporto ou da rota.
+- Em **Elige tu provincia**, abra a página da sua região. Veja **Dónde funcionamos** para conferir a cobertura.
+- Na página da sua província, desça até a lista de municípios. Só os nomes com link abrem uma página de cidade. Se o seu não tiver link, toque em **Pedir un viaje** nessa mesma página.
+- Se você sai do aeroporto José Martí, siga o link do aeroporto e escolha o destino, se ele aparecer. Toque em **Pedir mi viaje** na página do aeroporto ou na da rota.
 
-Informe o ponto exato de embarque e o destino no formulário. Confira o preço antes de confirmar. A lista de rotas é indicativa. Abrir uma página não solicita uma viagem nem garante um motorista disponível.
+No formulário, informe o ponto exato de embarque e o destino. Confira o preço antes de confirmar. A lista de rotas é só uma orientação. Abrir uma página não pede a viagem nem garante que haja um motorista disponível.

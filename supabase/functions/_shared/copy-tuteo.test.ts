@@ -92,5 +92,8 @@ describe('Edge Function copy uses tuteo', () => {
     );
 
     expect(offenders).toEqual([]);
-  });
+    // It parses every Edge Function: 0.6 s alone, but it shares CI's 4 cores with the other test
+    // suites and has gone past vitest's 5 s there with nothing wrong. Same reason and limit as the
+    // scan of the apps in packages/utils/src/__tests__/copyTuteo.test.ts.
+  }, 120_000);
 });

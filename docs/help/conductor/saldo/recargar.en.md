@@ -1,7 +1,7 @@
 ---
 {
   "title": "Top up by card to cover trip commissions",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "top-up"
@@ -13,12 +13,17 @@
 }
 ---
 
-Card payments are unavailable from Cuba. You can use this credit only to pay platform commissions. It is non-refundable.
+This balance pays the platform commissions. The top-up is not refundable.
+
+Card payment does not work from Cuba. If you are in Cuba, share [tricigo.com/recargar](https://tricigo.com/recargar) with the person who will pay from abroad. They need to enter the phone number of your driver account, and the top-up will go to this balance.
 
 1. In the driver app, open **TriciCoin** and tap **Top up**.
-2. Pick an option or enter 20 to 500 USD in **Custom amount (USD)**. Any CUP amount or trip count shown is an estimate. The exchange rate may change before you start payment, and commissions vary by trip.
-3. Check the total card charge. A 20 USD top-up costs 20.60 USD, including a 0.60 USD service fee. If you agree, tap **Pay by card** and complete the payment.
+2. Choose an option or enter from 20 to 500 USD under **Custom amount (USD)**. The amount in CUP and the number of trips you see are estimates: the rate can change until you start the payment, and the commission depends on each trip.
+3. Check the total that will be charged to your card. For a 20 USD top-up you will pay 20.60 USD, including a 0.60 USD service fee. Tap **Pay by card** and complete the payment.
+4. If a result page opens, go back to the driver app. After the confirmation, tap **View receipt** when it is available.
 
-If a result page opens, return to the driver app. If you see **Checking your payment…**, wait and check your balance before paying again. If your bank shows a charge and the credit is still missing, contact support. Keep your card details private.
+## If you do not see the top-up
 
-After confirmation, tap **View receipt** when it becomes available.
+If you see **Checking your payment…** or **The payment didn't go through**, wait a few minutes and check your balance before paying again. Sometimes a decline arrives first and the payment is confirmed later.
+
+If your bank shows a charge and the balance still does not arrive, [write to support](../ayuda/contacto.en.md) without sharing your card details.

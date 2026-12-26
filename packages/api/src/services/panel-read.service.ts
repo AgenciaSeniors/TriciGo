@@ -633,15 +633,10 @@ export const panelReadService = {
   },
 
   /** Incident reports without evidence or resolution notes. */
-  async getIncidents(status?: string, page = 0, pageSize = 20): Promise<PanelIncident[]> {
-    const supabase = getSupabaseClient();
-    const from = page * pageSize;
-    let query = supabase.from('panel_incident_reports').select('*')
-      .order('created_at', { ascending: false }).range(from, from + pageSize - 1);
+  async getIncidentPage(status: string | undefined, page: number, pageSize: number) {
+    let query = getSupabaseClient().from('panel_incident_reports').select('*');
     if (status && status !== 'all') query = query.eq('status', status);
-    const { data, error } = await query;
-    if (error) throw error;
-    return data as PanelIncident[];
+    return readPage<PanelIncident>(query, { page, pageSize }, ['created_at']);
   },
 
   /**

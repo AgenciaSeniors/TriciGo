@@ -1,3 +1,5 @@
+import { colors, cubanDark, cubanLight } from '@tricigo/theme/colors';
+
 export interface TicketBubbleColors {
   bubble: string;
   text: string;
@@ -7,12 +9,12 @@ export interface TicketBubbleColors {
 
 const COLORS: Record<'support' | 'other', Record<'light' | 'dark', TicketBubbleColors>> = {
   support: {
-    light: { bubble: '#DBEAFE', text: '#171717', label: '#1E40AF' },
-    dark: { bubble: '#1E3A5F', text: '#F4F0EA', label: '#93C5FD' },
+    light: { bubble: colors.primary[100], text: cubanLight.ink.primary, label: colors.primary[900] },
+    dark: { bubble: colors.primary[950], text: cubanDark.ink.primary, label: colors.primary[200] },
   },
   other: {
-    light: { bubble: '#F5F5F5', text: '#171717', label: '#525252' },
-    dark: { bubble: '#18203A', text: '#F4F0EA', label: '#B7C4CF' },
+    light: { bubble: cubanLight.bg.elev2, text: cubanLight.ink.primary, label: cubanLight.ink.secondary },
+    dark: { bubble: cubanDark.bg.elev2, text: cubanDark.ink.primary, label: cubanDark.ink.secondary },
   },
 };
 

@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { codeLinkImageText, type CodeLinkKind } from './codeLinkShare';
+import { shareImageFonts } from './shareImageFonts';
 
 // Share image of a code link (TG-16, gap 7). Same composition as the site card
 // (app/opengraph-image.tsx) and the blog card: deep navy, warm glow, green
@@ -84,6 +85,6 @@ export function codeLinkImage(
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Sign in to the admin panel",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-sign-in"
@@ -16,22 +16,24 @@
 }
 ---
 
-Admins and super admins start at **Overall pulse**. Only super admins can open **Team** to manage invitations.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
-If you already have access, choose **Sign in with Google** with your team account or enter your email and password and select **Sign in**.
+Admins and super admins start at **Pulso general**. Only super admins can open **Equipo** to manage invitations.
+
+If you already have access, choose **Entrar con Google** with your team account or enter your email and password and select **Entrar**.
 
 ## If you received an invitation
 
-Open the invitation link. Check the partially hidden email address. Use the Google account for that address or choose **Sign in with an e-mail code**.
+Open the invitation link. Check the partially hidden email address. Use the Google account for that address or choose **Entrar con un código por correo**.
 
-1. Select **Send code**. If you already received one, choose **I already have a code**. Requesting another code replaces the previous one.
-2. Enter the six digits and your name if asked. Choose a new password of at least eight characters and repeat it. If the address already has an account, this changes its password.
+1. Select **Enviar código**. If you already received one, choose **Ya tengo un código**. Requesting another code replaces the previous one.
+2. Enter the six digits and your name if asked. Choose a new password of at least eight characters and repeat it. If the address already has an account, this changes its password. Select **Crear cuenta y entrar** or **Entrar al panel**, whichever button you see.
 3. If you accepted the invitation but the panel did not open, sign in with your email and new password. If the invitation expired or was canceled, ask a super admin for another invitation.
 
 ## If you cannot sign in
 
-If you see **No access to the panel**, check the account you used. If it was the wrong one, select **Sign in with another Google account**. If it was the right one and you lack permission, ask a super admin to check your access.
+If you see **Sin acceso al panel**, check the account you used. If it was the wrong one, select **Entrar con otra cuenta de Google**. If it was the right one and you lack permission, ask a super admin to check your access.
 
-If you forgot your password, select **Forgot password?**, enter the account email and select **Send reset link**. Check your spam folder too. Open the link and enter a password of at least 12 characters twice. Include an uppercase letter, a lowercase letter, a number and a symbol. Select **Save password** and sign in again. The change signs you out of other sessions.
+If you forgot your password, select **¿Olvidaste tu contraseña?**, enter the account email and select **Enviar enlace**. Check your spam folder too. Open the link in the same browser where you asked for it: in another one, the panel will say it no longer works. Enter a password of at least 12 characters twice. Include an uppercase letter, a lowercase letter, a number and a symbol. Select **Guardar contraseña** and sign in again. The change signs you out of other sessions.
 
 Keep codes, personal links and passwords private.

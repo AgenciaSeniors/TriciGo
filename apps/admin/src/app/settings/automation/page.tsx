@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { BackToSettings } from '@/components/settings/BackToSettings';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { useBriefly } from '@/hooks/useBriefly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 type ConfigEntry = { key: string; value: string };
@@ -31,12 +32,6 @@ const RULES: AutomationRule[] = [
     titleKey: 'automation.fraud_resolve',
     descKey: 'automation.fraud_resolve_desc',
     threshold: { key: 'auto_resolve_fraud_hours', label: 'automation.hours' },
-  },
-  {
-    enabledKey: 'auto_close_incidents_enabled',
-    titleKey: 'automation.incident_close',
-    descKey: 'automation.incident_close_desc',
-    threshold: { key: 'auto_close_incidents_hours', label: 'automation.hours' },
   },
 ];
 
@@ -73,7 +68,7 @@ export default function AutomationPage() {
   const [configs, setConfigs] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useBriefly<string>(3000);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +107,6 @@ export default function AutomationPage() {
       setConfigs((prev) => ({ ...prev, [key]: value }));
       setSavedKey(key);
       showToast('success', t('automation.saved'));
-      setTimeout(() => setSavedKey(null), 3000);
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -141,9 +135,7 @@ export default function AutomationPage() {
   if (loading) {
     return (
       <div>
-        <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-          &larr; {t('settings.back_to_settings')}
-        </Link>
+        <BackToSettings />
         <p className="text-ink-subtle">{t('common.loading')}</p>
       </div>
     );
@@ -151,9 +143,7 @@ export default function AutomationPage() {
 
   return (
     <div>
-      <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      <BackToSettings />
       <h1 className="text-3xl font-bold mb-2">{t('automation.title')}</h1>
       <p className="text-ink-muted mb-6">{t('automation.subtitle')}</p>
 
@@ -221,6 +211,7 @@ export default function AutomationPage() {
                     type="number"
                     aria-label={t(threshold.label)}
                     className="w-24 px-3 py-1.5 border border-line bg-surface text-ink rounded-lg text-sm font-mono text-right"
+                    disabled={!isSuperAdmin || savingKey === threshold.key}
                     value={thresholdVal}
                     onChange={(e) => handleThresholdChange(threshold.key, e.target.value)}
                   />

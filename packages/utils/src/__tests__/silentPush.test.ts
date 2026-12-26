@@ -21,5 +21,9 @@ describe('isSilentPush', () => {
     expect(isSilentPush({ title: 'Viaje disponible cerca', body: 'Recogida: Playa', data: { type: 'ride_offer' } })).toBe(false);
     expect(isSilentPush({ title: 'Solo título', body: null, data: { type: 'system' } })).toBe(false);
     expect(isSilentPush({ title: null, body: 'Solo cuerpo' })).toBe(false);
+    // The amount of a completed ride, as it was sent before and after 00815 (TG-469).
+    for (const unit of ['TRC', 'TriciCoin']) {
+      expect(isSilentPush({ title: 'Viaje completado', body: `Pago: 2,974 ${unit}. ¡Gracias por viajar con TriciGo!`, data: { type: 'ride' } })).toBe(false);
+    }
   });
 });

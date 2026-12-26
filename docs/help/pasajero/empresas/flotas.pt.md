@@ -1,7 +1,7 @@
 ---
 {
   "title": "Cadastrar uma frota pelo aplicativo do passageiro",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "fleet"
@@ -14,9 +14,11 @@
 }
 ---
 
-1. Abra **Perfil** → **Corporativo** → **Frota de motoristas**. Você pode acessar essa tela mesmo sem uma conta de viagens corporativas. Se já fizer parte de outra frota, selecione **Montar minha própria frota** quando a opção aparecer.
-2. Informe o nome da frota e a cidade ou município principal. Selecione pelo menos um tipo de veículo. Se o aplicativo pedir um telefone de contato, informe um celular cubano.
-3. Adicione pelo menos um motorista. Em cada linha que começar a preencher, informe o nome e o celular cubano que a pessoa usará no cadastro. Confira os números antes de selecionar **Enviar solicitação de frota**.
-4. Procure o estado **Em análise**. Se os dados não carregarem, selecione **Tentar novamente** antes de repetir a solicitação. Se aparecer **Solicitação recusada**, leia o motivo, se houver, e corrija o formulário antes de reenviá-lo.
+1. No app de passageiro, abra **Perfil** → **Corporativo** → **Frota de motoristas**. Você pode entrar mesmo sem ter uma conta de empresa para viagens. Se já está em outra frota, escolha **Montar minha própria frota** quando aparecer.
+2. Digite o nome da frota e a cidade ou o município principal. Escolha pelo menos um tipo de veículo. Se o app pedir um telefone de contato, digite um celular cubano.
+3. Adicione pelo menos um motorista. Em cada linha, preencha o nome e o celular cubano que essa pessoa vai usar para se cadastrar. Confira os números antes de tocar em **Enviar solicitação de frota**.
+4. Procure o status **Em análise**. Se as informações não carregarem, toque em **Tentar novamente** antes de repetir a solicitação.
 
-Enquanto a frota estiver **Em análise** ou **Aprovada**, você pode usar **Adicionar motorista** e **Editar dados da frota**. Mantenha o nome, a cidade e pelo menos um tipo de veículo no formulário. Selecione **Salvar alterações**.
+Se aparecer **Solicitação recusada**, leia o motivo, se houver. O formulário volta vazio: digite de novo os dados corrigidos e os motoristas, e envie outra vez.
+
+Enquanto sua frota estiver **Em análise** ou **Aprovada**, você pode usar **Adicionar motorista** e **Editar dados da frota**. Ao mudar os dados, mantenha o nome, a cidade e pelo menos um tipo de veículo, e toque em **Salvar alterações**.

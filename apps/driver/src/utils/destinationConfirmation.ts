@@ -5,8 +5,14 @@
 // next poll brings the row. The manual destination action is shown only when the server's
 // eligibility says manual_enabled and eligible for this very request: never from a client flag,
 // never because the RPC exists, never from the phone's clock alone.
+//
+// TG-403: the passenger's yes is part of the same decision, and it belongs to one request. The sheet
+// and the notice read it from here, so an old yes is not told twice, on another leg or on another ride.
+// It needs the request the row names, so it is all behind 00783: without its columns the wait is the one
+// of before, which only stands while the passenger app of today has the question on screen.
 import type { Ride } from '@tricigo/types';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
+import { serverNowMs } from '@tricigo/api/serverClock';
 import { ARRIVAL_REQUEST_STATUS, FINISH_RIDE_RADIUS_M, haversineDistance, isArrivalTarget, hasArrivalRequestColumns, usablePosition, type ArrivalTarget } from '@tricigo/utils';
 
 /** What «Llegué» answered when the server gated it (pending_rider_confirmation). */
@@ -40,8 +46,44 @@ function waitClearedByRow(trip: TripFields & Partial<Pick<Ride, 'version'>>, wai
   return false;
 }
 
+/** How long the server takes a yes for (update_ride_status_v2), from the answer. */
+export const ARRIVAL_YES_VALID_MS = 5 * 60_000;
+
+/**
+ * The request the row names (00783) for the leg the driver is on, and the passenger's yes to it. Null on
+ * the server of today: its row has two times that nothing clears and does not say what they are about, so
+ * a yes cannot be tied to a request there, and that server works as before TG-403.
+ */
+function requestOnRow(trip: TripFields): { requestId: string; target: ArrivalTarget; yesAtMs: number | null; rejected: boolean } | null {
+  const { gps_override_request_id: requestId, gps_override_target: target } = trip;
+  if (!requestId || !isArrivalTarget(target) || trip.status !== ARRIVAL_REQUEST_STATUS[target]) return null;
+  const yesAtMs = Date.parse(trip.gps_override_confirmed_at ?? '');
+  return { requestId, target, yesAtMs: Number.isFinite(yesAtMs) ? yesAtMs : null, rejected: !!trip.gps_override_rejection_id };
+}
+
+/**
+ * The passenger's yes to «Llegué» on the leg the driver is on, while the server still takes it. The
+ * key is one per request: what the driver has already been told. Always null without 00783.
+ */
+export function arrivalYes(
+  trip: TripFields | null | undefined,
+  nowMs: number = serverNowMs(),
+): { key: string; target: ArrivalTarget } | null {
+  const request = trip ? requestOnRow(trip) : null;
+  if (!trip || !request || request.yesAtMs === null || nowMs >= request.yesAtMs + ARRIVAL_YES_VALID_MS) return null;
+  return { key: `${trip.id}:${request.requestId}`, target: request.target };
+}
+
 export type DestinationConfirmationState =
   | { kind: 'none' }
+  | {
+    /** The passenger said yes to this request: the ordinary «Llegué» goes through (TG-403, with 00783). */
+    kind: 'confirmed';
+    target: ArrivalTarget;
+    requestId: string;
+    /** Server time from which the server asks the passenger again. */
+    validUntilMs: number;
+  }
   | {
     kind: 'waiting' | 'rejected';
     target: ArrivalTarget;
@@ -51,6 +93,35 @@ export type DestinationConfirmationState =
     /** «El pasajero ya llegó»: only when the server says eligible for this request. */
     manualAvailable: boolean;
   };
+
+/**
+ * What the driver is told of each state: the same words on the sheet and in the notice (TG-403). On a
+ * ride for someone else only who booked can answer in the app, so the words name that person. While it
+ * waits, the sheet adds the distance to the title and its reason to the detail.
+ */
+export function arrivalWords(
+  kind: 'waiting' | 'rejected' | 'confirmed',
+  target: ArrivalTarget,
+  forSomeoneElse: boolean,
+): { titleKey: string; detailKey: string } {
+  if (kind === 'waiting') {
+    return forSomeoneElse
+      ? { titleKey: 'driver:trip.arrival_waiting_no_distance', detailKey: 'driver:guest_ride.arrival_asked' }
+      : { titleKey: 'driver:trip.arrival_waiting_no_distance', detailKey: 'driver:trip.arrival_asked' };
+  }
+  if (kind === 'rejected') {
+    if (forSomeoneElse) return { titleKey: 'driver:guest_ride.arrival_rejected', detailKey: 'driver:guest_ride.arrival_rejected_help' };
+    return {
+      // The destination question is answered «Todavía no»; the pickup one, «No te veo».
+      titleKey: target === 'destination' ? 'driver:trip.arrival_rejected_destination' : 'driver:trip.arrival_rejected',
+      detailKey: 'driver:trip.arrival_rejected_help',
+    };
+  }
+  return {
+    titleKey: forSomeoneElse ? 'driver:guest_ride.arrival_confirmed' : 'driver:trip.rider_confirmed_arrival_title',
+    detailKey: target === 'pickup' ? 'driver:trip.rider_confirmed_arrival_sub_pickup' : 'driver:trip.rider_confirmed_arrival_sub_destination',
+  };
+}
 
 type TripFields = Pick<Ride, 'id' | 'status'> & Partial<Pick<Ride, 'dropoff_location' | 'version'>> & Partial<Pick<Ride,
   'gps_override_request_id' | 'gps_override_target' | 'gps_override_rejection_id' | 'gps_override_confirmed_at' | 'gps_override_requested_at'>>;
@@ -66,19 +137,32 @@ export function destinationConfirmationState(
   remainingS: number | null,
   /** The server already refused this request in an earlier read (kept by the caller). */
   refused = false,
+  /** Server time: how long a yes is still good for. */
+  nowMs: number = serverNowMs(),
 ): DestinationConfirmationState {
   if (!trip) return { kind: 'none' };
   let target: ArrivalTarget | null = null;
   let requestId: string | null = null;
   let rejected = false;
-  const rowHasRequest = hasArrivalRequestColumns(trip) && !!trip.gps_override_request_id;
-  if (rowHasRequest) {
-    if (!isArrivalTarget(trip.gps_override_target) || trip.gps_override_confirmed_at) return { kind: 'none' };
-    target = trip.gps_override_target;
-    requestId = trip.gps_override_request_id ?? null;
-    rejected = !!trip.gps_override_rejection_id;
+  // A row read before the gated answer speaks of an earlier request: a yes that ran out, a no.
+  const rowIsOlder = wait?.rideId === trip.id && typeof wait.rideVersion === 'number'
+    && typeof trip.version === 'number' && trip.version < wait.rideVersion;
+  const request = rowIsOlder ? null : requestOnRow(trip);
+  if (request?.yesAtMs != null) {
+    // Also over a no it reverses. Once it runs out, the next «Llegué» asks again: nobody is waited for.
+    const validUntilMs = request.yesAtMs + ARRIVAL_YES_VALID_MS;
+    return nowMs < validUntilMs
+      ? { kind: 'confirmed', target: request.target, requestId: request.requestId, validUntilMs }
+      : { kind: 'none' };
+  }
+  if (request) {
+    target = request.target;
+    requestId = request.requestId;
+    rejected = request.rejected;
   } else if (wait && wait.rideId === trip.id) {
     // The row has not caught up yet, or the server lacks 00783: the gated answer speaks.
+    // Without 00783, a yes on the row, of any time, takes the question off the passenger's phone: nobody is
+    // waited for. The driver's next «Llegué» goes out, as always.
     if (trip.gps_override_confirmed_at && !wait.requestId) return { kind: 'none' };
     // A wait without a UUID (gated before 00783) is stale once the row has the 00783 columns: the
     // server has no identified request the passenger could answer, so the sheet stops waiting.
@@ -121,6 +205,18 @@ export function secondsLeft(remainingS: number | null, receivedAtMs: number, now
 /** The server's widest gated distance (update_ride_status_v2, v_bypass_max_m): beyond it, an ordinary
  *  «Llegué» is refused with too_far_for_bypass, which opens the far-pin confirmation (00537). */
 export const ARRIVAL_BYPASS_MAX_M = 500;
+
+/** Whether the driver is farther than the server with 00783 takes a yes at: neither the sheet nor the notice promise it. */
+export function arrivalYesTooFar(
+  trip: Partial<Pick<Ride, 'pickup_location' | 'dropoff_location'>>,
+  target: ArrivalTarget,
+  position: { latitude: unknown; longitude: unknown } | null,
+): boolean {
+  const point = target === 'pickup' ? trip.pickup_location : trip.dropoff_location;
+  const here = position ? usablePosition(position.latitude, position.longitude) : null;
+  const there = usablePosition(point?.latitude, point?.longitude);
+  return !!here && !!there && haversineDistance(here, there) > ARRIVAL_BYPASS_MAX_M;
+}
 
 /**
  * The phone measures on a sphere (haversine); the server on WGS84 (ST_Distance on geography). They

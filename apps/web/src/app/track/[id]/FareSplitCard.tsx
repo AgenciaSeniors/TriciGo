@@ -7,8 +7,9 @@
 import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
+import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay, isValidContactPhone } from '@tricigo/utils';
 import type { RideSplit } from '@tricigo/types';
+import { FormField } from '@/components/FormField';
 
 interface Props {
   rideId: string;
@@ -20,116 +21,153 @@ interface Props {
   reload: () => void;
 }
 
+type InviteError = 'missing' | 'invalid' | 'not_found' | 'self' | 'already' | 'only_tricicoin' | 'too_late' | 'failed';
+
+/** Why the server refused the invite (as splitInviteErrorKind in the app). */
+function inviteErrorOf(err: unknown): InviteError {
+  const e = err as { message?: unknown; code?: unknown } | null;
+  if (e?.message === 'SPLIT_ONLY_TRICICOIN') return 'only_tricicoin';
+  if (e?.code === '42501') return 'too_late';
+  return 'failed';
+}
+
 export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, canInvite, splits, reload }: Props) {
   const { t } = useTranslation('rider');
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<InviteError | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<'too_late' | 'failed' | null>(null);
 
   // The fare minus every invitee's part, with the shares the server set (00613).
   const yourShare = requesterShareTrc(estimatedFareTrc, splits);
 
+  const inviteErrorText = inviteError && {
+    missing: t('ride.split_phone_missing', { defaultValue: 'Escribe el teléfono de la persona que quieres invitar.' }),
+    invalid: t('ride.split_phone_invalid', { defaultValue: 'Ese número no es válido. Escribe un móvil cubano o, si es de otro país, + y el código del país.' }),
+    not_found: t('ride.split_user_not_found', { defaultValue: 'Usuario no encontrado' }),
+    self: t('ride.split_cant_invite_self', { defaultValue: 'No puedes invitarte a ti mismo' }),
+    already: t('web:split.already_invited', { defaultValue: 'Ese usuario ya está invitado' }),
+    only_tricicoin: t('web:split.only_tricicoin', { defaultValue: 'Dividir tarifa solo está disponible con TriciCoin' }),
+    too_late: t('ride.split_invite_too_late', { defaultValue: 'El viaje ya empezó: ya no puedes invitar a nadie a dividir.' }),
+    failed: t('web:split.invite_failed'),
+  }[inviteError];
+
   const handleInvite = async () => {
-    if (!canInvite || !phone.trim()) return;
+    if (!canInvite || inviting) return;
+    const number = phone.trim();
+    if (!number || !isValidContactPhone(number)) { setInviteError(number ? 'invalid' : 'missing'); return; }
     setInviting(true);
-    setError(null);
+    setInviteError(null);
     try {
-      const found = await walletService.findUserByPhone(phone.trim());
-      if (!found) { setError(t('ride.split_user_not_found', { defaultValue: 'Usuario no encontrado' })); return; }
-      if (found.id === userId) { setError(t('ride.split_cant_invite_self', { defaultValue: 'No puedes invitarte a ti mismo' })); return; }
-      if (splits.some((s) => s.user_id === found.id)) { setError(t('web:split.already_invited', { defaultValue: 'Ese usuario ya está invitado' })); return; }
+      const found = await walletService.findUserByPhone(number);
+      const problem = !found ? 'not_found' : found.id === userId ? 'self' : splits.some((s) => s.user_id === found.id) ? 'already' : null;
+      if (!found || problem) { setInviteError(problem); return; }
       // The server gives everyone an equal part and lowers the earlier
       // invites to it (00613); this is the share it will pick.
-      const newPct = equalSplitSharePct(splits.length + 2);
-      await rideService.createSplitInvite(rideId, found.id, userId, newPct);
+      await rideService.createSplitInvite(rideId, found.id, userId, equalSplitSharePct(splits.length + 2));
       setPhone('');
       reload();
     } catch (err) {
-      const msg = getErrorMessage(err);
-      setError(msg === 'SPLIT_ONLY_TRICICOIN'
-        ? t('web:split.only_tricicoin', { defaultValue: 'Dividir tarifa solo está disponible con TriciCoin' })
-        : msg);
+      console.error('[FareSplitCard] invite failed:', err);
+      setInviteError(inviteErrorOf(err));
     } finally {
       setInviting(false);
     }
   };
 
   const handleRemove = async (split: RideSplit) => {
+    if (removingId) return;
+    setRemovingId(split.id);
+    setRemoveError(null);
     try {
       await rideService.removeSplitInvite(rideId, split.id);
       reload();
     } catch (err) {
-      setError((err as { code?: string } | null)?.code === 'SPLIT_WITHDRAW_TOO_LATE'
-        ? t('ride.split_withdraw_too_late', { defaultValue: 'El viaje ya empezó: ya no puedes quitar a nadie de la división.' })
-        : t('ride.split_withdraw_failed', { defaultValue: 'No se pudo quitar la invitación. Inténtalo de nuevo.' }));
+      setRemoveError((err as { code?: string } | null)?.code === 'SPLIT_WITHDRAW_TOO_LATE' ? 'too_late' : 'failed');
+    } finally {
+      setRemovingId(null);
     }
   };
 
-  const inputStyle: React.CSSProperties = {
-    flex: 1, padding: '0.6rem 0.75rem', border: '1px solid var(--border-light)',
-    borderRadius: '0.5rem', fontSize: '0.9rem', background: 'var(--bg-card)', color: 'var(--text-primary)',
-  };
-
   return (
-    <div className="track-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}</span>
-        {splits.length > 0 && <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-          {t('ride.split_estimated_share')} {formatCUP(yourShare)}
-        </span>}
-      </div>
+    <section className="track-card">
+      <h2 className="track-card-title">{t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}</h2>
 
-      {/* Participants */}
-      {splits.map((split) => (
-        <div key={split.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.4rem 0', borderTop: '1px solid var(--border-light)' }}>
-          <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-              {split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}
+      {splits.length > 0 && (
+        <>
+          <p className="track-text" style={{ marginTop: '0.25rem' }}>
+            {t('ride.split_estimated_share')} <strong>{formatCUP(yourShare)}</strong>
+          </p>
+          <ul className="track-split">
+            {splits.map((split) => (
+              <li key={split.id}>
+                <div>
+                  <p id={`split-${split.id}`} className="track-split-name">
+                    {split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}
+                  </p>
+                  <p className="track-label">
+                    {split.accepted_at
+                      ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                      : t('ride.split_pending', { defaultValue: 'Pendiente' })}
+                  </p>
+                </div>
+                <span className="track-split-amount">~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}</span>
+                {canWithdrawSplit(rideStatus, split) && (
+                  <button
+                    type="button"
+                    className="track-btn"
+                    aria-describedby={`split-${split.id}`}
+                    disabled={removingId !== null}
+                    aria-busy={removingId === split.id || undefined}
+                    onClick={() => { void handleRemove(split); }}
+                  >
+                    {t('ride.split_remove', { defaultValue: 'Quitar' })}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {removeError && (
+            <p role="alert" className="track-error">
+              {removeError === 'too_late'
+                ? t('ride.split_withdraw_too_late', { defaultValue: 'El viaje ya empezó: ya no puedes quitar a nadie de la división.' })
+                : t('ride.split_withdraw_failed', { defaultValue: 'No se pudo quitar la invitación. Inténtalo de nuevo.' })}
             </p>
-            <p style={{ margin: '0.1rem 0 0', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
-              {split.accepted_at
-                ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                : t('ride.split_pending', { defaultValue: 'Pendiente' })}
-            </p>
-          </div>
-          <span>~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}</span>
-          {canWithdrawSplit(rideStatus, split) && <button
-            onClick={() => handleRemove(split)}
-            style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}
+          )}
+        </>
+      )}
+
+      {canInvite && (
+        <form noValidate onSubmit={(e) => { e.preventDefault(); void handleInvite(); }} style={{ marginTop: '0.5rem' }}>
+          <p className="track-text">{t('ride.split_explanation')}</p>
+          <FormField
+            id="split-phone"
+            label={t('ride.split_search_user', { defaultValue: 'Buscar por teléfono' })}
+            error={inviteErrorText}
+            style={{ marginTop: '0.75rem' }}
           >
-            {t('ride.split_remove', { defaultValue: 'Quitar' })}
-          </button>}
-        </div>
-      ))}
-
-      {canInvite && <>
-      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-        {t('ride.split_explanation')}
-      </p>
-      <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.3rem' }}>
-        <input
-          type="tel"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder={t('web:split.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
-          style={inputStyle}
-        />
-        <button
-          onClick={handleInvite}
-          disabled={inviting || !phone.trim()}
-          style={{
-            padding: '0.6rem 1rem', background: 'var(--primary)', color: 'var(--on-primary)', border: 'none',
-            borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600,
-            cursor: inviting || !phone.trim() ? 'not-allowed' : 'pointer', opacity: inviting || !phone.trim() ? 0.6 : 1, whiteSpace: 'nowrap',
-          }}
-        >
-          {inviting
-            ? t('web:split.inviting', { defaultValue: 'Invitando…' })
-            : t('ride.split_invite', { defaultValue: 'Invitar' })}
-        </button>
-      </div>
-      </>}
-      {error && <p style={{ margin: 0, fontSize: '0.78rem', color: '#dc2626' }}>{error}</p>}
-    </div>
+            {(control) => (
+              <div className="track-split-invite">
+                <input
+                  {...control}
+                  className="input-base"
+                  type="tel"
+                  autoComplete="off"
+                  value={phone}
+                  onChange={(e) => { setPhone(e.target.value); setInviteError(null); }}
+                  placeholder={t('web:split.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+                />
+                <button type="submit" className="track-btn" disabled={inviting} aria-busy={inviting || undefined}>
+                  {inviting
+                    ? t('web:split.inviting', { defaultValue: 'Invitando…' })
+                    : t('ride.split_invite', { defaultValue: 'Invitar' })}
+                </button>
+              </div>
+            )}
+          </FormField>
+        </form>
+      )}
+    </section>
   );
 }

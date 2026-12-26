@@ -1,7 +1,7 @@
 ---
 {
   "title": "Repeat a route on selected weekdays",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "recurring-rides"
@@ -15,12 +15,14 @@
 }
 ---
 
-In the app, look for **Recurring rides** in **Profile**. If the option is missing or you see **Coming soon**, request each ride separately.
+Recurring rides are not available for now, so you will not see the option in **Profile**. In the meantime, request each ride separately or [schedule it](programar.en.md) up to 7 days ahead.
 
-1. If the feature is available, tap **Create recurring ride** or the **+** sign if you already have a route.
+## When you see the option
+
+1. In **Profile**, open **Recurring rides** and tap **Create recurring ride**. If you already have a route, tap the + sign.
 2. Select your pickup and destination from the search results. Under **Days of week**, select at least one day. For example, to travel on Mondays and Thursdays, choose both days for the same route.
-3. Choose the **Departure time**, service type and payment method. Tap **Save** and check the date and time of the next ride in Cuban time. Saving a route does not guarantee that a driver will be available.
+3. Choose the **Departure time**, the service type and the payment method. Tap **Save** and check the date and time of the next ride, in Cuba time. Saving a route does not guarantee that a driver will be available.
 
-Use **Edit** to change the days or time. To change the pickup or destination, pause the old route and create another one. Tap **Resume** to use the old route again.
+Use **Edit** to change the days or the time. To change the pickup or the destination, pause the old route and create another one. You can tap **Resume** to use the old one again.
 
-**Pause** stops future repetitions. If a ride has already been created, check **My rides** and cancel it separately if you no longer need it.
+**Pause** stops future repetitions. If a ride has already been created, check it in **My rides** and cancel it separately if you do not need it.

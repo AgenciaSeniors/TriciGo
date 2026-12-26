@@ -56,6 +56,7 @@ export default function IncidentsPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   useUrlFilter('status', STATUS_IDS, setStatusFilter);
@@ -86,14 +87,21 @@ export default function IncidentsPage() {
     setError(null);
     try {
       const status = statusFilter === 'all' ? undefined : statusFilter;
-      const data = fullData
-        ? await adminService.getIncidents(status, page, PAGE_SIZE)
-        : await panelReadService.getIncidents(status, page, PAGE_SIZE);
+      const { rows, hasMore: more } = fullData
+        ? await adminService.getIncidentPage(status, page, PAGE_SIZE)
+        : await panelReadService.getIncidentPage(status, page, PAGE_SIZE);
       if (!isLatest()) return;
-      setIncidents(data as unknown as Incident[]);
+      if (!rows.length && page > 0) {
+        // A report may have moved out of this filter while the page was open.
+        setPage(page - 1);
+        return;
+      }
+      setIncidents(rows as unknown as Incident[]);
+      setHasMore(more);
     } catch (err) {
       if (!isLatest()) return;
       setIncidents([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
       if (isLatest()) setLoading(false);
@@ -185,7 +193,7 @@ export default function IncidentsPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('incidents.page_eyebrow', { defaultValue: 'Operación · incidentes' })}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('incidents.title', { defaultValue: 'Incidentes' })}
           </h1>
           <p className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -241,7 +249,7 @@ export default function IncidentsPage() {
               void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' })),
           },
         ] : undefined}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: incidents.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
         onPaginationChange={(next) => setPage(next.page)}
       />
     </div>

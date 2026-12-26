@@ -159,6 +159,25 @@ describe('/blog/<slug>', () => {
     );
   });
 
+  it('identifies the article and related links even with blank Spanish titles', async () => {
+    backend.posts = [post('viaje-al-centro', '   '), post('pedir-un-auto', ''), post('otra-guia', '  ')];
+    const { html } = await visit('/blog/viaje-al-centro');
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    const { generateMetadata } = await import('../app/blog/[slug]/page');
+    const metadata = await generateMetadata();
+    expect(root.querySelector('h1')?.textContent).toBe('Viaje al centro');
+    expect(root.querySelector('nav span:last-child')?.textContent).toBe('Viaje al centro');
+    expect(html).toContain('"headline":"Viaje al centro"');
+    expect(metadata.title).toBe('Viaje al centro');
+    expect(metadata.openGraph?.title).toBe('Viaje al centro');
+    expect(metadata.twitter?.title).toBe('Viaje al centro');
+    expect(metadata.alternates?.canonical).toBe('https://tricigo.com/blog/viaje-al-centro');
+    expect(Array.from(root.querySelectorAll('h3'), (heading) => [
+      heading.textContent, heading.closest('a')?.getAttribute('href'),
+    ])).toEqual([['Pedir un auto', '/blog/pedir-un-auto'], ['Otra guia', '/blog/otra-guia']]);
+  });
+
   it('answers the complete 404 for a post that does not exist', async () => {
     expect((await visit('/blog/no-existe')).is).toBe('complete 404');
   });
@@ -272,6 +291,11 @@ describe('the share image of a post', () => {
     const image = (await BlogOgImage({ params: Promise.resolve({ slug }) })) as unknown as { element: React.ReactElement };
     return renderToString(image.element);
   }
+
+  it('names a published article with a whitespace-only title on the share card', async () => {
+    backend.posts = [post('viajar-en-moto', '  ')];
+    expect(await card('viajar-en-moto')).toContain('Viajar en moto');
+  });
 
   it('has the title of the post, or the generic one when the read fails', async () => {
     backend.posts = [post('un-post')];

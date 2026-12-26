@@ -16,3 +16,17 @@ it.each(getAllServiceSlugs())('names each related service once on /%s', async sl
     expect(link?.querySelector('img')?.getAttribute('alt')).toBe('');
   }
 });
+
+it.each([
+  ['triciclo', 'triciclo_basico', 'Pedir un viaje'],
+  ['moto', 'moto_standard', 'Pedir un viaje'],
+  ['auto', 'auto_standard', 'Pedir un viaje'],
+  ['mensajeria', 'mensajeria', 'Enviar un paquete'],
+] as const)('keeps the service from /%s in the booking link even without prices', async (slug, service, label) => {
+  const page = document.createElement('div');
+  page.innerHTML = renderToStaticMarkup(await ServiceLanding({ slug }));
+  const links = page.querySelectorAll('a[href^="/book"]');
+  expect(links).toHaveLength(1);
+  expect(links[0]?.textContent).toBe(label);
+  expect(links[0]?.getAttribute('href')).toBe(`/book?service=${service}`);
+});

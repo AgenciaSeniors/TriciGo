@@ -156,6 +156,80 @@ describe('chatService', () => {
     });
   });
 
+  // 00811: the key the device gives a message, so a send repeated after a lost
+  // answer is saved once.
+  describe('sendMessage with a client key (TG-461)', () => {
+    const KEY = 'local-1-abcd';
+    const saved = { id: UUID.MSG_1, ride_id: UUID.RIDE_1, sender_id: UUID.USER_1, body: 'Hola', client_key: KEY };
+    const inserts: unknown[] = [];
+
+    /** One answer per insert, in order. */
+    function answerInserts(...answers: { data: unknown; error: unknown }[]) {
+      inserts.length = 0;
+      for (const answer of answers) {
+        mockFrom.mockReturnValueOnce({
+          insert: (row: unknown) => {
+            inserts.push(row);
+            return { select: () => ({ single: async () => answer }) };
+          },
+        });
+      }
+    }
+    const conflict = {
+      data: null,
+      error: { code: '23505', message: 'duplicate key value violates unique constraint "ride_messages_sender_client_key"' },
+    };
+    const eq = vi.fn();
+    function answerRead(data: unknown) {
+      const chain = { eq, maybeSingle: async () => ({ data, error: null }) };
+      eq.mockReturnValue(chain);
+      mockFrom.mockReturnValueOnce({ select: () => chain });
+    }
+    const send = () => chatService.sendMessage(UUID.RIDE_1, UUID.USER_1, 'Hola', KEY);
+
+    it('sends the key', async () => {
+      answerInserts({ data: saved, error: null });
+      expect(await send()).toEqual(saved);
+      expect(inserts).toEqual([{ ride_id: UUID.RIDE_1, sender_id: UUID.USER_1, body: 'Hola', client_key: KEY }]);
+    });
+
+    it('takes a conflict on the key as already saved and returns that message', async () => {
+      answerInserts(conflict);
+      answerRead(saved);
+      expect(await send()).toEqual(saved);
+      expect(eq.mock.calls).toEqual([['sender_id', UUID.USER_1], ['client_key', KEY]]);
+      expect(inserts).toHaveLength(1);
+    });
+
+    it('is still a success when the saved message cannot be read back', async () => {
+      answerInserts(conflict);
+      answerRead(null);
+      expect(await send()).toMatchObject({ id: KEY, client_key: KEY, body: 'Hola', sender_id: UUID.USER_1 });
+    });
+
+    it('another conflict is an error', async () => {
+      answerInserts({ data: null, error: { code: '23505', message: 'violates "ride_messages_pkey"' } });
+      await expect(send()).rejects.toMatchObject({ code: '23505' });
+    });
+
+    it('sends once without the key while the column does not exist', async () => {
+      const missing = { code: 'PGRST204', message: "Could not find the 'client_key' column of 'ride_messages' in the schema cache" };
+      answerInserts({ data: null, error: missing }, { data: { ...saved, client_key: undefined }, error: null });
+      expect(await send()).toMatchObject({ id: UUID.MSG_1 });
+      expect(inserts[1]).toEqual({ ride_id: UUID.RIDE_1, sender_id: UUID.USER_1, body: 'Hola' });
+
+      answerInserts({ data: null, error: missing }, { data: null, error: { code: '', message: 'Network request failed' } });
+      await expect(send()).rejects.toMatchObject({ message: 'Network request failed' });
+      expect(inserts).toHaveLength(2);
+    });
+
+    it('does not repeat a send that failed for another reason', async () => {
+      answerInserts({ data: null, error: { code: 'PGRST204', message: "Could not find the 'body' column" } });
+      await expect(send()).rejects.toMatchObject({ code: 'PGRST204' });
+      expect(inserts).toHaveLength(1);
+    });
+  });
+
   // ------------------------------------------------------------------
   // subscribeToMessages
   // ------------------------------------------------------------------

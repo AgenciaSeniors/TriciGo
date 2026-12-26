@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Copy, Download, ExternalLink, MessageCircle, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, Copy, Download, ExternalLink, MessageCircle, UserPlus } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { driverOutreachService, type IncompleteDriverSignup, type OutreachChannel } from '@tricigo/api';
 import { driverDocLabel, getErrorMessage, incompleteSignupMessage, waMeLink } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { ADMIN_PAGE_SIZES, type PaginationState } from '@/components/data/DataTablePagination';
-import { KpiCard } from '@/components/dashboard/KpiCard';
+import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
+import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { useToast } from '@/components/ui/AdminToast';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate, formatAdminDateShort } from '@/lib/formatDate';
@@ -97,7 +98,7 @@ function sortRows(rows: IncompleteDriverSignup[], sort: SortState | null): Incom
 }
 
 const inputCls =
-  'w-full rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none';
+  'w-full rounded-lg border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-subtle sm:text-sm';
 
 function ContactDialog({
   row,
@@ -116,18 +117,7 @@ function ContactDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstFieldRef = useRef<HTMLSelectElement>(null);
-
-  useEffect(() => {
-    firstFieldRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose, saving]);
+  const formId = useId();
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -146,108 +136,73 @@ function ContactDialog({
   const name = row.full_name?.trim() || t('incomplete_drivers.no_name', { defaultValue: 'Sin nombre' });
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
-      onClick={() => {
-        if (!saving) onClose();
-      }}
+    <AdminDialog
+      open
+      title={t('incomplete_drivers.dialog_title', { defaultValue: 'Marcar como contactado' })}
+      description={row.phone ? `${name} · ${row.phone}` : name}
+      onClose={onClose}
+      busy={saving}
+      initialFocus={firstFieldRef}
+      actions={
+        <>
+          <DialogButton onClick={onClose} disabled={saving}>
+            {t('incomplete_drivers.cancel', { defaultValue: 'Cancelar' })}
+          </DialogButton>
+          <DialogButton tone="primary" type="submit" form={formId} disabled={saving}>
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            {saving
+              ? t('incomplete_drivers.saving', { defaultValue: 'Guardando…' })
+              : t('incomplete_drivers.save_contact', { defaultValue: 'Guardar contacto' })}
+          </DialogButton>
+        </>
+      }
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="contact-dialog-title"
-        className="my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface-elevated p-5 shadow-elev-3"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 id="contact-dialog-title" className="font-display text-[17px] font-semibold text-ink">
-              {t('incomplete_drivers.dialog_title', { defaultValue: 'Marcar como contactado' })}
-            </h3>
-            <p className="mt-0.5 truncate text-[12.5px] text-ink-muted">
-              {name}
-              {row.phone ? ` · ${row.phone}` : ''}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1">
+          <span className="font-mono text-2xs uppercase tracking-[0.12em] text-ink-subtle">
+            {t('incomplete_drivers.field_channel', { defaultValue: 'Canal' })}
+          </span>
+          <select
+            ref={firstFieldRef}
+            value={channel}
+            onChange={(e) => setChannel(e.target.value as OutreachChannel)}
             disabled={saving}
-            aria-label={t('incomplete_drivers.dialog_close', { defaultValue: 'Cerrar' })}
-            className="rounded-md p-1 text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
+            className={`${inputCls} min-h-11`}
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            {CHANNELS.map((c) => (
+              <option key={c} value={c}>
+                {channelLabels[c]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="font-mono text-2xs uppercase tracking-[0.12em] text-ink-subtle">
+            {t('incomplete_drivers.field_note', { defaultValue: 'Nota (opcional)' })}
+          </span>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
+            maxLength={NOTE_MAX}
+            rows={3}
+            disabled={saving}
+            placeholder={t('incomplete_drivers.placeholder_note', {
+              defaultValue: 'Ej.: dice que sube la licencia esta semana',
+            })}
+            className={`${inputCls} resize-y py-2`}
+          />
+          <span className="self-end font-mono text-2xs text-ink-subtle" data-tabular>
+            {note.length}/{NOTE_MAX}
+          </span>
+        </label>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-              {t('incomplete_drivers.field_channel', { defaultValue: 'Canal' })}
-            </span>
-            <select
-              ref={firstFieldRef}
-              value={channel}
-              onChange={(e) => setChannel(e.target.value as OutreachChannel)}
-              disabled={saving}
-              className={`${inputCls} h-9`}
-            >
-              {CHANNELS.map((c) => (
-                <option key={c} value={c}>
-                  {channelLabels[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-              {t('incomplete_drivers.field_note', { defaultValue: 'Nota (opcional)' })}
-            </span>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
-              maxLength={NOTE_MAX}
-              rows={3}
-              disabled={saving}
-              placeholder={t('incomplete_drivers.placeholder_note', {
-                defaultValue: 'Ej.: dice que sube la licencia esta semana',
-              })}
-              className={`${inputCls} resize-y py-2`}
-            />
-            <span className="self-end font-mono text-[10.5px] text-ink-subtle" data-tabular>
-              {note.length}/{NOTE_MAX}
-            </span>
-          </label>
-
-          {error && (
-            <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-400">
-              {error}
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="rounded-lg px-3.5 py-2 text-[12.5px] font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
-            >
-              {t('incomplete_drivers.cancel', { defaultValue: 'Cancelar' })}
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {saving
-                ? t('incomplete_drivers.saving', { defaultValue: 'Guardando…' })
-                : t('incomplete_drivers.save_contact', { defaultValue: 'Guardar contacto' })}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {error && (
+          <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        )}
+      </form>
+    </AdminDialog>
   );
 }
 
@@ -703,7 +658,7 @@ export default function IncompleteDriversPage() {
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('incomplete_drivers.page_eyebrow', { defaultValue: 'Gente · recuperación' })}
         </p>
-        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+        <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('incomplete_drivers.title', { defaultValue: 'Choferes sin terminar el registro' })}
         </h1>
         <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">
@@ -720,7 +675,7 @@ export default function IncompleteDriversPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className={KPI_GRID}>
         <KpiCard
           label={t('incomplete_drivers.kpi_total', { defaultValue: 'Sin terminar' })}
           value={error ? '—' : totals.total.toLocaleString('es-CU')}
@@ -792,44 +747,38 @@ export default function IncompleteDriversPage() {
         rows={pageRows}
         keyField="driver_profile_id"
         loading={loading}
+        // Not read is not «Sin resultados»: the footer under the table said both (TG-222).
+        error={error && (error.missingBackend
+          ? t('incomplete_drivers.error_missing', {
+              defaultValue:
+                'La base de datos todavía no tiene esta función. Hay que aplicar la migración 00621 para ver esta página.',
+            })
+          : `${error.message} ${t('incomplete_drivers.error_generic', { defaultValue: 'Reintenta en un momento.' })}`)}
+        onRetry={() => void load()}
         empty={
-          error
+          rows.length === 0
             ? {
-                icon: AlertTriangle,
-                tone: 'warning',
-                title: t('incomplete_drivers.error_title', { defaultValue: 'No pudimos cargar la lista' }),
-                body: (
-                  <>
-                    {error.missingBackend
-                      ? t('incomplete_drivers.error_missing', {
-                          defaultValue:
-                            'La base de datos todavía no tiene esta función. Hay que aplicar la migración 00621 para ver esta página.',
-                        })
-                      : t('incomplete_drivers.error_generic', { defaultValue: 'Reintenta en un momento.' })}
-                    <span className="mt-1 block break-words font-mono text-[11px] text-ink-subtle">{error.message}</span>
-                  </>
-                ),
+                icon: UserPlus,
+                tone: 'success',
+                title: t('incomplete_drivers.empty_title', { defaultValue: 'Nadie quedó a medias' }),
+                body: t('incomplete_drivers.empty_body', {
+                  defaultValue: 'Todos los conductores que empezaron el registro ya enviaron su solicitud.',
+                }),
+              }
+            : {
+                icon: UserPlus,
+                title: t('incomplete_drivers.no_results_title', { defaultValue: 'Sin resultados' }),
+                body: t('incomplete_drivers.no_results_body', {
+                  defaultValue: 'Prueba con otra pestaña o limpia la búsqueda.',
+                }),
                 action: {
-                  label: t('incomplete_drivers.retry', { defaultValue: 'Reintentar' }),
-                  onClick: () => void load(),
+                  label: t('filters.clear_all'),
+                  onClick: () => {
+                    setFilter('all');
+                    setSearch('');
+                  },
                 },
               }
-            : rows.length === 0
-              ? {
-                  icon: UserPlus,
-                  tone: 'success',
-                  title: t('incomplete_drivers.empty_title', { defaultValue: 'Nadie quedó a medias' }),
-                  body: t('incomplete_drivers.empty_body', {
-                    defaultValue: 'Todos los conductores que empezaron el registro ya enviaron su solicitud.',
-                  }),
-                }
-              : {
-                  icon: UserPlus,
-                  title: t('incomplete_drivers.no_results_title', { defaultValue: 'Sin resultados' }),
-                  body: t('incomplete_drivers.no_results_body', {
-                    defaultValue: 'Prueba con otra pestaña o limpia la búsqueda.',
-                  }),
-                }
         }
         sort={sort}
         onSortChange={setSort}

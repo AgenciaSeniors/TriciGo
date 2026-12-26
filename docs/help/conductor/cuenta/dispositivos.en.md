@@ -1,7 +1,7 @@
 ---
 {
   "title": "Review devices and sign out everywhere",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "devices"
@@ -12,9 +12,11 @@
 }
 ---
 
-In TriciGo Conductor, open **Profile** and select **Your devices**. Check the model and last activity shown. A known device can remain on the list after you sign out.
+In **Profile**, open **Your devices**. Each one shows the last time someone signed in to your account from it. It is not the last time it was used.
 
-- **To remove a known device**, select **Remove** next to its name and confirm. The app only offers this for other devices when it can identify the one you are using. The next sign-in from the removed device will count as new.
-- **To sign out**, select **Sign out on all devices** and confirm. This includes your current device. Make sure you can sign back in.
+- To take one off the list, tap **Remove** and confirm. That does not sign it out. The next time someone signs in from it, it will count as a new device.
+- To sign out, tap **Sign out on all devices** and confirm. You will also be signed out of the one you are using. The others can take up to an hour.
 
-Removing a device from the list leaves its session open. If you see a device you don't recognize, use the option to sign out everywhere and contact support if you need help.
+There may be devices signed in to your account that are not on the list, for example if you signed in with the link sent to your email. Signing out everywhere includes them too.
+
+If you do not recognize a device, sign out everywhere and [write to support](../ayuda/contacto.en.md) if you need help.

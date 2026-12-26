@@ -207,7 +207,7 @@ describe('failed driver list read with successful counts', () => {
   it('keeps the failure and offers retry in the list after the alert is dismissed', async () => {
     failRows();
     await renderScreen(Drivers);
-    await press(getButton('Dismiss error'));
+    await press(getButton(label('common.dismiss_error')));
     expect(banner()).toBeNull();
     for (const text of emptyTexts()) expect(screenText()).not.toContain(text);
     expect(table().textContent).toContain(loadError());

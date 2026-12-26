@@ -109,7 +109,7 @@ describe.each([
 
     await waitFor(() => expect(screenText()).toContain(SENT()));
     expect(backend.calls('send-ride-receipt')).toHaveLength(1);
-    expect(backend.calls('send-ride-receipt')[0].body).toEqual({ ride_id: RIDE_ID });
+    expect(backend.calls('send-ride-receipt')[0].body).toEqual({ ride_id: RIDE_ID, role: 'rider', locale: 'es' });
     expect(backend.calls('send-email')).toHaveLength(0);
     expect(errorText()).toBeNull();
   });

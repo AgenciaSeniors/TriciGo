@@ -1,0 +1,775 @@
+{
+"as_of": "2026-12-23",
+"attribution": "© OpenStreetMap contributors (ODbL 1.0), via Overture Maps 2026-12-16.0",
+"note": "Trips between the two banks of the channel, without the bay tunnel.",
+"trips": [
+{
+"from": "Castillo de la Punta",
+"to": "El Morro",
+"points": [
+[
+23.1456,
+-82.35835
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 20204,
+"duration_s": 1572
+},
+{
+"from": "El Morro",
+"to": "Castillo de la Punta",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.1456,
+-82.35835
+]
+],
+"distance_m": 20366,
+"duration_s": 1604
+},
+{
+"from": "Castillo de la Punta",
+"to": "La Cabaña",
+"points": [
+[
+23.1456,
+-82.35835
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 18318,
+"duration_s": 1529
+},
+{
+"from": "La Cabaña",
+"to": "Castillo de la Punta",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.1456,
+-82.35835
+]
+],
+"distance_m": 20428,
+"duration_s": 1566
+},
+{
+"from": "Castillo de la Punta",
+"to": "Casablanca",
+"points": [
+[
+23.1456,
+-82.35835
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 17022,
+"duration_s": 1387
+},
+{
+"from": "Casablanca",
+"to": "Castillo de la Punta",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.1456,
+-82.35835
+]
+],
+"distance_m": 17755,
+"duration_s": 1431
+},
+{
+"from": "Castillo de la Punta",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.1456,
+-82.35835
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 17418,
+"duration_s": 1424
+},
+{
+"from": "Cristo de La Habana",
+"to": "Castillo de la Punta",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.1456,
+-82.35835
+]
+],
+"distance_m": 18195,
+"duration_s": 1483
+},
+{
+"from": "Plaza de la Catedral",
+"to": "El Morro",
+"points": [
+[
+23.1423,
+-82.3508
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 19948,
+"duration_s": 1537
+},
+{
+"from": "El Morro",
+"to": "Plaza de la Catedral",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.1423,
+-82.3508
+]
+],
+"distance_m": 19739,
+"duration_s": 1549
+},
+{
+"from": "Plaza de la Catedral",
+"to": "La Cabaña",
+"points": [
+[
+23.1423,
+-82.3508
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 18063,
+"duration_s": 1494
+},
+{
+"from": "La Cabaña",
+"to": "Plaza de la Catedral",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.1423,
+-82.3508
+]
+],
+"distance_m": 19801,
+"duration_s": 1511
+},
+{
+"from": "Plaza de la Catedral",
+"to": "Casablanca",
+"points": [
+[
+23.1423,
+-82.3508
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 16767,
+"duration_s": 1352
+},
+{
+"from": "Casablanca",
+"to": "Plaza de la Catedral",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.1423,
+-82.3508
+]
+],
+"distance_m": 17128,
+"duration_s": 1377
+},
+{
+"from": "Plaza de la Catedral",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.1423,
+-82.3508
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 17163,
+"duration_s": 1389
+},
+{
+"from": "Cristo de La Habana",
+"to": "Plaza de la Catedral",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.1423,
+-82.3508
+]
+],
+"distance_m": 17568,
+"duration_s": 1428
+},
+{
+"from": "Plaza de Armas",
+"to": "El Morro",
+"points": [
+[
+23.1401,
+-82.3494
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 19636,
+"duration_s": 1519
+},
+{
+"from": "El Morro",
+"to": "Plaza de Armas",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.1401,
+-82.3494
+]
+],
+"distance_m": 19455,
+"duration_s": 1534
+},
+{
+"from": "Plaza de Armas",
+"to": "La Cabaña",
+"points": [
+[
+23.1401,
+-82.3494
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 17750,
+"duration_s": 1476
+},
+{
+"from": "La Cabaña",
+"to": "Plaza de Armas",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.1401,
+-82.3494
+]
+],
+"distance_m": 19517,
+"duration_s": 1496
+},
+{
+"from": "Plaza de Armas",
+"to": "Casablanca",
+"points": [
+[
+23.1401,
+-82.3494
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 16454,
+"duration_s": 1334
+},
+{
+"from": "Casablanca",
+"to": "Plaza de Armas",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.1401,
+-82.3494
+]
+],
+"distance_m": 16844,
+"duration_s": 1362
+},
+{
+"from": "Plaza de Armas",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.1401,
+-82.3494
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 16850,
+"duration_s": 1371
+},
+{
+"from": "Cristo de La Habana",
+"to": "Plaza de Armas",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.1401,
+-82.3494
+]
+],
+"distance_m": 17284,
+"duration_s": 1413
+},
+{
+"from": "Muelle de Luz",
+"to": "El Morro",
+"points": [
+[
+23.134,
+-82.347
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 18902,
+"duration_s": 1458
+},
+{
+"from": "El Morro",
+"to": "Muelle de Luz",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.134,
+-82.347
+]
+],
+"distance_m": 18350,
+"duration_s": 1409
+},
+{
+"from": "Muelle de Luz",
+"to": "La Cabaña",
+"points": [
+[
+23.134,
+-82.347
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 17017,
+"duration_s": 1415
+},
+{
+"from": "La Cabaña",
+"to": "Muelle de Luz",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.134,
+-82.347
+]
+],
+"distance_m": 18412,
+"duration_s": 1371
+},
+{
+"from": "Muelle de Luz",
+"to": "Casablanca",
+"points": [
+[
+23.134,
+-82.347
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 15720,
+"duration_s": 1273
+},
+{
+"from": "Casablanca",
+"to": "Muelle de Luz",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.134,
+-82.347
+]
+],
+"distance_m": 15739,
+"duration_s": 1237
+},
+{
+"from": "Muelle de Luz",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.134,
+-82.347
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 16117,
+"duration_s": 1310
+},
+{
+"from": "Cristo de La Habana",
+"to": "Muelle de Luz",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.134,
+-82.347
+]
+],
+"distance_m": 16180,
+"duration_s": 1288
+},
+{
+"from": "Parque Central",
+"to": "El Morro",
+"points": [
+[
+23.1375,
+-82.35873
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 19412,
+"duration_s": 1503
+},
+{
+"from": "El Morro",
+"to": "Parque Central",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.1375,
+-82.35873
+]
+],
+"distance_m": 18861,
+"duration_s": 1465
+},
+{
+"from": "Parque Central",
+"to": "La Cabaña",
+"points": [
+[
+23.1375,
+-82.35873
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 17527,
+"duration_s": 1460
+},
+{
+"from": "La Cabaña",
+"to": "Parque Central",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.1375,
+-82.35873
+]
+],
+"distance_m": 18923,
+"duration_s": 1427
+},
+{
+"from": "Parque Central",
+"to": "Casablanca",
+"points": [
+[
+23.1375,
+-82.35873
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 16231,
+"duration_s": 1318
+},
+{
+"from": "Casablanca",
+"to": "Parque Central",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.1375,
+-82.35873
+]
+],
+"distance_m": 16250,
+"duration_s": 1292
+},
+{
+"from": "Parque Central",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.1375,
+-82.35873
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 16627,
+"duration_s": 1355
+},
+{
+"from": "Cristo de La Habana",
+"to": "Parque Central",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.1375,
+-82.35873
+]
+],
+"distance_m": 16690,
+"duration_s": 1344
+},
+{
+"from": "Prado y Malecón",
+"to": "El Morro",
+"points": [
+[
+23.1447,
+-82.3583
+],
+[
+23.15072,
+-82.35621
+]
+],
+"distance_m": 20206,
+"duration_s": 1584
+},
+{
+"from": "El Morro",
+"to": "Prado y Malecón",
+"points": [
+[
+23.15072,
+-82.35621
+],
+[
+23.1447,
+-82.3583
+]
+],
+"distance_m": 19671,
+"duration_s": 1538
+},
+{
+"from": "Prado y Malecón",
+"to": "La Cabaña",
+"points": [
+[
+23.1447,
+-82.3583
+],
+[
+23.14725,
+-82.35008
+]
+],
+"distance_m": 18320,
+"duration_s": 1541
+},
+{
+"from": "La Cabaña",
+"to": "Prado y Malecón",
+"points": [
+[
+23.14725,
+-82.35008
+],
+[
+23.1447,
+-82.3583
+]
+],
+"distance_m": 19732,
+"duration_s": 1500
+},
+{
+"from": "Prado y Malecón",
+"to": "Casablanca",
+"points": [
+[
+23.1447,
+-82.3583
+],
+[
+23.14198,
+-82.34456
+]
+],
+"distance_m": 17024,
+"duration_s": 1399
+},
+{
+"from": "Casablanca",
+"to": "Prado y Malecón",
+"points": [
+[
+23.14198,
+-82.34456
+],
+[
+23.1447,
+-82.3583
+]
+],
+"distance_m": 17060,
+"duration_s": 1365
+},
+{
+"from": "Prado y Malecón",
+"to": "Cristo de La Habana",
+"points": [
+[
+23.1447,
+-82.3583
+],
+[
+23.14394,
+-82.34496
+]
+],
+"distance_m": 17420,
+"duration_s": 1436
+},
+{
+"from": "Cristo de La Habana",
+"to": "Prado y Malecón",
+"points": [
+[
+23.14394,
+-82.34496
+],
+[
+23.1447,
+-82.3583
+]
+],
+"distance_m": 17500,
+"duration_s": 1417
+}
+]
+}

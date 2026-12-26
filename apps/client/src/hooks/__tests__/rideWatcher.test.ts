@@ -118,6 +118,18 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().rideWithDriver?.id).toBe('ride-1');
   });
 
+  // Seen on an iPhone: the answer was lost, the ride was booked and «intenta de nuevo» stayed under «Buscando conductor».
+  it('a ride that comes back takes away the error of asking for it', async () => {
+    useRideStore.setState({ error: 'Sin conexión. Revisa tu conexión e intenta de nuevo.' });
+    getActiveRide.mockResolvedValue(makeRide({ status: 'searching', driver_id: null } as Partial<Ride>));
+
+    stop = startRideWatcher('rider-1');
+    await settle();
+
+    expect(useRideStore.getState().activeRide?.id).toBe('ride-1');
+    expect(useRideStore.getState().error).toBeNull();
+  });
+
   // 2026-11-16, iPhone on ETECSA data: the first requests after a cold start
   // never reached the server, and the ride never came back.
   it('recovers the active ride when the startup lookup fails', async () => {
@@ -202,7 +214,7 @@ describe('startRideWatcher', () => {
 
     stop = startRideWatcher('rider-1');
     await settle();
-    useRideStore.getState().setFlowStep('reviewing');
+    useRideStore.getState().setFlowStep('selecting');
     useRideStore.getState().setLoading(true);
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -251,7 +263,7 @@ describe('startRideWatcher', () => {
     answer(withDriver(makeRide({ status: 'canceled', driver_id: null })));
     await settle();
 
-    expect(useRideStore.getState().carriedPromoCode).toBe('AMIGO10');
+    expect(useRideStore.getState().promoEntry.origin).toBe('carried');
     expect(useRideStore.getState().promoCode).toBe('AMIGO10');
   });
 

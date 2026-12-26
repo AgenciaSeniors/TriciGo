@@ -10,26 +10,69 @@ actions. Neither screen requires a feature flag.
 
 The public web page `/empresas` links to `/empresas/registro`. The registration
 page requires a session and links back to `/profile/corporate` after submission.
-The app and both web forms call `corporateService.submitClientRequest` with
-the user who opened the draft. The service checks that the user still matches
-and calls `submit_corporate_client_request` (00791). The guides cover the
-required company name, contact phone, sector and size. Persistence of
-optional details is outside these instructions pending TG-251.
+The app and both web forms use `corporateRequestFlow`. Each open form
+retains a request ID for its applicant, including when another browser
+tab has already received the result. The two web routes share a stored
+pointer in the same browser. A fresh request on another device can have
+a different ID. The company name alone does not identify a retry.
 
-A lost confirmation is ambiguous. The request might have committed.
-TG-273 tracks a second record when the applicant retries after a lost
-success response. Check the request list first. A missing row during a
-connection failure is inconclusive. Use the companyRequestReplay fixtures
-with TG273_REPLAY=1 to verify the current behavior without real submissions.
-This guide does not assume idempotent retries.
+`corporateService.submitClientRequest` checks the current user and calls
+`submit_corporate_client_request_keyed` (00793). The server binds the
+applicant and request ID to the normalized input and the resulting
+account. The first submission uses the registration transaction from
+00791. A retry with the same input returns that account. Changed input
+under the same ID triggers a conflict. The client never retries through
+the unkeyed function if 00793 is unavailable. The contact, sector,
+size, monthly rides, payment, invoice and comments are saved with the
+request (00796, TG-251). An admin sees them on the company page while the
+request is pending.
+
+On reopening, `get_corporate_client_request_receipt` can recover the
+original result. An unreadable local pointer stops submission. A failed
+status refresh after confirmed receipt keeps the result visible. A late
+answer after an account switch must stay hidden from the new applicant.
+
+Run the synthetic replay screens without a live submission.
+
+```sh
+(cd apps/client && ../../node_modules/.bin/vitest run --maxWorkers=1 companyRequestReplay.screen corporateRequestForm.screen)
+(cd apps/web && ../../node_modules/.bin/vitest run --maxWorkers=1 companyRequestReplay.screen)
+```
 
 `getMyAccounts` returns approved companies for active employee memberships.
 The request view appears in the absence of approved memberships.
 `getRequestStatus` excludes fleet accounts. An unavailable read can also
 yield null, so seeing a form does not prove a previous submission failed.
-A rejected applicant can review the reason when present and correct the
-request in the web profile. The rider app can show the reason without
-displaying another form.
+A rejected applicant sees the reason when present and an empty form below
+it, in the rider app and in the web profile, to send the request again.
+
+## Paying a ride from the company
+
+Only web `/book` lets the rider choose who pays ("Cobrar a"). The app has
+no control that sets the company on a ride. A company ride is prepaid:
+the company balance has to cover the estimate, counting the rides already
+in progress (00625).
+
+## Removing an employee, or suspending the company
+
+A person's open rides are decided by the database (00855, TG-492), not by
+the screen that removes them:
+
+- With a driver assigned or under way, the ride goes on and the company
+  pays it.
+- Without a driver, scheduled or searching, it is canceled with the reason
+  `company_no_longer_pays`. That frees the money it held, and the person
+  gets a push and an SMS. It never becomes a ride they pay.
+- If its driver leaves it later, `dispatch_ride` cancels it instead of
+  offering it to others. If the driver only lost signal, it waits for
+  them like any other ride (00686).
+
+The app and the web read `corporate_open_rides` first and show both
+numbers in the question. `remove_corporate_employee` removes the person
+only if those are still the numbers; if a driver took one meanwhile it
+answers `rides_changed`, and the screen asks again. Older builds remove
+with a plain update of `is_active`, and the same rule runs. On a server
+without 00855 the screens show no numbers and remove as before.
 
 ## Role checks
 

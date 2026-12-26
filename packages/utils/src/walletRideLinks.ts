@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
-import type { LedgerTransaction, Ride } from '@tricigo/types';
+import type { LedgerTransaction, Ride, WalletMovement } from '@tricigo/types';
 
 export type WalletRide = Pick<Ride, 'id' | 'final_fare_cup' | 'payment_method'>;
 
-export function walletRideId(transaction: LedgerTransaction): string | null {
-  return transaction.reference_type === 'ride' ? transaction.reference_id : null;
+/** A row of the history: a ledger transaction (00729) or a movement of one wallet (00778, TG-122). */
+export type WalletRideRow = LedgerTransaction | Pick<WalletMovement, 'ride_id' | 'txn_type'>;
+
+export function walletRideId(row: WalletRideRow): string | null {
+  if ('ride_id' in row) return row.ride_id;
+  return row.reference_type === 'ride' ? row.reference_id : null;
 }
 
 export function walletRideFare(
-  transaction: LedgerTransaction,
+  row: WalletRideRow,
   signedAmount: number | null,
   ride: WalletRide | undefined,
 ) {
-  if (transaction.type !== 'ride_payment' || signedAmount == null || signedAmount >= 0 || ride?.final_fare_cup == null) {
+  const type = 'ride_id' in row ? row.txn_type : row.type;
+  if (type !== 'ride_payment' || signedAmount == null || signedAmount >= 0 || ride?.final_fare_cup == null) {
     return null;
   }
   return {
@@ -23,7 +28,7 @@ export function walletRideFare(
 
 export function useWalletRideLinks(
   scope: string | null,
-  transactions: readonly LedgerTransaction[],
+  transactions: readonly WalletRideRow[],
   read: (rideIds: string[]) => Promise<WalletRide[]>,
 ) {
   const [result, setResult] = useState<{ scope: string; rides: Map<string, WalletRide> }>();

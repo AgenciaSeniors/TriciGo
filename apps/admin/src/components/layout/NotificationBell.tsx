@@ -10,17 +10,19 @@
  *     the role can open.
  *
  * The badge/dot only appears when there is something real to act on, and
- * each row links to the page where the admin resolves it. Closes on
- * outside click and Escape, mirroring the user menu in the same header.
+ * each row links to the page where the admin resolves it. What could not be
+ * read is said, never shown as an empty list. The panel opens and closes like
+ * the header's other two (usePopover).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell, Siren } from 'lucide-react';
 import type { DashboardMetrics } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import { waitingQueues } from '@/components/dashboard/waitingQueues';
+import { usePopover } from '@/components/ui/usePopover';
 import { useSosAlerts } from '@/hooks/useSosAlerts';
 import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
 import { usePanelRole } from '@/lib/panelRole';
@@ -30,22 +32,27 @@ const TONE = {
   warning: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
 };
 
+const ROW = 'flex min-h-11 gap-2.5 border-b border-line/60 px-[12px] py-2.5 hover:bg-surface-sunken focus-visible:-outline-offset-2';
+
 export function NotificationBell() {
   const { t } = useTranslation('admin');
-  const [open, setOpen] = useState(false);
+  const { open, close, toggle, rootRef, panelId, buttonProps } = usePopover();
+  const summaryId = useId();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [failed, setFailed] = useState(false);
   const { role } = usePanelRole();
   const pathname = usePathname();
   const { alerts: sosAlerts, count: sosCount } = useSosAlerts();
-  const ref = useRef<HTMLDivElement>(null);
 
   // maxAgeMs: the background poll takes an answer the dashboard got in the last
   // 20 s; opening the panel asks fresh.
   const refresh = useCallback(async (maxAgeMs?: number) => {
     try {
       setMetrics(await getDashboardMetricsShared(maxAgeMs));
+      setFailed(false);
     } catch {
-      // Degrade silently — the bell still surfaces SOS via realtime.
+      // The SOS rows still arrive through realtime; the panel says the rest could not be read.
+      setFailed(true);
     }
   }, []);
 
@@ -61,23 +68,6 @@ export function NotificationBell() {
     if (open) void refresh(0);
   }, [open, refresh]);
 
-  // Outside-click + Escape close (mirrors the user menu).
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
   // SOS rows are a subset of open_incidents — counting them again would
   // double-count, so the badge total excludes them explicitly.
   const allQueues = waitingQueues(metrics, role);
@@ -86,23 +76,29 @@ export function NotificationBell() {
   const hasUrgent = sosCount > 0;
   // "Nothing new" needs every queue read: a failed read, or a count 00737 has not added yet, is
   // not an empty queue.
-  const isEmpty = sosCount === 0 && allQueues.length > 0 && allQueues.every((q) => q.count === 0);
-  const close = () => setOpen(false);
+  const isEmpty = !failed && sosCount === 0 && allQueues.length > 0 && allQueues.every((q) => q.count === 0);
+  const unread = failed || (metrics !== null && allQueues.some((q) => q.count === null));
+  // The badge is a drawing: this is what a screen reader hears after the button's name.
+  const summary = [
+    hasUrgent ? t('notifications_bell.sos') : '',
+    total > 0 ? t('notifications_bell.waiting', { count: total }) : '',
+  ].filter(Boolean).join('. ');
 
   return (
-    <div ref={ref} className="relative">
+    // Not positioned on phones: the panel then hangs from the header, which is as wide as the
+    // screen, and it cannot leave it.
+    <div ref={rootRef} className="sm:relative">
       <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        {...buttonProps}
+        onClick={toggle}
         aria-label={t('notifications_bell.aria', { defaultValue: 'Novedades' })}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+        aria-describedby={summary ? summaryId : undefined}
+        className="relative inline-flex h-[44px] w-[44px] items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink lg:h-[36px] lg:w-[36px]"
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
         {total > 0 ? (
           <span
-            className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none text-white ${hasUrgent ? 'bg-red-500' : 'bg-primary-500'}`}
+            className={`absolute right-0 top-0 flex h-[min(1.125rem,20px)] min-w-[min(1.125rem,20px)] items-center justify-center rounded-full px-[4px] text-[length:min(0.6875rem,12px)] font-bold leading-none text-white ${hasUrgent ? 'bg-red-700' : 'bg-primary-700'}`}
             aria-hidden="true"
           >
             {total > 9 ? '9+' : total}
@@ -114,41 +110,38 @@ export function NotificationBell() {
           </span>
         ) : null}
       </button>
+      {summary && <span id={summaryId} className="sr-only">{summary}</span>}
 
       {open && (
         <div
-          role="menu"
-          className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in"
+          id={panelId}
+          role="group"
+          aria-label={t('notifications_bell.title', { defaultValue: 'Novedades' })}
+          className="absolute inset-x-[12px] top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-surface-elevated shadow-elev-3 animate-fade-in sm:inset-x-auto sm:right-0 sm:w-80"
         >
-          <div className="flex items-center justify-between border-b border-line px-3 py-3">
-            <span className="font-display text-[14px] font-semibold text-ink">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-[12px] py-3">
+            <span className="font-display text-sm font-semibold text-ink">
               {t('notifications_bell.title', { defaultValue: 'Novedades' })}
             </span>
             {total > 0 && (
-              <span className="rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+              <span className="rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[0.6875rem] font-semibold text-ink-muted">
                 {total}
               </span>
             )}
           </div>
 
-          <div className="max-h-[22rem] overflow-y-auto">
+          <div className="max-h-[max(120px,min(22rem,calc(100dvh-240px)))] overflow-y-auto">
             {/* Urgent: live SOS, each linking to its incident detail. */}
             {sosAlerts.map((a) => (
-              <Link
-                key={a.id}
-                href={`/incidents/${a.id}`}
-                onClick={close}
-                role="menuitem"
-                className="flex items-start gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken"
-              >
-                <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-700 dark:text-red-400">
-                  <Siren className="h-3.5 w-3.5" strokeWidth={2.2} />
+              <Link key={a.id} href={`/incidents/${a.id}`} onClick={close} className={`${ROW} items-start`}>
+                <span className="mt-0.5 flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-700 dark:text-red-400">
+                  <Siren className="h-[14px] w-[14px]" strokeWidth={2.2} aria-hidden="true" />
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-medium text-ink">
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="text-[0.8125rem] font-medium text-ink">
                     {t('notifications_bell.sos', { defaultValue: 'SOS activo' })}
                   </p>
-                  <p className="truncate text-[11px] text-ink-muted">
+                  <p className="line-clamp-2 text-xs text-ink-muted">
                     {a.description || t('notifications_bell.sos_body', { defaultValue: 'Incidente crítico abierto.' })}
                   </p>
                 </div>
@@ -161,41 +154,54 @@ export function NotificationBell() {
               // has to load it again.
               const Row = pathname === q.href.split('?')[0] ? 'a' : Link;
               return (
-                <Row
-                  key={q.id}
-                  href={q.href}
-                  onClick={close}
-                  role="menuitem"
-                  className="flex items-center gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken"
-                >
-                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${TONE[q.tone]}`}>
-                    <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+                <Row key={q.id} href={q.href} onClick={close} className={`${ROW} flex-wrap items-center`}>
+                  <span className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg ${TONE[q.tone]}`}>
+                    <Icon className="h-[14px] w-[14px]" strokeWidth={2} aria-hidden="true" />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-medium text-ink">{t(q.labelKey)}</p>
-                    <p className="text-[11px] text-ink-muted">{t(q.bodyKey)}</p>
+                  {/* With enlarged text the number goes under the words instead of taking their room. */}
+                  <div className="min-w-0 flex-[1_1_7rem] break-words">
+                    <p className="text-[0.8125rem] font-medium text-ink">{t(q.labelKey)}</p>
+                    <p className="text-xs text-ink-muted">{t(q.bodyKey)}</p>
                   </div>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[q.tone]}`}>{q.count}</span>
+                  <span className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[q.tone]}`}>{q.count}</span>
                 </Row>
               );
             })}
 
-            {/* Nothing to act on. While a queue is not known, the list just stays blank. */}
+            {/* Nothing to act on. */}
             {isEmpty && (
-              <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-500">
-                  <Bell className="h-5 w-5" strokeWidth={1.8} />
+              <div className="flex flex-col items-center gap-2 px-[12px] py-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                  <Bell className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
                 </span>
-                <p className="font-display text-[13px] font-semibold text-ink">
+                <p className="font-display text-title-xs font-semibold text-ink">
                   {t('notifications_bell.empty_title', { defaultValue: 'Sin novedades' })}
                 </p>
-                <p className="max-w-[28ch] text-[11.5px] text-ink-muted">
+                <p className="max-w-[28ch] text-xs text-ink-muted">
                   {t('notifications_bell.empty_body', {
                     defaultValue: 'Todo en calma. Cuando algo necesite tu atención, aparecerá aquí.',
                   })}
                 </p>
               </div>
             )}
+
+            {/* Not read, or read in part: never an empty panel that passes for «nothing new». */}
+            <div role="status">
+              {unread ? (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 px-[12px] py-2">
+                  <p className="min-w-0 text-xs text-ink-muted">{t('notifications_bell.unavailable')}</p>
+                  <button
+                    type="button"
+                    onClick={() => void refresh(0)}
+                    className="min-h-11 text-xs font-semibold text-primary-700 underline dark:text-primary-400"
+                  >
+                    {t('common.retry')}
+                  </button>
+                </div>
+              ) : metrics === null ? (
+                <p className="px-[12px] py-3 text-xs text-ink-muted">{t('common.loading')}</p>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

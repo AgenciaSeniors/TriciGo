@@ -105,9 +105,14 @@ describe('TG-81: the web says TriciCoin', () => {
 
   it('the help page: how to pay', async () => {
     await renderScreen(HelpPage);
-    await press(await waitFor(() => getButton(/métodos de pago/), 15000));
-    await waitFor(() => expect(screenText()).toContain('Aceptamos efectivo y TriciCoin. Puedes comprar TriciCoin con tarjeta'));
-    expect(screenText()).not.toMatch(OLD_NAMES);
+    const question = await waitFor(() => getButton(/métodos de pago/), 15000);
+    await press(question);
+    // This answer only: "¿Qué son los TriciCoins?" defines them as trip credit on purpose.
+    const answer = document.getElementById(question.getAttribute('aria-controls')!)!;
+    expect(answer.hidden).toBe(false);
+    expect(answer.textContent).toContain('Aceptamos efectivo y TriciCoin.');
+    expect(answer.textContent).toContain('TriciCoin se recarga con tarjeta');
+    expect(answer.textContent).not.toMatch(OLD_NAMES);
   }, 30000);
 
   it('the company page: budget, per-ride cap and the policy editor', async () => {

@@ -18,7 +18,7 @@ import { campaignService } from '../campaign.service';
 import { AppError } from '../../errors';
 
 const INPUT = {
-  name: 'Lluvia', audienceRole: 'customer' as const, segmentType: 'all' as const, segmentCityId: null,
+  name: 'Lluvia', audienceRole: 'customer' as const, segmentType: 'all' as const, segmentProvince: null,
   title: 'Llueve', body: 'Pide tu triciclo', promoCodeId: null, channel: 'push' as const,
   scheduledAt: '2026-10-10T14:00:00.000Z',
 };
@@ -35,10 +35,18 @@ describe('campaignService', () => {
     mockSingle.mockResolvedValueOnce({ data: { id: 'c-1' }, error: null });
     await expect(campaignService.create(INPUT)).resolves.toBe('c-1');
     expect(mockInsert).toHaveBeenCalledWith({
-      name: 'Lluvia', audience_role: 'customer', segment_type: 'all', segment_city_id: null,
+      name: 'Lluvia', audience_role: 'customer', segment_type: 'all',
       message_title: 'Llueve', message_body: 'Pide tu triciclo', promo_code_id: null, channel: 'push',
       scheduled_at: '2026-10-10T14:00:00.000Z',
     });
+  });
+
+  it('create sends the province only for by_province: the other campaigns do not depend on its column (00798)', async () => {
+    mockSingle.mockResolvedValue({ data: { id: 'c-1' }, error: null });
+    await campaignService.create({ ...INPUT, segmentType: 'by_province', segmentProvince: 'CU-03' });
+    expect(mockInsert).toHaveBeenLastCalledWith(expect.objectContaining({ segment_type: 'by_province', segment_province: 'CU-03' }));
+    await campaignService.create({ ...INPUT, segmentProvince: 'CU-03' });
+    expect(Object.keys((mockInsert.mock.lastCall as unknown as [object])[0])).not.toContain('segment_province');
   });
 
   it('create throws the database error', async () => {
@@ -90,7 +98,7 @@ describe('campaignService', () => {
 // One row as admin_segment_users (00707) returns it.
 const row = (n: number, total: number) => ({
   id: `u-${n}`, full_name: `Persona ${n}`, phone: '+5355550100', email: null, rides_count: 0,
-  last_ride_at: null, city_name: 'La Habana', marketing_opt_in: true, total_count: total,
+  last_ride_at: null, last_pickup_province: 'CU-03', marketing_opt_in: true, total_count: total,
 });
 
 describe('campaignService segments (00707)', () => {
@@ -107,9 +115,12 @@ describe('campaignService segments (00707)', () => {
 
   it('audienceCount asks the server for the size of the list send-campaign uses (00735)', async () => {
     mockRpc.mockResolvedValueOnce({ data: 57, error: null });
-    await expect(campaignService.audienceCount('by_city', 'driver', 'city-1')).resolves.toBe(57);
-    expect(mockRpc).toHaveBeenCalledWith('admin_campaign_audience_count', {
-      p_segment: 'by_city', p_audience: 'driver', p_city_id: 'city-1',
+    await expect(campaignService.audienceCount('all', 'driver')).resolves.toBe(57);
+    expect(mockRpc).toHaveBeenLastCalledWith('admin_campaign_audience_count', { p_segment: 'all', p_audience: 'driver' });
+    mockRpc.mockResolvedValueOnce({ data: 4, error: null });
+    await expect(campaignService.audienceCount('by_province', 'customer', 'CU-15')).resolves.toBe(4);
+    expect(mockRpc).toHaveBeenLastCalledWith('admin_campaign_audience_count', {
+      p_segment: 'by_province', p_audience: 'customer', p_province: 'CU-15',
     });
   });
 
@@ -123,18 +134,18 @@ describe('campaignService segments (00707)', () => {
     mockRpc.mockResolvedValueOnce({ data: [row(1, 40), row(2, 40)], error: null });
     const page = await campaignService.segmentUsers('never_rode', { limit: 20, offset: 20 });
     expect(mockRpc).toHaveBeenCalledWith('admin_segment_users', {
-      p_segment: 'never_rode', p_city_id: null, p_limit: 20, p_offset: 20,
+      p_segment: 'never_rode', p_limit: 20, p_offset: 20,
     });
     expect(page.total).toBe(40);
     expect(page.users.map((u) => u.id)).toEqual(['u-1', 'u-2']);
     expect(page.users[0]).not.toHaveProperty('total_count');
   });
 
-  it('segmentUsers passes the city for by_city, and an empty page has total 0', async () => {
+  it('segmentUsers passes the province for by_province, and an empty page has total 0', async () => {
     mockRpc.mockResolvedValueOnce({ data: [], error: null });
-    await expect(campaignService.segmentUsers('by_city', { cityId: 'city-1' })).resolves.toEqual({ users: [], total: 0 });
+    await expect(campaignService.segmentUsers('by_province', { province: 'unknown' })).resolves.toEqual({ users: [], total: 0 });
     expect(mockRpc).toHaveBeenCalledWith('admin_segment_users', {
-      p_segment: 'by_city', p_city_id: 'city-1', p_limit: 20, p_offset: 0,
+      p_segment: 'by_province', p_province: 'unknown', p_limit: 20, p_offset: 0,
     });
   });
 
@@ -148,9 +159,9 @@ describe('campaignService segments (00707)', () => {
     expect(all).toHaveLength(1836);
     expect(new Set(all.map((u) => u.id)).size).toBe(1836);
     expect(mockRpc).toHaveBeenNthCalledWith(1, 'admin_segment_users',
-      { p_segment: 'never_rode', p_city_id: null, p_limit: 1000, p_offset: 0 });
+      { p_segment: 'never_rode', p_limit: 1000, p_offset: 0 });
     expect(mockRpc).toHaveBeenNthCalledWith(2, 'admin_segment_users',
-      { p_segment: 'never_rode', p_city_id: null, p_limit: 1000, p_offset: 1000 });
+      { p_segment: 'never_rode', p_limit: 1000, p_offset: 1000 });
     expect(mockRpc).toHaveBeenCalledTimes(2);
   });
 
@@ -169,6 +180,12 @@ describe('campaignService segments (00707)', () => {
     expect(err).toBeInstanceOf(AppError);
     expect(err).toMatchObject({ code: 'SEGMENTS_FORBIDDEN', statusCode: 400,
       message: 'Solo un admin o el equipo de marketing puede ver los segmentos.' });
+  });
+
+  it('a code that is no province becomes PROVINCE_UNKNOWN with the server message', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '22023', message: 'Esa provincia no existe.', details: 'province_unknown' } });
+    await expect(campaignService.segmentUsers('by_province', { province: 'CU-02' }))
+      .rejects.toMatchObject({ code: 'PROVINCE_UNKNOWN', statusCode: 400, message: 'Esa provincia no existe.' });
   });
 
   it('a missing RPC (00707 not applied) becomes SEGMENTS_UNAVAILABLE', async () => {

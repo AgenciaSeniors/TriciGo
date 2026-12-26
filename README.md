@@ -314,7 +314,6 @@ packages/api/src/services/__tests__/
 |---------|-------------|
 | `send-push` | Push notifications via Expo |
 | `send-email` | Emails transaccionales |
-| `create-ride-payment-link` | Enlace de pago de viaje |
 | `verify-selfie` | Verificacion facial del conductor |
 | `cancel-stale-rides` | Cancelar viajes expirados (cron) |
 | `sync-exchange-rate` | Sincronizar tasa USD/CUP (cron) |

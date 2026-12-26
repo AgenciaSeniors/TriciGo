@@ -233,7 +233,7 @@ describe('row actions follow the state', () => {
     expect(rows.map((r) => r.querySelectorAll('button').length)).toEqual([0, 1]);
   });
 
-  it('quests: one verb per button', async () => {
+  it('quests: an active one can be turned off, and no quest can be turned on (TG-142)', async () => {
     const quest = (title: string, is_active: boolean) => ({
       id: title, title_es: title, title_en: title, description_es: '', description_en: '', quest_type: 'ride_count',
       target_value: 5, reward_cup: 100, is_active, starts_at: '2026-01-01T00:00:00Z', ends_at: '2027-12-01T00:00:00Z',
@@ -242,7 +242,7 @@ describe('row actions follow the state', () => {
     table('/rest/v1/driver_quests', [quest('encendida', true), quest('apagada', false)]);
     await open(QuestsPage);
     expect(rowButtons('encendida')).toEqual(['Desactivar']);
-    expect(rowButtons('apagada')).toEqual(['Activar']);
+    expect(rowButtons('apagada')).toEqual([]);
   });
 
   it('reviews: one verb per button', async () => {

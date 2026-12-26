@@ -1,7 +1,7 @@
 ---
 {
   "title": "Choose a vehicle for your ride",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "service-options"
@@ -17,8 +17,8 @@
 }
 ---
 
-1. Set your pickup point and destination in the app or on the website.
-2. Compare the prices shown for **Tricycle**, **Motorcycle**, **Car** and **Comfort** in the app. On the website, look for **Triciclo**, **Moto**, **Auto** and **Comfort**. Choose the option you prefer.
-3. Check the selected vehicle, both addresses and the amount before confirming.
+1. Set your pickup point and your destination in the app or on the website.
+2. Compare the prices shown for **Tricycle**, **Motorcycle**, **Car** and **Comfort**. On the website, the motorcycle is **Moto** and the car is **Auto**. Tap the option you prefer.
+3. Before confirming, check the selected vehicle, both addresses and the amount.
 
-On a public vehicle page, select **Pedir un viaje**. On the page comparing options with Uber, select **Pedir un viaje con TriciGo**. These Spanish links open the booking form. Choose your vehicle there even if you came from its own page.
+If you opened the page of a vehicle on the website, select **Pedir un viaje**. On the page that compares the options with Uber, select **Pedir un viaje con TriciGo**. Those pages are in Spanish. In both cases, choose the vehicle in the form even if you have already seen its page.

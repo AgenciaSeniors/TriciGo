@@ -1,7 +1,7 @@
 ---
 {
-  "title": "Conferir o cadastro e os cancelamentos de um motorista",
-  "date": "2026-12-19",
+  "title": "Aprovar um motorista e revisar seus cancelamentos",
+  "date": "2026-12-23",
   "audience": "panel/admin",
   "features": [
     "panel-drivers"
@@ -15,12 +15,20 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-1. Em **Gente**, abra **Conductores**. Pesquise por nome, telefone ou placa. Diferencie **Registro sin terminar** de **En revisión**. Se a solicitação não aparecer, consulte **Registros incompletos** e selecione **Ver ficha del conductor** na linha correspondente.
-2. Na ficha, consulte **Documentos**. Os requisitos dependem do tipo de veículo. Para a primeira aprovação, confira quais itens foram verificados. Uma foto enviada pode continuar pendente. Se faltarem informações, recarregue a seção antes de decidir.
-3. Em **Cancelaciones de conductores**, escolha 7, 30 ou 90 dias. Selecione um motivo em **Motivos** ou um nome em **Conductores que más cancelan**. Confira na tabela o motivo e o horário de cada caso.
+1. Em **Gente**, abra **Conductores**. Busque por nome, telefone ou placa. **Registro sin terminar** quer dizer que a pessoa ainda não enviou a solicitação: abra a linha dela para ver o que falta, ou entre em **Registros incompletos** para escrever por WhatsApp. **En revisión** quer dizer que ela já enviou e espera sua decisão.
+2. Na ficha, abra cada arquivo de **Documentos**. Os obrigatórios dependem do tipo de veículo. Se um arquivo estiver certo, clique em **Verificar**. Se não, clique em **Rechazar**, escolha os motivos e clique em **Confirmar rechazo**: o motorista recebe um aviso com o que precisa corrigir.
+3. **Aprobar** se ativa quando todos os obrigatórios estão verificados. Até lá, o texto abaixo do botão diz quantos já foram. Para rejeitar a solicitação inteira, abra **Más acciones**, escolha **Rechazar** e escreva o motivo.
 
-Se o painel não conseguir ler o contrato, escolha **Reintentar**. Você ainda pode consultar o restante do perfil. Aguarde o resultado antes de concluir que falta o contrato.
+A primeira aprovação também credita o bônus do motorista. A mensagem que aparece ao aprovar diz se deu certo: lance-o à mão só se essa mensagem pedir.
 
-Os indicadores do topo abrangem o período inteiro. Os filtros de motivo e motorista mudam a lista, que mostra até 200 registros. **Marcar revisada** e **Quitar pausa** têm efeitos diferentes. Para consultar um caso, basta abrir a ficha.
+Se a ficha disser que não foi possível ler o contrato, clique em **Reintentar**. Você pode continuar consultando o restante do perfil. Espere a consulta terminar antes de concluir que falta o contrato.
+
+## Revisar cancelamentos
+
+1. Em **Cancelaciones de conductores**, escolha 7, 30 ou 90 dias. Selecione um motivo em **Motivos** ou um nome em **Conductores que más cancelan**.
+2. Tudo sobre o caso está na linha: o motivo, o que o motorista escreveu, o momento e o resultado. Se você clicar no nome, abre a ficha do motorista, que não mostra os cancelamentos dele.
+3. **Marcar revisada** só registra que alguém viu o caso. **Quitar pausa** encerra a pausa na hora, sem pedir confirmação, e o motorista volta a receber ofertas.
+
+Os indicadores do topo resumem o período inteiro. Os filtros de motivo e motorista mudam a lista, que mostra até 200 registros.

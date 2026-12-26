@@ -1,7 +1,7 @@
 // ============================================================
 // TriciGo — Auto-Admin Edge Function
 // BUG-138/139/140/141 fixes (driver approval, redemption,
-// stale tropipay, incident close — see RPC delegations).
+// stale tropipay — see RPC delegations).
 // BUG-199 fix: apikey === env.SUPABASE_SERVICE_ROLE_KEY (sb_secret_*)
 // to reject the leaked legacy service_role JWT in git.
 // ============================================================
@@ -121,23 +121,6 @@ async function autoResolveFraud(supabase: ReturnType<typeof getSupabase>, config
   return { count, errors };
 }
 
-async function autoCloseIncidents(supabase: ReturnType<typeof getSupabase>, config: Record<string, string>) {
-  if (!isEnabled(config, 'auto_close_incidents_enabled')) return { count: 0, errors: [] };
-  const hours = getNumber(config, 'auto_close_incidents_hours', 24);
-  let count = 0; const errors: string[] = [];
-  const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-  const { data: incidents } = await supabase.from('incident_reports').select('id').eq('status', 'resolved').lt('resolved_at', cutoff);
-  if (!incidents?.length) return { count, errors };
-  for (const inc of incidents) {
-    try {
-      await supabase.from('incident_reports').update({ status: 'dismissed' }).eq('id', inc.id);
-      await supabase.from('admin_actions').insert({ admin_id: SYSTEM_USER, action: 'auto_close_incident', target_type: 'incident_report', target_id: inc.id, new_values: { hours_after_resolved: hours, auto: true } });
-      count++;
-    } catch (err) { errors.push(`Incident ${inc.id}: ${(err as Error).message}`); }
-  }
-  return { count, errors };
-}
-
 async function autoFailStaleTropipay(supabase: ReturnType<typeof getSupabase>) {
   let count = 0; const errors: string[] = [];
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -172,17 +155,17 @@ Deno.serve(async (req: Request) => {
 
   try {
     const config = await getConfig(supabase);
-    const [drivers, fraud, incidents, tropipay] = await Promise.all([
+    // D06: resolved incidents stay resolved. Older clients still read incidents_closed.
+    const [drivers, fraud, tropipay] = await Promise.all([
       autoApproveDrivers(supabase, config),
       autoResolveFraud(supabase, config),
-      autoCloseIncidents(supabase, config),
       autoFailStaleTropipay(supabase),
     ]);
-    const allErrors = [...drivers.errors, ...fraud.errors, ...incidents.errors, ...tropipay.errors];
+    const allErrors = [...drivers.errors, ...fraud.errors, ...tropipay.errors];
     if (runId) {
-      await supabase.from('auto_admin_runs').update({ completed_at: new Date().toISOString(), drivers_approved: drivers.count, fraud_resolved: fraud.count, incidents_closed: incidents.count, errors: allErrors.length > 0 ? JSON.stringify(allErrors) : '[]' }).eq('id', runId);
+      await supabase.from('auto_admin_runs').update({ completed_at: new Date().toISOString(), drivers_approved: drivers.count, fraud_resolved: fraud.count, incidents_closed: 0, errors: allErrors.length > 0 ? JSON.stringify(allErrors) : '[]' }).eq('id', runId);
     }
-    return new Response(JSON.stringify({ success: true, drivers_approved: drivers.count, fraud_resolved: fraud.count, incidents_closed: incidents.count, errors: allErrors.length }), { headers: { ...cors, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, drivers_approved: drivers.count, fraud_resolved: fraud.count, incidents_closed: 0, errors: allErrors.length }), { headers: { ...cors, 'Content-Type': 'application/json' } });
   } catch (err) {
     const message = (err as Error).message;
     if (runId) await supabase.from('auto_admin_runs').update({ completed_at: new Date().toISOString(), errors: JSON.stringify([message]) }).eq('id', runId);

@@ -9,6 +9,7 @@ import type {
   DriverMatchPreferences,
   DriverDocument,
   DriverPeakHourCell,
+  DriverAcceptanceTrendDay,
   DriverPerformanceTrendDay,
   DriverActiveWorkSession,
   DriverWorkAdherenceDay,
@@ -23,13 +24,14 @@ import type {
   SelfieCheck,
 } from '@tricigo/types';
 import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
-import { AppError } from '../errors';
+import { isVehicleDocument, logger } from '@tricigo/utils';
+import { AppError, isServerUnavailable } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { callOpsRpc } from './_ops-rpc';
+import { withPromoSubsidy } from './_promo-subsidy';
 import { notificationService } from './notification.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
@@ -105,15 +107,6 @@ async function rpcWithVersion(
     missingVersionedRpcs.add(versioned);
   }
   return supabase.rpc(plain, args);
-}
-
-/**
- * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
- * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
- */
-function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
-  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
-  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
 }
 
 /** Test seam: forget which versioned actions the server lacked. */
@@ -335,6 +328,17 @@ export const driverService = {
       .maybeSingle();
     if (error) throw error;
     return data as DriverProfile | null;
+  },
+
+  /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
   },
 
   /**
@@ -884,11 +888,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**
@@ -1338,7 +1347,7 @@ export const driverService = {
     // never rewrites final_fare_cup, so tripNetEarnings adds it on top.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, discount_amount_cup, shared_ride_discount_cup, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
       // A disputed trip was paid when it completed, and a dispute refund comes
       // out of platform_revenue (process_dispute_refund), never out of the
@@ -1354,7 +1363,7 @@ export const driverService = {
     // `commission_amount` field so callers don't need to deal with the
     // array. `ride_pricing_snapshots` is 1:N (estimate + final), so
     // pick the `final` row.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const snaps = (r as Record<string, unknown>).ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
         | null
@@ -1365,8 +1374,11 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
+
+  /** TG-36: what TriciGo paid the driver for the discounts of these trips (the home screen's Hoy and Ayer). */
+  withPromoSubsidy,
 
   /**
    * Get filtered trip history for the driver.
@@ -1427,7 +1439,7 @@ export const driverService = {
     if (error) throw error;
     // Flatten the nested final-snapshot into a top-level `commission_amount`
     // field so `tripNetEarnings()` can prefer the snapshot over a recalc.
-    return (data ?? []).map((r) => {
+    return withPromoSubsidy((data ?? []).map((r) => {
       const row = r as Record<string, unknown>;
       const snaps = row.ride_pricing_snapshots as
         | Array<{ snapshot_type?: string; commission_amount?: number }>
@@ -1439,7 +1451,7 @@ export const driverService = {
         ride_pricing_snapshots: undefined,
         commission_amount: finalSnap?.commission_amount ?? null,
       });
-    });
+    }));
   },
 
   // ==================== AUTO-ACCEPT ====================
@@ -1504,19 +1516,8 @@ export const driverService = {
   // ==================== ELIGIBILITY ====================
 
   /**
-   * Check and update driver financial eligibility.
-   */
-  async checkEligibility(driverId: string): Promise<boolean> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('check_driver_eligibility', {
-      p_driver_id: driverId,
-    });
-    if (error) throw error;
-    return data as boolean;
-  },
-
-  /**
-   * Get eligibility status for the driver.
+   * Whether an admin left this driver without offers for money owed. The server no longer
+   * decides it on its own (00833): accept_ride_v2 asks for the commission of each ride.
    */
   async getEligibilityStatus(driverId: string): Promise<{
     is_eligible: boolean;
@@ -1539,7 +1540,7 @@ export const driverService = {
    * Accept a ride with eligibility check.
    *
    * Historically this made a pre-RPC `check_accept_ride_eligibility` call
-   * based on the is_financially_eligible flag (24h-grace, -50 CUP threshold).
+   * based on the is_financially_eligible flag.
    * Migration 00153 moves the authoritative balance gate inside
    * `accept_ride_v2` itself — the RPC now rejects with error
    * 'insufficient_balance' when driver_cash < estimated commission.
@@ -1552,7 +1553,7 @@ export const driverService = {
     const supabase = getSupabaseClient();
 
     // Fast coarse pre-filter — only catches drivers admins have flagged
-    // as financially ineligible via the 24h-grace mechanism. Missing or
+    // as financially ineligible. Missing or
     // transient failures fall through to the RPC (which has the real gate).
     //
     // Time-boxed for the same reason getProfileResilient is: on the networks
@@ -1662,7 +1663,7 @@ export const driverService = {
    * weekly/monthly ride counts, avg response time, rating, and match score.
    */
   async getDriverStats(driverId: string): Promise<{
-    acceptanceRate: number;
+    acceptanceRate: number | null;
     cancellationRate: number;
     completionRate: number;
     totalRidesOffered: number;
@@ -1771,10 +1772,11 @@ export const driverService = {
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
-      // percentage (0-100, default 100.0). Other rate fields below are
-      // computed as decimals (0-1). Normalize everything to decimal here
-      // so the UI can uniformly multiply by 100 once for display.
-      acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
+      // percentage (0-100). Other rate fields below are computed as
+      // decimals (0-1). Normalize everything to decimal here so the UI can
+      // uniformly multiply by 100 once for display. NULL is "too few offers
+      // to tell" (00853), not 0 %.
+      acceptanceRate: profile.acceptance_rate == null ? null : profile.acceptance_rate / 100,
       cancellationRate,
       completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
@@ -1846,6 +1848,23 @@ export const driverService = {
   },
 
   /**
+   * The offers a driver answered or let expire, day by day (00853): "Aceptación · 30 días" of his
+   * performance page. One row per day. Empty while the function is not in the database.
+   */
+  async getAcceptanceTrend(driverId: string, days = 30): Promise<DriverAcceptanceTrendDay[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('get_driver_acceptance_trend', {
+      p_driver_id: driverId,
+      p_days: days,
+    });
+    if (error) {
+      if (error.code === 'PGRST202') return [];
+      throw error;
+    }
+    return (data as DriverAcceptanceTrendDay[] | null) ?? [];
+  },
+
+  /**
    * Phase 2 N6 DB-backed (00261) — returns the driver's open work
    * session (`ended_at IS NULL`) or `null` if they're offline /
    * the trigger hasn't opened one yet / 00261 isn't applied to prod.
@@ -1913,9 +1932,8 @@ export const driverService = {
    * dedup, "Mis documentos" in the driver app would render the old
    * rejected tile *and* the new pending tile side by side — confusing.
    *
-   * We keep only the most recent row per `document_type`, mirroring
-   * the dedup the admin already does in
-   * `adminService.getDriverById` (admin.service.ts:253-263).
+   * Vehicle history is independent per vehicle. Legacy unassigned rows
+   * have their own group. Identity documents still belong to the driver.
    */
   async getDocumentVerificationStatus(
     driverId: string,
@@ -1929,12 +1947,13 @@ export const driverService = {
     if (error) throw error;
 
     // Rows come back ordered by uploaded_at DESC, so the first
-    // occurrence per type is the latest.
+    // occurrence in each group is the latest.
     const latestByType = new Map<string, DriverDocument>();
     for (const doc of ((data ?? []) as DriverDocument[])) {
-      if (!latestByType.has(doc.document_type)) {
-        latestByType.set(doc.document_type, doc);
-      }
+      const key = isVehicleDocument(doc.document_type)
+        ? doc.document_type + ':' + (doc.vehicle_id ?? '')
+        : doc.document_type;
+      if (!latestByType.has(key)) latestByType.set(key, doc);
     }
     return Array.from(latestByType.values());
   },

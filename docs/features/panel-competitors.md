@@ -1,5 +1,10 @@
 # Competitor price comparisons
 
+Not in use: no menu or page links to /competitors. On 2026-12-18 its tables were
+not in production yet (`docs/superpowers/plans/2026-12-18-tg138-part-b-settings-proposal.md`),
+and `competitor_tracking_enabled` was off there on 2026-12-23. The registry state
+is `off` for that reason, and the guide opens by saying so.
+
 The panel exposes /competitors to admin and super_admin. The page calls
 adminService.getCompetitorSummary. Migration 00589 defines the
 get_competitor_summary RPC with an is_admin guard. Each active route can

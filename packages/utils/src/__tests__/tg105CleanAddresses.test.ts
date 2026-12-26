@@ -24,8 +24,8 @@ describe('searchAddressGoogle cleans what Google returns (TG-105)', () => {
     ]));
     expect(out).toHaveLength(1);
     // Never the bare town either: the ride would keep it (cross-review round 5).
-    expect(out[0]!.address).toBe('Cerca de Universidad de La Habana');
-    expect(out[0]!.full_address).toBe('Cerca de Universidad de La Habana');
+    expect(out[0]!.address).toBe('Cerca de Plaza de la Revolución');
+    expect(out[0]!.full_address).toBe('Cerca de Plaza de la Revolución');
     expect(out[0]!.place_name).toBe('Café Fortuna');
     expect(out[0]!.addressNeedsStreet).toBe(true);
     expect(JSON.stringify({ ...out[0], received: undefined })).not.toMatch(/\+X45/);
@@ -39,7 +39,7 @@ describe('searchAddressGoogle cleans what Google returns (TG-105)', () => {
       { address: '4MP2+X42, Cuba', place_name: '4MP2+X42', latitude: 20.35, longitude: -74.5, matchedCategory: 'plus_code' },
     ]));
     expect(out.map((r) => r.address)).toEqual([
-      'Cerca de Universidad de La Habana', 'Cerca de Baracoa', 'Cerca de Baracoa', '20.35000, -74.50000',
+      'Cerca de Plaza de la Revolución', 'Cerca de Baracoa', 'Cerca de Baracoa', '20.35000, -74.50000',
     ]);
     // No name of its own: the dropdown shows one line and asks for the pin.
     for (const r of out) {

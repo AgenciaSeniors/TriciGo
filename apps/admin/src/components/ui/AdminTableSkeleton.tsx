@@ -1,5 +1,6 @@
 'use client';
-import React from 'react';
+
+import { useTranslation } from '@tricigo/i18n';
 
 interface AdminTableSkeletonProps {
   rows?: number;
@@ -7,8 +8,10 @@ interface AdminTableSkeletonProps {
 }
 
 export function AdminTableSkeleton({ rows = 5, columns = 4 }: AdminTableSkeletonProps) {
+  const { t } = useTranslation('admin');
   return (
-    <div className="animate-pulse">
+    <div role="status" className="animate-pulse">
+      <span className="sr-only">{t('common.loading')}</span>
       {/* Header */}
       <div className="flex gap-4 mb-3 px-4 py-3 bg-neutral-100 dark:bg-neutral-700 rounded-t-lg">
         {Array.from({ length: columns }).map((_, i) => (

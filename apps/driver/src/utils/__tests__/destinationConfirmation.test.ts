@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { DestinationArrivalEligibility } from '@tricigo/api';
-import { destinationConfirmationState, holdsDestinationArrival, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
+import { arrivalYes, destinationConfirmationState, holdsDestinationArrival, secondsLeft, type ArrivalWait } from '../destinationConfirmation';
 
 const Q = '5a2f6c1e-9b0d-4f7e-8a1c-2d3e4f5a6b7c';
 const trip = (extra: Record<string, unknown> = {}) => ({
@@ -143,5 +143,79 @@ describe('holdsDestinationArrival (TG-160)', () => {
   it('lets the tap go out once the passenger answered', () => {
     expect(holdsDestinationArrival(waiting({ gps_override_rejection_id: 'r-1' }), null, at(0.00234))).toBe(false);
     expect(holdsDestinationArrival(waiting({ gps_override_confirmed_at: '2026-12-18T05:43:30Z' }), null, at(0.00234))).toBe(false);
+  });
+});
+
+// TG-403: the passenger's yes belongs to one request of one ride, the one the row names with 00783. The server of today
+// has two times and no leg, and nothing clears the pickup's yes: there it works as before, from the answer of «Llegué».
+describe('the passenger\'s yes, tied to its request (TG-403)', () => {
+  const NOW = Date.parse('2026-12-23T12:00:00Z');
+  const at = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
+  /** 00783: request Q of the destination, asked 30 s ago. */
+  const named = (extra: Record<string, unknown> = {}) => trip({ gps_override_requested_at: at(-30), version: 20, ...extra });
+  /** The server of today: no request columns at all. */
+  const legacy = (extra: Record<string, unknown> = {}) => named({ gps_override_request_id: undefined, gps_override_target: undefined,
+    gps_override_rejection_id: undefined, ...extra });
+  const state = (row: never, held: ArrivalWait | null = null, extra: { eligibility?: DestinationArrivalEligibility; refused?: boolean; now?: number } = {}) =>
+    destinationConfirmationState(row, held, extra.eligibility ?? null, null, extra.refused ?? false, extra.now ?? NOW);
+
+  it('is keyed by the request, and only on its leg', () => {
+    expect(arrivalYes(named({ gps_override_confirmed_at: at(-5) }), NOW)).toEqual({ key: `ride-1:${Q}`, target: 'destination' });
+    expect(arrivalYes(named({ gps_override_target: 'pickup', gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    expect(arrivalYes(named(), NOW)).toBeNull();
+    expect(arrivalYes(null, NOW)).toBeNull();
+    // A row from before 00783, read after it: it has the columns and no request.
+    expect(arrivalYes(named({ gps_override_request_id: null, gps_override_target: null, gps_override_confirmed_at: at(-5) }), NOW)).toBeNull();
+    expect(arrivalYes(named({ gps_override_confirmed_at: 'soon' }), NOW)).toBeNull();
+  });
+
+  it('lasts the 5 minutes the server takes it for', () => {
+    const confirmed = named({ gps_override_requested_at: at(-400), gps_override_confirmed_at: at(-299) });
+    expect(arrivalYes(confirmed, NOW)).not.toBeNull();
+    expect(state(confirmed)).toMatchObject({ kind: 'confirmed', target: 'destination', validUntilMs: NOW + 1000 });
+    expect(arrivalYes(confirmed, NOW + 1000)).toBeNull();
+    // The next «Llegué» asks again: nothing is confirmed and nobody is being waited for.
+    expect(state(confirmed, null, { now: NOW + 1000 })).toEqual({ kind: 'none' });
+  });
+
+  it('the sheet shows it, with no manual action, and the tap goes out', () => {
+    const dropoff = { latitude: 23.1436, longitude: -82.3815 };
+    const confirmed = named({ gps_override_confirmed_at: at(-5), dropoff_location: dropoff });
+    expect(state(confirmed, wait, { eligibility: elig({ eligible: true, reason: 'eligible' }) })).toEqual({
+      kind: 'confirmed', target: 'destination', requestId: Q, validUntilMs: Date.parse(at(295)) });
+    expect(holdsDestinationArrival(confirmed, wait, { latitude: dropoff.latitude + 0.00234, longitude: dropoff.longitude })).toBe(false);
+  });
+
+  it('a yes after a no wins: the refusal it reverses stays on the row', () => {
+    const reversed = named({ gps_override_rejection_id: 'r-1', gps_override_confirmed_at: at(-5) });
+    expect(state(reversed)).toMatchObject({ kind: 'confirmed' });
+    // Also over the refusal an earlier eligibility answer brought, which the hook keeps.
+    expect(state(reversed, null, { refused: true, eligibility: elig({ answer: 'rejected', rejectionId: 'r-1' }) })).toMatchObject({ kind: 'confirmed' });
+  });
+
+  it('the answer of «Llegué» is newer than the yes on a row read before it', () => {
+    // The yes ran out, the driver tapped again and the server asked again (version 21); the row on screen is still 20.
+    const again: ArrivalWait = { rideId: 'ride-1', target: 'destination', requestId: 'q-2', answer: 'pending', rejectionId: null, rideVersion: 21 };
+    expect(state(named({ gps_override_requested_at: at(-500), gps_override_confirmed_at: at(-400) }), again)).toMatchObject({ kind: 'waiting', requestId: 'q-2' });
+    // The row catches up, still without an answer; then the yes to this request.
+    const caught = { gps_override_request_id: 'q-2', gps_override_requested_at: at(-4), version: 21 };
+    expect(state(named(caught), again)).toMatchObject({ kind: 'waiting', requestId: 'q-2' });
+    expect(state(named({ ...caught, version: 22, gps_override_confirmed_at: at(-1) }), again)).toMatchObject({ kind: 'confirmed', requestId: 'q-2' });
+  });
+
+  describe('without 00783', () => {
+    const gated: ArrivalWait = { rideId: 'ride-1', target: 'destination', requestId: null, answer: 'pending', rejectionId: null, rideVersion: 21 };
+    it.each([
+      ['of this point, a moment ago', { gps_override_confirmed_at: at(-5) }],
+      ['of the pickup, long ago', { gps_override_requested_at: at(-3), gps_override_confirmed_at: at(-990) }],
+    ])('a yes %s: no yes on the sheet, and nobody waited for, since the passenger has no question', (_when, row) => {
+      expect(arrivalYes(legacy(row), NOW)).toBeNull();
+      expect(state(legacy(row))).toEqual({ kind: 'none' });
+      expect(state(legacy(row), gated)).toEqual({ kind: 'none' });
+    });
+    it('no yes on the row: the answer of «Llegué» waits, the row alone does not', () => {
+      expect(state(legacy(), gated)).toMatchObject({ kind: 'waiting', target: 'destination', requestId: null, manualAvailable: false });
+      expect(state(legacy())).toEqual({ kind: 'none' });
+    });
   });
 });

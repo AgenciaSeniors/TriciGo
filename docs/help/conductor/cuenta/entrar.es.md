@@ -1,7 +1,7 @@
 ---
 {
   "title": "Entrar en la app de conductor por SMS o correo",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "sign-in"
@@ -15,10 +15,24 @@
 }
 ---
 
-1. Comprueba el prefijo y el número de tu teléfono. Para un móvil cubano, escribe los ocho dígitos después de +53 y toca **Enviar código**.
-2. Escribe los seis dígitos del último SMS de TriciGo. La app comprueba el código automáticamente. Si aparece un aviso de conexión inestable y te pide que toques **Verificar** otra vez, hazlo para volver a cargar tu perfil.
-3. Si el código venció o no llegó, comprueba el número y espera a que termine la cuenta regresiva para tocar **Reenviar código**.
+1. Escribe tu número. Si es un móvil cubano, pon los ocho dígitos después de +53. Si es de otro país, toca **Mi número es de otro país** y escribe + y el código del país antes del número.
+2. Toca **Enviar código** y escribe los seis dígitos del SMS. El código se comprueba solo al escribir el último. No lo compartas con nadie.
 
-Si el envío de SMS está en pausa y ya confirmaste tu correo en el perfil, vuelve al inicio de sesión. Toca **Continuar con mi correo**, escribe esa dirección y toca **Enviarme el enlace**. Abre el enlace en el teléfono donde lo pediste. Sirve una sola vez y vence en una hora.
+Si te registraste con tu teléfono, no uses **Continuar con Google** ni **Continuar con Apple**. Pueden abrir otra cuenta, sin tus documentos ni tu saldo.
 
-El enlace para confirmar un correo en el perfil y el enlace para entrar cumplen funciones distintas. Si acabas de confirmar el correo, vuelve a la app y pide el enlace de inicio de sesión. Guarda para ti los códigos y los enlaces.
+## Si el código no llega o no funciona
+
+- Revisa el número. Si está mal, toca **Cambiar número**.
+- Espera a que termine la cuenta regresiva y toca **Reenviar código**. Si te llegaron varios SMS, usa el último.
+- Si lees que se pidieron demasiados códigos y ya te llegó uno, toca **¿Ya te llegó un código? Escríbelo**.
+- Si lees que la conexión es inestable, toca **Verificar** otra vez. No pidas otro código.
+
+## Entrar con tu correo
+
+Sirve cuando el SMS no llega. Tienes que haber confirmado antes ese correo en tu perfil.
+
+1. En la pantalla de inicio de sesión, toca **Continuar con mi correo**.
+2. Escribe tu correo y toca **Enviarme el enlace**.
+3. Abre el enlace en el teléfono donde lo pediste. Sirve una sola vez y vence en una hora.
+
+El enlace que te llega para confirmar el correo de tu perfil es otro y no sirve para entrar.

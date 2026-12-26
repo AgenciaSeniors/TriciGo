@@ -15,7 +15,7 @@
 }
 ---
 
-This guide uses the Spanish panel labels.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
 
 1. In **Conductores**, choose **Registrados en los últimos 7 días** and **Sin ningún viaje**. This shows recent profiles with no completed rides. To see who has driven, switch the second filter to **Con al menos un viaje**.
 2. Open a record and compare **Alta**, **Última vez en línea** and **Viajes completados**. Under **Documentos** you can check each file's status. Marketing cannot open the files or approve applications.

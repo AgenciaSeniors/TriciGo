@@ -31,18 +31,21 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { useChatOutbox } from '@/hooks/useChatOutbox';
 import ChatScreen from '../../../app/chat/[rideId]';
 
-// NetInfo: the hook drains its queue when a listener hears "connected".
-const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean }) => void>() }));
+// NetInfo: the outbox sends the queue when the connection returns.
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
-    addEventListener: (listener: (state: { isConnected: boolean }) => void) => {
+    addEventListener: (listener: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
       net.listeners.add(listener);
-      listener({ isConnected: true });
+      listener({ isConnected: true, isInternetReachable: true });
       return () => net.listeners.delete(listener);
     },
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+    configure: () => {},
+    refresh: async () => ({}),
   },
 }));
 
@@ -79,8 +82,13 @@ function serverRow(body: string, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** What AppProviders mounts next to every screen. */
+function Outbox() {
+  useChatOutbox();
+  return null;
+}
+
 beforeEach(async () => {
-  net.listeners.clear();
   serverMessages = [];
   insertAnswer = null;
   backend = installFakeSupabase();
@@ -108,6 +116,7 @@ function deliveryMark(label: string): string | null {
 }
 
 async function sendFromTheComposer(body: string) {
+  await renderScreen(Outbox);
   await renderScreen(ChatScreen);
   await typeInto(getField(tr('chat.input_placeholder', D)), body);
   await press(getButton('Enviar mensaje'));
@@ -126,7 +135,9 @@ describe('driver chat: the state of my message', () => {
     await waitFor(() => expect(deliveryMark(tr('chat.message_queued', D))).toBe('Ionicons:time-outline'));
 
     insertAnswer = (req) => json(serverRow((req.body as { body: string }).body), { status: 201 });
-    for (const listener of [...net.listeners]) listener({ isConnected: true });
+    for (const up of [false, true]) {
+      for (const listener of [...net.listeners]) listener({ isConnected: up, isInternetReachable: up });
+    }
 
     await waitFor(() => expect(deliveryMark(tr('chat.message_sent', D))).toBe('Ionicons:checkmark'));
     // One own bubble: the server row replaced the local copy.

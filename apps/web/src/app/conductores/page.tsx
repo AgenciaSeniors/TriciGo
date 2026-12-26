@@ -6,8 +6,9 @@
 
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs';
+import { StoreLinks } from '@/components/ui/StoreButtons';
 import { ReferralCapture } from './ReferralCapture';
 import { DriverStoreButtons } from './DriverStoreButtons';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -46,7 +47,7 @@ const STEPS = [
   },
   {
     title: 'Conéctate y gana',
-    body: 'Ponte online cuando quieras. Ves el precio y la ruta de cada viaje antes de aceptar — tú decides cuáles te convienen.',
+    body: 'Ponte online cuando quieras. Ves el precio y la ruta de cada viaje antes de aceptar, y decides cuáles te convienen.',
   },
 ];
 
@@ -57,7 +58,7 @@ const BENEFITS = [
   },
   {
     title: 'Precio claro, sin regateo',
-    body: 'Cada viaje muestra la tarifa antes de aceptar. El pasajero ya sabe cuánto paga — tú ya sabes cuánto ganas.',
+    body: 'Cada viaje muestra la tarifa antes de aceptar. El pasajero sabe cuánto paga y tú sabes cuánto ganas.',
   },
   {
     title: 'Cobra en efectivo o saldo',
@@ -106,18 +107,14 @@ export default function ConductoresPage() {
     <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
-      <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
-        <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
-        <span style={{ color: 'var(--text-secondary)' }}>Conductores</span>
-      </nav>
+      <Breadcrumbs items={[{ name: 'Inicio', href: '/' }, { name: 'Conductores' }]} />
 
       {/* ?ref=CODE banner + sessionStorage stash (client-side only) */}
       <Suspense fallback={null}>
         <ReferralCapture />
       </Suspense>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Genera ingresos con tu vehículo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
@@ -125,31 +122,8 @@ export default function ConductoresPage() {
         sin regateo en la calle, y tú decides qué viajes aceptar. Registrarse es gratis.
       </p>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '3rem' }}>
-        <a
-          href={PLAY_STORE_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.95rem',
-            textDecoration: 'none',
-          }}
-        >
-          Descargar en Google Play
-        </a>
-        <a
-          href={APP_STORE_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.85rem 1.4rem', borderRadius: '0.75rem',
-            background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 700, fontSize: '0.95rem',
-            textDecoration: 'none', border: '1px solid var(--border-light)',
-          }}
-        >
-          Descargar en App Store
-        </a>
+      <div className="hero__store-buttons" style={{ justifyContent: 'flex-start', marginBottom: '3rem' }}>
+        <StoreLinks app="driver" className="btn-store" label={(store) => `Descarga TriciGo Conductor en ${store}`} />
       </div>
 
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
@@ -191,7 +165,7 @@ export default function ConductoresPage() {
       </h2>
       <div
         style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))',
           gap: '0.85rem', marginBottom: '3rem',
         }}
       >
@@ -216,21 +190,11 @@ export default function ConductoresPage() {
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Preguntas frecuentes
       </h2>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '3rem' }}>
+      <div className="faq-list" style={{ maxWidth: 'none', margin: '0 0 3rem' }}>
         {FAQ.map((f) => (
-          <details
-            key={f.q}
-            style={{
-              background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '0.9rem min(4vw, 1.1rem)',
-            }}
-          >
-            <summary style={{ fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.95rem' }}>
-              {f.q}
-            </summary>
-            <p style={{ margin: '0.6rem 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              {f.a}
-            </p>
+          <details key={f.q} className="faq-item">
+            <summary>{f.q}</summary>
+            <p>{f.a}</p>
           </details>
         ))}
       </div>

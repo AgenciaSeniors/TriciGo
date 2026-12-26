@@ -1,6 +1,6 @@
 import { act, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
@@ -21,8 +21,9 @@ vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: RIDER, isAuthenticat
 
 const account = { id: ACCOUNT, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
   balance_usd_cents: 0, held_balance_usd_cents: 0, migration_rate: null, anchor_usd_cents: null, unbacked_cup: 2251 };
-const movement = { id: 'payment', type: 'ride_payment', status: 'posted', reference_id: null,
-  description: 'Test payment', created_at: new Date().toISOString(), ledger_entries: [{ account_id: ACCOUNT, amount: -2463 }] };
+// A row of get_my_wallet_movements (00778).
+const movement = { account_id: ACCOUNT, account_type: 'customer_cash', transaction_id: 'payment', txn_type: 'ride_payment',
+  txn_status: 'posted', kind: 'ride', net_amount: -2463, leg_amounts: [-2463], ride_id: null, created_at: new Date().toISOString() };
 const ride = { id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status: 'completed', service_type: 'triciclo_basico',
   ride_mode: 'passenger', payment_method: 'cash', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba',
   pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
@@ -36,7 +37,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
   backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
-  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([movement]));
+  backend.onPath('/rest/v1/rpc/get_my_month_ride_value', () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 1, total_fare_cup: 2463 }]));
   backend.onPath('/rest/v1/exchange_rates', () => json(null));
   backend.onPath('/rest/v1/platform_config', () => json(null));
   await backend.signIn(RIDER);
@@ -53,8 +55,8 @@ describe('TG-167 web wallet optional conversions', () => {
   });
   it('keeps a stored migration rate for transactions and unchanged-value text for FX rows', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, migration_rate: 970 }]));
-    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
-      movement, { ...movement, id: 'fx', type: 'fx_revaluation', description: 'FX', ledger_entries: [{ account_id: ACCOUNT, amount: 300 }] },
+    backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([
+      movement, { ...movement, transaction_id: 'fx', txn_type: 'fx_revaluation', kind: 'fx', net_amount: 300, leg_amounts: [300] },
     ]));
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
@@ -70,6 +72,53 @@ describe('TG-167 web wallet optional conversions', () => {
     await act(async () => releases.forEach((resolve) => resolve(json({ usd_cup_rate: 970 }))));
     await waitFor(() => expect(screenText()).toContain('≈ -$2.54'));
     expect(screenText()).toContain('$2.32 USD');
+  });
+});
+
+// TG-489: elTOQUE's terms ask to be named where its rate is shown, and naming them for another would be false.
+describe('TG-489: the rate of a ride', () => {
+  const made = '2026-12-20T15:00:00+00:00';
+  const paid = '2026-12-20T15:10:00+00:00';
+  it.each([
+    ['of elTOQUE', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
+    ['typed by an admin', { usd_cup_rate: 520, source: 'manual' }, false],
+    ['nobody knows whose', { usd_cup_rate: 520 }, false],
+    ['that is not the one in force that day', { usd_cup_rate: 970, source: 'eltoque_api' }, false],
+    ['of the booking, and typed by an admin with the same number before it was charged', { usd_cup_rate: 520, source: 'eltoque_api' }, false, { usd_cup_rate: 520, source: 'manual' }],
+    ['of elTOQUE when it was charged, after an old one of an admin', { usd_cup_rate: 500, source: 'manual' }, true, { usd_cup_rate: 520, source: 'eltoque_api' }],
+  ] as const)('%s', async (_whose, row, named, charged: { usd_cup_rate: number; source: string } | undefined = undefined) => {
+    const asked: string[] = [];
+    backend.onPath('/rest/v1/exchange_rates', (req) => {
+      const past = new URL(req.path, 'https://example.invalid').searchParams.get('created_at');
+      if (!past) return restRowsResponse(req, [{ usd_cup_rate: 970, source: 'eltoque_api', is_current: true }]);
+      asked.push(past);
+      return restRowsResponse(req, [past === `lte.${paid}` && charged ? charged : row]);
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, created_at: made, completed_at: paid, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(asked).toEqual([`lte.${made}`, `lte.${paid}`]));
+    await flush();
+    expect(screenText()).toContain('1 USD = 520 CUP');
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+
+  it('says it once the connection is back, when it could not be read at first', async () => {
+    let down = true;
+    let failed = 0;
+    backend.onPath('/rest/v1/exchange_rates', (req) => {
+      if (down) { failed++; return json({ message: 'timeout' }, { status: 408 }); }
+      return restRowsResponse(req, [{ usd_cup_rate: 520, source: 'eltoque_api' }]);
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, created_at: made, completed_at: paid, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(failed).toBeGreaterThanOrEqual(2));
+    await flush();
+    expect(screenText()).toContain('1 USD = 520 CUP');
+    expect(screenText()).not.toContain('elTOQUE');
+    down = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => getByText('Tasa informal de elTOQUE'));
   });
 });
 
@@ -95,6 +144,7 @@ it('TG-167 web quote without FX keeps CUP and booking eligibility', async () => 
     ? [{ id: ACCOUNT, slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true, base_fare_cup: 300,
       per_km_rate_cup: 120, per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4 }] : []));
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'Capitolio', address: 'Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Vedado', latitude: 23.1436, longitude: -82.3815 },
   }));

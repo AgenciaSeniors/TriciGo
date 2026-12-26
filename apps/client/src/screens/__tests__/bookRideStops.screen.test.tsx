@@ -59,7 +59,7 @@ const TRICICLO_CONFIG = {
 
 const PICKUP_CORNER = { main_street: 'Prado', cross_streets: ['Dragones', 'San José'], municipality: 'Centro Habana' };
 const STOP_SURCHARGE_CUP = 164;
-const PARQUE_CENTRAL = 'Parque Central, Paseo del Prado, Habana';
+const PARQUE_CENTRAL = 'Parque Central, Paseo del Prado esq. San Rafael, La Habana Vieja';
 
 let backend: FakeSupabase;
 

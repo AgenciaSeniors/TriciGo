@@ -17,8 +17,10 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
+import { AccessibilityInfo, Animated } from 'react-native';
 import { getButton, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import type { GeoPoint } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -149,6 +151,31 @@ async function startAt(status: string, position: GeoPoint | null, overrides: Rec
 }
 
 const mapEta = () => document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-driver-eta') ?? null;
+
+describe('the active ride with reduce motion (TG-457)', () => {
+  it('goes from the way to the arrival and the trip without moving anything', async () => {
+    resetMotionForTests();
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null }, slowOpenings: 0 });
+    await act(async () => { startMotion(); });
+    const moves = (['timing', 'spring', 'loop'] as const).map((name) => vi.spyOn(Animated, name));
+
+    await startAt('driver_en_route', point(-2));
+    await waitFor(() => expect(screenText()).toContain('QA Moto'), 3000);
+    const change = (status: string) => act(async () => {
+      useRideStore.getState().setRideWithDriver(withDriver(status) as never);
+      useRideStore.getState().updateRideFromRealtime(ride(status) as never);
+    });
+    await change('arrived_at_pickup');
+    await waitFor(() => expect(screenText()).toContain('¡Tu conductor ha llegado!'), 3000);
+    await change('in_progress');
+    await waitFor(() => expect(screenText()).toContain('Quedan ~9 min'), 3000);
+
+    for (const move of moves) expect(move).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    resetMotionForTests();
+  }, 15_000);
+});
 
 describe('the active ride says what it knows (TG-107)', () => {
   it('shows no arrival figure next to "Posición desactualizada"', async () => {

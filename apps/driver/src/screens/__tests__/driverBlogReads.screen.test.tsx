@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { Platform } from 'react-native';
 import { tr } from '@tricigo/screen-test/i18n';
 import BlogScreen from '../../../app/profile/blog';
 
@@ -58,6 +59,33 @@ async function refresh() {
   await act(async () => { handler(); });
   await flush();
 }
+
+it('exposes the refreshed article as a single keyboard-focusable web button', async () => {
+  const os = Platform.OS;
+  Object.assign(Platform, { OS: 'web' });
+  try {
+    responses.push(json([post(1), post(2)]), json([post(2), post(3)]));
+    await renderScreen(BlogScreen);
+    await flush();
+    expect(getByText(post(2).title_es)).toBeTruthy();
+    await refresh();
+    const row = getByText(post(3).title_es).closest<HTMLElement>('button, [tabindex="0"]');
+    if (!row) throw new Error('Missing focusable article');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    // Browsers dispatch the keyboard click on native buttons. jsdom does not.
+    expect(row).toBeInstanceOf(HTMLButtonElement);
+    expect(row.matches('button[type="button"]:enabled')).toBe(true);
+    expect(row.getAttribute('aria-label') ?? row.textContent).toContain(post(3).title_es);
+    expect(row.querySelector('button, [role="button"], [tabindex="0"]')).toBeNull();
+    await press(row);
+    expect(queryAllByText(post(3).body_es)).toHaveLength(1);
+    expect(queryAllByText(post(2).body_es)).toHaveLength(0);
+    expect(reads).toHaveLength(2);
+  } finally {
+    Object.assign(Platform, { OS: os });
+  }
+});
 
 it('shows an empty blog only after a successful empty read', async () => {
   responses.push(json([]));

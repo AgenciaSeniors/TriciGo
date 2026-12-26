@@ -434,10 +434,13 @@ export const paymentService = {
    * Get recharge configuration for a payment provider from platform_config.
    * Reads the provider-namespaced keys `<provider>_enabled`,
    * `<provider>_publishable_key`, `<provider>_min_recharge_cup`, etc.
+   *
+   * Throws when they cannot be read (TG-464): the defaults below are for a key
+   * that is not there, and one of them is `enabled: true`.
    */
   async getPaymentProviderConfig(provider: PaymentProvider): Promise<PaymentProviderConfig> {
     const supabase = getSupabaseClient();
-    const { data: configs } = await supabase
+    const { data: configs, error } = await supabase
       .from('platform_config')
       .select('key, value')
       .in('key', [
@@ -448,6 +451,7 @@ export const paymentService = {
         `${provider}_fee_usd`,
         `${provider}_fee_type`,
       ]);
+    if (error) throw error;
 
     const configMap: Record<string, string> = {};
     (configs ?? []).forEach((c: { key: string; value: string }) => {
@@ -470,22 +474,25 @@ export const paymentService = {
 
   /**
    * The payment provider currently selected for new recharges
-   * (platform_config.active_payment_provider; defaults to 'netopia').
+   * (platform_config.active_payment_provider; 'netopia' when the key is not
+   * there). Throws when it cannot be read.
    */
   async getActivePaymentProvider(): Promise<PaymentProvider> {
     const supabase = getSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('platform_config')
       .select('value')
       .eq('key', 'active_payment_provider')
       .maybeSingle();
+    if (error) throw error;
     const raw = (data as { value?: unknown } | null)?.value;
     const parsed = typeof raw === 'string' && raw.startsWith('"') ? JSON.parse(raw) : raw;
     return (typeof parsed === 'string' ? parsed : 'netopia') as PaymentProvider;
   },
 
   /**
-   * Payment providers currently enabled for recharges.
+   * Payment providers currently enabled for recharges. Throws when one of them
+   * cannot be read.
    */
   async getEnabledPaymentProviders(): Promise<PaymentProvider[]> {
     const configs = await Promise.all(

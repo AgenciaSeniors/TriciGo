@@ -1,12 +1,13 @@
 // TG-15. Mount the real tray and reply composer with two fictional requesters.
+import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { PanelRole } from '@tricigo/utils/adminPanelAccess';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 import Support from '@/app/support/page';
-import { at, params } from './pagingFixture';
+import { at, deferred, params } from './pagingFixture';
 
 const panel = vi.hoisted(() => ({ role: 'operator' as PanelRole }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
@@ -74,4 +75,42 @@ it.each(roles)('%s starts a fresh reply after switching tickets', async role => 
   expect(screenText()).not.toContain('Pregunta B');
   expect(screenText()).not.toContain('Para B');
   expect(writes()).toHaveLength(1);
+});
+
+it.each(roles)('%s can answer B while A is sending, even when B finishes first', async role => {
+  const pendingA = deferred();
+  backend.onPath('/rest/v1/rpc/ops_reply_ticket', req => {
+    const { p_ticket_id } = req.body as { p_ticket_id: string };
+    return p_ticket_id === 'A' ? pendingA.promise : json({
+      status: 'in_progress',
+      message: { ...message('B'), id: 'reply-B', message: 'Para B', is_admin: true },
+    });
+  });
+  await openFirst(role);
+  await typeInto(field(), 'Para A');
+  await press(send());
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  await select('B');
+  await typeInto(field(), 'Para B');
+  expect(isDisabled(send())).toBe(false);
+  await press(send());
+  await waitFor(() => expect(screenText()).toContain('Para B'));
+  expect(field().value).toBe('');
+  await typeInto(field(), 'Otro texto');
+  await act(async () => pendingA.release(json({
+    status: 'in_progress',
+    message: { ...message('A'), id: 'reply-A', message: 'Para A', is_admin: true },
+  })));
+  await flush();
+  expect(field().value).toBe('Otro texto');
+  expect(screenText()).toContain('Para B');
+  expect(screenText()).not.toContain('Para A');
+  await select('A');
+  expect(field().value).toBe('');
+  expect(screenText()).toContain('Para A');
+  expect(screenText()).not.toContain('Para B');
+  expect(writes()).toEqual([
+    ['POST', '/rest/v1/rpc/ops_reply_ticket', { p_ticket_id: 'A', p_message: 'Para A' }],
+    ['POST', '/rest/v1/rpc/ops_reply_ticket', { p_ticket_id: 'B', p_message: 'Para B' }],
+  ]);
 });

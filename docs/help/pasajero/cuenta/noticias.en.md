@@ -1,7 +1,7 @@
 ---
 {
   "title": "Read TriciGo news and find an older post",
-  "date": "2026-12-19",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "blog"
@@ -15,7 +15,7 @@
 ---
 
 1. Open your profile and tap **Blog**. The latest posts appear first.
-2. Tap a title to read the full post. Close the article to return to the list.
+2. Tap a title to read the full post. Close the article to return to the list. Anything without an English version appears in Spanish.
 3. Scroll down for older posts.
 
 If you see an error, check your connection and tap **Retry**. If a refresh failed, you may still see the previous list. If older posts fail to load, tap **Retry** at the bottom of the list.

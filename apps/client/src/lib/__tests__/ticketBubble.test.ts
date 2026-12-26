@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme/colors';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 
 // TG-150: with the phone in dark mode the answer from support was white on pale blue (the bubble had no
@@ -17,6 +18,23 @@ function contrast(a: string, b: string): number {
 }
 
 describe.each([['light', false], ['dark', true]] as const)('ticket messages in %s', (_name, isDark) => {
+  it('uses elevated paper and the current ink for ordinary replies', () => {
+    const theme = isDark ? cubanDark : cubanLight;
+    expect(ticketBubbleColors('other', isDark)).toEqual({
+      bubble: theme.bg.elev2,
+      text: theme.ink.primary,
+      label: theme.ink.secondary,
+    });
+  });
+
+  it('distinguishes support with a brand tint and a readable label', () => {
+    const support = ticketBubbleColors('support', isDark);
+    expect(support.bubble).toBe(isDark ? colors.primary[950] : colors.primary[100]);
+    expect(support.bubble).not.toBe(ticketBubbleColors('other', isDark).bubble);
+    expect(support.label).toBe(isDark ? colors.primary[200] : colors.primary[900]);
+    expect(support.text).toBe((isDark ? cubanDark : cubanLight).ink.primary);
+  });
+
   it.each(['support', 'other'] as const)('the text of a %s message reads on its bubble', (from) => {
     const c = ticketBubbleColors(from, isDark);
     expect(contrast(c.text, c.bubble)).toBeGreaterThanOrEqual(7);

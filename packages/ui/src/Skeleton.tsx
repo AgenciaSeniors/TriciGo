@@ -2,6 +2,14 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { Motion, useMotionLevel } from './motion';
+
+/**
+ * The pulse, from max down to min and back. colors.skeleton is seen on
+ * every surface a placeholder is drawn on, also at min (TG-115); the old pulse went
+ * down to 0.4 and left the bars at about 1.05:1.
+ */
+export const SKELETON_OPACITY = { min: 0.85, max: 1 } as const;
 
 interface SkeletonProps {
   width?: number | string;
@@ -9,11 +17,15 @@ interface SkeletonProps {
   borderRadius?: number;
   className?: string;
   style?: ViewStyle;
+  /** The screen's theme. Without it, NativeWind's colour scheme decides. */
+  mode?: 'light' | 'dark';
+  testID?: string;
 }
 
 /**
  * Animated skeleton placeholder for loading states.
- * Smooth pulse animation between low and high opacity.
+ * Smooth pulse animation between low and high opacity; a still block at the
+ * basic motion level.
  */
 export function Skeleton({
   width = '100%',
@@ -21,31 +33,39 @@ export function Skeleton({
   borderRadius = 8,
   className,
   style,
+  mode,
+  testID,
 }: SkeletonProps) {
   const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const opacity = useRef(new Animated.Value(0.4)).current;
+  const isDark = (mode ?? colorScheme) === 'dark';
+  const opacity = useRef(new Animated.Value(SKELETON_OPACITY.max)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    const anim = Animated.loop(
+    if (still) {
+      opacity.setValue(SKELETON_OPACITY.max);
+      return;
+    }
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.8, duration: 900, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.4, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View
+      testID={testID}
       className={className}
       style={[
         {
           width: width as any,
           height,
           borderRadius,
-          backgroundColor: isDark ? colors.neutral[800] : '#E2E8F0',
+          backgroundColor: isDark ? colors.skeleton.dark : colors.skeleton.light,
           opacity,
         },
         style,

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Conferir a conta de um passageiro com dificuldades de acesso",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/operador",
   "features": [
     "panel-customers"
@@ -13,10 +13,13 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
-1. Abra **Usuarios** e pesquise em **Todos** por telefone, nome ou e-mail. Se houver várias correspondências, confira **Rol** e **Registrado** antes de abrir a linha. Amplie a janela se a data estiver oculta.
-2. Em **Estado**, diferencie **Bloqueado** de **Activo**. Se a conta estiver ativa, confira se a dificuldade é para dirigir. Quando aparecer **Ver ficha de conductor**, consulte também esse perfil.
-3. Compare **Información personal** com o caso. Confira as viagens da ficha para identificar atividades recentes. Em **Estadísticas**, **Total gastado** pode mostrar **No disponible**. Isso não significa que a pessoa nunca pagou.
+1. Abra **Usuarios** e busque por telefone, nome ou e-mail em **Todos**. Se houver várias correspondências, confira **Rol** e **Registrado** antes de abrir a linha. Aumente a janela se faltar a data.
+2. Em **Estado**, diferencie **Bloqueado** de **Activo**. Se a conta estiver bloqueada, abra a ficha: o aviso vermelho e a seção **Bloqueos y decisiones** dizem quem a bloqueou, quando e por quê. Para devolver o acesso, clique em **Desbloquear usuario** e escreva o motivo.
+3. Se a conta estiver ativa, confira se o problema está no cadastro de motorista. Quando aparecer **Ver ficha de conductor**, confira também esse perfil.
+4. Compare **Información personal** com o caso. Para verificar atividade recente, veja as viagens da ficha. Em **Estadísticas**, **Total gastado** sempre diz **No disponible** porque o painel não calcula esse dado.
 
-O bloqueio e o desbloqueio exigem um motivo. Cancelar viagens em aberto como passageiro é uma opção separada. Evite alterar a conta para testar o acesso. Um superadministrador cuida de bloqueios da equipe e mudanças de nível. Peça a um administrador que avalie qualquer ajuste de saldo.
+Bloquear também pede um motivo. Se a pessoa tiver uma viagem pedida, essa viagem continua aberta. Para cancelá-la, marque **Cancelar también el viaje que pidió. Se cancela sin cobro.** Não bloqueie uma conta para testar o acesso.
+
+Um superadministrador cuida dos bloqueios da equipe e das mudanças de nível. Peça a um administrador que avalie qualquer ajuste de saldo.

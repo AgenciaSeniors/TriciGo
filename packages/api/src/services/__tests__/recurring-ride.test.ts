@@ -166,7 +166,8 @@ describe('recurringRideService', () => {
       const paused = { ...MOCK_RECURRING, status: 'paused', next_occurrence_at: null };
       const mockSingle = vi.fn().mockResolvedValue({ data: paused, error: null });
       const mockSelect = vi.fn(() => ({ single: mockSingle }));
-      const mockEq = vi.fn(() => ({ select: mockSelect }));
+      const mockNeq = vi.fn(() => ({ select: mockSelect }));
+      const mockEq = vi.fn(() => ({ neq: mockNeq }));
       const mockUpdate = vi.fn(() => ({ eq: mockEq }));
 
       mockFrom.mockReturnValueOnce({ update: mockUpdate });
@@ -174,6 +175,8 @@ describe('recurringRideService', () => {
       const result = await recurringRideService.pauseRecurringRide('rr-1');
 
       expect(mockUpdate).toHaveBeenCalledWith({ status: 'paused', next_occurrence_at: null });
+      // A deleted ride is not paused: that would bring it back.
+      expect(mockNeq).toHaveBeenCalledWith('status', 'deleted');
       expect(result.status).toBe('paused');
       expect(result.next_occurrence_at).toBeNull();
     });
@@ -199,12 +202,14 @@ describe('recurringRideService', () => {
       const resumed = { ...MOCK_RECURRING, status: 'active', next_occurrence_at: '2026-03-17T12:00:00Z' };
       const mockSingle = vi.fn().mockResolvedValue({ data: resumed, error: null });
       const mockSelect = vi.fn(() => ({ single: mockSingle }));
-      const mockEq = vi.fn(() => ({ select: mockSelect }));
+      const mockNeq = vi.fn(() => ({ select: mockSelect }));
+      const mockEq = vi.fn(() => ({ neq: mockNeq }));
       const mockUpdate = vi.fn(() => ({ eq: mockEq }));
 
       mockFrom.mockReturnValueOnce({ update: mockUpdate });
 
       const result = await recurringRideService.resumeRecurringRide('rr-1');
+      expect(mockNeq).toHaveBeenCalledWith('status', 'deleted');
 
       expect(mockRpc).toHaveBeenCalledWith('compute_next_occurrence', {
         p_days: [1, 2, 3, 4, 5],

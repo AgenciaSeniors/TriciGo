@@ -8,8 +8,9 @@ if (![360, 1366].includes(width)) throw new Error('WEB_QA_WIDTH must be 360 or 1
 // A nonempty title alone also passes when a page inherits the home metadata.
 const titles = {
   '/': /app de transporte/i,
-  '/triciclo': /triciclo eléctrico/i,
-  '/moto': /mototaxi/i,
+  // The home title mentions both vehicles. Require the service topic first.
+  '/triciclo': /^Triciclo en Cuba: [^|]+ \| TriciGo$/i,
+  '/moto': /^Moto en Cuba: [^|]+ \| TriciGo$/i,
   '/auto': /almendrón|taxi en auto/i,
   '/mensajeria': /mensajería/i,
   '/conductores': /conductor/i,

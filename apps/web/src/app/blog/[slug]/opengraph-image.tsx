@@ -1,7 +1,9 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { articleTitle } from '@/lib/articleTitle';
 import { getPostBySlugServer } from '@/lib/blog-server';
+import { shareImageFonts } from '@/lib/shareImageFonts';
 
 // Per-post Open Graph / Twitter share card. Mirrors the brand composition of
 // the site-wide app/opengraph-image.tsx (deep navy + warm sunset glow + green
@@ -36,7 +38,7 @@ export default async function BlogOgImage({
   const { slug } = await params;
   // The card is drawn even when the read fails, with the generic title.
   const post = await getPostBySlugServer(slug).catch(() => null);
-  const title = post?.title_es ?? 'Blog de TriciGo';
+  const title = post ? articleTitle(post) : 'Blog de TriciGo';
 
   const logo = readFileSync(join(process.cwd(), 'public', 'logo-wordmark-white.png'));
   const logoSrc = `data:image/png;base64,${logo.toString('base64')}`;
@@ -97,6 +99,6 @@ export default async function BlogOgImage({
         </div>
       </div>
     ),
-    { ...size },
+    { ...size, fonts: shareImageFonts() },
   );
 }

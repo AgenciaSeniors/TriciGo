@@ -9,10 +9,10 @@ import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api';
-import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, cubaTimeZone, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CancellationPenalty } from '@tricigo/types';
@@ -20,7 +20,7 @@ import type { CancellationPenalty } from '@tricigo/types';
 type PenaltyReadState =
   | { status: 'loading' }
   | { status: 'ready'; rows: CancellationPenalty[] }
-  | { status: 'error'; message: string };
+  | { status: 'error'; messageKey: string };
 
 export default function PenaltiesScreen() {
   const userId = useAuthStore((s) => s.user?.id);
@@ -52,7 +52,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
       setRead({ status: 'ready', rows: data });
     } catch (err) {
       if (request !== latestRequest.current) return;
-      setRead({ status: 'error', message: getErrorMessage(err) });
+      setRead({ status: 'error', messageKey: readErrorKey(err, 'driver/penalties') });
     }
     setRefreshing(false);
   }, [userId]);
@@ -95,7 +95,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
             })}
           </Text>
         </View>
-        <Text variant="body" className="font-semibold" style={{ color: midnightEmber.state.danger }}>
+        <Text variant="body" color="error" style={{ color: colors.error.dark }} className="font-semibold">
           -{formatCUP(item.amount)}
         </Text>
       </View>
@@ -105,20 +105,20 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (read.status === 'error') {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
           <ScreenHeader
             title={t('penalties.title', { defaultValue: 'Penalidades' })}
             onBack={() => router.back()}
           />
-          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={read.message} onRetry={onRetry} />
+          <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(read.messageKey)} onRetry={onRetry} />
         </View>
       </Screen>
     );
   }
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 px-5 flex-1">
         <ScreenHeader
@@ -135,7 +135,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
                 <Text variant="bodySmall" color="primary">
                   {t('penalties.total', { defaultValue: 'Total penalidades' })}
                 </Text>
-                <Text variant="h4" style={{ color: midnightEmber.state.danger }}>
+                <Text variant="h4" color="error">
                   -{formatCUP(totalAmount)}
                 </Text>
               </View>

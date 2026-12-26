@@ -9,6 +9,7 @@ import {
   pricingClock,
   discountBaseCup,
   estimateForRideMode,
+  deviceOnCubaTime,
 } from '../fareCalculator';
 import type { FareParams, PricingRuleMatch } from '../fareCalculator';
 
@@ -458,5 +459,22 @@ describe('estimateForRideMode (00725)', () => {
   it('passes a missing quote through', () => {
     expect(estimateForRideMode(null, true)).toBeNull();
     expect(estimateForRideMode(undefined, false)).toBeUndefined();
+  });
+});
+
+describe('deviceOnCubaTime (TG-36)', () => {
+  // A device whose clock reads `hhmm` at an instant that is 11:00 in Havana.
+  const reading = (h: number, m = 0) => {
+    const d = new Date('2026-12-23T15:00:00Z');
+    d.getHours = () => h;
+    d.getMinutes = () => m;
+    return d;
+  };
+  it('is true when the device shows the hour of Havana', () => {
+    expect(deviceOnCubaTime(reading(11))).toBe(true);
+  });
+  it('is false an hour away, as on a phone with the old Cuban rule', () => {
+    expect(deviceOnCubaTime(reading(10))).toBe(false);
+    expect(deviceOnCubaTime(reading(12))).toBe(false);
   });
 });

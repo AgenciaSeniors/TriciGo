@@ -423,3 +423,47 @@ describe.each(['other account', 'signed out'] as const)('profile screen, approve
     expect(server.committed).toHaveLength(1);
   });
 });
+
+it('TG251 warns when only the contact changed', async () => {
+  const server = await open('after');
+  const field = getField('Nombre del responsable');
+  await typeInto(field, '  QA A  ');
+  expect(field.value).toBe('  QA A  ');
+  await press(send());
+  await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+  await typeInto(field, 'QA B');
+  expect(field.value).toBe('QA B');
+  await press(send());
+  await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  expect(server.committed).toHaveLength(1);
+  expect(server.submissions().map(req => (req.body as { p_request: { contact_name: string } }).p_request.contact_name))
+    .toEqual(['QA A', 'QA B']);
+  expect(server.requestKeys()).toEqual([server.requestKeys()[0], server.requestKeys()[0]]);
+  expect(server.submitted.mock.calls[0]?.[0].kind).toBe('conflict');
+});
+
+it('TG251 sends the new contact after an interruption before commit and omits blanks', async () => {
+  const server = await open('before');
+  const field = getField('Nombre del responsable');
+  await typeInto(field, '   ');
+  await press(send());
+  await waitFor(() => expect(vi.mocked(Alert.alert)).toHaveBeenCalledTimes(1));
+  expect(server.committed).toHaveLength(0);
+  expect(server.submissions()[0]!.body).not.toHaveProperty('p_request.contact_name');
+  await typeInto(field, '  Ángela  ');
+  await press(send());
+  await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  expect(server.submissions()[1]!.body).toHaveProperty('p_request.contact_name', 'Ángela');
+  expect(server.submitted.mock.calls[0]?.[0].kind).toBe('accepted');
+  expect(server.committed).toHaveLength(1);
+});
+
+it('TG251 sends the monthly rides as a whole number', async () => {
+  const server = await open('none');
+  const field = getField('Ej: 200');
+  await typeInto(field, '1.500');
+  expect(field.value).toBe('1500');
+  await press(send());
+  await waitFor(() => expect(server.submitted).toHaveBeenCalledTimes(1));
+  expect(server.submissions()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 1500);
+});

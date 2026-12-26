@@ -6,7 +6,9 @@ import {
   type ViewProps,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
+import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
@@ -27,7 +29,7 @@ export interface ScreenProps extends ViewProps {
   statusBarStyle?: 'light-content' | 'dark-content';
   /** Background color variant.
    *
-   * - `white`: legacy default. Pure white in light, neutral-900 in dark.
+   * - `white`: legacy default. Pure white in light, navy paper in dark.
    * - `neutral`: subtle gray base. neutral-50 light / neutral-950 dark.
    * - `cuban`: Cuban Modern paper — warm cream (#FFFBF5) in light,
    *   deep navy (#0A0E1A) in dark. Use for any client app screen
@@ -51,9 +53,9 @@ export interface ScreenProps extends ViewProps {
 }
 
 const bgClasses = {
-  white: 'bg-white dark:bg-neutral-900',
+  white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
-  dark: 'bg-[#0d0d1a]',
+  dark: 'bg-cuban-dark-paper',
   mapDark: 'bg-[#0a0a0f]',
   lightPrimary: 'bg-[#F8FAFC]',
   cuban: 'bg-cuban-paper dark:bg-cuban-dark-paper',
@@ -73,6 +75,7 @@ export function Screen({
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   useRevealFocusedField(scrollRef, contentRef);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
   const content = (
     <View
@@ -102,7 +105,7 @@ export function Screen({
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
-    statusBarBg = '#111111';
+    statusBarBg = cubanDark.bg.paper;
     resolvedBarStyle = 'light-content';
   } else if (bg === 'mapDark') {
     statusBarBg = '#0a0a0f';
@@ -111,7 +114,7 @@ export function Screen({
     statusBarBg = isDark ? '#0A0E1A' : '#FFFBF5';
     resolvedBarStyle = isDark ? 'light-content' : 'dark-content';
   } else if (bg === 'white' || bg === 'neutral') {
-    statusBarBg = isDark ? (bg === 'white' ? '#171717' : '#0A0A0A') : undefined;
+    statusBarBg = isDark ? (bg === 'white' ? cubanDark.bg.paper : '#0A0A0A') : undefined;
     resolvedBarStyle = isDark ? 'light-content' : statusBarStyle;
   }
 
@@ -124,13 +127,14 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: (scrollOwnsBottom ? insets.bottom : 0) + keyboardRoom }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // iOS only: the line being typed in scrolls above the keyboard, and the
           // end of the form can be reached with it open (TG-150). The rest of the
-          // field: useRevealFocusedField.
+          // field: useRevealFocusedField. Android: keyboardRoom.
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           refreshControl={refreshControl}
         >
           {content}

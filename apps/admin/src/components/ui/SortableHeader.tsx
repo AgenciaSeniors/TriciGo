@@ -1,5 +1,6 @@
 'use client';
-import React from 'react';
+
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 
 interface SortableHeaderProps {
   label: string;
@@ -12,22 +13,22 @@ interface SortableHeaderProps {
 
 export function SortableHeader({ label, sortKey, currentSortKey, sortDirection, onSort, className = '' }: SortableHeaderProps) {
   const isActive = currentSortKey === sortKey;
+  const Icon = isActive ? (sortDirection === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (
     <th
-      className={`cursor-pointer select-none hover:bg-surface-sunken transition-colors ${className}`}
-      onClick={() => onSort(sortKey)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSort(sortKey); } }}
-      role="button"
-      tabIndex={0}
+      scope="col"
       aria-sort={isActive ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
-      aria-label={`Sort by ${label}`}
     >
-      <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        aria-label={label}
+        className={`inline-flex w-full items-center gap-1 select-none hover:bg-surface-sunken transition-colors focus-visible:-outline-offset-4 ${className}`}
+      >
         {label}
-        <span className={`text-xs ${isActive ? 'text-primary-500' : 'text-neutral-400'}`}>
-          {isActive ? (sortDirection === 'asc' ? '▲' : '▼') : '↕'}
-        </span>
-      </span>
+        {/* The direction is said by aria-sort; the arrows are the ones of DataTable. */}
+        <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-ink' : 'text-ink-subtle'}`} strokeWidth={2} aria-hidden="true" />
+      </button>
     </th>
   );
 }

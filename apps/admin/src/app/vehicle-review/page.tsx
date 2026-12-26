@@ -76,7 +76,7 @@ export default function VehicleReviewPage() {
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('vehicle_review.page_eyebrow')}
           </p>
-          <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('vehicle_review.title')}
           </h1>
           <p className="mt-0.5 max-w-[80ch] text-[12.5px] text-ink-muted">{t('vehicle_review.description')}</p>

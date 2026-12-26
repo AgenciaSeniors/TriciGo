@@ -45,7 +45,7 @@ vi.mock('next/link', () => ({
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 
 // The layout's font loader is a Next compiler feature.
-vi.mock('next/font/local', () => ({ default: () => ({ variable: 'font-montserrat', className: '' }) }));
+vi.mock('next/font/local', () => ({ default: () => ({ variable: 'font-inter', className: '' }) }));
 
 const RIDER = { id: '7a7d1c43-2b0e-4f0b-9d5e-3f6f6f1a2b01', phone: '+5355550199' };
 
@@ -60,6 +60,7 @@ import { CookieConsent } from '@/components/CookieConsent';
 import { CONSENT_STORAGE_KEY, clearConsent } from '@/lib/cookieConsent';
 import { setAnalyticsAccount, startWebAnalytics, stopWebAnalytics } from '@/lib/webAnalytics';
 import { trackPromoApplied, trackRideCanceled, trackRideRated, trackRideRequested } from '@/lib/rideEvents';
+import { getRequestButton } from './requestButton';
 
 // The whole /book page, over several requests: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -112,12 +113,13 @@ function stored(choice: 'all' | 'essential') {
 async function openMotoRide() {
   window.history.replaceState({}, '', '/book?service=moto_standard');
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
     pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
     dropoff: { label: 'Hotel Nacional', address: 'Calle 21 y O', latitude: 23.1426, longitude: -82.381 },
   }));
   await renderScreen(BookWithBanner);
   return waitFor(() => {
-    const button = getButton('Solicitar viaje ahora');
+    const button = getRequestButton();
     expect(isDisabled(button)).toBe(false);
     return button;
   }, WAIT_MS);

@@ -12,7 +12,9 @@
 }
 ---
 
-1. In **Objetos perdidos**, choose **Todos** and select a report. Check **Categoría** and **Respuesta del conductor**. The panel labels are in Spanish.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. In **Objetos perdidos**, choose **Todos** and select a report. Check **Categoría** and **Respuesta del conductor**.
 2. Use **Entrega agendada** to find agreed handoffs and **Devueltos** to see recorded returns. **Cerrados** lists closed reports whose status does not confirm a return.
 
 Marketing has read-only access. A fee can appear even though this view omits the handoff location and notes. The figure alone cannot confirm payment.

@@ -16,7 +16,8 @@ import { tripNetEarnings } from './tripNetEarnings';
 
 export interface EarningsChartPoint {
   label: string;
-  value: number;
+  /** Null when the net of a trip of that day is not known: the day has no bar. */
+  value: number | null;
   isToday: boolean;
 }
 
@@ -48,10 +49,12 @@ export function earningsChartSeries(
 ): EarningsChartPoint[] {
   if (period === 'day') return [];
 
-  const totals = new Map<string, number>();
+  const totals = new Map<string, number | null>();
   for (const trip of trips) {
     const key = dayKey(new Date(trip.completed_at ?? trip.created_at));
-    totals.set(key, (totals.get(key) ?? 0) + tripNetEarnings(trip, commissionRate));
+    const sum = totals.has(key) ? totals.get(key)! : 0;
+    const net = tripNetEarnings(trip, commissionRate);
+    totals.set(key, sum === null || net === null ? null : sum + net);
   }
   const todayKey = dayKey(now);
 
@@ -60,7 +63,7 @@ export function earningsChartSeries(
     return weekdayLabels.map((label, i) => {
       const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
       const key = dayKey(day);
-      return { label, value: totals.get(key) ?? 0, isToday: key === todayKey };
+      return { label, value: totals.has(key) ? totals.get(key)! : 0, isToday: key === todayKey };
     });
   }
 

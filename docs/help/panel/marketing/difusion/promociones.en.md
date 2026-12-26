@@ -1,7 +1,7 @@
 ---
 {
   "title": "Set up a promotion and check referral rewards",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "panel/marketing",
   "features": [
     "panel-offers"
@@ -13,7 +13,12 @@
 }
 ---
 
-1. In **Promotions**, open the new promotion form. Enter the code, choose the type and check the dates. Fixed discounts are in CUP. A percentage bonus reduces the ride fare. Leave the maximum uses field blank for unlimited uses.
-2. Decide at creation whether this is an **Apology coupon**. It stays private and the choice is permanent. You can activate a promotion without waiting for administrator approval. Notifying everyone requires separate confirmation and is available only for active public promotions within their dates and with uses remaining.
-3. In **Referrals**, find **Referral amounts (CUP)**. Check who receives each payment. Enter whole numbers starting at zero. In the driver fields, zero uses the corresponding rider amount. Zero for the rider welcome bonus disables it.
-4. Review the changes before clicking **Save amounts**. They apply to future payments. Ask an administrator to handle individual referral decisions.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. In **Promociones**, select **Nueva promoción**. Write the code, choose the type and check the dates. The fixed discount is in CUP. The percentage bonus lowers the ride fare. For unlimited uses, leave the maximum empty. In the list, **Programada** has not started, **Vencida** has ended and **Sin usos** has no uses left.
+2. Decide when you create it whether it will be a **Cupón de disculpa**. It is private and that choice cannot be changed.
+3. The **Activa** box comes unticked. Tick it if the code should work right away and select **Guardar**. You can also use **Activar** in the row later. There is no need to wait for an administrator's approval. Notifying everyone needs another confirmation and is only offered for promotions that are public, active, within their dates and with uses left.
+4. In **Referidos**, look at the **Montos de referidos (CUP)** card, above the list. Tell the payment to the person who invites from the welcome bonus of the person who joins. Write whole numbers from zero up. In the driver fields, zero uses the matching rider amount. In the rider welcome bonus, zero turns it off.
+5. Check the changes before you select **Guardar montos**. They apply to the next payments. Ask an administrator to handle individual referrals.
+
+**Cruzado** marks both invitations when two people invited each other. The panel does not invalidate either one by itself. **¿Viajó?** counts the completed trips of the invited person, without the ones they took with the person who invited them. Pending days are full 24-hour periods.

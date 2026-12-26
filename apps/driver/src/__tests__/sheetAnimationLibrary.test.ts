@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 const require = createRequire(import.meta.url);
 const installed = (name: string) => (require(`${name}/package.json`) as { version: string }).version;
 const atLeast = (version: string, minimum: string) => {
-  const [a, b] = [version, minimum].map((v) => v.split('.').map(Number));
+  const numbers = (v: string) => v.split('.').map(Number);
+  const [a, b] = [numbers(version), numbers(minimum)];
   for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i]! > b[i]!;
   return true;
 };

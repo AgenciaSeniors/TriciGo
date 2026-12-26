@@ -1,7 +1,7 @@
 ---
 {
   "title": "Entrar como pasajero y confirmar tu teléfono",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "pasajero",
   "features": [
     "sign-in"
@@ -20,10 +20,20 @@
 }
 ---
 
-1. En la app de pasajero o en [la web](https://tricigo.com/login), comprueba el prefijo. Para un móvil cubano, escribe los ocho dígitos después de +53. Si usas un número de otro país, cambia el prefijo antes de continuar.
-2. Toca **Enviar código**. Si la pantalla te indica que ya tienes un código, busca el último SMS que recibiste. Escribe sus seis dígitos. La comprobación comienza al escribir el último dígito. Si la app te pide que vuelvas a cargar el perfil por un problema de conexión, toca **Verificar** otra vez.
-3. Si el código venció o no llegó, comprueba el número y espera a que termine la cuenta regresiva para tocar **Reenviar código**. Si el envío está en pausa, vuelve a intentarlo más tarde. Nunca compartas el código.
+1. En la app o en [la web](https://tricigo.com/login), escribe tu número. Si es un móvil cubano, pon los ocho dígitos después de +53. Si es de otro país, en la app toca **Mi número es de otro país** y escribe + y el código del país antes del número. En la web, cambia +53 por el código de tu país.
+2. Toca **Enviar código** y escribe los seis dígitos del SMS. El código se comprueba solo al escribir el último. No lo compartas con nadie.
+3. Si es la primera vez que entras con tu teléfono, escribe tu nombre y toca **Continuar**. Lo demás es opcional.
 
-Si eliges Google o Apple, vuelve a TriciGo al terminar. Puede que tengas que confirmar tu teléfono por SMS y completar tu nombre. Recibir promociones es opcional.
+## Si el código no llega o no funciona
 
-Si abriste un enlace para confirmar tu correo, vuelve a la app cuando veas la confirmación. Si el enlace venció, guarda de nuevo el correo desde tu perfil para pedir otro.
+- Revisa el número. Si está mal, toca **Volver** en la app o **Cambiar número** en la web.
+- Espera a que termine la cuenta regresiva y toca **Reenviar código**. Si te llegaron varios SMS, usa el último.
+- Si lees que se pidieron demasiados códigos y ya te llegó uno, en la app toca **¿Ya te llegó un código? Escríbelo**. En la web, escríbelo en la pantalla que se abre.
+- Si lees que la conexión es inestable, toca **Verificar** otra vez. No pidas otro código.
+- Si lees que por ahora no se pueden enviar códigos por SMS, inténtalo más tarde.
+
+## Entrar con Google o Apple
+
+Toca **Continuar con Google** o, si aparece, **Continuar con Apple**. La primera vez tienes que confirmar tu teléfono con un código por SMS. En la app, toca **Verificar** después de escribirlo.
+
+Si ya tienes una cuenta con tu teléfono, entra con el teléfono, porque Google y Apple pueden abrir otra. Si lees que el número ya tiene una cuenta, toca **¿Cuenta equivocada? Cerrar sesión** y entra con tu teléfono.

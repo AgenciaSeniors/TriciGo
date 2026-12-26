@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
+import { reviewService, sendReviewOrQueue, useFeatureFlag, useKeptReview, blockService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { noteRatingForStoreReview } from '@/lib/storeReview';
 
@@ -50,6 +50,8 @@ export function RiderRatingSheet({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // TG-334: rated without a connection. It counts, so the stars are not offered again.
+  const kept = useKeptReview(rideId, reviewerId);
   const [positiveTags, setPositiveTags] = useState<string[]>(FALLBACK_POSITIVE_TAGS);
   const [negativeTags, setNegativeTags] = useState<string[]>(FALLBACK_NEGATIVE_TAGS);
   const categorizedRatingsEnabled = useFeatureFlag('categorized_ratings_enabled');
@@ -78,7 +80,7 @@ export function RiderRatingSheet({
     if (!selectedRating) return;
     setSubmitting(true);
     try {
-      await reviewService.submitReview({
+      const delivery = await sendReviewOrQueue({
         ride_id: rideId,
         reviewer_id: reviewerId,
         reviewee_id: riderId,
@@ -87,6 +89,14 @@ export function RiderRatingSheet({
         tags: selectedTags.length > 0 ? selectedTags : undefined,
       });
       setSubmitted(true);
+      if (delivery === 'already') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_already', { ns: 'common' }) });
+        setTimeout(() => onComplete(), 1200);
+        return;
+      }
+      if (delivery === 'queued') {
+        Toast.show({ type: 'info', text1: t('offline_banner.review_queued', { ns: 'common' }), text2: t('offline_banner.queued_note', { ns: 'common' }) });
+      }
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
 
@@ -103,6 +113,7 @@ export function RiderRatingSheet({
       });
     } catch (err) {
       console.error('Error submitting rider review:', err);
+      Toast.show({ type: 'error', text1: t('errors.review_submit_failed', { ns: 'common' }) });
       setSubmitting(false);
     }
   };
@@ -129,14 +140,16 @@ export function RiderRatingSheet({
     );
   };
 
-  if (submitted) {
+  if (submitted || kept) {
     return (
       <View className="items-center py-8">
         <View className="w-16 h-16 rounded-full bg-success items-center justify-center mb-3">
           <Text variant="h2" color="inverse">✓</Text>
         </View>
         <Text variant="body" color="inverse">
-          {t('ride.review_thanks', { defaultValue: '¡Gracias por tu calificación!' })}
+          {submitted
+            ? t('ride.review_thanks', { defaultValue: '¡Gracias por tu calificación!' })
+            : t('offline_banner.review_already', { ns: 'common' })}
         </Text>
       </View>
     );
@@ -149,8 +162,7 @@ export function RiderRatingSheet({
       <View className="flex-row justify-end">
         <Pressable
           onPress={handleBlockRider}
-          hitSlop={8}
-          className="flex-row items-center"
+          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingLeft: 12 }}
           accessibilityRole="button"
           accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
         >
@@ -188,11 +200,10 @@ export function RiderRatingSheet({
             accessibilityState={{ checked: selectedRating === star, selected: selectedRating === star }}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            {/* Brand orange, not yellow (TG-114). */}
+            {/* Brand orange, not yellow (TG-114). As a style: a class loses to the text's own color (1.1:1). */}
             <Text
               variant="h3"
-              className={selectedRating && star <= selectedRating ? undefined : 'text-neutral-500'}
-              style={selectedRating && star <= selectedRating ? { color: midnightEmber.accent[500] } : undefined}
+              style={{ color: selectedRating && star <= selectedRating ? midnightEmber.accent[500] : midnightEmber.map.text.tertiary }}
             >
               ★
             </Text>
@@ -204,7 +215,7 @@ export function RiderRatingSheet({
       {categorizedRatingsEnabled && selectedRating && (
         <View className="mb-3">
           <Text variant="bodySmall" color="inverse" className="mb-2 opacity-70">
-            {t('ride.rating_tags_title')}
+            {t(selectedRating >= 4 ? 'ride.rating_tags_title' : 'ride.rating_tags_title_low')}
           </Text>
           <View className="flex-row flex-wrap gap-2">
             {(selectedRating >= 4 ? positiveTags : negativeTags).map((tag) => {
@@ -248,6 +259,8 @@ export function RiderRatingSheet({
             value={comment}
             onChangeText={setComment}
             multiline
+            // submitReviewSchema takes no more: the field must not accept what cannot be sent.
+            maxLength={1000}
             numberOfLines={2}
             style={{ minHeight: 60 }}
             variant="dark"

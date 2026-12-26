@@ -103,7 +103,7 @@ export function AuthShell({ title, description, icon, children }: AuthShellProps
               </div>
             )}
             {title && (
-              <h1 className="font-display text-[26px] font-semibold leading-tight tracking-tight text-ink">{title}</h1>
+              <h1 className="font-display text-page font-semibold leading-tight tracking-tight text-ink">{title}</h1>
             )}
             {description && <div className="mt-2 text-[15px] leading-relaxed text-ink-muted">{description}</div>}
             <div className={title || description ? 'mt-6 space-y-5' : 'space-y-5'}>{children}</div>

@@ -68,6 +68,27 @@ describe('label maps', () => {
     for (const event of events) expect(labels.SCORE_EVENT_LABEL).toHaveProperty(event);
   });
 
+  it('says every reason send-campaign can leave when it stops a campaign for its code', () => {
+    const statuses = quoted('supabase/functions/_shared/campaign-code.ts', /type CampaignCodeStatus = ([^;]+);/).filter((s) => s !== 'active');
+    expect(statuses).toHaveLength(6);
+    expect(Object.keys(labels.CAMPAIGN_CODE_LABEL).sort()).toEqual([...statuses].sort());
+    const written = [...readFileSync(repo('supabase/functions/send-campaign/index.ts'), 'utf8').matchAll(/return 'promo_([a-z]+)'/g)].map((m) => m[1]!);
+    expect(written.sort()).toEqual(['missing', 'unreadable']);
+    expect(Object.keys(labels.CAMPAIGN_ERROR_LABEL).sort())
+      .toEqual(['interrupted', ...[...statuses, ...written].map((s) => `promo_${s}`)].sort());
+  });
+
+  it('names the province of a pickup by its ISO code', () => {
+    expect(labels.pickupProvinceOptions(t).map((o) => o.value)).toEqual([
+      'CU-01', 'CU-15', 'CU-03', 'CU-16', 'CU-04', 'CU-05', 'CU-06', 'CU-07', 'CU-08', 'CU-09', 'CU-10', 'CU-11', 'CU-12', 'CU-13',
+      'CU-14', 'CU-99', 'unknown',
+    ]);
+    expect(labels.pickupProvinceLabel(t, 'CU-16')).toBe('Mayabeque');
+    expect(labels.pickupProvinceLabel(t, 'unknown')).toBe('Desconocida (sin pedidos)');
+    expect(labels.pickupProvinceLabel(t, 'CU-02')).toBe('Otro');
+    expect(labels.pickupProvinceLabel(t, null)).toBe('—');
+  });
+
   it('covers the full TG-147 action and target catalog in all three languages', () => {
     const plan = readFileSync(repo('docs/superpowers/plans/2026-12-15-tg147-panel-audit.md'), 'utf8');
     const rows = [...plan.matchAll(/^\| \x60(\w+)\x60 \| [^|]+\| [^|]+\| [^|]+\| \x60(\w+)\x60 \|/gm)];
@@ -85,6 +106,11 @@ describe('label maps', () => {
 
   it('names the audit actions the audit page showed as codes', () => {
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_platform_config')).toBe('Cambió ajuste de plataforma');
+    // 00813 writes these three when a feature flag changes.
+    expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'insert_feature_flag')).toBe('Agregó un interruptor');
+    expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'update_feature_flag')).toBe('Cambió un interruptor');
+    expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'delete_feature_flag')).toBe('Eliminó un interruptor');
+    expect(labels.labelFor(t, labels.AUDIT_TARGET_LABEL, 'feature_flag')).toBe('Interruptor de función');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'support_assign_ride')).toBe('Asignó viaje a un conductor');
     expect(labels.labelFor(t, labels.AUDIT_TARGET_LABEL, 'platform_config')).toBe('Ajuste de plataforma');
     expect(labels.labelFor(t, labels.AUDIT_ACTION_LABEL, 'review_driver_cancellation')).toBe('Revisó cancelación de conductor');

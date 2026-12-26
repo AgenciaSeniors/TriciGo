@@ -1,7 +1,7 @@
 ---
 {
   "title": "Add drivers and update your fleet details",
-  "date": "2026-12-18",
+  "date": "2026-12-23",
   "audience": "conductor",
   "features": [
     "fleet"
@@ -13,9 +13,9 @@
 }
 ---
 
-1. Open **Profile** → **Corporate** in the driver app. Find the fleet you manage. If you have yet to apply, enter the fleet name, city, vehicle types and at least one driver on the form. Select **Send fleet request**.
-2. When your fleet is **Under review** or **Approved**, select **Add driver**. Enter the driver's full name and the Cuban mobile number they will use to sign up. A license photo is optional. Select **Add driver** on the form to finish.
-3. Return to **Drivers**. If the driver was saved but the photo failed to upload, find their row and attach the license there while the driver is awaiting review. Avoid adding the same person again.
-4. Check each person's status. **Invitation sent** means an invitation went to that number. Only drivers marked **Active** count as linked.
+1. In the driver app, open **Profile** → **Corporate**. If you manage a fleet, you will see its details. If you have not applied yet, fill in the form with the name, the city, the vehicle types and at least one driver, and tap **Send fleet request**. If you already drive for another fleet, tap **Set up my own fleet** first.
+2. With the fleet **Under review** or **Approved**, tap **Add driver**. Enter the full name and the Cuban mobile that person will sign up with. The license photo is optional. Tap **Add driver** on the form to finish.
+3. The app goes back to the **Drivers** list on its own. If the driver was saved but the photo failed, tap **Upload license** in their row while it says **Pending review**. Do not add them again.
+4. Wait for the review. Adding someone does not notify them yet. TriciGo reviews the fleet and each driver, and sends the invitation when both are approved. Then you will see **Invitation sent**. If it did not arrive, tap **Resend** when that button appears. Only those marked **Active** are linked.
 
-To update the city, vehicles or hours, select **Edit fleet details** and then **Save changes**. For a **Suspended** fleet, check the reason when shown. The options to add drivers and edit fleet details are unavailable.
+To change the city, the vehicles or the hours, tap **Edit fleet details** and then **Save changes**. If the fleet is **Suspended**, read the reason if it appears. Meanwhile you cannot add drivers or edit the details.

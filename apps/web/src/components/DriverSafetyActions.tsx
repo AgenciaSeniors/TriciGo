@@ -17,10 +17,11 @@
  * failure says so and keeps the button usable; it never shows the server's
  * raw text.
  */
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { blockService, incidentService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import './driver-safety.css';
 
 export interface DriverSafetyActionsProps {
   rideId: string;
@@ -152,33 +153,6 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
       ? t('driver_safety.reporting')
       : t('driver_safety.report');
 
-  const actionStyle = (danger: boolean, disabled: boolean): CSSProperties => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.6rem',
-    width: '100%',
-    padding: '0.75rem 1rem',
-    borderRadius: '0.75rem',
-    border: `1px solid ${danger ? 'var(--error)' : 'var(--border)'}`,
-    background: 'var(--bg-card)',
-    color: 'var(--text-primary)',
-    fontSize: '0.9rem',
-    fontWeight: 600,
-    textAlign: 'left',
-    cursor: disabled ? 'default' : 'pointer',
-    opacity: disabled ? 0.65 : 1,
-  });
-
-  const noticeStyle = (kind: Notice['kind']): CSSProperties => ({
-    margin: '0.5rem 0 0',
-    padding: '0.6rem 0.75rem',
-    borderRadius: '0.6rem',
-    fontSize: '0.82rem',
-    color: 'var(--text-primary)',
-    background: kind === 'error' ? 'rgba(239,68,68,0.1)' : 'rgba(0,200,83,0.1)',
-    border: `1px solid ${kind === 'error' ? 'rgba(239,68,68,0.45)' : 'rgba(0,200,83,0.45)'}`,
-  });
-
   const blockDone = busy !== null || blocked;
   const reportDone = busy !== null || reported;
 
@@ -186,12 +160,12 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
   // to the page, and the person would lose their place after a success.
   const actions = (
     <div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+      <div className="driver-safety-actions">
         <button
           type="button"
           onClick={handleBlock}
           aria-disabled={blockDone}
-          style={actionStyle(true, blockDone)}
+          className="driver-safety-action driver-safety-action--danger"
         >
           <BanIcon />
           <span>{blockLabel}</span>
@@ -200,7 +174,7 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
           type="button"
           onClick={handleReport}
           aria-disabled={reportDone}
-          style={actionStyle(false, reportDone)}
+          className="driver-safety-action"
         >
           <FlagIcon />
           <span>{reportLabel}</span>
@@ -209,27 +183,17 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
       {/* Mounted before anything happens, so screen readers announce the
           text when it appears. */}
       <div role="status">
-        {notice?.kind === 'ok' && <p style={noticeStyle('ok')}>{notice.text}</p>}
+        {notice?.kind === 'ok' && <p className="driver-safety-notice">{notice.text}</p>}
       </div>
-      {notice?.kind === 'error' && <p role="alert" style={noticeStyle('error')}>{notice.text}</p>}
+      {notice?.kind === 'error' && <p role="alert" className="driver-safety-notice driver-safety-notice--error">{notice.text}</p>}
     </div>
   );
 
   if (origin === 'ride_detail') {
     return (
-      <section
-        aria-labelledby={`${panelId}-title`}
-        style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}
-      >
-        <h2
-          id={`${panelId}-title`}
-          style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.35rem', textTransform: 'uppercase', fontWeight: 600 }}
-        >
-          {t('driver_safety.title')}
-        </h2>
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-          {t('driver_safety.card_desc')}
-        </p>
+      <section aria-labelledby={`${panelId}-title`} className="driver-safety-card">
+        <h2 id={`${panelId}-title`}>{t('driver_safety.title')}</h2>
+        <p>{t('driver_safety.card_desc')}</p>
         {actions}
         {dialog}
       </section>
@@ -237,7 +201,7 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
   }
 
   return (
-    <div ref={wrapperRef} style={{ marginLeft: 'auto', position: 'relative' }}>
+    <div ref={wrapperRef} className="driver-safety-menu">
       {dialog}
       <button
         ref={toggleRef}
@@ -246,39 +210,12 @@ export function DriverSafetyActions({ rideId, reporterId, driverUserId, origin }
         aria-label={t('driver_safety.menu_label')}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: '50%',
-          border: '1px solid var(--border-light)',
-          background: 'var(--bg-page)',
-          color: 'var(--text-secondary)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-        }}
+        className="driver-safety-toggle"
       >
         <MoreIcon />
       </button>
       {open && (
-        <div
-          id={panelId}
-          role="group"
-          aria-label={t('driver_safety.title')}
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: 'calc(100% + 0.5rem)',
-            zIndex: 20,
-            width: 'min(260px, calc(100vw - 2rem))',
-            padding: '0.75rem',
-            borderRadius: '0.9rem',
-            border: '1px solid var(--border-light)',
-            background: 'var(--bg-card)',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
-          }}
-        >
+        <div id={panelId} role="group" aria-label={t('driver_safety.title')} className="driver-safety-panel">
           {actions}
         </div>
       )}

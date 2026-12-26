@@ -12,7 +12,9 @@
 }
 ---
 
-1. Open **Incidentes** and choose **Todos** to include cases that are no longer open. The panel labels are in Spanish.
+The panel is only in Spanish. Buttons and sections appear here as you will see them.
+
+1. Open **Incidentes** and choose **Todos** to include cases that are no longer open.
 2. Look for **SOS** in the **Tipo** column. Check **Estado**. On a wide screen you can also check **Fecha**.
 
 Marketing has read-only access. This role has no bell alerts or status controls. The view omits evidence and resolution notes.

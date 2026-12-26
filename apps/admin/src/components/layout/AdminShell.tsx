@@ -4,6 +4,7 @@
 import '@/lib/sharedClient';
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useTranslation } from '@tricigo/i18n';
 import { initAdminI18n } from '@tricigo/i18n/admin';
 import { menuRole } from '@tricigo/utils/adminPanelAccess';
 import { Sidebar } from './Sidebar';
@@ -12,6 +13,7 @@ import { BottomNav } from './BottomNav';
 import { SidebarProvider } from './SidebarContext';
 import { ThemeProvider } from './ThemeProvider';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { watchDialogs } from '@/components/ui/dialogFocus';
 import { AdminUserProvider, useAdminUser } from '@/lib/useAdminUser';
 import { PanelRoleProvider, usePanelRole } from '@/lib/panelRole';
 import { SupportWaitingBanner } from '@/components/support/SupportWaitingBanner';
@@ -19,29 +21,57 @@ import { SupportWaitingBanner } from '@/components/support/SupportWaitingBanner'
 let i18nInitialized = false;
 
 function ShellSpinner() {
+  const { t } = useTranslation('admin');
   return (
-    <div className="flex h-screen items-center justify-center bg-surface-sunken">
-      <div className="relative h-10 w-10">
-        <div className="absolute inset-0 animate-spin rounded-full border-4 border-primary-500/20 border-t-primary-500" />
-      </div>
+    <div role="status" className="flex h-dvh items-center justify-center bg-surface-sunken">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary-500/20 border-t-primary-500" aria-hidden="true" />
+      <span className="sr-only">{t('common.loading')}</span>
     </div>
+  );
+}
+
+/** The first Tab of every page: past the menu and the header, straight to the page (TG-15). */
+function SkipLink() {
+  const { t } = useTranslation('admin');
+  return (
+    <a
+      href="#main-content"
+      onClick={(e) => {
+        // The focus moves; the address keeps what it had (some pages read their filter from it).
+        e.preventDefault();
+        document.getElementById('main-content')?.focus();
+      }}
+      className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-surface-elevated focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-ink focus:shadow-elev-3"
+    >
+      {t('header.skip_to_content')}
+    </a>
   );
 }
 
 /** The panel once the role is known. Marketing does not get support's waiting-rides banner. */
 function ShellLayout({ children }: { children: React.ReactNode }) {
   const { role, loading } = usePanelRole();
+  // From the first click: a window gives the focus back to the control that opened it.
+  useEffect(watchDialogs, []);
   if (loading) return <ShellSpinner />;
   const isMarketing = menuRole(role) === 'marketing';
 
   return (
     <div className="flex h-dvh bg-surface-sunken text-ink">
+      <SkipLink />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
         {!isMarketing && <SupportWaitingBanner />}
-        <main id="main-content" className="relative flex-1 overflow-y-auto pb-20 md:pb-6">
-          <div className="mx-auto w-full max-w-[1600px] px-4 py-5 md:px-6 md:py-7">{children}</div>
+        {/* The bottom bar covers the last 56 px on phones and tablets: the page ends above it, and a
+            control reached with Tab scrolls clear of it. */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="relative flex-1 scroll-pb-20 overflow-y-auto pb-20 focus-visible:outline-none lg:scroll-pb-0 lg:pb-6"
+        >
+          {/* The margin does not grow with the text: on a phone it took a fifth of the screen from it. */}
+          <div className="mx-auto w-full max-w-[1600px] px-[16px] py-5 md:px-[24px] md:py-7">{children}</div>
         </main>
       </div>
       <BottomNav />

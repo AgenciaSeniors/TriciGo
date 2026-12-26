@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // Runs the real send-ride-receipt handler. Replaced: supabase-js (esm.sh) by a fake client
 // that answers from `db`, the rate limiter (the test decides which buckets are full) and
 // fetch (the relay to send-email is observed, and the test decides its answer).
+// The amounts of the receipt are in index.fare.test.ts.
 const limiter = vi.hoisted(() => ({ rateLimit: vi.fn() }));
 vi.mock('../_shared/rate-limiter.ts', () => limiter);
 
@@ -39,6 +40,9 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       filters[col] = val;
       return q;
     };
+    // The price's own reads (snapshots, stops, subsidy): this ride has none of them.
+    q.order = q.limit = () => q;
+    q.then = (resolve: (answer: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
     q.maybeSingle = async () => {
       const rows: Record<string, unknown>[] =
         table === 'rides' ? (db.rides as unknown as Record<string, unknown>[]) :
@@ -168,8 +172,7 @@ describe('send-ride-receipt', () => {
     const res = await handler(ask());
     expect(res.status).toBe(200);
     expect(relayed().body).toMatchObject({
-      template: 'ride_driver_receipt', recipient_email: 'driver@example.com',
-      subject: 'Tu comprobante de ingreso TriciGo', data: db.driverReceipt,
+      template: 'ride_driver_receipt', recipient_email: 'driver@example.com', data: db.driverReceipt,
     });
     expect(db.rpcCalls).toContainEqual({ fn: '_ride_driver_receipt_email_data', args: { p_ride_id: RIDE } });
     expect(db.rpcCalls.some((c) => c.fn === '_ride_receipt_email_data')).toBe(false);
@@ -314,6 +317,18 @@ describe('send-ride-receipt', () => {
     expect(await res.json()).toEqual({ sent: false, error: 'no_proven_email' });
     expect(relay).not.toHaveBeenCalled();
   });
+
+  it.each([['pt', 'pt'], ['en-US', 'en'], ['fr', 'es'], [undefined, 'es'], [{ evil: 1 }, 'es']])(
+    'asks for the receipt in the language of the app (%j is %s)',
+    async (locale, language) => {
+      expect((await handler(ask({ ride_id: RIDE, locale }))).status).toBe(200);
+      const { body } = relayed();
+      expect(body.locale).toBe(language);
+      expect(body.data).toMatchObject({ locale: language });
+      // The template writes the subject in that language.
+      expect(body).not.toHaveProperty('subject');
+    },
+  );
 
   it('ignores an address or data sent by the client', async () => {
     const res = await handler(ask({ ride_id: RIDE, recipient_email: 'evil@example.com', data: { final_fare: 1 } }));

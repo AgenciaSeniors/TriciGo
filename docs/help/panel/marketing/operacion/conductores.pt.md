@@ -15,7 +15,7 @@
 }
 ---
 
-Este guia usa os nomes que aparecem no painel em espanhol.
+O painel está só em espanhol. Os botões e as seções aparecem aqui como você vai vê-los.
 
 1. Em **Conductores**, escolha **Registrados en los últimos 7 días** e **Sin ningún viaje**. Você verá perfis recentes sem viagens concluídas. Para ver quem já dirigiu, mude o segundo filtro para **Con al menos un viaje**.
 2. Abra uma ficha e compare **Alta**, **Última vez en línea** e **Viajes completados**. Em **Documentos**, você pode conferir o estado de cada arquivo. A equipe de marketing não pode abrir os arquivos nem aprovar solicitações.

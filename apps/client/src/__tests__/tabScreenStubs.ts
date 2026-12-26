@@ -116,6 +116,7 @@ export const reactNativeStub = {
 
 export const expoRouterStub = {
   router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
+  useLocalSearchParams: () => ({}),
   useFocusEffect(callback: () => unknown) {
     useEffect(() => {
       focusCallbacks.add(callback);
@@ -138,9 +139,15 @@ export function BottomSheetStub(props: Props) {
   return props.visible ? createElement('div', null, props.children as ReactNode) : null;
 }
 
-/** EmptyState / ErrorState: the title is enough to tell which one is shown. */
+/** EmptyState: its title, and its button when it has one. */
 export function StateStub(props: Props) {
-  return createElement('p', null, props.title as ReactNode);
+  const action = props.action as { label: string; onPress: () => void } | undefined;
+  return createElement(
+    'div',
+    null,
+    createElement('p', null, props.title as ReactNode),
+    action ? createElement('button', { onClick: () => action.onPress() }, action.label) : null,
+  );
 }
 
 /** ErrorState: the title, plus its retry button when it has one. */

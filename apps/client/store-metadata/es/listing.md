@@ -4,67 +4,40 @@
 TriciGo - Triciclos y Más
 
 ## Descripción corta (80 caracteres máx.)
-Pide un triciclo en tu ciudad. Rápido, seguro y al mejor precio. 🛺
+Pide un viaje en triciclo, moto o auto y mira el precio antes de pedir.
 
 ## Descripción larga (4000 caracteres máx.)
+Con TriciGo pides un viaje en triciclo, moto o auto desde tu celular. Hoy funcionamos sobre todo en La Habana. Tu viaje queda confirmado cuando un conductor lo acepta.
 
-TriciGo es una plataforma digital de transporte urbano que conecta pasajeros con conductores verificados de triciclos eléctricos, motos y autos en tu ciudad.
+CÓMO PEDIR UN VIAJE
 
-🚲 ¿QUÉ ES TRICIGO?
-TriciGo te permite solicitar un viaje desde tu teléfono, ver el precio antes de subirte y pagar de forma cómoda. Sin regateos, sin sorpresas.
+1. Busca la dirección o marca en el mapa dónde te recogen y adónde vas.
+2. Elige el vehículo y mira el precio antes de pedir.
+3. Cuando un conductor acepta, ves su nombre, su foto y su calificación, y sigues su llegada en el mapa.
+4. Comparte el viaje con alguien de confianza y califica al conductor cuando llegues.
 
-📱 ¿CÓMO FUNCIONA?
-1. Abre la app y permite la ubicación
-2. Ingresa tu destino
-3. Ve el precio estimado del viaje
-4. Solicita tu viaje
-5. Sigue en tiempo real a tu conductor en el mapa
-6. Llega a tu destino y califica el servicio
+PRECIO Y PAGO
 
-✨ CARACTERÍSTICAS PRINCIPALES
+El precio depende del vehículo, la hora, la distancia y la duración del viaje. Con mal tiempo puede llevar un recargo, y la app te lo muestra antes de pedir. Después solo se suman la espera, si el conductor te espera más de los minutos gratis, y las paradas que agregues durante el viaje.
 
-• Solicitud inmediata — Pide un triciclo, moto o auto con un toque. Te conectamos con el conductor más cercano en segundos.
+Pagas en efectivo o con TriciCoin, tu saldo prepago para viajes. En la pestaña TriciCoin están tu saldo y tus movimientos. También puedes dividir la tarifa con otros usuarios de TriciGo.
 
-• Precio transparente — Conoce el costo de tu viaje antes de confirmar. Tarifas claras basadas en distancia y demanda.
+TUS VIAJES
 
-• Seguimiento en tiempo real — Ve en el mapa dónde está tu conductor y cuánto tardará en llegar.
+• Guarda tu casa, tu trabajo y otros lugares para elegirlos sin escribir la dirección otra vez.
+• Programa un viaje para más tarde.
+• Revisa en el historial la ruta, el precio y el conductor de cada viaje.
+• Lee las novedades del servicio en el blog.
 
-• Seguridad — Conductores verificados con nombre, foto y calificación. Comparte tu viaje con familiares.
+SOPORTE
 
-• Historial de viajes — Consulta todos tus viajes anteriores con detalles de ruta, precio y conductor.
-
-• Métodos de pago flexibles — Paga en efectivo o con TriciCoin, tu saldo prepago para viajes. Tú eliges.
-
-• Lugares favoritos — Guarda tu casa, trabajo y lugares frecuentes para pedir viajes más rápido.
-
-• Viajes recurrentes — Programa tus rutas frecuentes con día y hora. Tu viaje, automático.
-
-• Divide el costo — Comparte la tarifa con otros pasajeros en tiempo real.
-
-• TriciCoin — consulta tu saldo e historial de movimientos.
-
-• Blog TriciGo — Lee noticias y novedades del servicio directamente desde la app.
-
-🌟 ¿POR QUÉ TRICIGO?
-
-• Ecológico — El triciclo eléctrico es transporte 100% verde, sin emisiones de carbono.
-• Económico — Precios accesibles para moverse por la ciudad.
-• Confiable — Conductores evaluados y calificados por la comunidad.
-• Local — Hecho para la movilidad urbana del día a día.
-
-🏙️ DISPONIBILIDAD
-TriciGo se despliega ciudad por ciudad. Revisa la app para ver las zonas de servicio disponibles.
-
-📞 SOPORTE
-¿Tienes preguntas o necesitas ayuda? Contáctanos directamente desde la app o escríbenos a soporte@tricigo.com
-
-Descarga TriciGo y muévete por la ciudad como nunca antes. ¡Tu viaje te espera! 🚲
+¿Necesitas ayuda con un viaje? Escríbenos desde la app o a soporte@tricigo.com.
 
 ## Categoría
 Maps & Navigation (principal) / Travel & Local (secundaria)
 
 ## Tags / Keywords
-triciclo, triciclo eléctrico, taxi, transporte, movilidad, ride, conductor, viaje, urbano, rideshare
+triciclo, moto, auto, taxi, transporte, movilidad, ride, conductor, viaje, urbano, rideshare
 
 ## Política de privacidad URL
 https://tricigo.com/privacy

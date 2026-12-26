@@ -126,7 +126,7 @@ describe.each([
 
   it('a completed ride shows what was charged, with the discount off once and the tip', async () => {
     const text = await show(Page, COMPLETED);
-    expect(tight(text)).toMatch(/(Tarifafinal|Totalfinal)3,712CUP/);
+    expect(tight(text)).toMatch(/Totalcobrado3,712CUP/);
     expect(text).not.toContain('Tarifa estimada');
   });
 
@@ -148,12 +148,12 @@ describe.each([
 });
 
 describe('web tracking splits', { timeout: 30_000 }, () => {
-  // TG-111 B1: the "Pago mixto" line is the requester's own wallet and cash, never an invitee's.
+  // TG-111 B1: the wallet and cash line is the requester's own wallet and cash, never an invitee's.
   it.each([
     ['an invitee paid their part', [{ ...SPLIT, payment_status: 'paid', amount_trc: 2285 }],
-      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, '1,000 CUP TriciCoin + 1,284 CUP efectivo'],
+      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, 'Pagado: 1,000 CUP con TriciCoin + 1,284 CUP en efectivo'],
     ['no invitee is left', [{ ...SPLIT, accepted_at: null, payment_status: 'pending', amount_trc: null }],
-      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, '1,000 CUP TriciCoin + 3,569 CUP efectivo'],
+      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, 'Pagado: 1,000 CUP con TriciCoin + 3,569 CUP en efectivo'],
   ] as const)('a mixed split ride says what the requester paid in cash when %s', async (_name, rows, money, expected) => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [...rows]));
     await show(TrackRidePage, {

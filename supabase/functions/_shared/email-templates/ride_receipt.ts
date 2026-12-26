@@ -1,23 +1,39 @@
 // ============================================================
 // TriciGo — Ride receipt email template
 //
-// Sent by trg_send_ride_receipt (DB trigger on `rides` AFTER UPDATE
-// status='completed'). The payload comes from the trigger function
-// in 00134_ride_receipt_and_payment_notif_triggers.sql.
+// Two senders:
+//   - send-ride-receipt (the "Email receipt" button) adds `fare`, `paid`, `stops` and the
+//     language of the app: the same lines, words and sum as the app, the web and the PDF (TG-36).
+//   - trg_send_ride_receipt_at_commit (DB trigger on `rides` when a ride is completed) sends what
+//     the price is made of, and send-email turns it into the same (ride-receipt-charge.ts, 00817).
 //
-// Before this template existed, the trigger called send-email with
-// `template: 'ride_receipt'` which fell through to the legacy
-// "template-as-HTML-string" path — the rider received an email
-// whose body was literally the word "ride_receipt". This template
-// fixes that across every ride completed in prod.
+// Without `fare` (a ride older than its snapshots, or a breakdown that could not be read) it says
+// what was charged, the tip and the total, and where the breakdown is.
 //
-// All numeric fields arrive as integers (CUP cents are not used —
-// the wallet model stores whole CUP). Service type is a slug
-// ('triciclo_basico' etc); we humanize it for display.
+// Both payloads also carry base_fare, distance_charge, time_charge, surge_multiplier and
+// discount_amount. They are the generic rates of the service, not what was charged: they never
+// added up to the total, so they are not read (TG-36).
+//
+// All amounts arrive as integers (whole CUP). The service type is a slug.
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, WEB_ORIGIN, escapeHtml, detailRow, totalRow } from './_layout.ts';
 import { cubaTimeZone } from '../cuba-time.ts';
+import {
+  FARE_WORDS,
+  fareAmount,
+  fareLanguage,
+  fareLineAmount,
+  fareLinePhrase,
+  fareReasonPhrases,
+  RECEIPT_SERVICE_NAMES,
+  receiptPayment,
+  sayFare,
+  type FareLanguage,
+  type FareLine,
+  type FareReasons,
+  type PaidMixed,
+} from '../fare-breakdown.ts';
 
 export interface RideReceiptData {
   /** ISO timestamps; we format only `completed_at` for display. */
@@ -30,123 +46,150 @@ export interface RideReceiptData {
   payment_method: string;
   distance_km: number;
   duration_minutes: number;
-  /** Fare breakdown in CUP (integers). */
-  base_fare: number;
-  distance_charge: number;
-  time_charge: number;
-  surge_multiplier: number;
-  discount_amount: number;
+  /** What was charged, without the tip. */
   final_fare: number;
   tip_amount?: number | null;
-  estimated_fare: number | null;
+  /** The language of the reader's app. Spanish without one. */
+  locale?: string | null;
+  /** The lines of the price, which add up to final_fare + tip_amount, and why it is that price. */
+  fare?: { lines: FareLine[]; reasons: FareReasons } | null;
+  paid?: PaidMixed | null;
+  stops?: string[] | null;
 }
 
-export const rideReceiptSubject = 'Tu recibo de viaje TriciGo';
+interface Text {
+  subject: string;
+  done: string;
+  title: string;
+  thanks: string;
+  driver: string;
+  payment: string;
+  /** Without the breakdown: the charge before the tip, and where the breakdown is. */
+  ride_price: string;
+  included: string;
+  rides: string;
+  help: string;
+}
+
+const TEXT: Record<FareLanguage, Text> = {
+  es: {
+    subject: 'Tu recibo de viaje TriciGo',
+    done: 'Viaje completado',
+    title: '¡Viaje completado!',
+    thanks: 'Gracias por viajar con',
+    driver: 'Conductor',
+    payment: 'Método de pago',
+    ride_price: 'Precio final del viaje',
+    included: 'El precio ya incluye los descuentos, la espera y las paradas. El desglose está en el detalle del viaje, en la app y en la web.',
+    rides: 'Ver mis viajes',
+    help: '¿Algo no cuadra con tu viaje? Responde a este correo o escríbenos a soporte@tricigo.com.',
+  },
+  en: {
+    subject: 'Your TriciGo ride receipt',
+    done: 'Ride completed',
+    title: 'Ride completed!',
+    thanks: 'Thank you for riding with',
+    driver: 'Driver',
+    payment: 'Payment method',
+    ride_price: 'Final ride price',
+    included: 'The price already includes discounts, waiting and stops. The breakdown is in the ride details, in the app and on the website.',
+    rides: 'See my rides',
+    help: 'Something wrong with your ride? Reply to this email or write to soporte@tricigo.com.',
+  },
+  pt: {
+    subject: 'Seu recibo de viagem TriciGo',
+    done: 'Viagem concluída',
+    title: 'Viagem concluída!',
+    thanks: 'Obrigado por viajar com a',
+    driver: 'Motorista',
+    payment: 'Método de pagamento',
+    ride_price: 'Preço final da viagem',
+    included: 'O preço já inclui os descontos, a espera e as paradas. Os detalhes da tarifa estão nos detalhes da viagem, no app e no site.',
+    rides: 'Ver minhas viagens',
+    help: 'Algo errado com sua viagem? Responda a este e-mail ou escreva para soporte@tricigo.com.',
+  },
+};
+
+export function rideReceiptSubject(locale?: string | null): string {
+  return TEXT[fareLanguage(locale)].subject;
+}
 
 export function rideReceiptHtml(data: RideReceiptData): string {
-  const completedDate = formatRideDate(data.completed_at);
-  const serviceLabel = humanizeService(data.service_type);
-  const paymentLabel = humanizePayment(data.payment_method);
-  const surgeApplied = data.surge_multiplier > 1.001;
-  const discountApplied = data.discount_amount > 0;
+  const language = fareLanguage(data.locale);
+  const text = TEXT[language];
+  const words = FARE_WORDS[language];
   const tip = data.tip_amount ?? 0;
-  const total = data.final_fare + tip;
+  const total = fareAmount(data.final_fare + tip);
 
-  // Fare breakdown — only show non-zero rows so short rides don't
-  // get a wall of "0 CUP" lines.
-  const breakdownRows: string[] = [];
-  if (data.base_fare > 0) {
-    breakdownRows.push(detailRow('Tarifa base', fmtCup(data.base_fare)));
-  }
-  if (data.distance_charge > 0) {
-    breakdownRows.push(detailRow(`Distancia (${data.distance_km.toFixed(1)} km)`, fmtCup(data.distance_charge)));
-  }
-  if (data.time_charge > 0) {
-    breakdownRows.push(detailRow(`Tiempo (${data.duration_minutes.toFixed(0)} min)`, fmtCup(data.time_charge)));
-  }
-  if (surgeApplied) {
-    breakdownRows.push(
-      detailRow('Mal tiempo', `×${data.surge_multiplier.toFixed(2)}`, { muted: true }),
-    );
-  }
-  if (discountApplied) {
-    breakdownRows.push(
-      detailRow('Descuento aplicado', `−${fmtCup(data.discount_amount)}`, { muted: true }),
-    );
-  }
-
-  if (tip > 0) {
-    breakdownRows.push(detailRow('Propina', fmtCup(tip)));
-  }
+  const rows = data.fare
+    ? data.fare.lines.map((line) => detailRow(sayFare(language, fareLinePhrase(line)), fareLineAmount(line)))
+    : tip > 0
+      ? [detailRow(text.ride_price, fareAmount(data.final_fare)), detailRow(words.tip, `+${fareAmount(tip)}`)]
+      : [];
+  const notes = data.fare
+    ? fareReasonPhrases(data.fare.reasons).map((phrase) => sayFare(language, phrase))
+    : [text.included];
 
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Gracias por viajar con <strong>TriciGo</strong>.
+      ${text.thanks} <strong>TriciGo</strong>.
     </p>
     <p style="margin: 0 0 24px;">
-      ${escapeHtml(completedDate)} · ${escapeHtml(serviceLabel)}
-      ${data.driver_name ? ` · Conductor <strong style="color: ${COLORS.ink};">${escapeHtml(data.driver_name)}</strong>` : ''}
+      ${escapeHtml(formatRideDate(data.completed_at, language))} · ${escapeHtml(RECEIPT_SERVICE_NAMES[language][data.service_type] ?? data.service_type)}
+      ${data.driver_name ? ` · ${text.driver} <strong style="color: ${COLORS.ink};">${escapeHtml(data.driver_name)}</strong>` : ''}
+      · ${data.distance_km.toFixed(1)} km · ${data.duration_minutes.toFixed(0)} min
     </p>
 
-    ${tripRouteBlock(data.pickup_address, data.dropoff_address)}
+    ${tripRouteBlock([data.pickup_address, ...(data.stops ?? []), data.dropoff_address])}
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 24px 0 8px;">
-      ${breakdownRows.join('\n')}
-      ${totalRow('Total', fmtCup(total))}
+      ${rows.join('\n')}
+      ${totalRow(words.total_charged, total)}
     </table>
+    ${notes.map((note) => `
+    <p style="margin: 4px 0 0; font-family: ${FONT_STACK}; font-size: 13px; color: ${COLORS.muted};">${escapeHtml(note)}</p>`).join('')}
 
     <p style="margin: 16px 0 0; font-family: ${FONT_STACK}; font-size: 13px; color: ${COLORS.muted};">
-      Método de pago: <strong style="color: ${COLORS.text};">${escapeHtml(paymentLabel)}</strong>
+      ${text.payment}: <strong style="color: ${COLORS.text};">${escapeHtml(receiptPayment(language, data.payment_method, data.paid))}</strong>
     </p>
   `;
 
   return wrapHtml({
-    preheader: `Viaje completado · ${fmtCup(total)}`,
-    hero: {
-      title: '¡Viaje completado!',
-      subtitle: `Total cobrado: ${fmtCup(total)}`,
-    },
+    lang: language,
+    preheader: `${text.done} · ${total}`,
+    hero: { title: text.title, subtitle: `${words.total_charged}: ${total}` },
     body,
-    footerNote:
-      '¿Algo no cuadra con tu viaje? Responde a este correo o escríbenos a soporte@tricigo.com.',
+    cta: data.fare ? undefined : { label: text.rides, href: `${WEB_ORIGIN}/rides` },
+    footerNote: text.help,
   });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-/**
- * Two-line trip route. Inline SVG-ish bullets so it renders without
- * needing extra image assets. The vertical rule connecting the two
- * dots is a 1px border on the inner cell.
- */
-function tripRouteBlock(pickup: string, dropoff: string): string {
-  const dotPickup = `<span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: ${COLORS.success}; vertical-align: middle;"></span>`;
-  const dotDropoff = `<span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: ${COLORS.primary}; vertical-align: middle;"></span>`;
+/** The trip from the pickup to the destination, one row for each point. */
+function tripRouteBlock(points: string[]): string {
+  const dot = (color: string) => `<span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: ${color}; vertical-align: middle;"></span>`;
   return `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background: ${COLORS.bgPage}; border-radius: 10px; padding: 16px;">
-      <tr>
-        <td style="padding: 4px 12px 4px 0; font-family: ${FONT_STACK}; font-size: 13px; color: ${COLORS.muted}; vertical-align: top;">
-          ${dotPickup}
-        </td>
-        <td style="padding: 4px 0; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.text}; line-height: 1.4;">
-          ${escapeHtml(pickup)}
-        </td>
-      </tr>
+      ${points.map((point, i) => `
       <tr>
         <td style="padding: 4px 12px 4px 0; vertical-align: top;">
-          ${dotDropoff}
+          ${dot(i === 0 ? COLORS.success : i === points.length - 1 ? COLORS.primary : COLORS.muted)}
         </td>
         <td style="padding: 4px 0; font-family: ${FONT_STACK}; font-size: 14px; color: ${COLORS.text}; line-height: 1.4;">
-          ${escapeHtml(dropoff)}
+          ${escapeHtml(point)}
         </td>
-      </tr>
+      </tr>`).join('')}
     </table>`;
 }
 
-function formatRideDate(iso: string): string {
+const DATE_LOCALE: Record<FareLanguage, string> = { es: 'es', en: 'en-US', pt: 'pt-BR' };
+
+/** Cuba's clock, whatever the reader's language. */
+export function formatRideDate(iso: string, language: FareLanguage): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleDateString('es', {
+    return d.toLocaleDateString(DATE_LOCALE[language], {
       day: 'numeric', month: 'long', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
       timeZone: cubaTimeZone(d),
@@ -154,36 +197,4 @@ function formatRideDate(iso: string): string {
   } catch {
     return iso;
   }
-}
-
-export const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo',
-  triciclo_premium: 'Triciclo Premium',
-  triciclo_cargo: 'Triciclo Cargo',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
-  bicicleta_envio: 'Bicicleta',
-};
-
-function humanizeService(slug: string): string {
-  return SERVICE_LABELS[slug] ?? slug;
-}
-
-const PAYMENT_LABELS: Record<string, string> = {
-  cash: 'Efectivo',
-  tricicoin: 'Créditos TriciCoin',
-  mixed: 'Mixto (créditos TriciCoin + efectivo)',
-  stripe: 'Tarjeta',
-  corporate: 'Cuenta corporativa',
-  tropipay: 'Tarjeta',
-};
-
-function humanizePayment(slug: string): string {
-  return PAYMENT_LABELS[slug] ?? slug;
-}
-
-function fmtCup(n: number): string {
-  return `${Math.round(n).toLocaleString('es')} CUP`;
 }

@@ -17,6 +17,11 @@
 // from campaign_recipient_ids (SQL, at send time). Push and e-mail go through the existing
 // send-push and send-bulk-email with the service key, RECIPIENT_CHUNK ids per call; their own
 // rules (notification preferences, marketing consent, proven addresses) still apply.
+//
+// A campaign with a code is checked again right before sending (TG-142, D10): it can wait for days,
+// and the code can end, run out or be turned off meanwhile. If the code no longer applies, or could
+// not be read, nothing is sent through any channel and the campaign ends 'failed' with the reason
+// (promo_expired, promo_exhausted…) in last_error. The panel shows it in words.
 // ============================================================
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
@@ -30,6 +35,7 @@ import {
   mergeChannelResults,
   type ChannelResult,
 } from '../_shared/campaign-send.ts';
+import { CAMPAIGN_CODE_COLUMNS, campaignCodeStatus, type CampaignCode } from '../_shared/campaign-code.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 // Canonical form only. Anything else would reach claim_campaigns and fail there with 22P02 (500).
@@ -165,6 +171,18 @@ async function recordResult(client: Client, id: string, row: Record<string, unkn
   return false;
 }
 
+/** Why the campaign cannot go out with its code, as last_error keeps it; null when it can. */
+async function campaignCodeProblem(client: Client, promoId: string): Promise<string | null> {
+  const { data, error } = await client.from('promotions').select(CAMPAIGN_CODE_COLUMNS).eq('id', promoId).maybeSingle();
+  if (error) {
+    console.error('[send-campaign] could not read the code of a campaign', error.message);
+    return 'promo_unreadable';
+  }
+  if (!data) return 'promo_missing';
+  const status = campaignCodeStatus(data as unknown as CampaignCode, new Date());
+  return status === 'active' ? null : `promo_${status}`;
+}
+
 async function sendCampaign(client: Client, url: string, serviceKey: string, c: Campaign) {
   const results: ChannelResult[] = [];
   let fatalError: string | undefined;
@@ -174,7 +192,10 @@ async function sendCampaign(client: Client, url: string, serviceKey: string, c: 
   if (!channels) {
     // Nothing to send it through: fail it without reading the segment.
     fatalError = `unknown channel: ${String(c.channel)}`;
-  } else {
+  } else if (c.promo_code_id) {
+    fatalError = (await campaignCodeProblem(client, c.promo_code_id)) ?? undefined;
+  }
+  if (channels && !fatalError) {
     const { data, error } = await client.rpc('campaign_recipient_ids', { p_campaign_id: c.id });
     if (error) {
       fatalError = `recipients: ${error.message}`;

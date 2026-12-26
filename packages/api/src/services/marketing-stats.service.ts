@@ -20,8 +20,11 @@ export interface PromoCodePerformance {
   discount_percent: number | null;
   discount_fixed_cup: number | null;
   is_active: boolean;
+  pending_approval: boolean;
   valid_from: string;
   valid_until: string | null;
+  /** null: no limit. With `redemptions` and the dates, whether it can be used now. */
+  max_uses: number | null;
   /** Slots claimed (promotions.current_uses) — net of cancellations. */
   redemptions: number;
   /** Rides completed with this code. */
@@ -57,8 +60,10 @@ interface PromoRow {
   discount_percent: number | null;
   discount_fixed_cup: number | null;
   is_active: boolean;
+  pending_approval: boolean | null;
   valid_from: string;
   valid_until: string | null;
+  max_uses: number | null;
   current_uses: number | null;
 }
 
@@ -115,7 +120,7 @@ export const marketingStatsService = {
       supabase
         .from('promotions')
         .select(
-          'id,code,type,discount_percent,discount_fixed_cup,is_active,valid_from,valid_until,current_uses',
+          'id,code,type,discount_percent,discount_fixed_cup,is_active,pending_approval,valid_from,valid_until,max_uses,current_uses',
         )
         .order('created_at', { ascending: false }),
       fetchAllRows<RidePromoRow>((from, to) =>
@@ -163,8 +168,10 @@ export const marketingStatsService = {
         discount_percent: p.discount_percent,
         discount_fixed_cup: p.discount_fixed_cup,
         is_active: p.is_active,
+        pending_approval: p.pending_approval ?? false,
         valid_from: p.valid_from,
         valid_until: p.valid_until,
+        max_uses: p.max_uses,
         redemptions: p.current_uses ?? 0,
         completed: agg?.completed ?? 0,
         unique_users: agg?.users.size ?? 0,

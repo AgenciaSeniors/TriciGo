@@ -1,6 +1,7 @@
 // TG-12 item 8. Start at the trip itself so that a working standalone
 // cancellation sheet cannot hide a missing button or a dropped verdict.
 import { act } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rideService } from '@tricigo/api';
 import { noteServerDate, resetServerClock, serverNowMs } from '@tricigo/api/serverClock';
@@ -11,6 +12,7 @@ import { networkAttempts } from '@tricigo/screen-test/network';
 import type { DriverProfile, Ride } from '@tricigo/types';
 import { formatTime } from '@tricigo/utils';
 import { DriverTripView } from '@/components/DriverTripView';
+import Toast from 'react-native-toast-message';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -123,6 +125,21 @@ describe('driver cancellation from the active trip (TG-12)', () => {
     expect(useOfferPauseStore.getState().pausedUntil).toBe(verdict.pause_until);
   });
 
+  // The state of the parcel may not have arrived yet, so the button is there and the server says no.
+  it('a parcel of a business already on board is not canceled, and the driver reads what to use (TG-447)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    backend.onPath(cancel, () => json({ error: 'parcel_on_board', status: 'in_progress' }));
+    await atPickup(30);
+    await press(getButton(trip('cancel_trip')));
+    await press(getButton(trip('cancel_reason_breakdown')));
+    await confirm();
+    expect(bodies(cancel)).toHaveLength(1);
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', text1: trip('cancel_failed'), text2: tr('parcel.cancel_refused', { ns: 'driver' }),
+    }));
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(rideId);
+  });
+
   it('keeps the trip open when grace expires and only accepts the new pause on a second tap', async () => {
     let expired = false;
     backend.onPath(preview, () => json(expired ? counted : { kind: 'grace', counted: false, pause_minutes: 0 }));
@@ -153,4 +170,58 @@ describe('driver cancellation from the active trip (TG-12)', () => {
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
     expect(useOfferPauseStore.getState().pausedUntil).toBe(pauseUntil);
   });
+});
+
+it.each([0, 6])('offers no-show after the wait and %i unchanged reads', async (reads) => {
+  await atPickup(299);
+  expect(queryAllButtons(noShow())).toHaveLength(0);
+  await advance(1000);
+  for (let tick = 0; tick < reads; tick++) {
+    await advance(5000);
+    await act(async () => {
+      const store = useDriverRideStore.getState();
+      expect(store.applyServerTrip({ ...store.activeTrip! }, store.tripTicket())).toBe('current');
+    });
+  }
+  const timer = document.querySelector('[data-testid="wait-row-time"]');
+  expect(timer?.textContent).toBe(reads === 0 ? '05:00' : '05:30');
+  expect(queryAllButtons(noShow())).toHaveLength(1);
+});
+
+it('waits until the exact deadline even when the arrival timestamp changes', async () => {
+  await atPickup(299);
+  await advance(999);
+  expect(queryAllButtons(noShow())).toHaveLength(0);
+  await act(async () => {
+    const current = useDriverRideStore.getState().activeTrip!;
+    useDriverRideStore.setState({ activeTrip: { ...current, driver_arrived_at: new Date(serverNowMs() - 298000).toISOString() } });
+  });
+  await advance(1999);
+  expect(queryAllButtons(noShow())).toHaveLength(0);
+  await advance(1);
+  expect(queryAllButtons(noShow())).toHaveLength(1);
+});
+
+it('rechecks on foreground return even without firing the suspended timer', async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  vi.spyOn(AppState, 'addEventListener').mockImplementation((event, listener) => {
+    if (event === 'change') listeners.add(listener);
+    return { remove: () => { listeners.delete(listener); } };
+  });
+  await atPickup(280);
+  vi.setSystemTime(Date.now() + 25000);
+  await act(async () => { for (const listener of listeners) listener('active'); });
+  expect(queryAllButtons(noShow())).toHaveLength(1);
+  expect(bodies(cancel)).toEqual([]);
+});
+
+it('does not offer no-show after the ride starts just before the deadline', async () => {
+  await atPickup(299);
+  await advance(999);
+  await act(async () => {
+    const current = useDriverRideStore.getState().activeTrip!;
+    useDriverRideStore.setState({ activeTrip: { ...current, status: 'in_progress' } });
+  });
+  await advance(1);
+  expect(queryAllButtons(noShow())).toHaveLength(0);
 });

@@ -369,7 +369,7 @@ export default function DriverCancellationsPage() {
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <section className="rounded-2xl border border-line bg-surface p-4">
-          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+          <h2 className="mb-3 text-eyebrow-lg font-medium uppercase tracking-wide text-ink-muted">
             {t('driver_cancellations.reasons_title', { defaultValue: 'Motivos' })}
           </h2>
           {(summary?.by_reason ?? []).length === 0 ? (
@@ -401,7 +401,7 @@ export default function DriverCancellationsPage() {
         </section>
 
         <section className="rounded-2xl border border-line bg-surface p-4">
-          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+          <h2 className="mb-3 text-eyebrow-lg font-medium uppercase tracking-wide text-ink-muted">
             {t('driver_cancellations.drivers_title', { defaultValue: 'Conductores que más cancelan' })}
           </h2>
           {(summary?.top_drivers ?? []).length === 0 ? (
@@ -516,6 +516,11 @@ export default function DriverCancellationsPage() {
           title: view === 'review'
             ? t('driver_cancellations.empty_review', { defaultValue: 'Nada por revisar en este período' })
             : t('driver_cancellations.empty', { defaultValue: 'Ningún conductor canceló en este período' }),
+        }}
+        filtered={Boolean(reason || driver)}
+        onClearFilters={() => {
+          setReason('');
+          setDriver(null);
         }}
       />
     </div>

@@ -7,6 +7,11 @@
  * home tab: "Recargar" opens the TriciCoin tab, which keeps its bar to come back.
  */
 export function tabBarHidden(flowStep: string, routeName: string): boolean {
-  if (flowStep === 'active' || flowStep === 'searching' || flowStep === 'reviewing') return true;
+  if (flowStep === 'active' || flowStep === 'searching') return true;
   return flowStep === 'selecting' && routeName === 'index';
+}
+
+/** How tall the tab bar is, down to the bottom of the screen: 0 where it is hidden. */
+export function tabBarHeight(flowStep: string, routeName: string, bottomInset: number): number {
+  return tabBarHidden(flowStep, routeName) ? 0 : 60 + bottomInset;
 }
