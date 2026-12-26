@@ -16,6 +16,8 @@ export function movementTitle(
   switch (movement.kind) {
     case 'recharge':
       return t('common:wallet.txn_recharge', { defaultValue: 'Recarga de saldo' });
+    case 'recharge_recovery':
+      return t('common:wallet.txn_recharge_recovery', { defaultValue: 'Descuento por una recarga devuelta' });
     case 'ride':
       return isCredit
         ? t('common:wallet.txn_ride_earning', { defaultValue: 'Ingreso por viaje' })

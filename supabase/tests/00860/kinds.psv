@@ -1,0 +1,5 @@
+# type|reference_type|meta_kind|kind|group
+# What 00860 adds to supabase/tests/00778/kinds.psv. Read by run.sh and packages/utils/src/__tests__/ledger.test.ts.
+refund|recharge_shortfall||recharge_recovery|recharges
+refund|payment_intent||refund|
+recharge|payment_intent||recharge|recharges

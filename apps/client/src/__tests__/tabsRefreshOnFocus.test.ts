@@ -48,6 +48,7 @@ const walletApi = vi.hoisted(() => ({
 const paymentApi = vi.hoisted(() => ({
   createRechargeIntent: vi.fn(),
   pollIntentStatus: vi.fn(),
+  getRechargeShortfall: vi.fn(async () => 0),
 }));
 
 vi.mock('react-native', async () => (await import('./tabScreenStubs')).reactNativeStub);
@@ -75,6 +76,7 @@ vi.mock('@tricigo/ui/Button', async () => ({
   buttonDisabledColors: { light: {}, dark: {} },
 }));
 vi.mock('@tricigo/ui/BottomSheet', async () => ({ BottomSheet: (await import('./tabScreenStubs')).BottomSheetStub }));
+vi.mock('@tricigo/ui/useRevealFocusedField', () => ({ scrollToView: () => {} }));
 vi.mock('@tricigo/ui/Input', async () => ({ Input: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/Skeleton', async () => ({ SkeletonListItem: (await import('./tabScreenStubs')).stub('div', 'skeleton') }));
 vi.mock('@tricigo/ui/AnimatedCard', async () => {
@@ -86,6 +88,10 @@ vi.mock('@tricigo/ui/EmptyState', async () => ({ EmptyState: (await import('./ta
 vi.mock('@tricigo/ui/ErrorState', async () => ({ ErrorState: (await import('./tabScreenStubs')).ErrorStateStub }));
 vi.mock('@tricigo/ui/StatusBadge', async () => ({ StatusBadge: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/RouteSummary', async () => ({ RouteSummary: (await import('./tabScreenStubs')).stub() }));
+vi.mock('@tricigo/ui/CardCountry', async () => {
+  const s = await import('./tabScreenStubs');
+  return { CardCountryField: s.stub(), CardCountryPicker: s.stub() };
+});
 vi.mock('@tricigo/ui/WalletMigrationBanner', async () => ({ WalletMigrationBanner: (await import('./tabScreenStubs')).stub() }));
 vi.mock('@tricigo/ui/HistoryFilters', async () => {
   const { createElement: h } = await import('react');
@@ -120,6 +126,7 @@ vi.mock('@tricigo/api/services/wallet', () => ({ walletService: walletApi }));
 vi.mock('@tricigo/api/services/exchange-rate', () => ({ exchangeRateService: { getUsdCupRate: vi.fn(async () => 500), getConfirmedUsdCupRate: vi.fn(async () => 500), getConfirmedRate: vi.fn(async () => ({ rate: 500, fromElToque: true })) } }));
 vi.mock('@tricigo/api/services/payment', () => ({ paymentService: paymentApi }));
 
+import { authService } from '@tricigo/api/services/auth';
 import { focusScreen, appComesToForeground, resetScreenStubs, USER_ID } from './tabScreenStubs';
 import RidesScreen from '../../app/(tabs)/rides';
 import WalletScreen from '../../app/(tabs)/wallet';
@@ -176,6 +183,8 @@ beforeEach(() => {
     return { items, next: items.length >= limit ? { offset: offset + limit } : null, degraded: false };
   });
   resetScreenStubs();
+  // A recharge starts with the country of the phone the session proved (TG-491).
+  vi.spyOn(authService, 'getConfirmedPhone').mockResolvedValue('+5350000001');
 });
 
 afterEach(async () => {

@@ -7,7 +7,7 @@ const fake = vi.hoisted(() => ({
   writes: [] as { values: Row; filters: [string, unknown][] }[],
   unexpected: [] as string[],
   reads: [] as [string, unknown][][],
-  loseClaim: false, processError: false, creditCommitsThenFails: false, claimError: false, readError: false,
+  loseClaim: false, processError: false, creditCommitsThenFails: false, claimError: false, readError: false, leftError: false,
   // When set, the read after an empty claim waits for it: a test can let another run act in between.
   beforeReread: null as Promise<void> | null,
   event: {} as { type: string; data: { object: Row } },
@@ -28,6 +28,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
         throw new Error(`Unexpected table: ${table}`);
       }
       let patch: Row | undefined;
+      let columns = '';
       const filters: [string, unknown][] = [];
       const preds: ((row: Row) => boolean)[] = [];
       // The claim's PostgREST `or` filter (claimFilter in _shared/payment-intent-claim.ts):
@@ -60,11 +61,12 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       };
       const result = () => {
         if (patch && patch.status === 'processing' && fake.claimError) return { data: null, error: { message: 'test claim failed' } };
+        if (fake.leftError && /recovers_cup/.test(columns)) return { data: null, error: { code: '57014', message: 'test timeout' } };
         if (!patch && fake.readError && filters.length === 1) return { data: null, error: { message: 'test read failed' } };
         return { data: run(), error: null };
       };
       const q = {
-        select: () => q,
+        select: (wanted = '') => { columns = wanted; return q; },
         eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
         in: (k: string, vs: unknown[]) => { filters.push([k, vs]); return q; },
         or: (expr: string) => { filters.push(['or', expr]); preds.push(orPredicate(expr)); return q; },
@@ -96,7 +98,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.intent = { id: 'intent-1', user_id: 'recipient', amount_usd: 20, amount_cup: 10000, status: 'pending', error_message: 'old failure' };
   fake.writes = []; fake.reads = []; fake.unexpected = []; fake.loseClaim = false; fake.processError = false;
-  fake.creditCommitsThenFails = false; fake.claimError = false; fake.readError = false; fake.beforeReread = null;
+  fake.creditCommitsThenFails = false; fake.claimError = false; fake.readError = false; fake.leftError = false; fake.beforeReread = null;
   fake.event = { type: 'checkout.session.completed', data: { object: { id: 'cs_test_session', client_reference_id: 'intent-1', payment_status: 'paid' } } };
   fake.verify.mockImplementation(async () => fake.event);
   fake.rpc.mockImplementation(async (fn: string) => {
@@ -152,6 +154,23 @@ describe('process-stripe-webhook handler', () => {
     expect(res.status).toBe(400); expect(await res.json()).toEqual({ error: 'invalid_signature' });
     expect(fake.verify).toHaveBeenCalledWith('{"signed":"raw body"}', signature ?? '', 'whsec_TEST_ONLY');
     expect(fake.writes).toEqual([]); expect(fake.rpc).not.toHaveBeenCalled(); expect(fake.net).not.toHaveBeenCalled();
+  });
+  it.each([
+    [undefined, 'Te recargaron 10,000 TriciCoin en tu billetera.'],
+    [3000, 'Te recargaron 10,000 TriciCoin en tu billetera. Se descontaron 3,000 TriciCoin de una recarga anterior que se devolvió.'],
+  ])('says in the notice what covered an earlier recharge: %s (TG-493)', async (recovers_cup, text) => {
+    Object.assign(fake.intent!, { recovers_cup });
+    expect((await call()).status).toBe(200);
+    const push = fake.net.mock.calls.find(([url]) => String(url).endsWith('/send-push')) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(push[1].body)).body).toBe(text);
+  });
+  it('does not say that all of it arrived when what was taken cannot be read (TG-493)', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fake.leftError = true;
+    expect((await call()).status).toBe(200);
+    const push = fake.net.mock.calls.find(([url]) => String(url).endsWith('/send-push')) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(push[1].body)).body).toBe('Te recargaron 10,000 TriciCoin en tu billetera. Si se descontó algo por una recarga anterior que se devolvió, lo ves en tu historial.');
+    log.mockRestore();
   });
   it('ignores other event types even with a paid session', async () => {
     fake.event.type = 'checkout.session.expired';

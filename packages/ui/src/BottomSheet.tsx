@@ -70,6 +70,9 @@ export interface BottomSheetProps {
   avoidKeyboard?: boolean;
   /** The panel's colour over a screen that does not follow the theme, as the driver's trip, always dark. */
   panelColor?: string;
+  /** Stays in view under a form that scrolls, above the keyboard too: the button that sends it. With
+   *  `avoidKeyboard`; a form with its own ScrollView gives it `flexShrink: 1`. */
+  footer?: React.ReactNode;
 }
 
 export function BottomSheet({
@@ -79,6 +82,7 @@ export function BottomSheet({
   className,
   avoidKeyboard = false,
   panelColor,
+  footer,
 }: BottomSheetProps) {
   const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
@@ -239,6 +243,11 @@ export function BottomSheet({
               {children}
             </ScrollView>
           ) : children}
+          {footer ? (
+            <View testID="bottom-sheet-footer" className="border-t border-neutral-200 dark:border-white/[0.12] pt-3">
+              {footer}
+            </View>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState, Alert } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Alert, Keyboard, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,11 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
-import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { KeyboardAwareView, useAndroidKeyboardInset } from '@tricigo/ui/KeyboardAwareView';
+import { useAndroidFieldReveal } from '@tricigo/ui/useAndroidKeyboardRoom';
+import { onKeyboardShown, revealFocusedField, scrollToView } from '@tricigo/ui/useRevealFocusedField';
+import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
@@ -23,9 +27,10 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
+import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, cubanDark, midnightEmber } from '@tricigo/theme';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
-import { walletService } from '@tricigo/api';
+import { authService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -71,9 +76,6 @@ function NoticeLink({ text, onPress }: { text: string; onPress: () => void }) {
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ScrollView>(null);
-  const contentRef = useRef<View>(null);
-  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
   // The payment of a relative goes to the work balance only of an account whose role is driver: the
   // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
@@ -91,6 +93,20 @@ export default function RechargeScreen() {
   // set `amount` but the input showed `customAmount`, leaving it blank).
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
+  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(user?.id, authService.getConfirmedPhone);
+  const [choosingCountry, setChoosingCountry] = useState(false);
+  const [countryMissing, setCountryMissing] = useState(false);
+  // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the
+  // list shorter, so it ends over the keyboard and nothing of it is covered (the 0 below).
+  const listRef = useRef<ScrollView>(null);
+  const formRef = useRef<View>(null);
+  const cardCountryRef = useRef<View>(null);
+  const revealField = useAndroidFieldReveal(listRef, formRef, useAndroidKeyboardInset(formRef) > 0 ? 0 : null);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, listRef.current, formRef.current, undefined, 0));
+  }, []);
   // Full-screen "redirecting to secure payment" overlay for the gap between
   // tapping Pay and the payment surface appearing (createRechargeIntent + proxy
   // prewarm) — so the form never just freezes. Hidden via present()'s onOpen.
@@ -174,7 +190,16 @@ export default function RechargeScreen() {
       });
       return;
     }
+    if (!cardCountry) {
+      setCountryMissing(true);
+      // The button is always in view and the field that says it may not be: the form goes to it.
+      Keyboard.dismiss();
+      scrollToView(listRef.current, formRef.current, cardCountryRef.current);
+      return;
+    }
 
+    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
+    const isTheirs = () => useAuthStore.getState().user?.id !== user.id;
     setSubmitting(true);
     setPreparingPayment(true);
     try {
@@ -193,6 +218,7 @@ export default function RechargeScreen() {
           provider: 'netopia',
           userId: user.id,
           amountUsd: selectedAmount,
+          billingCountry: cardCountry,
           rechargeType: 'tricicoin',
           returnUrl: RETURN_URL_BASE,
         }),
@@ -206,7 +232,7 @@ export default function RechargeScreen() {
       //    through the VPS CONNECT proxy when enabled (else it falls back to
       //    WebBrowser — the exact pre-existing behavior). Resolves when NETOPIA
       //    redirects back to RETURN_URL_BASE (or the user closes the sheet).
-      await presentNetopiaCheckout({
+      const outcome = await presentNetopiaCheckout({
         url: result.redirectUrl,
         returnUrlBase: RETURN_URL_BASE,
         intentId: result.intentId,
@@ -215,6 +241,7 @@ export default function RechargeScreen() {
         // checkout surface (WebView modal or browser fallback) appears.
         onOpen: () => setPreparingPayment(false),
       });
+      if (outcome === 'account_changed' || isTheirs()) return;
 
       // 3. ALWAYS poll the intent — the browser dismissal `type` is NOT
       //    a reliable success/cancel signal:
@@ -234,6 +261,7 @@ export default function RechargeScreen() {
       });
       // 30×2s ≈ 60s — covers a 3-D Secure OTP-by-SMS on a slow Cuban link.
       const final = await paymentService.pollIntentStatus(result.intentId, 30, 2000);
+      if (isTheirs()) return;
       if (final.status === 'completed') {
         void clearPendingRecharge();
         // RECARGA V2 PARITY: surface a success view with USD + TC and a
@@ -257,6 +285,7 @@ export default function RechargeScreen() {
             await new Promise((r) => setTimeout(r, 2000));
             try {
               const receipts = await walletService.getReceipts(user.id, 5);
+              if (isTheirs()) return;
               const found = receipts.find(
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );
@@ -298,6 +327,7 @@ export default function RechargeScreen() {
       }
     } catch (err) {
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
+      if (isTheirs()) return;
       // A card paid from Cuba: the function's own text is English, and a toast shows one line,
       // so the reason and where a relative can pay go in a dialog, as in the rider app.
       if (isCardRegionRefusal(err)) {
@@ -310,7 +340,7 @@ export default function RechargeScreen() {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, relativesCanTry, t]);
+  }, [user?.id, selectedAmount, cardCountry, relativesCanTry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -490,7 +520,7 @@ export default function RechargeScreen() {
   }
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="dark" statusBarStyle="light-content">
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}
@@ -499,14 +529,16 @@ export default function RechargeScreen() {
           defaultValue: 'Esto puede tardar unos segundos. No cierres la app.',
         })}
       />
+      {/* "Pagar con tarjeta" stays in view under the form, above the keyboard too. */}
+      <KeyboardAwareView>
       <ScrollView
-        ref={scrollRef}
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 + keyboardRoom, paddingHorizontal: 16 }}
+        ref={listRef}
+        testID="recharge-form"
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 16, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
         onFocus={revealField}
       >
-        <View ref={contentRef} collapsable={false}>
+        <View ref={formRef} collapsable={false}>
         {/* Header */}
         <View className="flex-row items-center mb-6">
           <Pressable
@@ -661,6 +693,16 @@ export default function RechargeScreen() {
           );
         })()}
 
+        <View ref={cardCountryRef} testID="recharge-country" collapsable={false} style={{ marginTop: 16 }}>
+          <CardCountryField
+            variant="dark"
+            value={cardCountry}
+            onPress={() => setChoosingCountry(true)}
+            disabled={submitting}
+            error={countryMissing ? t('common:wallet.card_country_required') : null}
+          />
+        </View>
+
         {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
             "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
         <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
@@ -703,6 +745,14 @@ export default function RechargeScreen() {
           </Text>
         </View>
 
+        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
+          {t('wallet.recharge_inapp_hint', {
+            defaultValue: 'Pagas de forma segura sin salir de la app.',
+          })}
+        </Text>
+        </View>
+      </ScrollView>
+      <View testID="recharge-footer" className="border-t border-white/[0.12] pt-3 pb-3" style={{ paddingHorizontal: 16 }}>
         <Button
           title={t('wallet.pay_with_card', { defaultValue: 'Pagar con tarjeta' })}
           onPress={handleRecharge}
@@ -711,16 +761,17 @@ export default function RechargeScreen() {
           size="lg"
           fullWidth
           forceDark
-          className="mt-6"
         />
-
-        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
-          {t('wallet.recharge_inapp_hint', {
-            defaultValue: 'Pagas de forma segura sin salir de la app.',
-          })}
-        </Text>
-        </View>
-      </ScrollView>
+      </View>
+      </KeyboardAwareView>
+      <BottomSheet avoidKeyboard visible={choosingCountry} onClose={() => setChoosingCountry(false)} panelColor={cubanDark.bg.elev2}>
+        <CardCountryPicker
+          variant="dark"
+          value={cardCountry}
+          onChoose={(code) => { chooseCardCountry(code); setCountryMissing(false); setChoosingCountry(false); }}
+          onCancel={() => setChoosingCountry(false)}
+        />
+      </BottomSheet>
     </Screen>
   );
 }

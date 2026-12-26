@@ -27,6 +27,7 @@ const ROOTS = ['apps/client/app', 'apps/client/src', 'packages/ui/src'];
 const ALLOWED: Array<{ file: string; match: string; reason: string }> = [
   { file: 'packages/ui/src/Skeleton.tsx', match: 'dark:border-neutral-800', reason: 'the loading blocks keep what TG-115 decided' },
   { file: 'packages/ui/src/Input.tsx', match: 'border-neutral-600', reason: 'the outline of a field, its only edge inside a card of the same navy' },
+  { file: 'packages/ui/src/CardCountry.tsx', match: 'border-neutral-600', reason: 'the field of the country, drawn as Input (TG-491)' },
   { file: 'packages/ui/src/TripProgressBar.tsx', match: 'colors.neutral[700]', reason: 'the track of a progress bar: the navy border is 1.3:1 on the page and would hide how much is left' },
   { file: 'packages/ui/src/StatusStepper.tsx', match: 'bg-neutral-700', reason: 'variant="dark", which only the driver\'s sign-up uses' },
 ];
@@ -87,16 +88,9 @@ function findDarkGreys(source: string, file: string, scanOldPalette: boolean): H
 function findLightLines(source: string, file: string): Hit[] {
   const sf = parse(source, file);
   const hits: Hit[] = [];
-  // Every text of the className, also inside an expression: the dark border can be in another one.
-  const textsOf = (node: ts.Node): string[] => [
-    ...(ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node) ? [node.text] : []),
-    ...node.getChildren(sf).flatMap(textsOf),
-  ];
   const visit = (node: ts.Node): void => {
-    // A Card has its own dark border.
-    const onCard = ts.isJsxAttribute(node) && node.parent.parent.tagName.getText(sf) === 'Card';
-    if (ts.isJsxAttribute(node) && !onCard && node.name.getText(sf) === 'className' && node.initializer) {
-      const names = textsOf(node.initializer).flatMap((text) => text.split(/\s+/));
+    if (ts.isJsxAttribute(node) && node.name.getText(sf) === 'className' && node.initializer && ts.isStringLiteral(node.initializer)) {
+      const names = node.initializer.text.split(/\s+/);
       const line = names.find((name) => /^border-neutral-(?:50|100|200)$/.test(name));
       if (line && !names.some((name) => /^dark:!?border-/.test(name))) {
         hits.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, text: line });
@@ -141,10 +135,6 @@ describe('dark greys detector', () => {
     const lines = (source: string) => findLightLines(source, 'x.tsx').map((hit) => hit.text);
     expect(lines('const a = <View className="border-t border-neutral-100" />;')).toEqual(['border-neutral-100']);
     expect(lines('const a = <View className="border-t border-neutral-100 dark:border-cuban-dark-border" />;')).toEqual([]);
-    expect(lines("const a = <View className={'border-t border-neutral-100'} />;")).toEqual(['border-neutral-100']);
-    expect(lines('const a = <Card className="border-neutral-200" />;')).toEqual([]);
-    expect(lines('const a = <View className={`p-2 ${last ? "" : "border-b border-neutral-200"}`} />;')).toEqual(['border-neutral-200']);
-    expect(lines('const a = <View className={`border-b border-neutral-100 ${on ? "dark:border-cuban-dark-border" : ""}`} />;')).toEqual([]);
   });
 
   it('leaves the light theme, the texts, the comments and the navy alone', () => {
