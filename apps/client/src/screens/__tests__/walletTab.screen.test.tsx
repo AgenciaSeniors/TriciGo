@@ -426,18 +426,21 @@ describe('the TriciCoin tab without internet', () => {
   it('nor the dollars and the held amount of the previous one under its own last balance', async () => {
     const other = '99999999-9999-4999-8999-999999999999';
     await saveLastBalance(other, { available: 1250, anchorUsdCents: null });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
     backend.onPath('/rest/v1/wallet_accounts', (req) =>
       restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 8300, held_balance: 700, held_balance_usd_cents: 140 }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('83.00'));
-    expect(screenText()).toContain('1.40');
+    // TG-102 R1-01: the dollars are the CUP amounts at today's rate (2,251 and 700 at 980).
+    await waitFor(() => expect(screenText()).toContain('700 TriciCoin ≈ $0.71'));
+    expect(screenText()).toContain('≈ $2.30');
 
     goOffline();
     await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: other } as never));
 
     await waitFor(() => expect(screenText()).toMatch(/1[.,]?250 TriciCoin/));
-    expect(screenText()).not.toContain('83.00');
-    expect(screenText()).not.toContain('1.40');
+    expect(screenText()).not.toContain('$2.30');
+    expect(screenText()).not.toContain('700 TriciCoin');
+    expect(screenText()).not.toContain('$0.71');
   }, 30000);
 
   it('the balance was read and only the movements failed: the balance is not called old', async () => {
@@ -671,13 +674,46 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     }
   });
 
-  it('keeps the USD-mode CUP subtitle', async () => {
+  // TG-102 R1-01: a migrated wallet (stored USD cents) shows its CUP balance too, never the
+  // cents computed at the migration rate nor those cents converted back at today's rate.
+  it('a migrated wallet shows its CUP balance valued at today\'s rate', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
       ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
     }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => getByText('≈ 740 CUP'));
-    expect(screenText()).not.toContain('con valor protegido');
+    await waitFor(() => getByText('≈ $2.30 · con valor protegido'));
+    expect(screenText()).toContain('2,251 TriciCoin');
+    expect(screenText()).not.toContain('1,450 CUP');
+    expect(screenText()).not.toContain('740 CUP');
+  });
+
+  // The figure counts up for a second after a recharge: «4,900 TriciCoin ≈ $5.00 · $20.00 con valor protegido».
+  it('while the balance counts up, no protected part larger than it is said', async () => {
+    const row = (balance: number, anchor_usd_cents: number) => backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [
+      { ...ACCOUNT, balance, held_balance: 0, balance_usd_cents: anchor_usd_cents, migration_rate: 980, anchor_usd_cents, unbacked_cup: 980 },
+    ]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980 }]));
+    row(980, 0);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('980 TriciCoin'));
+    row(20580, 2000);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const reads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/wallet_accounts')).length;
+      const before = reads();
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await flush();
+      await act(async () => { vi.advanceTimersByTime(250); });
+      expect(screenText()).toContain('5,880 TriciCoin');
+      expect(screenText()).toContain('≈ $6.00');
+      expect(screenText()).not.toContain('con valor protegido');
+      await act(async () => { vi.advanceTimersByTime(2000); });
+      expect(screenText()).toContain('20,580 TriciCoin');
+      expect(screenText()).toContain('$20.00 con valor protegido');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -134,7 +134,8 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { addChatMessage, isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, pendingChatBubble, RIDE_CHAT_OPEN_STATUSES, settlePendingBubble, shouldRefreshRideChatStatus, withPendingBubbles } from './rideChat';
+export type { PendingChatBubble } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
@@ -157,7 +158,7 @@ export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuest
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText, corporateRequestRidesTooMany, CORPORATE_REQUEST_RIDES_MAX } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -340,6 +341,7 @@ export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress
 export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM, LEG_MATCH_M } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
+export * from './companyOpenRides';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';
 export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 

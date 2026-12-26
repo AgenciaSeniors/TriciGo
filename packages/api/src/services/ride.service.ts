@@ -3403,8 +3403,34 @@ export const rideService = {
 
   // ==================== TIPS ====================
 
+  /** The tip that the ride has, 0 without one. It throws when it cannot be read. */
+  async getRideTip(rideId: string): Promise<number> {
+    const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
+    if (error) throw error;
+    return Number(data.tip_amount) || 0;
+  },
+
   /**
-   * Add a tip to a completed ride (100% to driver, no commission).
+   * Whether the server takes one tip per ride, so that sending it again charges nothing (00818). false
+   * until that is applied, and when it cannot be asked.
+   */
+  async takesOneTipPerRide(): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('one_tip_per_ride');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Add a tip to a completed ride (100% to driver, no commission). A screen uses `giveTip`: this charges
+   * on every call until 00818.
+   *
+   * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
+   * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
+   * with what was charged in `details.amount`, and charges nothing. The messages are for a screen that
+   * does not know the code yet.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
@@ -3413,8 +3439,16 @@ export const rideService = {
       p_from_user_id: fromUserId,
       p_amount: amount,
     });
+    if (error?.details === 'tip_already_sent') {
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
+    }
+    if (error?.message === 'Insufficient balance for tip') {
+      throw new AppError('No tienes saldo para esa propina.', 'TIP_NO_BALANCE', 400);
+    }
     if (error) throw error;
-    return data as string;
+    // Without the id of the tip nobody knows how it ended, as when the answer is lost.
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió.');
+    return data;
   },
 
   /**
@@ -3669,6 +3703,9 @@ export const rideService = {
         if (error.details === 'waypoint_locked' && error.message) {
           throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
         }
+        // 00834: the company that pays the ride does not pay it with this stop.
+        const corporateRejection = corporateServerRejection(error);
+        if (corporateRejection) throw corporateRejection;
         throw error;
       }
       return data as Waypoint;

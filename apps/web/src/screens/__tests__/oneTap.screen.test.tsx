@@ -45,6 +45,7 @@ describe('one tap, one action', () => {
 
   describe('a tip whose answer is lost', () => {
     const lost = () => { throw new TypeError('Failed to fetch'); };
+    const already = (amount: string) => tr('ride.tip_already_sent_detail', { ns: 'rider', amount });
     beforeEach(() => { localStorage.clear(); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
     const sendIt = async () => {
       await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
@@ -86,7 +87,7 @@ describe('one tap, one action', () => {
       await renderScreen(TipFlow, { rideId: RIDE_ID, userId: RIDER_ID, fareCup: 1000 });
       server.ride = { ...server.ride, tip_amount: 100 };
       await press(queryAllButtons(/%/)[0]!);
-      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      await waitFor(() => expect(screenText()).toContain(already('100 TriciCoin')));
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(0);
     });
 
@@ -258,13 +259,13 @@ describe('one tap, one action', () => {
     });
 
     // From the app, after this page read the ride: the server takes one tip per ride (00818).
-    it('refused because the ride just got one, it says thank you and offers no other', async () => {
+    it('refused because the ride just got one, it says how much and offers no other', async () => {
       server.backend.onPath('/rest/v1/rpc/add_tip', () => {
         server.ride = { ...server.ride, tip_amount: 50 };
         return json({ code: 'P0001', message: 'Este viaje ya tiene tu propina de 50 TriciCoin. No te cobramos otra.', details: 'tip_already_sent', hint: '50' }, { status: 400 });
       });
       await sendIt();
-      await waitFor(() => expect(screenText()).toContain(tr('ride.thanks_tip', { ns: 'web' })));
+      await waitFor(() => expect(screenText()).toContain(already('50 TriciCoin')));
       expect(queryAllButtons(/%/)).toHaveLength(0);
       expect(server.posts('/rest/v1/rpc/add_tip')).toHaveLength(1);
     });

@@ -61,7 +61,7 @@ const client = createClient('https://offline.invalid', 'fixture', {
   },
 });
 vi.spyOn(client.auth, 'getSession').mockImplementation(async () =>
-  ({ data: { session: session ? { user: { id: session } } : null }, error: null }) as never);
+  ({ data: { session: session ? { user: { id: session }, access_token: `token-${session}` } : null }, error: null }) as never);
 
 function phone() {
   const data = new Map<string, string>();
@@ -102,8 +102,9 @@ const written = (storage: ReturnType<typeof phone>) => [...storage.data.values()
 async function deleteAccount(meanwhile = () => {}) {
   const { authService } = await import('../../services/auth.service');
   vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => { meanwhile(); return { data: {}, error: null }; } } as never);
-  vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
-  await authService.deleteAccount();
+  const deletion = authService.deleteAccount();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await deletion;
 }
 
 const posts = (table: string) => requests.filter((r) => r.method === 'POST' && r.table === table).length;
@@ -793,9 +794,9 @@ it('the answer to the deletion is lost: GoTrue says the account is gone, and not
   await app.sendTicketOrQueue(TICKET);
   const { authService } = await import('../../services/auth.service');
   vi.spyOn(client, 'functions', 'get').mockReturnValue({ invoke: async () => ({ data: null, error: new Error('Failed to send a request to the Edge Function') }) } as never);
-  vi.spyOn(client.auth, 'signOut').mockResolvedValue({ error: null });
-  const asked = vi.spyOn(client.auth, 'getUser').mockResolvedValue({ data: { user: null }, error: Object.assign(new Error('User from sub claim in JWT does not exist'), { code: 'user_not_found' }) } as never);
-  await authService.deleteAccount();
-  asked.mockRestore();
+  answer = () => json({ code: 403, error_code: 'user_not_found' }, 403);
+  const deletion = authService.deleteAccount();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await deletion;
   expect(written(storage)).not.toContain(TICKET.subject);
 });
