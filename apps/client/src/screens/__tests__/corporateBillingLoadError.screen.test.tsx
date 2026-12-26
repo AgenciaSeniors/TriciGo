@@ -73,7 +73,7 @@ beforeEach(async () => {
   recent = { ...month };
   balance = { [A.id]: available(12345), [B.id]: available(777) };
   backend = installFakeSupabase();
-  await backend.signIn({ id: USER });
+  await backend.signIn({ id: USER, phone: '+34600000001' });
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/corporate_employees', (req) =>
     restRowsResponse(req, companies.map((c) => ({ role: 'admin', corporate_account_id: c.id, corporate_accounts: c }))));
@@ -364,7 +364,7 @@ describe('Facturación: the month ends', { timeout: 30_000 }, () => {
 
   it("a read that fails does not show the old month's figures as the last ones known", async () => {
     at('2026-12-31T23:59:30-04:00');
-    await backend.signIn({ id: USER });
+    await backend.signIn({ id: USER, phone: '+34600000001' });
     await renderScreen(CorporateProfileScreen);
     await openBilling();
     await loaded();
@@ -379,7 +379,7 @@ describe('Facturación: the month ends', { timeout: 30_000 }, () => {
 
   it('with the section open, the new month is read at the next change of the screen', async () => {
     at('2026-12-31T23:59:30-04:00');
-    await backend.signIn({ id: USER });
+    await backend.signIn({ id: USER, phone: '+34600000001' });
     await renderScreen(CorporateProfileScreen);
     await openBilling();
     await loaded();

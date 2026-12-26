@@ -20,12 +20,13 @@ let backend: FakeSupabase;
 const payments = () => backend.calls('create-netopia-payment-intent');
 const field = (name: string) => getButton(`País de la tarjeta: ${name}`);
 
-async function open(phone: string | null) {
+/** `profile` is users.phone, which its owner writes and proves nothing (00599); `phone` is the one of the session. */
+async function open(phone: string | null, { confirmed = true, profile = phone }: { confirmed?: boolean; profile?: string | null } = {}) {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
-  await backend.signIn({ id: USER, phone });
-  useAuthStore.getState().setUser({ id: USER, phone, full_name: 'Luis', role: 'driver', is_active: true } as never);
+  await backend.signIn({ id: USER, phone, phoneConfirmed: confirmed });
+  useAuthStore.getState().setUser({ id: USER, phone: profile, full_name: 'Luis', role: 'driver', is_active: true } as never);
   await renderScreen(RechargeScreen);
   await typeInto(await waitFor(() => getField('Monto personalizado (USD)')), '50');
 }
@@ -42,6 +43,23 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(payments()).toHaveLength(1));
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'CU', recharge_type: 'tricicoin', amount_usd: 50 });
+  });
+
+  // What the screen starts with is sent as if the driver had chosen it.
+  it.each([
+    ['a phone only in the profile', null, { profile: '+12025550140' }],
+    ['a phone of the session that nobody confirmed', '+12025550140', { confirmed: false }],
+  ] as const)('asks for it with %s', async (_label, phone, how) => {
+    await open(phone, how);
+    field('Elige el país');
+    await press(getButton('Pagar con tarjeta'));
+    expect(screenText()).toContain('Elige el país de la tarjeta.');
+    expect(payments()).toHaveLength(0);
+  });
+
+  it('starts with the confirmed phone, not with another one of the profile', async () => {
+    await open('+5350000002', { profile: '+12025550140' });
+    field('Cuba');
   });
 
   it('pays with the one the driver changes it to', async () => {

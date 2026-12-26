@@ -90,25 +90,39 @@ export function netopiaBilling(payer: {
   };
 }
 
+/** The headers a country, or the address it comes from, could arrive in: the ones of Cloudflare, Supabase and other proxies. */
+const ORIGIN_HEADERS = [
+  'cdn-loop', 'cf-connecting-ip', 'cf-connecting-ipv6', 'cf-ipcity', 'cf-ipcontinent', 'cf-ipcountry', 'cf-ray', 'cf-region', 'cf-region-code',
+  'cf-visitor', 'cf-worker', 'cloudfront-viewer-address', 'cloudfront-viewer-country', 'sb-request-id', 'true-client-ip', 'x-amzn-trace-id',
+  'x-client-ip', 'x-country', 'x-country-code', 'x-envoy-external-address', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-port',
+  'x-forwarded-proto', 'x-geo-country', 'x-real-ip', 'x-sb-edge-region', 'x-vercel-ip-country',
+];
+
 /**
  * What the function can see of where a payment comes from, for its log: the
- * country in cf-ipcountry and the NAMES of the headers one could be in, never
- * their values (they carry the address). Supabase documents that header for the
- * logs of its gateway and does not say that a function receives it, and the rule
- * that refuses some countries reads it. Anybody can send headers to /recargar,
- * so nothing goes in as it comes: a code of two characters, and short names.
+ * country in cf-ipcountry and which of the headers above arrived, never their
+ * values (they carry the address). Supabase documents that header for the logs
+ * of its gateway and does not say that a function receives it, and the rule that
+ * refuses some countries reads it. Anybody can send headers to /recargar, so
+ * nothing goes in as it comes, a name included: a code of two characters, names
+ * of our own list, and how many other headers there were.
  */
-export function originHeaders(headers: Headers): { ipcountry: string | null; names: string[] } {
+export function originHeaders(headers: Headers): { ipcountry: string | null; names: string[]; others: number } {
   const country = headers.get('cf-ipcountry');
+  const names = ORIGIN_HEADERS.filter((name) => headers.has(name));
   return {
     ipcountry: country === null || /^[A-Za-z0-9]{2}$/.test(country) ? country : 'other',
-    names: [...headers.keys()].filter((name) => /^(cf|x|sb|true|cdn|cloudfront)-[a-z-]{1,30}$/.test(name)).sort().slice(0, 25),
+    names,
+    others: [...headers.keys()].length - names.length,
   };
 }
 
 /** NETOPIA's refusal of a payment with the fields it complains about, by name and never by value. */
-export function netopiaRefusal(error: { code?: string; message?: string; details?: Array<{ field?: string }> } | undefined): string {
+export function netopiaRefusal(error: { code?: string; message?: string; details?: unknown } | undefined): string {
   const message = error?.message ?? error?.code ?? 'NETOPIA did not return a paymentURL';
-  const fields = (error?.details ?? []).map((detail) => detail?.field).filter(Boolean);
+  // What comes in `details` is theirs: anything but a list with names is not worth losing the refusal for.
+  const fields = (Array.isArray(error?.details) ? error.details : [])
+    .map((detail: { field?: unknown } | null) => detail?.field)
+    .filter((field): field is string => typeof field === 'string' && field !== '');
   return fields.length ? `${message} (${fields.join(', ')})` : message;
 }
