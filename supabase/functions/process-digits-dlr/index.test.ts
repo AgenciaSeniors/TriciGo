@@ -1,0 +1,143 @@
+import { createHmac } from 'node:crypto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Runs the real process-digits-dlr handler (TG-152, 00869). Replaced: supabase-js with a client that
+// records the calls to apply_digits_sms_receipt, and Deno. What the function decides with each receipt
+// is checked in supabase/tests/00869, on a real database.
+const db = vi.hoisted(() => ({
+  calls: [] as Array<Record<string, unknown>>,
+  answers: [] as Array<{ data: unknown; error: null | { code: string; message: string } } | 'throws'>,
+}));
+vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
+  createClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn !== 'apply_digits_sms_receipt') throw new Error(`unexpected ${fn}`);
+      db.calls.push(args);
+      const answer = db.answers.shift() ?? { data: { outcome: 'advanced', status: 'delivered' }, error: null };
+      if (answer === 'throws') throw new TypeError('the client broke');
+      return answer;
+    },
+  }),
+}));
+
+// Built here: the secret of the portal is 64 hexadecimal characters used as text.
+const SECRET = 'a1'.repeat(32);
+const env: Record<string, string | undefined> = {};
+let handler: (req: Request) => Promise<Response>;
+const PHONE = '+5355512345';
+const ID = '0f8b1c2d-3e4f-4a5b-8c6d-7e8f90a1b2c3';
+const receipt = (over: Record<string, unknown> = {}) => ({
+  messageId: ID, reference: 'tg-1', phone: PHONE, status: 2, statusText: 'Delivered', reason: null,
+  segments: 1, price: 0.01, date: '2026-12-26T19:00:02.1234567Z', ...over,
+});
+const sign = (body: string | Buffer, key: string | Buffer = SECRET) => createHmac('sha256', key).update(body).digest('base64');
+const post = (body: string | Buffer, signature: string | null = sign(body)) =>
+  handler(new Request('https://x.test/process-digits-dlr', {
+    method: 'POST', body: body as BodyInit, headers: { 'content-type': 'application/json', ...(signature === null ? {} : { 'X-Signature': signature }) },
+  }));
+
+beforeAll(async () => {
+  vi.stubGlobal('Deno', { env: { get: (k: string) => env[k] }, serve: (h: typeof handler) => { handler = h; } });
+  await import('./index.ts');
+});
+const logs: string[] = [];
+beforeEach(() => {
+  Object.assign(env, {
+    SUPABASE_URL: 'https://example.supabase.co', DIGITS_WEBHOOK_SECRET: SECRET,
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_TESTtestTESTtestTESTtest01' }),
+  });
+  db.calls = []; db.answers = []; logs.length = 0;
+  for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => { logs.push(a.join(' ')); });
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); expect(logs.join('\n')).not.toMatch(/55512345/); });
+
+describe('process-digits-dlr', () => {
+  it('stores a signed receipt, without the phone', async () => {
+    // The + comes escaped in their JSON.
+    const res = await post(JSON.stringify(receipt()).replace('+53', '\\u002B53'));
+    expect(res.status).toBe(200);
+    expect(db.calls).toEqual([{
+      p_message_id: ID, p_status: 2, p_date: '2026-12-26T19:00:02.1234567Z',
+      p_receipt: { status: 2, statusText: 'Delivered', reason: null, reference: 'tg-1', segments: 1, price: 0.01 },
+    }]);
+  });
+
+  it.each([
+    ['no signature', (b: string) => [b, null]],
+    ['an empty one', (b: string) => [b, '']],
+    ['another secret', (b: string) => [b, sign(b, 'b2'.repeat(32))]],
+    ['the secret decoded from hexadecimal', (b: string) => [b, sign(b, Buffer.from(SECRET, 'hex'))]],
+    ['a body changed after signing', (b: string) => [b.replace('"status":2', '"status":6'), sign(b)]],
+    ['a longer text that starts with the signature', (b: string) => [b, `${sign(b)}AAAA`]],
+    ['only its first half', (b: string) => [b, sign(b).slice(0, 22)]],
+  ] as Array<[string, (b: string) => [string, string | null]]>)('refuses %s, for good, and stores nothing', async (_name, forge) => {
+    expect((await post(...forge(JSON.stringify(receipt())))).status).toBe(401);
+    expect(db.calls).toEqual([]);
+  });
+
+  it('checks the bytes that came: a BOM and bytes that are not UTF-8', async () => {
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify(receipt()))]);
+    expect((await post(bom, sign(bom.subarray(3)))).status).toBe(401);
+    const bad = Buffer.concat([Buffer.from(JSON.stringify(receipt())), Buffer.from([0xff])]);
+    expect((await post(bad)).status).toBe(401);
+    expect(db.calls).toEqual([]);
+  });
+
+  it('without its secret it asks to be called again', async () => {
+    env.DIGITS_WEBHOOK_SECRET = undefined;
+    expect((await post(JSON.stringify(receipt()))).status).toBe(503);
+    expect(db.calls).toEqual([]);
+  });
+
+  it.each([
+    ['not JSON', `phone ${PHONE}`], ['null', 'null'], ['no message id', JSON.stringify(receipt({ messageId: undefined }))],
+    ['a status in words', JSON.stringify(receipt({ status: 'Delivered' }))], ['no status', JSON.stringify(receipt({ status: undefined }))],
+  ])('answers 400 to %s', async (_name, body) => {
+    expect((await post(body)).status).toBe(400);
+    expect(db.calls).toEqual([]);
+  });
+
+  it('answers 405 to a GET and 413 to a huge body', async () => {
+    expect((await handler(new Request('https://x.test/'))).status).toBe(405);
+    expect((await post(JSON.stringify(receipt({ reason: 'x'.repeat(20_000) })))).status).toBe(413);
+  });
+
+  it.each([
+    ['2026-12-26T19:00:02', '2026-12-26T19:00:02Z'], ['2026-12-26T15:00:02-04:00', '2026-12-26T15:00:02-04:00'],
+    ['26/12/2026', null], ['2026-13-40T19:00:02Z', null], [undefined, null],
+  ])('reads the date %s as %s', async (date, want) => {
+    expect((await post(JSON.stringify(receipt({ date })))).status).toBe(200);
+    expect(db.calls[0]!.p_date).toBe(want);
+  });
+
+  it('looks again when the receipt came before the row of the send, and then lets it go', async () => {
+    vi.useFakeTimers();
+    const noRow = { data: { outcome: 'no_row' }, error: null };
+    db.answers = [noRow, { data: { outcome: 'advanced', status: 'delivered' }, error: null }];
+    const first = post(JSON.stringify(receipt()));
+    await vi.waitFor(() => expect(db.calls).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).status).toBe(200);
+    expect(db.calls).toHaveLength(2);
+
+    db.answers = [noRow, noRow];
+    const guest = post(JSON.stringify(receipt()));
+    await vi.waitFor(() => expect(db.calls).toHaveLength(3));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await guest).status).toBe(200);
+    expect(db.calls).toHaveLength(4);
+  });
+
+  it.each([
+    ['an error', { data: null, error: { code: 'PGRST202', message: `no function for ${PHONE}` } }],
+    ['no outcome', { data: null, error: null }], ['a client that throws', 'throws' as const],
+  ])('answers 500 with %s, so Digits sends it again', async (_name, answer) => {
+    db.answers = [answer];
+    expect((await post(JSON.stringify(receipt()))).status).toBe(500);
+  });
+
+  it('does not print an id that could be a phone', async () => {
+    await post(JSON.stringify(receipt({ messageId: PHONE })));
+    expect(logs.join('\n')).toContain('[other id]');
+  });
+});

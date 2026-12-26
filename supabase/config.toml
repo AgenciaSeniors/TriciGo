@@ -440,6 +440,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.process-sms-dlr]
 verify_jwt = false
+[functions.process-digits-dlr]
+verify_jwt = false
 [functions.process-netopia-webhook]
 verify_jwt = false
 [functions.check-netopia-payment]

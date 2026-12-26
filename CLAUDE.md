@@ -5646,7 +5646,7 @@ D7 no entrega a los +5363/+5364 y Prelude tampoco (aceptado y `undeliverable` de
   - Cada pedido lleva `X-Public-Key` y `X-SecretHash`, el HMAC-SHA256 en Base64 del cuerpo exacto con la clave secreta. Secrets: `DIGITS_PUBLIC_KEY` y `DIGITS_SECRET_KEY`. La secreta se ve una sola vez al crear la credencial en el portal (Clientes → TriciGo → API) y va directo a los secrets de Supabase, nunca por un chat.
   - **Un código de login va a `/api/Otp/Send` con NUESTRO código** (`code`): Digits nunca lo vence, el mismo código puede salir por D7 y por Digits, y `verify-otp` lo sigue comprobando en nuestra base. `/api/Otp/Verify` no se llama. `DIGITS_OTP_TEMPLATE` (opcional, sin cargar) nombra la plantilla; sin ese secret, Digits usa la plantilla marcada "Por defecto de su propietario". Desde el 2026-12-06 es "TriciGo" (verificación, español), con el texto "{brand}: tu codigo es {code}. Caduca en 10 minutos.", aprobada en el portal (Más → Plantillas). La plantilla de la plataforma decía "Caduca en 5 min" aunque nuestro código dura 10. **No desmarcarla ni desactivarla sin poner otra por defecto.** Y si algún día se carga `DIGITS_OTP_TEMPLATE`, el nombre tiene que existir: con un nombre que Digits no conoce, rechaza el código y el +536 pasa a D7, donde no le llega.
   - **Cualquier otro texto va a `/api/Message/Send`.** El texto libre lo habilitó Digits el 2026-12-06, así que los avisos de viaje y el SOS a los +536 también salen por Digits.
-  - Aceptado es HTTP 2xx, `success: true` y un id de mensaje. Ese id va a `sms_deliveries.request_id` con `provider = 'digits'` y `status = 'sent'`. Sin el webhook de Digits, la fila queda en `sent`: ningún vigilante lee `sent` como falla.
+  - Aceptado es HTTP 2xx, `success: true` y un id de mensaje. Ese id va a `sms_deliveries.request_id` con `provider = 'digits'` y `status = 'sent'`. El acuse de entrega la mueve (ver más abajo).
   - `reference` es `tg-<uuid>`, uno nuevo por envío y nunca armado con el teléfono, porque aparece en su portal y en su webhook.
   - Los logs llevan la ruta, el estado HTTP, `success`, el id y el `message` de Digits pasado por `scrubDigitsText`: tapa el teléfono y el código donde aparezcan (con o sin `+` y `53`) y toda tira de 6 caracteres o más de dígitos, espacios, puntos, guiones o paréntesis que empiece y termine en dígito. Nunca el teléfono ni el código, aunque la respuesta repite el teléfono.
   - Un `insert` fallido en `sms_deliveries` no lanza: supabase-js devuelve `{ error }`. `digits.ts` y `d7.ts` lo leen y lo dejan en el log (código y mensaje, sin el teléfono).
@@ -5689,10 +5689,14 @@ SELECT left(phone, 5) || '…' AS prefijo, created_at, expires_at, verified_at I
 FROM sms_digits_login_codes ORDER BY created_at DESC LIMIT 10;
 ```
 
+- **El acuse de entrega: `process-digits-dlr` y `apply_digits_sms_receipt` (00869, TG-152).** Digits avisa cada cambio de estado con un POST firmado (`X-Signature`: Base64 del HMAC-SHA256 del cuerpo crudo, con `DIGITS_WEBHOOK_SECRET` usado como texto, sin decodificar).
+  - **Vale el aviso con la `date` más nueva**, llegue cuando llegue; con la misma fecha, la escala de la 00810. Estados: 1 `sent` (no toda ruta confirma: puede quedarse ahí), 2 y 4 `delivered`, 3 (rechazado, cobrado) y 6 (devuelto, sin cobrar) `un_delivered`. Cuál de los dos fue está en `raw_dlr.receipt.status`.
+  - **Un mensaje sin fila no crea ninguna:** el aviso de un viaje de invitado no se guarda a propósito, y Digits no tiene una etiqueta que lo distinga. El teléfono del aviso no se guarda ni se loguea.
+  - Digits repite el aviso solo ante un 408, 429, 5xx o sin respuesta en 10 s; otro 4xx es definitivo.
+  - `check_sms_delivery_rate` cuenta también estos fallos, y su correo nombra al proveedor. Cuerpo tras 00869: `1bb588d9…`; una migración que lo redefina parte de ahí.
+  - **Orden:** 00869, la función (`verify_jwt = false`) y después la dirección y el secreto en el portal (Más → Integración). Ensayo: `supabase/tests/00869/run.sh`.
 - **Pendiente:**
-  - El webhook de entrega de Digits: hay que pedirles los campos, cómo se verifica que el aviso viene de ellos y qué significa cada valor numérico de `status`. Va con la entrega 3.
   - Prender el aviso de crédito bajo en el portal de Digits, como respaldo de `check-digits-balance`.
-  - Las filas de Digits quedan en `sent` sin acuse, así que la línea de detalle de `check_sms_delivery_rate` (00566) las cuenta como "sin acuse >30 min". No dispara avisos, pero mientras todo sale por Digits (D7 sin saldo) ese vigilante se queda sin acuses de D7 y pasa a `unknown`. `check_sms_login_flow` sigue cubriendo los logins de los demás números, y `check_sms_digits_logins` los de los +536.
   - `POST /api/Message/SendTemplate` manda avisos con plantilla revisada. Con el texto libre habilitado no hace falta, salvo que Digits lo vuelva a apagar.
 
 ```sql

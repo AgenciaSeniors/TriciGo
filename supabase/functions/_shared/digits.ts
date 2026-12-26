@@ -25,8 +25,8 @@
 //  - Every answer is { success, message, data }. `ok` here means HTTP 2xx,
 //    success === true and a message id.
 //
-// The delivery webhook of Digits is not wired yet (its format is not in the
-// public spec): the sms_deliveries row this file writes stays 'sent'.
+// The sms_deliveries row this file writes starts as 'sent'. The receipts of
+// Digits move it: process-digits-dlr and 00869 (TG-152).
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { digitsSignature } from './digits-auth.ts';
