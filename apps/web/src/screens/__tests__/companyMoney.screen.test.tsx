@@ -491,8 +491,9 @@ describe('who sees and does what', () => {
   it('a plain employee sees the rules, and nothing of the money', async () => {
     role = 'employee';
     await open();
-    await waitFor(() => expect(screenText()).toContain('5,000'));
-    for (const key of ['corporate_balance', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
+    await waitFor(() => expect(screenText()).toContain(web('corporate_per_ride')));
+    expect(screenText()).not.toContain('5,000');
+    for (const key of ['corporate_balance', 'corporate_budget', 'corporate_remaining', 'corporate_recharge_btn', 'corporate_billing_total_spent', 'account.company_invoice']) {
       expect(screenText()).not.toContain(web(key));
     }
     for (const key of ['corporate_edit_policies_btn', 'corporate_recharge_btn', 'corporate_add_employee']) {
@@ -643,6 +644,26 @@ describe('the month and its invoice', () => {
     await waitFor(() => expect(pdf.texts).toContain('Factura Corporativa'));
     await flush();
     expect(pdf.file).toBe('');
+  });
+
+  // Another month chosen meanwhile had a button that did nothing, and then the error of the first one.
+  it('stay the ones on the page while the invoice is being made', async () => {
+    rides = [ride(1, LUIS, 1_500)];
+    await open();
+    await waitFor(() => expect(screenText()).toContain(web('account.company_invoice')));
+    const month = () => field('month') as unknown as HTMLSelectElement;
+    const asked = month().value;
+    expect(month().disabled).toBe(false);
+    let fail: (() => void) | undefined;
+    backend.onPath('/rest/v1/corporate_rides', () => new Promise<Response>((resolve) => { fail = () => resolve(failed()); }));
+    await press(getButton(web('account.company_invoice')));
+    await waitFor(() => expect(fail).toBeDefined());
+    expect(month().disabled).toBe(true);
+
+    await act(async () => { fail!(); });
+    await waitFor(() => expect(alerts()).toContain(web('corporate_invoice_error')));
+    expect(month().value).toBe(asked);
+    expect(month().disabled).toBe(false);
   });
 
   it('go back to the month the company started', async () => {

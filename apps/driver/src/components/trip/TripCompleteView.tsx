@@ -44,7 +44,7 @@ import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
+import { WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetTopInset, webTripSheetMax } from '@/utils/tripSheet';
 
 /** One line of the driver's money. A screen reader hears the words and the amount together. */
 function MoneyRow({ label, amount, strong = false }: { label: string; amount: string; strong?: boolean }) {
@@ -73,13 +73,29 @@ interface TripCompleteViewProps {
    * trip sheet (TG-108, R3).
    */
   sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
+  /** Web only: the summary panel's rendered height, each time it changes (TG8-08). */
+  onWebHeight?: (height: number) => void;
+  /**
+   * Web only: the measured height of the screen, with the tab bar back once the trip is done. The
+   * summary panel stops under the header and the logo's strip (TG8-08).
+   */
+  webScreenHeight?: number | null;
+  /** Web only: the floating header's measured bottom (TG8-C3-06). */
+  webTopCover?: number | null;
 }
 
-export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
+export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, webTopCover }: TripCompleteViewProps = {}) {
   const { t, i18n } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
+  // TG8-08: on the web the panel grows with its content up to 85 %; it stops where the logo's
+  // strip under the floating header begins, like the home sheet. Its content scrolls.
+  // TG8-C3-06/07: the header as measured, and the cap only while the handle and a row fit.
+  const webTop = Math.max(tripSheetTopInset(insets.top), typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webMaxHeight = Platform.OS === 'web'
+    ? webTripSheetMax({ screenHeight: webScreenHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H })
+    : undefined;
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -279,6 +295,8 @@ export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
       // Stops under the floating header and the map band, like the trip sheet (TG-96 point 12,
       // TG-108): fully up, the camera's center stays in view.
       topInset={sheetTopInset}
+      onWebHeight={onWebHeight}
+      style={webMaxHeight !== undefined ? { maxHeight: webMaxHeight } : undefined}
     >
       {sheetMeasure?.(sheetTopInset)}
       <TripOffShift />

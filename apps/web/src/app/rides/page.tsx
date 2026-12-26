@@ -225,6 +225,17 @@ function RideHistory({ userId, authLoading }: { userId: string | null; authLoadi
     };
   }, [userId, activeTab, serviceFilter, paymentFilter, dateFrom, dateTo, loadRides]);
 
+  // /book sends here with the hour of a ride that was already booked by the first try, whose answer was
+  // lost: with that try's discount, not the last one confirmed (TG-84). Said once: a reload does not repeat it.
+  const [keptAt, setKeptAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!userId) return;
+    const kept = new URLSearchParams(window.location.search).get('kept');
+    if (!kept) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (!Number.isNaN(Date.parse(kept))) setKeptAt(kept);
+  }, [userId]);
+
   // Redirect if not authenticated
   useEffect(() => {
     if (!authLoading && !userId) redirectToLogin(router);
@@ -284,6 +295,13 @@ function RideHistory({ userId, authLoading }: { userId: string | null; authLoadi
         </Link>
 
         <h1 className="rides-heading">{t('rides.title', { defaultValue: 'Historial de viajes' })}</h1>
+
+        {keptAt && (
+          <div role="status" className="rides-kept">
+            <strong>{t('common:schedule.done_title')}</strong>
+            <p>{t('common:schedule.kept_first_msg', { when: formatScheduledAt(keptAt, language) })}</p>
+          </div>
+        )}
 
         {/* Filter Tabs */}
         <div className="rides-filter-tabs">

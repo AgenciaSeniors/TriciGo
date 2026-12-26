@@ -24,24 +24,26 @@ import { useThemeStore } from '@/stores/theme.store';
 import type { RecentAddress } from '@/services/recentAddresses';
 import type { PredictedDestination } from '@tricigo/utils';
 import { Motion, useMotionLevel } from '@tricigo/ui/motion';
+import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
+import { oneLineText } from '@tricigo/ui/oneLineText';
 import { getCachedResults, setCachedResults } from '@/services/geocodeCache';
 import { searchRowKeys, selectSearchRows, visibleRowCap } from '@/lib/searchRowSelection';
 
 /** Skeleton placeholder rows shown while searching */
 function SkeletonRows() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const isDark = resolvedScheme === 'dark';
-  const anim = useRef(new Animated.Value(0.4)).current;
+  const bar = colors.skeleton[resolvedScheme === 'dark' ? 'dark' : 'light'];
+  const anim = useRef(new Animated.Value(SKELETON_OPACITY.max)).current;
   const still = useMotionLevel() === 'basic';
   useEffect(() => {
     if (still) {
-      anim.setValue(0.7);
+      anim.setValue(SKELETON_OPACITY.max);
       return;
     }
     const loop = Motion.loop(
       Animated.sequence([
-        Motion.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Motion.timing(anim, { toValue: 0.4, duration: 700, useNativeDriver: true }),
+        Motion.timing(anim, { toValue: SKELETON_OPACITY.min, duration: 700, useNativeDriver: true }),
+        Motion.timing(anim, { toValue: SKELETON_OPACITY.max, duration: 700, useNativeDriver: true }),
       ]),
     );
     loop.start();
@@ -55,10 +57,10 @@ function SkeletonRows() {
           key={`skel-${i}`}
           style={{ opacity: anim, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center' }}
         >
-          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: isDark ? colors.skeleton.dark : '#e5e5e5' }} />
+          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: bar }} />
           <View style={{ flex: 1, marginLeft: 8 }}>
-            <View style={{ height: 12, backgroundColor: isDark ? colors.skeleton.dark : '#e5e5e5', borderRadius: 4, width: `${85 - i * 15}%` as any }} />
-            <View style={{ height: 10, backgroundColor: isDark ? colors.skeleton.dark : '#f0f0f0', borderRadius: 4, width: `${60 - i * 10}%` as any, marginTop: 6 }} />
+            <View style={{ height: 12, backgroundColor: bar, borderRadius: 4, width: `${85 - i * 15}%` as any }} />
+            <View style={{ height: 10, backgroundColor: bar, borderRadius: 4, width: `${60 - i * 10}%` as any, marginTop: 6 }} />
           </View>
         </Animated.View>
       ))}
@@ -1103,6 +1105,9 @@ function AddressSearchInputInner({
 
   const rowKeys = searchRowKeys(mergedResults);
 
+  // `py-1` is 7 points.
+  const field = oneLineText(7);
+
   // If address is selected and not searching, show compact view
   if (selectedAddress && !isExpanded) {
     return (
@@ -1127,7 +1132,8 @@ function AddressSearchInputInner({
         <Ionicons name="search-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
         <TextInput
           ref={inputRef}
-          className="flex-1 text-base text-neutral-900 dark:text-neutral-100 ml-2 py-1"
+          className={`flex-1 ${field.className} text-neutral-900 dark:text-neutral-100 ml-2 py-1`}
+          style={field.style}
           placeholder={placeholder ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' })}
           placeholderTextColor={isDark ? darkColors.text.tertiary : colors.neutral[400]}
           value={query}

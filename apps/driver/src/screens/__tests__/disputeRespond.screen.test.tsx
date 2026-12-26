@@ -124,6 +124,18 @@ describe('a dispute that no longer waits for an answer', () => {
     expect(screenText()).not.toContain('Reintentar');
   });
 
+  it('while it is read, it says so', async () => {
+    let answer!: (d: null) => void;
+    vi.spyOn(disputeService, 'getDisputeById').mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
+    await renderScreen(DisputeRespondScreen);
+    const spinner = () => document.querySelector('[role="progressbar"]');
+    await waitFor(() => expect(spinner()).not.toBeNull());
+    expect(form()).toBeNull();
+    await act(async () => answer(null));
+    await waitFor(() => expect(screenText()).toContain(tr('dispute.not_available', { ns: 'driver' })));
+    expect(spinner()).toBeNull();
+  });
+
   it('of another account, or gone: says it, without the form', async () => {
     vi.spyOn(disputeService, 'getDisputeById').mockResolvedValue(null);
     await renderScreen(DisputeRespondScreen);

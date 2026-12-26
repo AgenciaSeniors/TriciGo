@@ -138,6 +138,14 @@ export default function DisputeRespondScreen() {
               )}
             </View>
           )}
+          {/* On a slow line the card said only that there is a dispute, as if there was nothing else. */}
+          {loading && !dispute && (
+            <ActivityIndicator
+              accessibilityLabel={t('common:loading', { defaultValue: 'Cargando...' })}
+              color={colors.brand.orange}
+              style={{ marginTop: 12, alignSelf: 'flex-start' }}
+            />
+          )}
           {loadError && (
             <Text variant="bodySmall" color="primary" className="mt-2 opacity-80">
               {t(loadError)}

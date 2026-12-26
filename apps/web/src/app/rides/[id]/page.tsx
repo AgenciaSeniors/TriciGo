@@ -132,7 +132,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
   const [trail, setTrail] = useState<{ rideId: string; points: DetailPoint[] | null } | null>(null);
 
   /** The ride whose rate is elTOQUE's. */
-  const [elToqueRide, setElToqueRide] = useState<string | null>(null);
+  const [elToque, setElToque] = useState<{ rideId: string; theirs: boolean | null } | null>(null);
 
   // ── Dispute + lost-item status for completed/disputed rides ──
   const [dispute, setDispute] = useState<RideDispute | null>(null);
@@ -211,14 +211,17 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
   }, [rideId, ride?.id, ride?.status]);
 
   // elTOQUE is named beside the ride's rate only when that rate is known to be theirs (TG-489).
-  useEffect(() => {
+  // A read that failed is not a no: it is asked again when the connection or the tab comes back.
+  const lastSource = useRef(0);
+  const readSource = useCallback(() => {
+    const read = ++lastSource.current;
     if (!ride || !isUsableUsdCupRate(ride.exchange_rate_usd_cup)) return;
-    let cancelled = false;
     void exchangeRateService.wasRideRateFromElToque(ride)
-      .then((theirs) => { if (!cancelled) setElToqueRide(theirs ? ride.id : null); });
-    return () => { cancelled = true; };
+      .then((theirs) => { if (read === lastSource.current) setElToque({ rideId: ride.id, theirs }); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ride?.id, ride?.exchange_rate_usd_cup, ride?.completed_at]);
+  useEffect(() => { readSource(); return () => { lastSource.current++; }; }, [readSource]);
+  useReadAgain(readSource, !!ride && elToque?.rideId === ride.id && elToque.theirs === null);
 
   // Fetch dispute + lost-item status (parity con el detalle móvil, que los
   // carga para viajes completed/disputed y completed respectivamente).
@@ -578,7 +581,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                     {t('web:ride_detail.rate_at_time', { defaultValue: 'Tasa al momento: 1 USD = {{rate}} CUP', rate: ride.exchange_rate_usd_cup })}
                   </p>
                 )}
-                {elToqueRide === ride.id && isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <RateSource style={{ fontSize: '0.7rem' }} />}
+                {elToque?.rideId === ride.id && elToque.theirs && isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <RateSource style={{ fontSize: '0.7rem' }} />}
               </div>
               )}
 
@@ -669,7 +672,11 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
                 };
                 return (
                   <section className="track-card">
-                    <h2 className="track-card-title">{t('dispute.your_dispute', { defaultValue: 'Tu disputa' })}</h2>
+                    <h2 className="track-card-title">
+                      {/* The driver can open one too (TG-496). */}
+                      {dispute.opened_by === userId
+                        ? t('dispute.your_dispute', { defaultValue: 'Tu disputa' }) : t('dispute.title', { defaultValue: 'Disputa de viaje' })}
+                    </h2>
                     <div className="ride-detail-case">
                       <span>{t(`dispute.reason_${dispute.reason}`, { defaultValue: dispute.reason })}</span>
                       <span className={`ride-status-badge ride-status-badge--${tone}`}>{statusLabels[dispute.status] ?? dispute.status}</span>

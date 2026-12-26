@@ -74,10 +74,10 @@ const wallet = async () => {
 describe('the TriciCoin tab at 360 points', { timeout: 30_000 }, () => {
   it('"Recargar" and "Regalar" share the whole bar, whatever its width (P29)', async () => {
     await wallet();
-    for (const half of [getButton('Recargar'), getButton('Regalar')]) {
-      const { flexGrow, flexBasis, width } = half.style;
-      expect([flexGrow, flexBasis, width]).toEqual(['1', '0%', '']);
-    }
+    // The same share for the two, and both grow to fill it.
+    const [recharge, gift] = [getButton('Recargar'), getButton('Regalar')].map(({ style }) => [style.flexGrow, style.flexBasis, style.width]);
+    expect(recharge).toEqual(['1', expect.stringMatching(/^\d+px$/), '']);
+    expect(gift).toEqual(recharge);
   });
 
   it('the margin is inside the list, so nothing cuts the shadow of a card (P30)', async () => {

@@ -9,14 +9,10 @@
  * IncomingRideCard (PR #90) and HomeBottomSheet (PR #91).
  *
  * Key collapses applied here:
- *   - The 5-hex `actionButtonColor` rainbow (blue / orange / green /
- *     purple / red per status) becomes a clean intensity scale on the
- *     accent family + `state.success` for `arrived_at_destination`.
- *     The driver no longer has to learn 5 separate semantic colors
- *     mid-ride.
- *   - The 5-rgba `stepperTint` rainbow becomes a single uniform
- *     `accent.glow` tint, since the active dot color already changes
- *     by phase and conveys the position information.
+ *   - The main action uses brand orange throughout the trip, and the green
+ *     of «Cobrando…» while it charges. The stepper keeps its phase colors.
+ *   - The stepper stays on the map surface. The active dot and label
+ *     show the trip's position.
  *   - Inline banners (no-show, arriving-at-waypoint, scheduled,
  *     chained) all migrate to the semantic state tokens.
  *
@@ -72,6 +68,9 @@ import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
 import { CancelTripSheet } from './trip/CancelTripSheet';
+import { ParcelCard } from './trip/ParcelCard';
+import { ParcelReportSheet } from './trip/ParcelReportSheet';
+import { useParcel } from '@/hooks/useParcel';
 import { NO_SHOW_WAIT_MINUTES, noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
@@ -91,7 +90,7 @@ import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
-import { borderRadius, midnightEmber } from '@tricigo/theme';
+import { borderRadius, colors, midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
 import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
@@ -113,9 +112,11 @@ import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
 import {
   ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
+  WEB_SHEET_HANDLE_H, webTripSheetMax,
 } from '@/utils/tripSheet';
 import { arrivalWords, arrivalYesTooFar } from '@/utils/destinationConfirmation';
 import { TripSheetViewport } from './trip/TripSheetViewport';
+import { useTripSheetStore, type TripSheetKind } from '@/stores/tripSheet.store';
 import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
@@ -376,7 +377,11 @@ function NoShowAction({ status, start, onPress }: {
 
 // ─── Main component ──────────────────────────────────────────────────
 
-export function DriverTripView() {
+/**
+ * On the web the panel keeps the Mapbox logo's strip clear: `webScreenHeight` is the screen it is
+ * in, and `webTopCover` where the floating header ends, both measured (TG8-C3-06).
+ */
+export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeight?: number | null; webTopCover?: number | null } = {}) {
   const { t } = useTranslation('driver');
   // useResponsive carried `isTablet` in the original component but the
   // value was never read; keep the hook call to preserve its
@@ -815,13 +820,8 @@ export function DriverTripView() {
     Linking.openURL(`tel:${phone}`).catch(() => { /* no dialer available */ });
   }, [riderInfo?.phone]);
 
-  // PR-B: action color per phase collapses from a 5-hue rainbow into a
-  // single accent-intensity scale. The progression `accent[500]` →
-  // `[600]` → `[700]` mirrors the trip's mounting urgency,
-  // and `arrived_at_destination` jumps to `state.success` because the
-  // driver is one tap from finishing — that's the only justified break
-  // out of the accent family.
-  const actionButtonColor = (() => {
+  // The active dot keeps the phase palette, including green at the destination.
+  const stepperActiveDotColor = (() => {
     switch (activeTrip?.status) {
       case 'accepted': return midnightEmber.accent[500];
       case 'driver_en_route': return midnightEmber.accent[500];
@@ -832,10 +832,6 @@ export function DriverTripView() {
     }
   })();
 
-  // PR-B: the 5-rgba `stepperTint` rainbow collapses into one uniform
-  // accent glow. The stepper already conveys phase via the active dot
-  // color (which shares the same accent intensity scale), so the
-  // container background no longer needs to encode status.
   const stepperTint = midnightEmber.map.bg.surface;
 
   // Cancel requires a STRUCTURED reason (00486). Since 00726 (TG-64) a counted
@@ -847,6 +843,15 @@ export function DriverTripView() {
   const [cancelReasonVisible, setCancelReasonVisible] = useState(false);
   // The reason the sheet opens on: null for the list, 'no_show' from the no-show button.
   const [cancelInitialReason, setCancelInitialReason] = useState<CancellationReasonCode | null>(null);
+
+  // TG-447: a parcel of the business pilot. Null for every other ride, and while the server does not have
+  // the pilot. Once the driver has it nobody cancels: what goes wrong is reported and the shop decides.
+  const parcelCase = useParcel(activeTrip);
+  const parcel = parcelCase.parcel;
+  const hasParcel = !!parcel && parcel.state !== 'to_pickup'
+    && (activeTrip?.status === 'in_progress' || activeTrip?.status === 'arrived_at_destination');
+  const [parcelReportVisible, setParcelReportVisible] = useState(false);
+  const closeParcelReport = useCallback(() => setParcelReportVisible(false), []);
 
   // The far-pin sheet (00537) answers a «Llegué al destino» the server rejected
   // far from the pin. It closes by itself once that no longer holds: the driver
@@ -881,6 +886,15 @@ export function DriverTripView() {
   const [stepActionH, setStepActionH] = useState(STEP_ACTION_H);
   const [arrivalContentH, setArrivalContentH] = useState(0);
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
+  // TG8-C3-06: on the web the trip panel stops under the measured header and the logo's strip,
+  // like its summary, as long as the handle, the pinned action and one row still fit.
+  const webTop = Math.max(sheetTopInset, typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
+  const webSheetMax = Platform.OS === 'web'
+    ? webTripSheetMax({ screenHeight: webScreenHeight, top: webTop, fixed: WEB_SHEET_HANDLE_H + sheetFooterH })
+    : undefined;
+  const onWebSheetHeight = (px: number, sheet: TripSheetKind) => {
+    if (activeTrip) useTripSheetStore.getState().setPlace(activeTrip.id, { px }, sheet);
+  };
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -889,6 +903,8 @@ export function DriverTripView() {
   // TG-36: what the passenger pays with the discount taken off, and what should be left. The
   // estimate alone promised the shared-ride discount too, which the driver does not get back.
   const expected = driverExpectedFare(activeTrip, commissionRate);
+  // TG-447: a shipment of the pilot keeps its own commission, so the server says the amount.
+  const keepsCup = parcel?.driver_share_cup ?? expected.keepsCup;
 
   // Completed state
   if (activeTrip.status === 'completed') {
@@ -896,17 +912,22 @@ export function DriverTripView() {
     return (
       <TripCompleteView
         sheetMeasure={Platform.OS !== 'web'
-          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={topInset} sheet="complete" />
           : undefined}
+        // TG8-08: on the web the summary panel reports its own height, as the trip panel did.
+        onWebHeight={(height) => onWebSheetHeight(height, 'complete')}
+        webScreenHeight={webScreenHeight}
+        webTopCover={webTopCover}
       />
     );
   }
 
-  const canCancel =
+  const canCancel = !hasParcel && (
     activeTrip.status === 'accepted' ||
     activeTrip.status === 'driver_en_route' ||
     activeTrip.status === 'arrived_at_pickup' ||
-    activeTrip.status === 'in_progress';
+    activeTrip.status === 'in_progress');
+  const canReportParcel = hasParcel && activeTrip.status === 'in_progress' && parcel.state !== 'support' && parcel.state !== 'held';
 
   const actionLabel = ACTION_LABELS[activeTrip.status];
 
@@ -1012,6 +1033,8 @@ export function DriverTripView() {
   ) => {
     const outcome = await cancelTrip(code, note, expected);
     if (outcome !== 'verdict_changed') setCancelReasonVisible(false);
+    // TG-447: refused because the parcel is on board, and this phone had not heard so: ask again now.
+    if (outcome === 'failed') void parcelCase.refresh();
     return outcome;
   };
 
@@ -1117,7 +1140,7 @@ export function DriverTripView() {
         fullWidth
         // While charging, loading keeps white text instead of the disabled grey palette.
         // This darker green gives it 5.02:1 contrast (TG-406).
-        {...stepButtonLook(closeState.busy ? 'primary' : emphasis, closeState.busy ? '#15803D' : actionButtonColor)}
+        {...stepButtonLook(closeState.busy ? 'primary' : emphasis, closeState.busy ? '#15803D' : colors.brand.orange)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
         // The sheet is navy in both themes: with the light greys the reason was 2.46:1 (TG-113).
@@ -1292,11 +1315,15 @@ export function DriverTripView() {
       // home indicator / gesture bar.
       bottomSafeArea
       topInset={mapSheetTopInset}
+      // TG-8: on the web the panel's own height is what covers the map (the native sheet
+      // reports through TripSheetViewport): the map's logo and "i" sit above it.
+      onWebHeight={(height) => onWebSheetHeight(height, 'trip')}
       footer={sheetFooter}
       onFooterHeight={setSheetFooterH}
+      style={webSheetMax !== undefined ? { maxHeight: webSheetMax } : undefined}
     >
       {Platform.OS !== 'web' && (
-        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} topInset={mapSheetTopInset} />
       )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel
@@ -1331,7 +1358,7 @@ export function DriverTripView() {
       <TripStepper
         steps={TRIP_STEPS}
         currentStatus={activeTrip.status}
-        activeDotColor={actionButtonColor}
+        activeDotColor={stepperActiveDotColor}
         tintBackground={stepperTint}
       />
 
@@ -1465,6 +1492,21 @@ export function DriverTripView() {
         else if (marker.path === 'gps') finishRide.open();
       }} />
 
+      {/* TG-447: nobody receives the parcel of a business, or it goes back to it. */}
+      {hasParcel && activeTrip.status === 'in_progress' && (
+        <ParcelCard
+          parcel={parcel}
+          readAt={parcelCase.readAt}
+          busy={parcelCase.busy}
+          recipientName={deliveryDetails?.recipient_name}
+          recipientPhone={deliveryDetails?.recipient_phone}
+          shortCode={activeTrip.id.slice(0, 8)}
+          onFailedContact={parcelCase.logFailedContact}
+          onNotDelivered={() => parcelCase.report('nobody_there', null, driverLocation)}
+          onTimeUp={parcelCase.refresh}
+        />
+      )}
+
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
       {guestContact && (
@@ -1538,7 +1580,7 @@ export function DriverTripView() {
       )}
 
       {/* Delivery photo required before completing a cargo ride */}
-      {needsDeliveryPhoto && !nextWaypoint && (
+      {needsDeliveryPhoto && !nextWaypoint && parcel?.state !== 'held' && (
         <DeliveryPhotoSheet
           rideId={activeTrip.id}
           phase="delivery"
@@ -1564,6 +1606,19 @@ export function DriverTripView() {
           fullWidth
           forceDark
           onPress={handleCancel}
+          className="mb-2 opacity-80"
+        />
+      )}
+
+      {canReportParcel && (
+        <Button
+          title={t('parcel.report')}
+          variant="outline"
+          size="md"
+          fullWidth
+          forceDark
+          disabled={parcelCase.busy || isAdvancing}
+          onPress={() => { triggerHaptic('warning'); setParcelReportVisible(true); }}
           className="mb-2 opacity-80"
         />
       )}
@@ -1701,7 +1756,7 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, expected.keepsCup)}`}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, keepsCup)}`}
         >
           <Text
             variant="bodySmall"
@@ -1714,7 +1769,7 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {driverRideAmount(activeTrip, expected.keepsCup)}
+              {driverRideAmount(activeTrip, keepsCup)}
             </Text>
             {/* The same number again on a ride that is already in TriciCoin. */}
             {activeTrip.estimated_fare_trc != null && driverRideUnit(activeTrip) === 'CUP' && (
@@ -1722,7 +1777,7 @@ export function DriverTripView() {
                 variant="caption"
                 style={{ color: midnightEmber.map.text.secondary }}
               >
-                ~{formatTRC(expected.keepsCup)}
+                ~{formatTRC(keepsCup)}
               </Text>
             )}
           </View>
@@ -1812,6 +1867,20 @@ export function DriverTripView() {
         onClose={() => setCancelReasonVisible(false)}
         onConfirm={submitCancel}
       />
+
+      {hasParcel && (
+        <ParcelReportSheet
+          visible={parcelReportVisible && canReportParcel}
+          busy={parcelCase.busy}
+          near={!driverLocation || withinArrivalRadius}
+          kind={parcel.kind}
+          state={parcel.state}
+          onNobodyThere={() => parcelCase.startAbsence(driverLocation)}
+          onRefused={() => parcelCase.report('refused', null, driverLocation)}
+          onCannotContinue={(note) => parcelCase.report('cannot_continue', note, driverLocation)}
+          onClose={closeParcelReport}
+        />
+      )}
 
       <FinishRideSheet
         visible={finishRide.visible}
