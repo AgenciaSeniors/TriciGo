@@ -79,6 +79,13 @@ beforeEach(() => {
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+const user = () => ({ id: USER_ID, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() });
+/** The app goes behind the browser, or comes back (AppState). */
+async function appIs(state: 'hidden' | 'visible') {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+}
+
 /** Tap a provider and wait for its browser. */
 async function open(label: string) {
   const before = browsers.length;
@@ -386,6 +393,88 @@ describe('rider login: each try owns the buttons', () => {
     expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
     expect(errorToasts()).toHaveLength(0);
   });
+
+  it('the page of a try left behind does not open over the next one', async () => {
+    let ready!: (page: unknown) => void;
+    vi.mocked(authService.signInWithGoogle).mockImplementationOnce(() => new Promise((r) => { ready = r; }) as never);
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(30_000);
+    await press(button(APPLE));
+    await advance(0);
+    expect(browsers).toHaveLength(1);
+    await act(async () => { ready({ provider: 'google', url: 'https://example.invalid/google' }); });
+    await advance(0);
+    expect(browsers).toHaveLength(1);
+    expect(isDisabled(button(APPLE_BUSY))).toBe(true);
+  });
+
+  it('the time out of the app does not count: the 30 s start when it is back', async () => {
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(1_000);
+    await appIs('hidden');
+    await advance(45_000);
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+    await appIs('visible');
+    await advance(29_000);
+    expect(isDisabled(button(APPLE))).toBe(true);
+    await advance(1_000);
+    expectFree();
+  });
+
+  // With the buttons back before that, a second account could be opened, and the first one took its place when it ended.
+  it.each(['the link listener', 'the browser'])('while %s opens its session nothing else can start, however slow it is', async (by) => {
+    let answer!: () => void;
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => { answer = () => resolve(json(user())); }));
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    if (by === 'the browser') await browsers[0]!.close({ type: 'success', url: sessionLink() });
+    else {
+      await act(async () => { void handleAuthLink(sessionLink()); });
+      await browsers[0]!.close({ type: 'dismiss' } as BrowserResult);
+    }
+    await advance(60_000);
+    expect(isDisabled(button(APPLE))).toBe(true);
+    await press(button(APPLE));
+    await advance(0);
+    expect(browsers).toHaveLength(1);
+    await act(async () => { answer(); });
+    await advance(0);
+    expect(await signedInAs()).toBe(USER_ID);
+    // The app did not leave the login (its profile could not be read): they come back.
+    await advance(30_000);
+    expectFree();
+  });
+
+  it('the system and the browser bring the same link and it is refused: asked once, said once', async () => {
+    const answers: Array<() => void> = [];
+    backend.onPath('/auth/v1/user', () => new Promise<Response>((resolve) => {
+      answers.push(() => resolve(json({ code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' }, { status: 403 })));
+    }));
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    const url = sessionLink();
+    await act(async () => { void handleAuthLink(url); });
+    await browsers[0]!.close({ type: 'success', url });
+    await act(async () => { answers[0]!(); });
+    await advance(0);
+    expect(answers).toHaveLength(1);
+    expect(errorToasts()).toHaveLength(1);
+    expectFree();
+  });
+
+  it('a session that nobody answers does not leave the buttons off for good', async () => {
+    backend.onPath('/auth/v1/user', () => new Promise<Response>(() => {}));
+    await renderScreen(LoginScreen);
+    await press(button(GOOGLE));
+    await advance(0);
+    await act(async () => { void handleAuthLink(sessionLink()); });
+    await advance(120_000);
+    expectFree();
+  });
 });
 
 describe('rider login: the native Apple sheet (iPhone)', () => {
@@ -418,6 +507,38 @@ describe('rider login: the native Apple sheet (iPhone)', () => {
     expect(browsers).toHaveLength(0);
   });
 
+  it.each(['another try', 'the app out of the login'])('the credential of a try left behind by %s is not exchanged', async (by) => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T15:00:00Z') });
+    let resolve!: (credential: unknown) => void;
+    vi.mocked(AppleAuthentication.signInAsync).mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
+    const exchange = vi.spyOn(authService, 'signInWithAppleIdToken').mockResolvedValue({} as never);
+    const screen = await renderScreen(LoginScreen);
+    await advance(0);
+    await press(button(APPLE));
+    await advance(30_000);
+    if (by === 'another try') await press(button(GOOGLE));
+    else await screen.unmount();
+    await act(async () => { resolve({ identityToken: 'screen-test', fullName: null }); });
+    await advance(0);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
+  it('a sheet that was not open yet does not open over the next try', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T15:00:00Z') });
+    vi.mocked(AppleAuthentication.signInAsync).mockClear();
+    let stored!: () => void;
+    await renderScreen(LoginScreen);
+    await advance(0);
+    vi.spyOn(AsyncStorage, 'setItem').mockImplementationOnce(() => new Promise<void>((r) => { stored = r; }));
+    await press(button(APPLE));
+    await advance(30_000);
+    await press(button(GOOGLE));
+    await act(async () => { stored(); });
+    await advance(0);
+    expect(AppleAuthentication.signInAsync).not.toHaveBeenCalled();
+    expect(isDisabled(button(GOOGLE_BUSY))).toBe(true);
+  });
+
   it('more than 30 s in the sheet: the exchange has the button, and its failure is said', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-25T15:00:00Z') });
     let resolve!: (credential: unknown) => void;
@@ -429,11 +550,25 @@ describe('rider login: the native Apple sheet (iPhone)', () => {
     await press(button(APPLE));
     await advance(45_000);
     await act(async () => { resolve({ identityToken: 'screen-test', fullName: null }); });
-    await advance(20_000);
+    await advance(60_000);
     expect(isDisabled(button(APPLE_BUSY))).toBe(true);
     expect(isDisabled(button(GOOGLE))).toBe(true);
     await act(async () => { fail(new Error('boom')); });
     expectFree();
     expect(errorToasts()).toHaveLength(1);
+  });
+
+  it('signed in with the sheet, the buttons stay off until the app leaves the login, or 30 s', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T15:00:00Z') });
+    vi.mocked(AppleAuthentication.signInAsync).mockResolvedValue({ identityToken: 'screen-test', fullName: null } as never);
+    vi.spyOn(authService, 'signInWithAppleIdToken').mockResolvedValue({} as never);
+    await renderScreen(LoginScreen);
+    await advance(0);
+    await press(button(APPLE));
+    await advance(29_000);
+    expect(isDisabled(button(APPLE_BUSY))).toBe(true);
+    await advance(1_000);
+    expectFree();
+    expect(errorToasts()).toHaveLength(0);
   });
 });

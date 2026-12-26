@@ -40,12 +40,13 @@ export const AUTH_REDIRECT_URL = 'tricigo://auth/callback';
 export type AuthLinkOutcome = AuthCallbackOutcome | AuthCallbackErrorDecision;
 
 /** The link of a tap on Google or Apple being finished (setting the session can take seconds on a
- *  slow network), and how it ended. Two calls for one tap count as one piece of work. */
+ *  slow network), and how it ended. */
 export type AuthLinkWork =
   | { active: true; attempt: string }
   | { active: false; attempt: string; signedIn: boolean };
 const workListeners = new Set<(work: AuthLinkWork) => void>();
-const openWork = new Map<string, { calls: number; signedIn: boolean }>();
+/** The links being finished, by attempt: the system and the in-app browser can both bring the same one. */
+const openWork = new Map<string, Promise<AuthCallbackOutcome>>();
 /** The last tap since the app opened; null when the last login was an email link. */
 let startedAttempt: string | null = null;
 /** The link whose failure was already said. */
@@ -109,18 +110,24 @@ export async function handleAuthLink(url: string): Promise<AuthLinkOutcome | nul
   const attempt = tokens.attempt ?? null;
   // An email link is no button's work.
   if (attempt === null) return finishAuthLink(url, tokens);
-  const work = openWork.get(attempt) ?? { calls: 0, signedIn: false };
-  openWork.set(attempt, work);
-  if (work.calls++ === 0) workListeners.forEach((listener) => listener({ active: true, attempt }));
+  let work = openWork.get(attempt);
+  if (!work) {
+    work = finishAttemptLink(url, tokens, attempt);
+    openWork.set(attempt, work);
+  }
+  return work;
+}
+
+async function finishAttemptLink(url: string, tokens: AuthCallbackTokens, attempt: string): Promise<AuthCallbackOutcome> {
+  workListeners.forEach((listener) => listener({ active: true, attempt }));
+  let signedIn = false;
   try {
     const outcome = await finishAuthLink(url, tokens);
-    if (outcome === 'signed_in' || outcome === 'already_signed_in') work.signedIn = true;
+    signedIn = outcome === 'signed_in' || outcome === 'already_signed_in';
     return outcome;
   } finally {
-    if (--work.calls === 0) {
-      openWork.delete(attempt);
-      workListeners.forEach((listener) => listener({ active: false, attempt, signedIn: work.signedIn }));
-    }
+    openWork.delete(attempt);
+    workListeners.forEach((listener) => listener({ active: false, attempt, signedIn }));
   }
 }
 

@@ -13,13 +13,14 @@
 // tapped says it is working again (onAuthLinkWork), whatever its browser says.
 //
 // The return address carries the attempt, and the link brings it back: the one
-// of a tap that another replaced opens no session (utils/authCallback.ts).
+// of a tap that another replaced opens no session (utils/authCallback.ts), and
+// neither does what was still pending of it: its page, its Apple credential.
 //
 // The two apps have this same file; useSocialSignInMirror.test.ts compares them.
 // ============================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { authService } from '@tricigo/api';
@@ -30,10 +31,17 @@ export type SocialProvider = 'google' | 'apple';
 
 /**
  * The buttons never stay off for good: if nothing says how an attempt ended, it
- * ends here. The time in the browser or the sheet does not count against what
- * comes after it: a password and a second factor can take longer than this.
+ * ends here. The time out of the app does not count: a password and a second
+ * factor can take longer than this. (On iPhone the browser is a sheet over the
+ * app, which hides the buttons until it closes.)
  */
 export const SOCIAL_ATTEMPT_MAX_MS = 30_000;
+/**
+ * And once back, while the session is being opened. Longer than its requests can
+ * take (30 s each, api/timeoutFetch.ts): with the buttons back before it ends, a
+ * second account could sign in and this one would then take its place.
+ */
+export const SOCIAL_OPENING_MAX_MS = 120_000;
 
 interface Attempt {
   provider: SocialProvider;
@@ -41,8 +49,16 @@ interface Attempt {
   key: string;
 }
 
+/** What an attempt asks before each step that others would notice. */
+interface Turn {
+  /** It has the buttons. */
+  isMine: () => boolean;
+  /** Back from the browser or the sheet: the buttons are its own again. False when it was left behind. */
+  isBack: () => boolean;
+}
+
 /** Google, and Apple where there is no native sheet. True when a session was opened. */
-async function signInWithBrowser({ provider, key }: Attempt, onReturn: () => void): Promise<boolean> {
+async function signInWithBrowser({ provider, key }: Attempt, turn: Turn): Promise<boolean> {
   const web = Platform.OS === 'web';
   const redirectTo = web ? window.location.origin : withLoginAttempt(AUTH_REDIRECT_URL, key);
   await markLoginStarted('oauth', { attempt: web ? null : key });
@@ -52,12 +68,12 @@ async function signInWithBrowser({ provider, key }: Attempt, onReturn: () => voi
   // On the web the page itself goes to the provider.
   if (Platform.OS === 'web') return true;
   if (!data?.url) throw new Error('No sign-in URL');
+  if (!turn.isMine()) return false;
 
   // BUG-201/202: an auth session (ASWebAuthenticationSession / Custom Tabs)
   // closes on the redirect and does not show the raw Supabase URL.
   const result = await WebBrowser.openAuthSessionAsync(data.url, AUTH_REDIRECT_URL);
-  if (result.type !== 'success') return false;
-  onReturn();
+  if (result.type !== 'success' || !turn.isBack()) return false;
   // BUG-201: the redirect can come back here without the OS firing the link event.
   const outcome = await handleAuthLink(result.url);
   if (outcome === null) throw new Error('The sign-in came back without a session');
@@ -66,9 +82,10 @@ async function signInWithBrowser({ provider, key }: Attempt, onReturn: () => voi
 }
 
 /** iOS: the native Sign in with Apple sheet, whose identity token is exchanged for a session. */
-async function signInWithAppleSheet({ key }: Attempt, onReturn: () => void): Promise<boolean> {
+async function signInWithAppleSheet({ key }: Attempt, turn: Turn): Promise<boolean> {
   // No link comes back from the sheet, and one of an earlier tap no longer opens a session.
   await markLoginStarted('oauth', { attempt: key });
+  if (!turn.isMine()) return false;
   let credential: AppleAuthentication.AppleAuthenticationCredential;
   try {
     credential = await AppleAuthentication.signInAsync({
@@ -81,7 +98,7 @@ async function signInWithAppleSheet({ key }: Attempt, onReturn: () => void): Pro
     if ((err as { code?: string } | null)?.code === 'ERR_REQUEST_CANCELED') return false;
     throw err;
   }
-  onReturn();
+  if (!turn.isBack()) return false;
   if (!credential.identityToken) throw new Error('No Apple identity token');
   // Apple hands the name back ONLY on the first authorization and never inside
   // the identity token, so it is forwarded here or lost for good, and the app
@@ -109,6 +126,7 @@ export function useSocialSignIn(options: {
   /** The attempt whose link is being finished: its browser no longer says how it ended. */
   const linkWork = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maxMs = useRef(SOCIAL_ATTEMPT_MAX_MS);
   const latest = useRef(options);
   latest.current = options;
 
@@ -120,15 +138,29 @@ export function useSocialSignIn(options: {
     setWorking(null);
   }, []);
 
-  /** The attempt has the buttons, for up to SOCIAL_ATTEMPT_MAX_MS from now. */
-  const hold = useCallback((attempt: Attempt) => {
-    // A later attempt, or the login gone, already took them from it.
-    if (last.current !== attempt) return;
-    owner.current = attempt.key;
+  /** The limit counts from now, or from when the app is in front again. */
+  const limit = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => end(attempt.key), SOCIAL_ATTEMPT_MAX_MS);
-    setWorking(attempt.provider);
+    const key = owner.current;
+    const away = AppState.currentState === 'background' || AppState.currentState === 'inactive';
+    timer.current = key === null || away ? null : setTimeout(() => end(key), maxMs.current);
   }, [end]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', limit);
+    return () => subscription.remove();
+  }, [limit]);
+
+  /** The attempt has the buttons, for up to `ms`. False when it was left behind. */
+  const hold = useCallback((attempt: Attempt, ms: number): boolean => {
+    // A later attempt, or the login gone, already took them from it.
+    if (last.current !== attempt) return false;
+    owner.current = attempt.key;
+    maxMs.current = ms;
+    limit();
+    setWorking(attempt.provider);
+    return true;
+  }, [limit]);
 
   useEffect(() => {
     const stop = onAuthLinkWork((work) => {
@@ -138,11 +170,12 @@ export function useSocialSignIn(options: {
       if (work.active) {
         linkWork.current = attempt.key;
         // Its time in the browser is over, also when the browser "closed" first.
-        hold(attempt);
+        hold(attempt, SOCIAL_OPENING_MAX_MS);
       } else {
         linkWork.current = null;
         // Signed in: the buttons stay off until the app leaves the login.
-        if (!work.signedIn) end(attempt.key);
+        if (work.signedIn) hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
+        else end(attempt.key);
       }
     });
     return () => {
@@ -158,14 +191,18 @@ export function useSocialSignIn(options: {
     if (owner.current !== null) return;
     const attempt: Attempt = { provider, key: newLoginAttempt() };
     last.current = attempt;
-    hold(attempt);
-    const onReturn = () => hold(attempt);
+    hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
+    const turn: Turn = {
+      isMine: () => owner.current === attempt.key,
+      isBack: () => hold(attempt, SOCIAL_OPENING_MAX_MS),
+    };
     try {
       const signedIn = provider === 'apple' && latest.current.appleNative
-        ? await signInWithAppleSheet(attempt, onReturn)
-        : await signInWithBrowser(attempt, onReturn);
+        ? await signInWithAppleSheet(attempt, turn)
+        : await signInWithBrowser(attempt, turn);
       // Signed in: the buttons stay off until the app leaves the login.
-      if (!signedIn && linkWork.current !== attempt.key) end(attempt.key);
+      if (signedIn) hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
+      else if (linkWork.current !== attempt.key) end(attempt.key);
     } catch (err) {
       if (linkWork.current === attempt.key) return;
       end(attempt.key);
