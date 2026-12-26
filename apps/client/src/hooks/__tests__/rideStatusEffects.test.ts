@@ -30,7 +30,8 @@ vi.mock('@tricigo/api', () => ({
 const triggerHaptic = vi.fn();
 const trackEvent = vi.fn();
 const playSound = vi.fn();
-vi.mock('@tricigo/utils', () => ({
+vi.mock('@tricigo/utils', async (original) => ({
+  ...await original<typeof import('@tricigo/utils')>(),
   triggerHaptic: (...a: unknown[]) => triggerHaptic(...(a as [])),
   trackEvent: (...a: unknown[]) => trackEvent(...(a as [])),
   playSound: (...a: unknown[]) => playSound(...(a as [])),

@@ -4202,6 +4202,7 @@ Cada lugar armaba su propio desglose y varios no sumaban (el PDF contaba el mal 
 - **Un lugar nuevo con precio** entra a las pruebas `fareEverywhere` de cada app, que leen los viajes de `@tricigo/screen-test/fare-rides`, con sus montos escritos a mano.
 - **Antes de pedir, el orden es:** el precio, un renglón «km · ~min · ~$», las líneas de dinero, los motivos y, aparte, la espera (es una condición, no parte del precio). «(hora de Cuba)» sale en pantalla solo si el reloj del dispositivo marca otra hora (`deviceOnCubaTime`, `fare_detail.band_here`); el PDF y el correo lo dicen siempre.
 - **La propina sale siempre de la billetera** (`add_tip`, 00386): en un pago mixto cuenta en la parte de TriciCoin, nunca en la de efectivo.
+- **Una propina se manda solo con `giveTip`** (`packages/api/src/tip/giveTip.ts`), en la app, su versión web y tricigo.com; nunca con `rideService.addTip` directo. Hasta la 00818 el servidor cobra cada llamada, así que una propina cuya respuesta se perdió no se reenvía: `giveTip` lee el viaje antes, guarda en el dispositivo que salió una (`TipKeeper`) y ofrece «Comprobar». Con la 00818, `one_tip_per_ride()` responde que sí y se puede enviar otra vez: se cobra una sola. El total que se muestra es el del servidor, nunca una suma.
 
 ### Ajustar saldo de wallet: usar `admin_adjust_wallet`, NUNCA `UPDATE wallet_accounts.balance` (verificado 2026-07-16)
 

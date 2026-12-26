@@ -19,7 +19,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay, cancellationReasonText } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -341,11 +341,9 @@ function RideDetail() {
   const splitFare = settledSplitFare(ride, splitRows ?? []);
   // What the requester paid from the wallet and in cash; with invitees, their own part only.
   const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed' ? requesterOwnPayment(ride, splitRows ?? null) : null;
-  // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
-  // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
-  // the currency — that's why cash rides were shown as "TRC". Mirror
-  // rides.tsx and RideCompleteView.
-  const showTrc = ride.payment_method === 'tricicoin';
+  // TG-102: the CUP number in the ride's unit, as on every other screen of the ride. Never
+  // final_fare_trc: rides completed before 00379 hold USD cents there (466 for 4,568 CUP).
+  const fmtAmount = rideAmountFormatter(ride);
   const paymentLabel = ride.payment_method === 'corporate' ? t('payment.corporate_account') : t(`payment.${ride.payment_method}`, { defaultValue: 'TropiPay' });
   const isCompleted = ride.status === 'completed';
   // Where the push of a ride its company stopped paying leads (TG-492). The other reasons are not shown here:
@@ -561,27 +559,29 @@ function RideDetail() {
               nobody paid has none (TG-123). */}
           {fare.lines.length > 0 && (
             <>
-              <FareLines fare={fare} tricicoin={showTrc && !ride.is_split} always />
+              <FareLines fare={fare} tricicoin={rideAmountsInTriciCoin(ride)} always />
               <View className="h-px bg-neutral-200 dark:bg-cuban-dark-border my-3" />
             </>
           )}
           <View className="flex-row justify-between items-end">
-            <Text variant="h4">
+            {/* TG-102 R1-04: the label gives way so the total keeps its line. */}
+            <Text variant="h4" style={{ flexShrink: 1, marginRight: 8 }}>
               {fare.kind === 'not_charged' ? tc('ride_charge.not_charged')
                 : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
                 : splitFare ? t('ride.split_your_share')
                 : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
                 : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
-            {fare.kind !== 'not_charged' && <View className="items-end">
-              <Text variant="h3" color="accent">
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
-                  : showTrc ? formatTRC(fareCup) : formatCUP(fareCup)}
+            {fare.kind !== 'not_charged' && <View className="items-end" style={{ flexShrink: 0, maxWidth: '65%' }}>
+              {/* TG-102 R1-04: one line; on a narrow phone or with large text it shrinks to fit
+                  instead of breaking the value from its unit. */}
+              <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : fmtAmount(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
-                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
-                    en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
+                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`,
+                    en USD-cents en los viajes legados (antes de 00379) \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
                   : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
               </Text>}
