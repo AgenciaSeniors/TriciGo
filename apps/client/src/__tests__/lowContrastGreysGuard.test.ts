@@ -43,6 +43,7 @@ const ALLOWED: Array<{ file: string; within: string; reason: string }> = [
   { file: 'apps/driver/src/components/chat/ChatBubble.tsx', within: "{ color: '#F1F1F3', }", reason: 'otherTextDark, on the dark bubble' },
   { file: 'apps/driver/src/components/chat/ChatInput.tsx', within: "{ color: '#D1D5DB', }", reason: 'quickReplyTextDark, on the dark sheet of the chat (11:1)' },
   { file: 'apps/driver/src/components/chat/ChatInput.tsx', within: "{ backgroundColor: '#1c1c24', borderColor: 'rgba(255,255,255,0.08)', color: '#F1F1F3', }", reason: 'textInputDark, on its own #1c1c24' },
+  { file: 'apps/driver/src/components/HomeHeader.tsx', within: "{ fontSize: 11, lineHeight: 13, fontWeight: '600', fontFamily: 'Inter', color: '#C9CDD4', }", reason: '"Conductor", on the pill\'s own dark background (10:1 or more)' },
   { file: 'apps/driver/src/components/IncomingRideCard.tsx', within: '{ ...midnightEmber.text.caption, color: isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary, }', reason: 'the chip is light only when isAccent, and then its ink is accent[800]' },
   { file: 'apps/driver/src/components/NetopiaCheckout.tsx', within: '{ color: colors.neutral[400], fontSize: 12 }', reason: 'footer on the checkout\'s fixed #0d0d1a' },
   { file: 'packages/ui/src/StatusBadge.tsx', within: 'ml-1 text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },

@@ -1031,10 +1031,6 @@ const ON_ORANGE = colors.brand.black;
  * greeting and the notices and could end up out of view.
  */
 function SheetAction(props: SheetContentProps) {
-  // Two buttons side by side cut "Desconectar" with the largest text of an iPhone.
-  const actionRow = isLargeText(useWindowDimensions().fontScale)
-    ? { row: styles.actionsLargeText, button: styles.footerActionLargeText }
-    : { row: styles.actionsInARow, button: styles.footerAction };
   const { autoNavPinned, autoNavCompact, onActionLayout, onCountdownLayout, navCountdown, nearestHotZone, onCancelAutoNav, t, palette } = props;
   // TG-110 B6 (round 2): while it is the chosen notice, the auto-navigation countdown and its
   // "Quedarme aquí" sit here, in the pinned footer, in view at every sheet height and screen size.
@@ -1108,6 +1104,10 @@ function SheetStateAction({
   t,
   palette,
 }: SheetContentProps) {
+  // Two buttons side by side cut "Desconectar" with the largest text of an iPhone.
+  const actionRow = isLargeText(useWindowDimensions().fontScale)
+    ? { row: styles.actionsLargeText, button: styles.footerActionLargeText }
+    : { row: styles.actionsInARow, button: styles.footerAction };
   const reachable = useOnlineStatus();
   const GLOW_CTA = {
     shadowColor: '#FF4D00',
