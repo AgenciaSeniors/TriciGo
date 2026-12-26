@@ -3,7 +3,7 @@ import tricigoPreset from '@tricigo/theme/tailwind-preset';
 
 /**
  * The sizes of the panel's titles, and the only place that decides them: a title never writes
- * `text-[26px]`, and titleSizes.test.ts fails if one does. In rem, so that they grow with the text
+ * `text-[26px]`, and textSizes.test.ts fails if one does. In rem, so that they grow with the text
  * size of the browser (WCAG 1.4.4). A page title also stops at 11 % of the width of the screen: with
  * the text at 200 % on a phone, «Automatización» at its full 60 px was wider than the screen. At the
  * normal text size no page reaches that limit, from 320 px. Without a line height, as the pixels
@@ -29,6 +29,15 @@ const TITLE_SIZES = {
   '3xl': [page(1.875), line(2.25, 1.875)], // 30
 } satisfies NonNullable<Config['theme']>['fontSize'];
 
+/**
+ * The sizes of everything that is not a title, also in rem. The name is what each one measures in
+ * pixels at the normal text size of the browser: `text-12.5`. textSizes.test.ts fails with one written
+ * in pixels. Without a line height, as the pixels they replace.
+ */
+const TEXT_SIZES = Object.fromEntries(
+  [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15].map((px) => [px, `${px / 16}rem`]),
+);
+
 const config: Config = {
   darkMode: 'class',
   content: [
@@ -36,7 +45,7 @@ const config: Config = {
   ],
   presets: [tricigoPreset],
   theme: {
-    extend: { fontSize: TITLE_SIZES },
+    extend: { fontSize: { ...TITLE_SIZES, ...TEXT_SIZES } },
   },
   plugins: [],
 };

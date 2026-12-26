@@ -567,7 +567,7 @@ export default function PricingPage() {
                                 key={idx}
                                 type="button"
                                 aria-pressed={selected}
-                                className={`px-1 py-0.5 rounded text-[10px] ${
+                                className={`px-1 py-0.5 rounded text-10 ${
                                   selected ? 'bg-primary-500 text-white' : 'bg-surface-sunken text-ink-muted'
                                 }`}
                                 onClick={() => {
@@ -586,7 +586,7 @@ export default function PricingPage() {
                       <div>
                         <TimeBandBadge start={r.time_window_start} end={r.time_window_end} t={t} />
                         {r.day_of_week && r.day_of_week.length > 0 && (
-                          <div className="text-ink-subtle mt-0.5 text-[10px]">
+                          <div className="text-ink-subtle mt-0.5 text-10">
                             {r.day_of_week.map((d) => DAY_LABELS[d]).join(', ')}
                           </div>
                         )}

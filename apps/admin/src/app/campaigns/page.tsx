@@ -486,7 +486,7 @@ export default function CampaignsPage() {
         cell: (c) => (
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium text-ink">{c.name}</span>
-            <span className="truncate text-[11.5px] text-ink-muted">{c.message_title}</span>
+            <span className="truncate text-11.5 text-ink-muted">{c.message_title}</span>
           </span>
         ),
         primary: true,
@@ -504,7 +504,7 @@ export default function CampaignsPage() {
                 ? `${t('segments.col_province', { defaultValue: 'Última recogida' })}: ${pickupProvinceLabel(t, c.segment_province)}`
                 : segmentLabel(c.segment_type),
             ].map((text) => (
-              <span key={text} className="rounded-[10px] bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">{text}</span>
+              <span key={text} className="rounded-[10px] bg-surface-sunken px-2 py-0.5 text-11 text-ink-muted">{text}</span>
             ))}
           </span>
         ),
@@ -525,7 +525,7 @@ export default function CampaignsPage() {
           <span className="flex flex-col items-start gap-1" title={errorText(c.last_error) ? undefined : c.last_error ?? undefined}>
             <StatusBadge domain="campaign" status={c.status} />
             {errorText(c.last_error) && (
-              <span className="text-[11px] leading-snug text-ink-muted">{errorText(c.last_error)}</span>
+              <span className="text-11 leading-snug text-ink-muted">{errorText(c.last_error)}</span>
             )}
           </span>
         ),
@@ -574,7 +574,7 @@ export default function CampaignsPage() {
                 e.stopPropagation();
                 setCancelTarget(c);
               }}
-              className="rounded-md px-2 py-1 text-[11px] font-medium text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-400"
+              className="rounded-md px-2 py-1 text-11 font-medium text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-400"
             >
               {t('campaigns.cancel_btn', { defaultValue: 'Cancelar' })}
             </button>
@@ -592,13 +592,13 @@ export default function CampaignsPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('campaigns.page_eyebrow', { defaultValue: 'Crecimiento · campañas' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('campaigns.title', { defaultValue: 'Campañas' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('campaigns.page_description', { defaultValue: 'Mensajes push y email a segmentos específicos de usuarios. Programa o envía al toque.' })}
           </p>
           {/* TG-143: segments leave out test accounts (decision E8). */}
@@ -608,7 +608,7 @@ export default function CampaignsPage() {
           ref={opener}
           disabled={sending}
           onClick={toggleDraft}
-          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
         >
           {showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           {showForm
@@ -619,7 +619,7 @@ export default function CampaignsPage() {
 
       {showForm && (
         <fieldset disabled={sending} className="admin-card min-w-0 p-5 animate-fade-in">
-          <p className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="mb-3 font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('campaigns.new_campaign_title', { defaultValue: 'Nueva campaña' })}
           </p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -664,7 +664,7 @@ export default function CampaignsPage() {
                 ))}
               </select>
               {segmentHint(formSegment) && (
-                <span className="text-[11px] text-ink-muted">{segmentHint(formSegment)}</span>
+                <span className="text-11 text-ink-muted">{segmentHint(formSegment)}</span>
               )}
             </FormField>
 
@@ -683,7 +683,7 @@ export default function CampaignsPage() {
                     <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
-                <span className="text-[11px] text-ink-muted">
+                <span className="text-11 text-ink-muted">
                   {t('campaigns.province_hint', { defaultValue: 'Es la provincia donde pidió su viaje más reciente. No es donde vive.' })}
                 </span>
               </FormField>
@@ -700,7 +700,7 @@ export default function CampaignsPage() {
                 ))}
               </select>
               {(formChannel === 'email' || formChannel === 'both') && (
-                <span className="text-[11px] text-ink-muted">
+                <span className="text-11 text-ink-muted">
                   {t('campaigns.email_consent_note', { defaultValue: 'El correo solo llega a quienes aceptaron recibir novedades.' })}
                 </span>
               )}
@@ -756,14 +756,14 @@ export default function CampaignsPage() {
                 </select>
               </FormField>
               {promotionsState === 'error' ? (
-                <p role="alert" className="text-[11px] text-red-600 dark:text-red-400">
+                <p role="alert" className="text-11 text-red-600 dark:text-red-400">
                   {t('campaigns.promo_load_error', { defaultValue: 'No pudimos cargar los códigos.' })}{' '}
                   <button type="button" onClick={() => void loadPromotions()} className="font-medium underline underline-offset-2">
                     {t('campaigns.promo_retry', { defaultValue: 'Reintentar' })}
                   </button>
                 </p>
               ) : promotionsState === 'ready' && !chosenProblem ? (
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-11 text-ink-muted">
                   {usablePromotions.length === 0
                     ? t('campaigns.promo_none', { defaultValue: 'No hay códigos públicos que se puedan usar a la hora del envío. Revisa sus fechas y sus usos en Promociones.' })
                     : t('campaigns.promo_hint', { defaultValue: 'Solo aparecen los códigos públicos que se pueden usar a la hora del envío.' })}
@@ -772,7 +772,7 @@ export default function CampaignsPage() {
             </div>
 
             <div className="flex flex-col gap-1 md:col-span-2">
-              <label className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+              <label className="inline-flex items-center gap-2 font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
                 <input
                   type="checkbox"
                   checked={formSendNow}
@@ -808,7 +808,7 @@ export default function CampaignsPage() {
                 (formSegment === 'by_province' && !formProvince) ||
                 !!chosenProblem
               }
-              className="rounded-full bg-primary-500 px-4 py-1.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="rounded-full bg-primary-500 px-4 py-1.5 text-12.5 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {sending
                 ? t('campaigns.processing', { defaultValue: 'Procesando…' })
@@ -933,12 +933,12 @@ function FormField({
 }) {
   return (
     <label className={`flex flex-col gap-1 ${className ?? ''}`}>
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
         {label}
         {required && <span className="ml-1 text-red-500">*</span>}
       </span>
       {children}
-      {error && <span className="text-[11px] text-red-500">{error}</span>}
+      {error && <span className="text-11 text-red-500">{error}</span>}
     </label>
   );
 }
@@ -957,7 +957,7 @@ function scheduleToUtcIso(value: string): string | null {
 }
 
 function inputCls(hasError: boolean, multiline = false) {
-  const base = 'rounded-lg border bg-surface text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none';
+  const base = 'rounded-lg border bg-surface text-13 text-ink placeholder:text-ink-subtle focus:outline-none';
   const size = multiline ? 'px-2.5 py-1.5' : 'h-9 px-2.5';
   const color = hasError ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-primary-500';
   return `${base} ${size} ${color}`;

@@ -33,7 +33,7 @@ export function TestAccountsNote({ excluded, className }: { excluded?: boolean |
   const state = excluded !== undefined ? excluded : probed;
   if (state !== true && state !== false) return null;
   return (
-    <p data-testid="test-accounts-note" className={className ?? 'text-[11.5px] text-ink-subtle'}>
+    <p data-testid="test-accounts-note" className={className ?? 'text-11.5 text-ink-subtle'}>
       {state ? t('test_accounts.excluded') : t('test_accounts.included')}
     </p>
   );

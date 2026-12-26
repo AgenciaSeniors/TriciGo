@@ -236,7 +236,7 @@ export default function BlogAdminPage() {
             <span className="truncate font-medium text-ink">
               {titleOf(p)}
             </span>
-            <span className="truncate font-mono text-[11px] text-ink-muted">{p.slug}</span>
+            <span className="truncate font-mono text-11 text-ink-muted">{p.slug}</span>
           </span>
         ),
         primary: true,
@@ -247,11 +247,11 @@ export default function BlogAdminPage() {
         header: t('blog.col_status', { defaultValue: 'Estado' }),
         cell: (p) =>
           p.is_published ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-10 font-medium text-emerald-700 dark:text-emerald-400">
               {t('blog.status_published', { defaultValue: 'Publicado' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-10 font-medium text-ink-muted">
               {t('blog.status_draft', { defaultValue: 'Borrador' })}
             </span>
           ),
@@ -286,13 +286,13 @@ export default function BlogAdminPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('blog.page_eyebrow', { defaultValue: 'Contenido · bitácora' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('blog.title', { defaultValue: 'Blog' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('blog.page_description', { defaultValue: 'Historias, novedades y anuncios que se publican en la web pública.' })}
           </p>
         </div>
@@ -302,7 +302,7 @@ export default function BlogAdminPage() {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('blog.new_post', { defaultValue: 'Nuevo post' })}
@@ -313,7 +313,7 @@ export default function BlogAdminPage() {
       {showForm && (
         <div className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editingId
                 ? t('blog.editing_post', { defaultValue: 'Editando post' })
                 : t('blog.new_post', { defaultValue: 'Nuevo post' })}
@@ -389,7 +389,7 @@ export default function BlogAdminPage() {
               />
             </Field>
             <Field label={t('blog.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.notify_on_publish}
@@ -404,13 +404,13 @@ export default function BlogAdminPage() {
           <div className="mt-4 flex justify-end gap-2">
             <button
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('blog.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('blog.save', { defaultValue: 'Guardar' })}
             </button>
@@ -502,13 +502,13 @@ export default function BlogAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';

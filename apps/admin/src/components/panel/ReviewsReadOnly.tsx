@@ -68,19 +68,19 @@ export function ReviewsReadOnly({ userId, onSummary }: { userId: string | null; 
   let body: React.ReactNode;
   if (!current) {
     body = (
-      <p className="text-[13px] text-ink-muted" aria-busy="true">
+      <p className="text-13 text-ink-muted" aria-busy="true">
         {t('panel_view.reviews_loading', { defaultValue: 'Cargando reseñas…' })}
       </p>
     );
   } else if (current.error) {
     body = (
-      <p role="alert" className="text-[13px] text-red-700 dark:text-red-400">
+      <p role="alert" className="text-13 text-red-700 dark:text-red-400">
         {t('panel_view.reviews_error', { defaultValue: 'No se pudieron cargar las reseñas.' })} {current.error}
       </p>
     );
   } else if (total === 0 && reviews.length === 0) {
     body = (
-      <p className="text-[13px] text-ink-muted">
+      <p className="text-13 text-ink-muted">
         {t('panel_view.reviews_empty', { defaultValue: 'Todavía no tiene reseñas.' })}
       </p>
     );
@@ -93,7 +93,7 @@ export function ReviewsReadOnly({ userId, onSummary }: { userId: string | null; 
               <span aria-hidden="true" className="text-amber-600">★</span>{' '}
               {summary ? Number(summary.average_rating).toFixed(1) : '—'}
             </span>
-            <span className="text-[13px] text-ink-muted">
+            <span className="text-13 text-ink-muted">
               {t('panel_view.reviews_count', {
                 count: total,
                 defaultValue: '{{count}} reseñas',
@@ -104,7 +104,7 @@ export function ReviewsReadOnly({ userId, onSummary }: { userId: string | null; 
           </p>
           {topTags.length > 0 && (
             <div className="mt-3">
-              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
+              <p className="mb-1.5 text-11 font-medium uppercase tracking-wide text-ink-subtle">
                 {t('panel_view.reviews_top_tags', { defaultValue: 'Etiquetas más frecuentes' })}
               </p>
               <ul className="flex flex-wrap gap-1.5">
@@ -124,19 +124,19 @@ export function ReviewsReadOnly({ userId, onSummary }: { userId: string | null; 
 
         {reviews.length > 0 && (
           <div>
-            <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
+            <p className="mb-2 text-11 font-medium uppercase tracking-wide text-ink-subtle">
               {t('panel_view.reviews_latest', { defaultValue: 'Últimas reseñas' })}
             </p>
             <ul className="flex flex-col divide-y divide-line">
               {reviews.map((r) => (
                 <li key={r.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-13">
                     <Stars rating={r.rating} />
                     <span className="text-ink">{r.reviewer_first_name || '—'}</span>
                     <span className="text-ink-muted">{formatAdminDate(r.created_at)}</span>
                   </div>
                   {r.comment ? (
-                    <p className="whitespace-pre-line break-words text-[13px] text-ink">{r.comment}</p>
+                    <p className="whitespace-pre-line break-words text-13 text-ink">{r.comment}</p>
                   ) : null}
                   {r.review_tags.length > 0 && (
                     <ul className="flex flex-wrap gap-1.5">

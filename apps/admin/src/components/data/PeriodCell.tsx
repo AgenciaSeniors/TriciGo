@@ -4,7 +4,7 @@ import { formatPeriod } from '@/lib/formatDate';
 export function PeriodCell({ from, until }: { from: string | null | undefined; until: string | null | undefined }) {
   const { start, end, title } = formatPeriod(from, until);
   return (
-    <span className="text-[11.5px] text-ink-muted" title={title}>
+    <span className="text-11.5 text-ink-muted" title={title}>
       <span className="whitespace-nowrap">{end === null ? start : `${start} →`}</span>
       {end !== null && <> <span className="whitespace-nowrap">{end}</span></>}
     </span>

@@ -44,7 +44,7 @@ const DEFAULT_TEXT: Record<ReferralAmountKey, { label: string; help: string }> =
 };
 
 const inputCls =
-  'h-9 w-full rounded-lg border border-line bg-surface px-2.5 font-mono text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none aria-[invalid=true]:border-amber-500 disabled:opacity-60';
+  'h-9 w-full rounded-lg border border-line bg-surface px-2.5 font-mono text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none aria-[invalid=true]:border-amber-500 disabled:opacity-60';
 
 function toDraft(amounts: ReferralAmounts): Draft {
   return Object.fromEntries(REFERRAL_AMOUNT_KEYS.map((k) => [k, String(amounts[k])])) as Draft;
@@ -153,15 +153,15 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
       })}
     >
       {loadError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-[12.5px]">
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-12.5">
           <span className="text-red-700 dark:text-red-400">
             {awaitingRead ? t('referrals.amounts_saved_unavailable') : t('referrals.amounts_load_error', { defaultValue: 'No pudimos cargar los montos.' })}
           </span>
-          {!awaitingRead && <span className="break-words font-mono text-[11px] text-ink-subtle">{loadError}</span>}
+          {!awaitingRead && <span className="break-words font-mono text-11 text-ink-subtle">{loadError}</span>}
           <button
             type="button"
             onClick={() => void load()}
-            className="inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[12px] font-medium text-ink transition-colors hover:bg-surface-sunken"
+            className="inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-12 font-medium text-ink transition-colors hover:bg-surface-sunken"
           >
             {t('referrals.amounts_retry', { defaultValue: 'Reintentar' })}
           </button>
@@ -194,7 +194,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
                 <div key={k} className="flex min-w-0 flex-col gap-1">
                   <label
                     htmlFor={inputId}
-                    className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle"
+                    className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle"
                   >
                     {t(`referrals.amount_${k}`, { defaultValue: DEFAULT_TEXT[k].label })}
                   </label>
@@ -214,12 +214,12 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
                     className={inputCls}
                   />
                   {invalid && (
-                    <p id={errorId} className="text-[11px] leading-snug text-amber-800 dark:text-amber-400">
+                    <p id={errorId} className="text-11 leading-snug text-amber-800 dark:text-amber-400">
                       {t('referrals.amount_invalid_hint', { defaultValue: 'Un número entero, 0 o más.' })}
                     </p>
                   )}
                   {saved && next !== null && (
-                    <p id={changeId} className="font-mono text-[11px] leading-snug text-ink">
+                    <p id={changeId} className="font-mono text-11 leading-snug text-ink">
                       <span aria-hidden="true">
                         {formatCUP(saved[k])} → {formatCUP(next)}
                       </span>
@@ -232,7 +232,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
                       </span>
                     </p>
                   )}
-                  <p id={helpId} className="text-[11px] leading-snug text-ink-muted">
+                  <p id={helpId} className="text-11 leading-snug text-ink-muted">
                     {t(`referrals.amount_${k}_help`, { defaultValue: DEFAULT_TEXT[k].help })}
                   </p>
                 </div>
@@ -245,7 +245,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
                 <button
                   type="button"
                   onClick={() => saved && setDraft(toDraft(saved))}
-                  className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-4 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken"
+                  className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-4 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken"
                 >
                   {t('referrals.amounts_discard', { defaultValue: 'Descartar cambios' })}
                 </button>
@@ -253,7 +253,7 @@ export function ReferralAmountsCard({ readOnly = false }: { readOnly?: boolean }
               <button
                 type="submit"
                 disabled={!draft || saving || changedKeys.length === 0}
-                className="inline-flex h-9 items-center rounded-full bg-ink px-4 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-9 items-center rounded-full bg-ink px-4 text-12.5 font-medium text-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {saving
                   ? t('referrals.amounts_saving', { defaultValue: 'Guardando…' })

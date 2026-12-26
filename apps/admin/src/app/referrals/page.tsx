@@ -237,7 +237,7 @@ export default function ReferralsPage() {
           <span className="flex flex-wrap items-center gap-1">
             <StatusBadge domain="referral" status={r.status} />
             {review?.[r.id]?.crossed_referral_id && (
-              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-10 font-medium text-amber-800 dark:text-amber-400">
                 {t('referrals.crossed', { defaultValue: 'Cruzado' })}
               </span>
             )}
@@ -275,9 +275,9 @@ export default function ReferralsPage() {
             <span className="flex flex-col items-end">
               <span className="font-medium text-ink">{amount === null ? '—' : formatCUP(amount)}</span>
               {row?.phone_rewarded ? (
-                <span className="font-sans text-[11px] text-ink-muted">{t('referrals.phone_rewarded', { defaultValue: 'Su teléfono ya cobró' })}</span>
+                <span className="font-sans text-11 text-ink-muted">{t('referrals.phone_rewarded', { defaultValue: 'Su teléfono ya cobró' })}</span>
               ) : row?.invitee_cup ? (
-                <span className="font-sans text-[11px] text-ink-muted">
+                <span className="font-sans text-11 text-ink-muted">
                   {t('referrals.welcome_extra', { defaultValue: '+ {{amount}} de bienvenida', amount: formatCUP(row.invitee_cup) })}
                 </span>
               ) : null}
@@ -298,7 +298,7 @@ export default function ReferralsPage() {
             <span className="flex flex-col text-ink-muted">
               <span>{formatAdminDate(r.created_at)}</span>
               {days !== null && (
-                <span className="text-[11px]">
+                <span className="text-11">
                   {days === 0
                     ? t('referrals.pending_less_than_day', { defaultValue: 'Pendiente hace menos de 1 día' })
                     : t('referrals.pending_days', { defaultValue: 'Pendiente hace {{count}} días', count: days })}
@@ -319,13 +319,13 @@ export default function ReferralsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('referrals.page_eyebrow', { defaultValue: 'Crecimiento · referidos' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('referrals.title', { defaultValue: 'Referidos' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('referrals.page_description_prefix', { defaultValue: 'Cada código que trae a alguien nuevo vale oro. Tasa de conversión actual:' })}{' '}
           <span className="font-semibold text-ink">{conversionRate}%</span>.
         </p>
@@ -363,7 +363,7 @@ export default function ReferralsPage() {
       />
 
       {reviewFailed && (
-        <div role="alert" className="admin-card flex flex-wrap items-center gap-x-3 gap-y-1 border-red-500/30 bg-red-500/5 px-5 py-3 text-[13px] text-red-700 dark:text-red-400">
+        <div role="alert" className="admin-card flex flex-wrap items-center gap-x-3 gap-y-1 border-red-500/30 bg-red-500/5 px-5 py-3 text-13 text-red-700 dark:text-red-400">
           <span>{t('referrals.review_error', { defaultValue: 'No pudimos calcular los importes ni revisar los cruces.' })}</span>
           <button type="button" onClick={() => void fetchData()} className="font-medium underline underline-offset-2">
             {t('referrals.review_retry', { defaultValue: 'Reintentar' })}
@@ -371,7 +371,7 @@ export default function ReferralsPage() {
         </div>
       )}
       {anyCrossed && (
-        <p role="note" className="admin-card border-amber-500/40 bg-amber-500/5 px-5 py-3 text-[13px] text-ink">
+        <p role="note" className="admin-card border-amber-500/40 bg-amber-500/5 px-5 py-3 text-13 text-ink">
           {t('referrals.crossed_note', { defaultValue: '«Cruzado»: las dos personas se invitaron entre sí. Revísalo antes de premiar. El panel no invalida nada solo.' })}
         </p>
       )}

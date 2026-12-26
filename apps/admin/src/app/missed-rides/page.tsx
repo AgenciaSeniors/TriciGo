@@ -172,7 +172,7 @@ export default function MissedRidesPage() {
           <span className="truncate font-medium text-ink">
             {r.full_name?.trim() || t('missed_rides.no_name', { defaultValue: 'Sin nombre' })}
           </span>
-          <span className="font-mono text-[11px] text-ink-muted" data-tabular>
+          <span className="font-mono text-11 text-ink-muted" data-tabular>
             {r.phone ? `+${r.phone}` : t('missed_rides.no_phone', { defaultValue: 'Sin teléfono confirmado' })}
           </span>
         </span>
@@ -190,7 +190,7 @@ export default function MissedRidesPage() {
       cell: (r) => r.last_failed_at ? (
         <span className="flex min-w-0 flex-col">
           <span className="text-ink">{formatAdminDate(r.last_failed_at)}</span>
-          <span className="truncate text-[11px] text-ink-muted">
+          <span className="truncate text-11 text-ink-muted">
             {[r.last_pickup, r.last_dropoff].filter(Boolean).join(' → ')}
           </span>
         </span>
@@ -207,7 +207,7 @@ export default function MissedRidesPage() {
       id: 'status',
       header: t('missed_rides.col_status', { defaultValue: 'Estado' }),
       cell: (r) => (
-        <span className="flex flex-col gap-0.5 text-[12px]">
+        <span className="flex flex-col gap-0.5 text-12">
           <span className="text-ink">
             {r.contacts > 0 && r.last_contacted_at
               ? t('missed_rides.status_contacted', {
@@ -248,7 +248,7 @@ export default function MissedRidesPage() {
             onClick={() => void write(r)}
             disabled={!canWrite || !r.phone || !r.in_segment || busy !== null}
             title={title}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 py-1 text-12 font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle"
           >
             <MessageCircle className="h-3.5 w-3.5" />
             {busy === r.user_id
@@ -274,7 +274,7 @@ export default function MissedRidesPage() {
 
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-[13px] text-ink-muted">
+      <p className="max-w-3xl text-13 text-ink-muted">
         {t('missed_rides.intro', {
           defaultValue:
             'Personas que pidieron un viaje, no consiguieron conductor y no volvieron a viajar. Escríbeles por WhatsApp: el cupón de disculpa se les aplica solo en el próximo viaje.',
@@ -285,18 +285,18 @@ export default function MissedRidesPage() {
         <div className="flex items-start gap-3">
           <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-primary-700 dark:text-primary-400" />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
+            <p className="text-11 font-medium uppercase tracking-wide text-ink-muted">
               {t('missed_rides.coupon_title', { defaultValue: 'Cupón de disculpa' })}
             </p>
             {coupon ? (
               <>
-                <p className="mt-1 text-[14px] text-ink">
+                <p className="mt-1 text-14 text-ink">
                   <span className="font-mono font-medium">{coupon.code}</span>
                   {discount && (
                     <> · {t('missed_rides.coupon_discount', { discount, defaultValue: '{{discount}} de descuento' })}</>
                   )}
                 </p>
-                <p className="mt-0.5 text-[12px] text-ink-muted">
+                <p className="mt-0.5 text-12 text-ink-muted">
                   {[
                     coupon.valid_until
                       ? t('missed_rides.coupon_valid_until', { date: formatAdminDate(coupon.valid_until), defaultValue: 'Vale hasta {{date}}' })
@@ -308,11 +308,11 @@ export default function MissedRidesPage() {
                 </p>
               </>
             ) : couponRead.state === 'loading' ? (
-              <p className="mt-1 text-[13px] text-ink-muted" role="status">
+              <p className="mt-1 text-13 text-ink-muted" role="status">
                 {t('missed_rides.coupon_loading', { defaultValue: 'Cargando el cupón…' })}
               </p>
             ) : couponRead.state === 'unavailable' ? (
-              <p className="mt-1 text-[13px] text-ink" role="status">
+              <p className="mt-1 text-13 text-ink" role="status">
                 {t('missed_rides.coupon_unavailable', {
                   defaultValue: 'No se pudo cargar el estado del cupón. No sabemos si hay uno activo.',
                 })}{' '}
@@ -326,7 +326,7 @@ export default function MissedRidesPage() {
                 </button>
               </p>
             ) : (
-              <p className="mt-1 text-[13px] text-ink">
+              <p className="mt-1 text-13 text-ink">
                 {t('missed_rides.coupon_none', { defaultValue: 'No hay cupón de disculpa activo: los mensajes salen sin descuento.' })}{' '}
                 <Link href="/promotions" className="font-medium text-primary-700 underline dark:text-primary-400">
                   {t('missed_rides.coupon_link', { defaultValue: 'Crearlo en Promociones' })}
@@ -340,7 +340,7 @@ export default function MissedRidesPage() {
       {blockedLink && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-800 dark:text-amber-400"
+          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-12.5 text-amber-800 dark:text-amber-400"
         >
           <span>{t('missed_rides.popup_blocked', { defaultValue: 'El navegador no abrió la pestaña de WhatsApp.' })}</span>
           <a href={blockedLink} target="_blank" rel="noopener noreferrer" onClick={() => setBlockedLink(null)} className="font-medium underline">
@@ -358,7 +358,7 @@ export default function MissedRidesPage() {
             value={days}
             onChange={(e) => setDays(e.target.value as Days)}
             aria-label={t('missed_rides.days_label', { defaultValue: 'Período' })}
-            className="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink"
+            className="h-8 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink"
           >
             {DAYS.map((d) => (
               <option key={d} value={d}>

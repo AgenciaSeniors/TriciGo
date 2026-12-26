@@ -77,7 +77,7 @@ export function UserDetailReadOnly({ userId }: { userId: string }) {
       <div className="flex flex-col gap-5">
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="text-lg font-semibold text-ink">{personLabel(u.id, u)}</h1>
-          <span className="text-[12.5px] text-ink-muted">{labelFor(t, USER_ROLE_LABEL, u.role)}</span>
+          <span className="text-12.5 text-ink-muted">{labelFor(t, USER_ROLE_LABEL, u.role)}</span>
           <DriverProfileLink userId={u.id} />
         </header>
         <SectionCard title={t('panel_view.user_profile', { defaultValue: 'Datos' })}>

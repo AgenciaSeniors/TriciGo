@@ -137,7 +137,7 @@ function NoAccess() {
   if (!checked) {
     return (
       <AuthShell>
-        <p role="status" className="flex items-center gap-2.5 text-[15px] text-ink-muted">
+        <p role="status" className="flex items-center gap-2.5 text-15 text-ink-muted">
           <Spinner />
           {t('no_access.checking', { defaultValue: 'Revisando tu cuenta…' })}
         </p>
@@ -150,7 +150,7 @@ function NoAccess() {
       icon={<ShieldAlert className="h-6 w-6" aria-hidden="true" />}
       title={t('no_access.title', { defaultValue: 'Sin acceso al panel' })}
     >
-      <p role="alert" className="text-[15px] leading-relaxed text-ink-muted">
+      <p role="alert" className="text-15 leading-relaxed text-ink-muted">
         {messages[reason]}
       </p>
       {error && <AuthAlert>{t(error)}</AuthAlert>}

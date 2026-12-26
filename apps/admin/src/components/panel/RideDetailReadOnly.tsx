@@ -70,7 +70,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="font-mono text-lg font-semibold text-ink">#{ride.id.slice(0, 8)}</h1>
           <StatusBadge domain="ride" status={ride.status} size="md" />
-          <span className="text-[12.5px] text-ink-muted">{formatAdminDate(ride.created_at)}</span>
+          <span className="text-12.5 text-ink-muted">{formatAdminDate(ride.created_at)}</span>
         </header>
 
         <SectionCard title={t('panel_view.ride_summary', { defaultValue: 'Resumen' })}>
@@ -128,7 +128,7 @@ export function RideDetailReadOnly({ rideId }: { rideId: string }) {
         {/* TG-123: no breakdown for a canceled ride, no commission before the ride is charged. */}
         {ride.status === 'canceled' ? null : pricingUnavailable ? (
           <SectionCard title={t('panel_view.ride_pricing', { defaultValue: 'Desglose de tarifa' })}>
-            <p className="text-[13px] text-ink-muted">{notAvailable}</p>
+            <p className="text-13 text-ink-muted">{notAvailable}</p>
           </SectionCard>
         ) : pricing ? (
           <SectionCard title={t('panel_view.ride_pricing', { defaultValue: 'Desglose de tarifa' })} description={snapshotLabel}>

@@ -5,9 +5,17 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import DriverCancellationsPage from '@/app/driver-cancellations/page';
+import FunnelPage from '@/app/funnel/page';
+import LaunchPulsePage from '@/app/launch-pulse/page';
+import MissedRidesPage from '@/app/missed-rides/page';
 import MotoDeportivaPage from '@/app/moto-deportiva/page';
+import RidesPage from '@/app/rides/page';
 import SettingsPage from '@/app/settings/page';
 import SupportPage from '@/app/support/page';
+import WalletPage from '@/app/wallet/page';
+import GiftsPage from '@/app/wallet/gifts/page';
+import ReceiptsPage from '@/app/wallet/receipts/page';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KPI_GRID, KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -54,6 +62,7 @@ const COLUMNS: DataColumn<Row>[] = [
 const TITLES = {
   page: 'text-page md:text-page-lg', hero: 'text-page-md md:text-page-xl', '3xl': 'text-3xl', '2xl': 'text-2xl',
   'title-lg': 'text-title-lg', 'title-md': 'text-title-md', title: 'text-title', 'title-sm': 'text-title-sm', eyebrow: 'text-eyebrow',
+  9: 'text-9', 9.5: 'text-9.5', 10: 'text-10', 10.5: 'text-10.5', 11: 'text-11', 11.5: 'text-11.5', 12: 'text-12', 12.5: 'text-12.5', 13: 'text-13', 14: 'text-14', 15: 'text-15',
 };
 
 function Titles() {
@@ -202,6 +211,8 @@ function History() {
 
 const PAGES: Record<string, ComponentType> = {
   windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
+  cancellations: DriverCancellationsPage, funnel: FunnelPage, pulse: LaunchPulsePage, missed: MissedRidesPage, rides: RidesPage,
+  wallet: WalletPage, gifts: GiftsPage, receipts: ReceiptsPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
 const Page = PAGES[show];

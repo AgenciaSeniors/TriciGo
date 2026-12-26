@@ -73,7 +73,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="text-lg font-semibold text-ink">{personLabel(p.user_id, p)}</h1>
           <StatusBadge domain="driver" status={p.status} size="md" />
-          {p.phone ? <span className="text-[12.5px] text-ink-muted">{p.phone}</span> : null}
+          {p.phone ? <span className="text-12.5 text-ink-muted">{p.phone}</span> : null}
           <Link href={`/users/${p.user_id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-400">
             {t('people.user_record')}
           </Link>
@@ -116,11 +116,11 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
         >
           <RecordDocumentSummary documents={documents} vehicleType={p.vehicle_type} unavailable={data.documentsUnavailable || data.documentsIncomplete} retry={load} />
           {data.documentsUnavailable ? <RecordSectionState retry={load} /> : documents.length === 0 ? (
-            <p className="text-[13px] text-ink-muted">{t('panel_view.driver_no_documents', { defaultValue: 'No subió documentos.' })}</p>
+            <p className="text-13 text-ink-muted">{t('panel_view.driver_no_documents', { defaultValue: 'No subió documentos.' })}</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {documents.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-13">
                   <span className="text-ink">{labelFor(t, DOC_TYPE_LABEL, d.document_type)}</span>
                   <span className="text-ink-muted">
                     {d.is_verified
@@ -141,7 +141,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
           <SectionCard title={t('panel_view.driver_score_events', { defaultValue: 'Eventos de puntaje' })}>
             <ul className="flex flex-col gap-1.5">
               {scoreEvents.map((e) => (
-                <li key={e.id} className="flex flex-wrap gap-2 text-[13px]">
+                <li key={e.id} className="flex flex-wrap gap-2 text-13">
                   <span className="w-40 shrink-0 text-ink-muted">{formatAdminDate(e.created_at)}</span>
                   <span className="text-ink">{labelFor(t, SCORE_EVENT_LABEL, e.event_type)}</span>
                   <span className="text-ink-muted">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>

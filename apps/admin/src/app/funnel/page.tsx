@@ -46,33 +46,33 @@ export default function FunnelPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-subtle">{t('funnel.page_eyebrow')}</p>
+        <p className="font-mono text-10 uppercase tracking-[0.18em] text-ink-subtle">{t('funnel.page_eyebrow')}</p>
         <h1 className="font-display text-page font-semibold text-ink">{t('funnel.title')}</h1>
-        <p className="mt-1 text-[13px] text-ink-muted">{t('funnel.cohort_description')}</p>
-        {data && <TestAccountsNote excluded className="mt-1 text-[12px] text-ink-subtle" />}
+        <p className="mt-1 text-13 text-ink-muted">{t('funnel.cohort_description')}</p>
+        {data && <TestAccountsNote excluded className="mt-1 text-12 text-ink-subtle" />}
       </div>
       <MetricPeriod value={period.selection} onChange={selectPeriod} period={period} allowLastWeek />
       {!current && <p role="status">{t('common.loading')}</p>}
       {current?.unavailable && <p role="status" data-testid="funnel-unavailable"
-        className="rounded-xl border border-line bg-surface p-5 text-[13px] text-ink">{t('test_accounts.unavailable')}</p>}
+        className="rounded-xl border border-line bg-surface p-5 text-13 text-ink">{t('test_accounts.unavailable')}</p>}
       {current?.error && <DataEmptyState icon={TrendingUp} tone="danger" title={t('funnel.load_error_title')}
         body={current.error} action={{ label: t('funnel.retry'), onClick: () => setRevision(value => value + 1) }} />}
       {data && <>
         <SectionCard title={t('funnel.section_visual_title')} description={t('funnel.recorded_acceptance_hint')}>
           <div className="flex flex-col gap-3 py-2">
             {steps.map(step => <div key={step.key} data-funnel-step={step.key} className="flex flex-col gap-1">
-              <div className="flex flex-wrap justify-between gap-2 text-[13px]">
+              <div className="flex flex-wrap justify-between gap-2 text-13">
                 <span>{step.label}</span><span>{step.count.toLocaleString(i18n.language)}</span>
               </div>
               <div className="h-3 overflow-hidden rounded bg-surface-sunken">
                 <div className="h-full bg-primary-500" style={{ width: `${step.count / maximum * 100}%` }} />
               </div>
-              {step.denominator && <p className="text-[12px] text-ink-muted">{rateText(step.rate)} {step.denominator}</p>}
+              {step.denominator && <p className="text-12 text-ink-muted">{rateText(step.rate)} {step.denominator}</p>}
             </div>)}
           </div>
         </SectionCard>
         <SectionCard title={t('funnel.section_table_title')}>
-          <div className="overflow-x-auto"><table className="w-full text-[13px]">
+          <div className="overflow-x-auto"><table className="w-full text-13">
             <thead><tr className="border-b border-line">
               <th className="p-2 text-left">{t('funnel.col_step')}</th><th className="p-2 text-right">{t('funnel.col_volume')}</th>
               <th className="p-2 text-right">{t('funnel.col_conversion')}</th>
@@ -87,7 +87,7 @@ export default function FunnelPage() {
           <p>{t('funnel.created_completed')}: {data.createdCompleted}</p>
           <p>{t('funnel.canceled_accepted')}: {data.canceled}</p>
           <p>{t('funnel.open_accepted')}: {data.open}</p>
-          <p className="mt-2 text-[12px] text-ink-muted">{t('funnel.pulse_comparison')}: {unavailable}</p>
+          <p className="mt-2 text-12 text-ink-muted">{t('funnel.pulse_comparison')}: {unavailable}</p>
         </SectionCard>
       </>}
     </div>

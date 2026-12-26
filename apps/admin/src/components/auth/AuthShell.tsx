@@ -17,7 +17,7 @@ import { useTranslation } from '@tricigo/i18n';
 
 /** A long label (a narrow phone, a longer language) wraps centered instead of overflowing. */
 const BUTTON_BASE =
-  'inline-flex min-h-11 w-full touch-manipulation cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-2 text-center text-[15px] font-semibold leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex min-h-11 w-full touch-manipulation cursor-pointer items-center justify-center gap-2.5 rounded-xl px-4 py-2 text-center text-15 font-semibold leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Google's own light and dark button styles (its branding rules do not allow an orange
@@ -105,7 +105,7 @@ export function AuthShell({ title, description, icon, children }: AuthShellProps
             {title && (
               <h1 className="font-display text-page font-semibold leading-tight tracking-tight text-ink">{title}</h1>
             )}
-            {description && <div className="mt-2 text-[15px] leading-relaxed text-ink-muted">{description}</div>}
+            {description && <div className="mt-2 text-15 leading-relaxed text-ink-muted">{description}</div>}
             <div className={title || description ? 'mt-6 space-y-5' : 'space-y-5'}>{children}</div>
           </div>
         </section>

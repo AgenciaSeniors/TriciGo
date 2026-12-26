@@ -96,7 +96,7 @@ const REVIEW_STATUS_KEY: Record<VehicleReviewStatus, string> = {
   rejected: 'vehicle_review.status_rejected',
 };
 
-const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium';
+const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-11 font-medium';
 const TONE = {
   pending: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
   approved: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
@@ -153,7 +153,7 @@ function DocumentTile({
     );
   } else if (url === null) {
     preview = (
-      <div className="flex h-24 items-center justify-center rounded-md bg-red-500/5 text-[11px] text-red-700 dark:text-red-400">
+      <div className="flex h-24 items-center justify-center rounded-md bg-red-500/5 text-11 text-red-700 dark:text-red-400">
         {t('vehicle_review.doc_load_error')}
       </div>
     );
@@ -163,7 +163,7 @@ function DocumentTile({
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-        className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-md border border-line bg-surface-sunken text-[11px] font-medium text-primary-700 hover:underline dark:text-primary-400"
+        className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-md border border-line bg-surface-sunken text-11 font-medium text-primary-700 hover:underline dark:text-primary-400"
       >
         <FileText className="h-5 w-5" aria-hidden="true" />
         <span className="inline-flex items-center gap-1">
@@ -183,14 +183,14 @@ function DocumentTile({
   return (
     <div className="min-w-0 rounded-lg border border-line p-2">
       <div className="mb-1.5 flex items-start justify-between gap-1.5">
-        <p className="min-w-0 break-words text-[11.5px] font-medium leading-tight text-ink">{label}</p>
-        <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ${state.tone}`}>
+        <p className="min-w-0 break-words text-11.5 font-medium leading-tight text-ink">{label}</p>
+        <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-10 font-medium ${state.tone}`}>
           {state.text}
         </span>
       </div>
       {preview}
-      {doc && <p className="mt-1 text-[10.5px] text-ink-subtle">{formatAdminDate(doc.uploaded_at)}</p>}
-      {rejectionReason && <p className="mt-0.5 text-[10.5px] text-red-700 dark:text-red-400">{rejectionReason}</p>}
+      {doc && <p className="mt-1 text-10.5 text-ink-subtle">{formatAdminDate(doc.uploaded_at)}</p>}
+      {rejectionReason && <p className="mt-0.5 text-10.5 text-red-700 dark:text-red-400">{rejectionReason}</p>}
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
         <div className="shrink-0 text-right">
           <p className={`font-mono text-sm font-semibold ${card.has_plate ? 'text-ink' : 'text-ink-muted'}`}>{plateText}</p>
           {card.plate_confirmed && (
-            <p className="inline-flex items-center gap-1 text-[10.5px] text-emerald-700 dark:text-emerald-400">
+            <p className="inline-flex items-center gap-1 text-10.5 text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
               {t('vehicle_review.plate_confirmed')}
             </p>
@@ -362,7 +362,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
             >
               {driverName}
             </Link>
-            <p className="font-mono text-[11.5px] text-ink-muted" data-tabular>
+            <p className="font-mono text-11.5 text-ink-muted" data-tabular>
               {card.driver.phone || '—'}
             </p>
           </div>
@@ -376,7 +376,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
 
       {/* A plate to confirm */}
       {confirming && !removed && (
-        <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-400">
+        <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-12 text-amber-800 dark:text-amber-400">
           {t('vehicle_review.plate_to_confirm_hint')}
         </p>
       )}
@@ -384,19 +384,19 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       {/* Other accounts with the same plate */}
       {card.same_plate.length > 0 && (
         <div className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-red-700 dark:text-red-400">
+          <p className="text-11 font-semibold uppercase tracking-wide text-red-700 dark:text-red-400">
             {t('vehicle_review.same_plate_title')}
           </p>
           <ul className="mt-1.5 space-y-1.5">
             {card.same_plate.map((other) => (
-              <li key={other.vehicle_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
+              <li key={other.vehicle_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-12.5">
                 <Link
                   href={`/drivers/${other.driver_id}`}
                   className="font-medium text-ink underline underline-offset-2 hover:text-primary-700 dark:hover:text-primary-400"
                 >
                   {other.full_name?.trim() || t('vehicle_review.no_name')}
                 </Link>
-                <span className="text-[11.5px] text-ink-muted">
+                <span className="text-11.5 text-ink-muted">
                   {[
                     t(REVIEW_STATUS_KEY[other.review_status] ?? 'vehicle_review.status_pending'),
                     other.is_active ? t('vehicle_review.same_plate_works_with_it') : null,
@@ -412,7 +412,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       )}
 
       {/* Documents */}
-      <p className="mb-1.5 mt-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+      <p className="mb-1.5 mt-3 text-11 font-medium uppercase tracking-wider text-ink-muted">
         {t('vehicle_review.documents')}
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -445,7 +445,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       </div>
 
       {/* Dates */}
-      <p className="mt-3 text-[11px] text-ink-subtle">
+      <p className="mt-3 text-11 text-ink-subtle">
         {[
           t('vehicle_review.added_at', { date: formatAdminDate(card.created_at) }),
           card.reviewed_at ? t('vehicle_review.reviewed_at', { date: formatAdminDate(card.reviewed_at) }) : null,
@@ -456,19 +456,19 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
 
       {/* A vehicle in review of a driver who is in review himself is approved with his profile. */}
       {!removed && !driverReviewable && card.review_status === 'pending' && (
-        <p className="mt-2 text-[12px] text-ink-muted">{t('vehicle_review.review_with_profile')}</p>
+        <p className="mt-2 text-12 text-ink-muted">{t('vehicle_review.review_with_profile')}</p>
       )}
 
       {/* Decision */}
       {canReview && reviewable && (
         <div className="mt-3 border-t border-line pt-3">
           {missingDocs && (
-            <p className="mb-2 text-[12px] text-red-700 dark:text-red-400">
+            <p className="mb-2 text-12 text-red-700 dark:text-red-400">
               {card.has_plate ? t('vehicle_review.docs_missing_hint') : t('vehicle_review.docs_missing_hint_no_plate')}
             </p>
           )}
           {missingLicense && (
-            <p className="mb-2 text-[12px] text-red-700 dark:text-red-400">{t('vehicle_review.license_missing_hint')}</p>
+            <p className="mb-2 text-12 text-red-700 dark:text-red-400">{t('vehicle_review.license_missing_hint')}</p>
           )}
           {!rejecting ? (
             <div className="flex flex-wrap justify-end gap-2">
@@ -477,7 +477,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                   type="button"
                   onClick={() => setRejecting(true)}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-[12.5px] font-medium text-red-700 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-12.5 font-medium text-red-700 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {t('vehicle_review.reject')}
@@ -487,7 +487,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 type="button"
                 onClick={() => void approve()}
                 disabled={busy || missingDocs || missingLicense}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-12.5 font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 {busy ? t('vehicle_review.saving') : confirming ? t('vehicle_review.confirm_plate') : t('vehicle_review.approve')}
@@ -496,7 +496,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
           ) : (
             <div className="space-y-2 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[12.5px] font-medium text-ink">{t('vehicle_review.reject_title')}</span>
+                <span className="text-12.5 font-medium text-ink">{t('vehicle_review.reject_title')}</span>
                 <textarea
                   aria-label={t('vehicle_review.reject_title')}
                   value={reason}
@@ -505,16 +505,16 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                   maxLength={500}
                   disabled={busy}
                   placeholder={t('vehicle_review.reject_placeholder')}
-                  className="w-full resize-y rounded-lg border border-line bg-surface px-2.5 py-2 text-[13px] text-ink placeholder:text-ink-subtle focus:border-red-500 focus:outline-none"
+                  className="w-full resize-y rounded-lg border border-line bg-surface px-2.5 py-2 text-13 text-ink placeholder:text-ink-subtle focus:border-red-500 focus:outline-none"
                 />
-                <span className="text-[11px] text-ink-muted">{t('vehicle_review.reject_hint')}</span>
+                <span className="text-11 text-ink-muted">{t('vehicle_review.reject_hint')}</span>
               </label>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setRejecting(false)}
                   disabled={busy}
-                  className="rounded-lg px-3 py-1.5 text-[12.5px] font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
+                  className="rounded-lg px-3 py-1.5 text-12.5 font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-50"
                 >
                   {t('vehicle_review.cancel')}
                 </button>
@@ -522,7 +522,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                   type="button"
                   onClick={() => void reject()}
                   disabled={busy || !isReasonValid(reason)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-3 py-1.5 text-12.5 font-medium text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {busy ? t('vehicle_review.saving') : t('vehicle_review.reject_confirm')}

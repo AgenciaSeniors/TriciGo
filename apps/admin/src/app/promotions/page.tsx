@@ -481,17 +481,17 @@ export default function PromotionsAdminPage() {
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-mono font-medium text-ink">{p.code}</span>
               {p.is_public === false && (
-                <span className="shrink-0 rounded-full bg-surface-sunken px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-ink-muted">
+                <span className="shrink-0 rounded-full bg-surface-sunken px-1.5 py-0.5 text-9 font-medium uppercase tracking-wide text-ink-muted">
                   {t('promotions.badge_private', { defaultValue: 'Privado' })}
                 </span>
               )}
               {p.grant_only && (
-                <span className="shrink-0 rounded-full bg-primary-500/10 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-primary-700 dark:text-primary-400">
+                <span className="shrink-0 rounded-full bg-primary-500/10 px-1.5 py-0.5 text-9 font-medium uppercase tracking-wide text-primary-700 dark:text-primary-400">
                   {t('promotions.badge_grant_only', { defaultValue: 'Disculpa' })}
                 </span>
               )}
             </span>
-            {p.title_es && <span className="truncate text-[11px] text-ink-muted">{p.title_es}</span>}
+            {p.title_es && <span className="truncate text-11 text-ink-muted">{p.title_es}</span>}
           </span>
         ),
         primary: true,
@@ -506,7 +506,7 @@ export default function PromotionsAdminPage() {
             <span className="text-ink">
               {p.type === 'fixed_discount' ? t('promotions.type_fixed_short', { defaultValue: 'Fijo' }) : typeLabel(p.type)}
             </span>
-            <span className="whitespace-nowrap font-mono text-[11px] text-ink-muted">{discountLabel(p)}</span>
+            <span className="whitespace-nowrap font-mono text-11 text-ink-muted">{discountLabel(p)}</span>
           </span>
         ),
         hideBelow: 'md',
@@ -528,7 +528,7 @@ export default function PromotionsAdminPage() {
                     e.stopPropagation();
                     void handleToggleActive(p);
                   }}
-                  className="rounded-full bg-ink px-2.5 py-0.5 text-[10.5px] font-medium text-surface transition-opacity hover:opacity-90"
+                  className="rounded-full bg-ink px-2.5 py-0.5 text-10.5 font-medium text-surface transition-opacity hover:opacity-90"
                 >
                   {t('promotions.action_approve', { defaultValue: 'Aprobar y activar' })}
                 </button>
@@ -574,13 +574,13 @@ export default function PromotionsAdminPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('promotions.page_eyebrow', { defaultValue: 'Crecimiento · códigos promo' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('promotions.title', { defaultValue: 'Promociones' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('promotions.page_description', { defaultValue: 'Códigos de descuento y bonos. Activa una para avisar a todos por push.' })}
           </p>
         </div>
@@ -590,7 +590,7 @@ export default function PromotionsAdminPage() {
               resetForm();
               setShowForm(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('promotions.new', { defaultValue: 'Nueva promoción' })}
@@ -601,7 +601,7 @@ export default function PromotionsAdminPage() {
       {canApprove && pendingCount > 0 && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] font-medium text-amber-800 dark:text-amber-400"
+          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-13 font-medium text-amber-800 dark:text-amber-400"
         >
           <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
           {t('promotions.pending_strip', { defaultValue: 'Promociones esperando aprobación: {{count}}', count: pendingCount })}
@@ -611,7 +611,7 @@ export default function PromotionsAdminPage() {
       {showForm && (
         <div className="admin-card p-5 animate-fade-in">
           <div className="mb-3 flex items-center justify-between">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
               {editingId
                 ? t('promotions.editing', { defaultValue: 'Editando promoción' })
                 : t('promotions.new', { defaultValue: 'Nueva promoción' })}
@@ -646,7 +646,7 @@ export default function PromotionsAdminPage() {
                 <option value="bonus_credit">{t('promotions.type_bonus', { defaultValue: 'Bono % (descuento en viaje)' })}</option>
               </select>
               {form.type === 'bonus_credit' && (
-                <p className="mt-1 text-[11px] text-ink-muted">
+                <p className="mt-1 text-11 text-ink-muted">
                   {t('promotions.type_bonus_hint', { defaultValue: 'Se aplica como % de descuento sobre el viaje — NO acredita saldo a la billetera.' })}
                 </p>
               )}
@@ -724,7 +724,7 @@ export default function PromotionsAdminPage() {
               />
             </Field>
             <Field label={t('promotions.field_active', { defaultValue: 'Activa' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.is_active}
@@ -735,7 +735,7 @@ export default function PromotionsAdminPage() {
               </label>
             </Field>
             <Field label={t('promotions.field_first_ride_only', { defaultValue: 'Solo primer viaje' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={form.first_ride_only}
@@ -752,7 +752,7 @@ export default function PromotionsAdminPage() {
               </label>
             </Field>
             <Field label={t('promotions.field_grant_only', { defaultValue: 'Cupón de disculpa' })}>
-              <label className={`inline-flex items-center gap-2 text-[13px] ${editingId ? 'text-ink-subtle' : 'text-ink'}`}>
+              <label className={`inline-flex items-center gap-2 text-13 ${editingId ? 'text-ink-subtle' : 'text-ink'}`}>
                 <input
                   type="checkbox"
                   checked={form.grant_only}
@@ -776,7 +776,7 @@ export default function PromotionsAdminPage() {
               </label>
             </Field>
             <Field label={t('promotions.field_visibility', { defaultValue: 'Visibilidad' })}>
-              <label className="inline-flex items-center gap-2 text-[13px] text-ink">
+              <label className="inline-flex items-center gap-2 text-13 text-ink">
                 <input
                   type="checkbox"
                   checked={!form.is_public}
@@ -786,7 +786,7 @@ export default function PromotionsAdminPage() {
                 />
                 {t('promotions.private_help', { defaultValue: 'Código privado (influencer / partner)' })}
               </label>
-              <p className="mt-1 text-[11px] text-ink-muted">
+              <p className="mt-1 text-11 text-ink-muted">
                 {form.is_public
                   ? t('promotions.public_hint', {
                       defaultValue: 'Público: aparece en el carrusel PROMOS del inicio de todos los usuarios.',
@@ -797,7 +797,7 @@ export default function PromotionsAdminPage() {
               </p>
             </Field>
             <Field label={t('promotions.field_notify_on_publish', { defaultValue: 'Notificar al publicar' })}>
-              <label className={`inline-flex items-center gap-2 text-[13px] ${form.is_public ? 'text-ink' : 'text-ink-subtle'}`}>
+              <label className={`inline-flex items-center gap-2 text-13 ${form.is_public ? 'text-ink' : 'text-ink-subtle'}`}>
                 <input
                   type="checkbox"
                   checked={form.is_public && form.notify_on_publish}
@@ -816,14 +816,14 @@ export default function PromotionsAdminPage() {
             <button
               disabled={saving}
               onClick={resetForm}
-              className="rounded-full border border-line bg-surface px-4 py-1.5 text-[12.5px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('promotions.cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               disabled={saving}
               onClick={() => void handleSave()}
-              className="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-medium text-surface transition-opacity hover:opacity-90"
+              className="rounded-full bg-ink px-4 py-1.5 text-12.5 font-medium text-surface transition-opacity hover:opacity-90"
             >
               {t('promotions.save', { defaultValue: 'Guardar' })}
             </button>
@@ -914,13 +914,13 @@ export default function PromotionsAdminPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
+      <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  'h-9 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'h-9 rounded-lg border border-line bg-surface px-2.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
 const textareaCls =
-  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink focus:border-primary-500 focus:outline-none';
+  'rounded-lg border border-line bg-surface px-2.5 py-1.5 text-13 text-ink focus:border-primary-500 focus:outline-none';
