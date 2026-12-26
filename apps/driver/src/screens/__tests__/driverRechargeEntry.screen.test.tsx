@@ -4,7 +4,7 @@ import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paymentService } from '@tricigo/api/services/payment';
-import { flush, getButton, getByText, getField, isDisabled, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { loadPendingRecharge, savePendingRecharge } from '@/lib/pendingRecharge';
@@ -63,10 +63,12 @@ describe('TG-120 driver recharge entry', () => {
   it('says where to go when the page for paying from abroad does not open', async () => {
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/', emptyRestResponse);
+    backend.onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
     await backend.signIn({ id: userId });
-    useAuthStore.setState({ user: { id: userId, role: 'driver' } as never, isAuthenticated: true });
+    useAuthStore.setState({ user: { id: userId, role: 'driver', phone: '+5350000002' } as never, isAuthenticated: true });
     const open = vi.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
     await renderScreen(RechargeScreen);
+    await waitFor(() => getByText(tr('wallet.recharge_cuba_link')));
     await press(getByText(tr('wallet.recharge_cuba_link')));
     await flush();
     expect(open).toHaveBeenCalledWith('https://tricigo.com/recargar');

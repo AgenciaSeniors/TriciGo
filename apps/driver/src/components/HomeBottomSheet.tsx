@@ -607,8 +607,8 @@ function SheetContent({
           variant="danger"
           icon="warning-outline"
           message={t('home.ineligible_banner')}
-          // Support, not a recharge: the flag behind this notice is worked out from a wallet drivers no
-          // longer use, so paying would not end the suspension (TG-120).
+          // Support, not a recharge: only an admin puts and takes away this mark (00833), and nothing here
+          // says why, so the text gives no reason (TG-120).
           actionLabel={t('home.ineligible_support')}
           onActionPress={() => router.push('/profile/help')}
           palette={palette}

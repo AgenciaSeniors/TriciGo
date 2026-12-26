@@ -139,9 +139,16 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     expect(footer.contains(notices()[0]!)).toBe(false);
   });
 
-  it('when the button is off for lack of balance, the reason is the first notice', async () => {
+  it('when the button is off because the account is suspended, that is the first notice', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
     expect(notices()[0]!.textContent).toContain(tr('home.ineligible_banner', D));
+  });
+
+  // Only an admin suspends (00833), with any balance, and the app is not told why (cross-review c8 of TG-120, R1-04).
+  it.each(['es', 'en', 'pt'])('in %s, that notice does not blame the balance', (lng) => {
+    const text = i18n.t('driver:home.ineligible_banner', { lng });
+    expect(text).toMatch(/suspen/i);
+    expect(text).not.toMatch(/saldo|balance|negativ/i);
   });
 
   // TG-120: the flag comes from driver_cash, a wallet that no recharge credits (00300, 00367). A driver

@@ -37,22 +37,36 @@ const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|U
 
 interface CodeText { text: string; line: number }
 
-const isDataName = (name: string) => ['currency', 'abbr'].includes(name);
+/** The one code each of these fields holds. `abbr: 'TC'` is the short name of the triciclo in the vehicle list of the web. */
+const DATA_CODES: Record<string, string> = { currency: 'TRC', abbr: 'TC' };
+
+/** `currency`, `'currency'` and `['currency']` are the same name. */
+function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
+  const said = ts.isComputedPropertyName(name) ? name.expression : name;
+  return ts.isStringLiteralLike(said) ? said.text : said.getText();
+}
 
 /**
- * A quoted value that is data and not a text: a comparison, a type, `currency: 'TRC'`, `<Row currency="TRC" />`.
- * the key of an object. `abbr: 'TC'` is the short name of the triciclo in the vehicle list of the web.
+ * A quoted value that is data and not a text: a comparison, a type, `currency: 'TRC'`, `<Row currency="TRC" />`,
+ * the key of an object, written in any way. A longer text in one of those fields ("Saldo 500 TRC") is a text.
  */
-function isData(node: ts.Node): boolean {
+function isData(literal: ts.StringLiteralLike): boolean {
+  let node: ts.Node = literal;
+  // 'TRC' as const, ('TRC'), usd ? 'USD' : 'TRC'
+  while (ts.isAsExpression(node.parent) || ts.isSatisfiesExpression(node.parent) || ts.isParenthesizedExpression(node.parent)
+    || (ts.isConditionalExpression(node.parent) && node.parent.condition !== node)) node = node.parent;
   const parent = node.parent;
+  const isDataName = (name: ts.PropertyName | ts.JsxAttributeName) => DATA_CODES[nameOf(name)] === literal.text;
   // <Row currency={'TRC'} />
-  if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) return isDataName(parent.parent.name.getText());
+  if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) return isDataName(parent.parent.name);
+  // labels['TRC'], { ['TRC']: … }: the name of a field.
+  if (ts.isComputedPropertyName(parent) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === node)) return true;
   if (ts.isLiteralTypeNode(parent) || ts.isCaseClause(parent) || ts.isImportDeclaration(parent)) return true;
   if (ts.isBinaryExpression(parent)) {
     return [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
   }
-  if (ts.isPropertyAssignment(parent)) return parent.name === node || isDataName(parent.name.getText());
-  if (ts.isJsxAttribute(parent)) return isDataName(parent.name.getText());
+  if (ts.isPropertyAssignment(parent)) return parent.name === node || isDataName(parent.name);
+  if (ts.isJsxAttribute(parent)) return isDataName(parent.name);
   return false;
 }
 
@@ -60,8 +74,9 @@ function isData(node: ts.Node): boolean {
  * The texts of a file: each quoted one, each template and what a JSX element says, over as many lines as it
  * takes, with a 0 in the place of each expression. Names of variables and fields are not texts.
  */
-function textsOf(code: string): CodeText[] {
-  const file = ts.createSourceFile('x.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function textsOf(code: string, path = 'x.tsx'): CodeText[] {
+  // By its extension: in a .ts file, <T> is not an element.
+  const file = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true);
   const out: CodeText[] = [];
   const add = (node: ts.Node, text: string) =>
     out.push({ text: text.replace(/\s+/g, ' ').trim(), line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
@@ -88,7 +103,7 @@ function offendersIn(dirs: string[], breaks: (text: string) => boolean, only: Re
       if (LEGAL_CODE.test(file)) continue;
       const code = readFileSync(file, 'utf8');
       if (!only.test(code)) continue;
-      for (const { text, line } of textsOf(code)) if (breaks(text)) offenders.push(`${relative(REPO, file)}:${line}: ${text}`);
+      for (const { text, line } of textsOf(code, file)) if (breaks(text)) offenders.push(`${relative(REPO, file)}:${line}: ${text}`);
     }
   }
   return offenders;
@@ -214,12 +229,17 @@ describe('TG-81: one name for the currency', () => {
       '<p>\n  {amount} TRC\n</p>', '<p>Saldo TC {amount}</p>', '<p>\n  Saldo (TC)\n</p>', '<p>{amount} TriciCoins</p>',
       '<p>\n  Gana TriciCoins\n</p>', "const x = { defaultValue: 'Necesitas {{req}} TRC.' };", "<p>+{n.toLocaleString('es-CU')} TC</p>", "t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' })", '<>Gana {n} TriciCoins hoy</>',
       '<p>{amount}TriciCoins</p>', '<p>500TriciCoins</p>', 'const x = `${n}TriciCoins`;', '<p>TRC{amount}</p>', '<p>TC500</p>',
+      "const x = { currency: 'Saldo 500 TRC' };", '<Row currency="500 TRC" />', "const x = { abbr: '500 TC' };", "const x = { currency: ('Saldo TC' as string) };",
     ]) expect(breaks(code), code).toBe(true);
     for (const code of [
+      "const x = { 'currency': 'TRC' };", "const x = { currency: 'TRC' as const };", "const x = { ['currency']: 'TRC' };", "const labels = { ['TRC']: 'TriciCoin' };", "const name = labels['TRC'];", "const x = { currency: ('TRC') };", "const x = { currency: 'TRC' satisfies Unit };", "const x = { currency: isUsd ? 'USD' : 'TRC' };",
       "if (accountType === 'tricicoin') go();", 'const x = r.fare_trc;', "t('receipts.col_tc')", "const x = { abbr: 'TCX' };",
       '<p>{amount} TriciCoin</p>', '<p>{row.fare_trc} {row.tricicoins}</p>', "t('x.y', { tc: n })", 'const tricicoins = 3;',
       "const payload = { currency: 'TRC' };", "<Row currency={'TRC'} />", "const NAMES = { 'TRC': 'TriciCoin', 'CUP': 'Pesos' };", "const x = { slug: 'triciclo_basico', abbr: 'TC' };", "if (row.currency === 'TRC') go();", "type Unit = 'TRC' | 'CUP';", "// 100 TRC\nconst x = 'CUP';",
     ]) expect(breaks(code), code).toBe(false);
+    // Cross-review c7, R1-04: read as .tsx, the type of this function opened an element, and its comment was a text.
+    expect(textsOf('const f = <T>(x: T) => x; // 450 TC\nconst y = 1;', 'x.ts')).toEqual([]);
+    expect(textsOf("const f = <T>(x: T) => x; const y = '450 TC';", 'x.ts').map(({ text }) => text)).toEqual(['450 TC']);
   });
 
   // TG-120: the browser tab of /wallet said "Mis créditos de viaje".

@@ -335,6 +335,8 @@
     "recharge_page_open_failed": "No pudimos abrir la página. Entra a tricigo.com/recargar desde un navegador.",
     "recharge_cuba_link": "Abrir la página para familiares",
     "recharge_error_region": "No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.",
+    "recharge_cuba_notice_driver": "El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.",
+    "recharge_error_region_driver": "No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede probar en tricigo.com/recargar con tu número. Si la página no lo deja pagar, escribe a soporte.",
     "recharge_cuba_notice_support": "El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, escribe a soporte para recargar tu saldo de trabajo.",
     "recharge_error_region_support": "No se puede pagar con tarjeta desde tu país. Escribe a soporte para recargar tu saldo de trabajo.",
     "recharge_support_link": "Escribir a soporte",
