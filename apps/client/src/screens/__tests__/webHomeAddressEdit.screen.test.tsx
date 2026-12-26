@@ -110,6 +110,28 @@ it.each([['erased', ''], ['edited', 'El Capit'], ['written before choosing any',
   } finally { vi.unstubAllGlobals(); }
 }, 40000);
 
+it('«Usar mi ubicación» answers late too: the origin written since stays, and with nothing written it is filled', async () => {
+  let answer: ((p: unknown) => void) | null = null;
+  vi.stubGlobal('navigator', Object.assign(Object.create(window.navigator), { geolocation: { getCurrentPosition: (ok: never) => { answer = ok; } } }));
+  const late = async () => {
+    await React.act(async () => { answer!({ coords: { latitude: 23.111, longitude: -82.44 } }); });
+    await React.act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  };
+  try {
+    await renderScreen(HomeScreen);
+    await waitFor(() => textElement('Auto'), 10000);
+    await press(getByText(tr('ride.use_my_location', { ns: 'rider' })));
+    await typeInto(field('origin'), 'Hotel N');
+    await late();
+    expect(field('origin').value).toBe('Hotel N');
+
+    await press(getByText(tr('ride.use_my_location', { ns: 'rider' })));
+    await late();
+    expect(field('origin').value).not.toBe('Hotel N');
+    expect(field('origin').value).not.toBe('');
+  } finally { vi.unstubAllGlobals(); }
+}, 40000);
+
 const EDITS: Array<[End, string, string]> = [
   ['origin', 'erased', ''],
   ['origin', 'edited', 'El Capit'],

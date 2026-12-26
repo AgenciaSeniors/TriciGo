@@ -1012,16 +1012,17 @@ function WebHomeScreen() {
     [bookingRoute.coordinates],
   );
 
-  // The position of the browser can answer minutes later. It fills a pickup nobody has touched: not one that
-  // was chosen (TG-8), nor the text the rider is writing after dropping it.
-  const pickupTouched = useRef(false);
-  if (pickup) pickupTouched.current = true;
+  // The position of the browser can answer minutes later. It is for the origin of when it was asked: not for one
+  // chosen since (TG-8), nor for the text the rider is writing. `changes` grows with each of them.
+  const origin = useRef({ pickup, changes: 0 });
+  if (origin.current.pickup !== pickup) origin.current = { pickup, changes: origin.current.changes + 1 };
 
   // Auto-geolocation on first load
   useEffect(() => {
     if (geoAttemptedRef.current || pickup) return;
     geoAttemptedRef.current = true;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    const before = origin.current.changes;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
@@ -1030,7 +1031,7 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
-        if (!pickupTouched.current) {
+        if (origin.current.changes === before) {
           handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
           // Fly map to user's location at street-level zoom
           mapViewRef.current?.flyTo(loc.longitude, loc.latitude, 16);
@@ -1688,7 +1689,7 @@ function WebHomeScreen() {
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) return;
-    const before = pickupNow.current;
+    const before = origin.current.changes;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
@@ -1697,8 +1698,7 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
-        // Another pickup was chosen while the browser answered.
-        if (pickupNow.current !== before) return;
+        if (origin.current.changes !== before) return;
         handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
       },
       () => setError(t('ride.location_error', { defaultValue: 'No se pudo obtener tu ubicación' })),
@@ -1855,7 +1855,7 @@ function WebHomeScreen() {
                   value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
                   onClear={dropPickup}
-                  onEdit={() => { pickupTouched.current = true; if (pickup || pickupAddress) dropPickup(); }}
+                  onEdit={() => { origin.current.changes += 1; if (pickup || pickupAddress) dropPickup(); }}
                   onFocus={() => setSelectionStep('pickup')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#22c55e' }} />}
                   proximity={pickup}
