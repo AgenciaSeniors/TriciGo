@@ -3,9 +3,11 @@
 // safe areas 0/0, 24/0 and 59/34. The ornaments must sit inside the map, below the top
 // cover and above the bottom cover in every row.
 import { describe, expect, it } from 'vitest';
-import { MAP_ORNAMENT_HEIGHT, homeMapCovers, placeMapOrnaments, sheetMaxForFreeStrip } from '@tricigo/utils';
+import { MAP_ORNAMENT_HEIGHT, homeMapCovers, placeMapOrnaments } from '@tricigo/utils';
 import { SHEET_USABLE_ROW, WEB_SHEET_HANDLE_H, tripSheetMapTopInset, tripSheetSnapPoints, tripSheetTopInset, STEP_FOOTER_H, webTripSheetMax } from '../tripSheet';
-import { homeSheetStops } from '../homeSheetStops';
+import {
+  HOME_SHEET_MIN_MAP_H, homeFooterHeight, homeSheetMustShow, homeSheetSnapPoints, homeSummaryHeight, homeSummaryVariant, homeTabBarHeight,
+} from '../homeSheet';
 
 const HEIGHTS = [480, 568, 640, 720, 800, 932];
 const SCALES = [1, 1.3, 2];
@@ -21,17 +23,6 @@ function clear(mapH: number, top: number, bottom: number) {
 }
 
 describe('driver maps keep the logo strip', () => {
-  it.each(rows)('home sheet at its cap: $h pt, text ×$scale, safe $top/$bottom', ({ h, scale, top }) => {
-    // The header grows with the text (44 pt buttons, a text pill), the high-demand notice under it.
-    const header = top + 8 + Math.round(44 * scale) + 8;
-    const notice = header + Math.round(40 * scale);
-    for (const cover of [header, notice]) {
-      const cap = sheetMaxForFreeStrip({ containerHeight: h, top: cover, wanted: h * 0.85 });
-      const covers = homeMapCovers({ windowHeight: h, screenHeight: h, sheet: { top: h - cap }, top: cover });
-      clear(covers.mapHeight, covers.top, covers.bottom);
-    }
-  });
-
   it.each(rows)('trip sheet at its highest stop: $h pt, text ×$scale, safe $top/$bottom', ({ h, scale, top, bottom }) => {
     const topInset = tripSheetTopInset(top);
     const footer = Math.round(STEP_FOOTER_H * scale) + bottom;
@@ -45,32 +36,31 @@ describe('driver maps keep the logo strip', () => {
   });
 });
 
-// TG8-C3-05 (cross-review tg8-map-attribution-c3): every stop of the home sheet, online and
-// offline, through the same cap; where the cap would sink under the resting stop the
-// ladder is master's. 360 pt (a split window) included; 64 pt tab bar under the screen.
-describe('driver home sheet: every stop keeps the strip, or the ladder is master’s', () => {
-  const ladders = [
-    { name: 'online', stops: ['18%', '45%', '85%'], initial: 1 },
-    { name: 'offline', stops: ['45%', '65%', '85%'], initial: 0 },
+// The home's sheet (TG-110) leaves 160 pt of map under the header, unless the day's numbers and the
+// action need them. The logo and the "i" go in those, also under the high-demand notice.
+describe('driver home sheet: every height leaves room for the logo, or holds only what is never cut', () => {
+  const states = [
+    { state: 'offline', isOnline: false, isOnBreak: false },
+    { state: 'online', isOnline: true, isOnBreak: false },
+    { state: 'on a break', isOnline: true, isOnBreak: true },
   ];
-  const homeRows = [360, ...HEIGHTS].flatMap((h) => SCALES.flatMap((scale) => SAFE.flatMap(([top]) =>
-    ladders.map((l) => ({ h, scale, top, ladder: l.name, stops: l.stops, initial: l.initial })))));
-  it.each(homeRows)('$ladder, $h pt, text ×$scale, safe top $top', ({ h, scale, top, stops, initial }) => {
-    const container = h - 64;
+  const homeRows = [360, ...HEIGHTS].flatMap((h) => SCALES.flatMap((scale) => SAFE.flatMap(([top, bottom]) =>
+    [150, 430].flatMap((peek) => states.map((s) => ({ h, scale, top, bottom, peek, ...s }))))));
+  it.each(homeRows)('$state, $h pt, text ×$scale, safe $top/$bottom, $peek pt to show', ({ h, scale, top, bottom, peek, isOnline, isOnBreak }) => {
+    const containerH = h - homeTabBarHeight(bottom);
+    const topInset = top + 60;
+    const shift = { isOnline, isOnBreak, reachable: true };
+    const variant = homeSummaryVariant({ containerH, topInset, ...shift, withLastRide: true });
+    const footerH = homeFooterHeight({ ...shift, compact: variant === 'compact' }) * scale;
+    const mustShowH = homeSheetMustShow({ summaryH: homeSummaryHeight(variant, true) * scale, footerH });
+    const points = homeSheetSnapPoints({ containerH, topInset, peekH: peek * scale, footerH, mustShowH });
+    // The header grows with the text (44 pt buttons, a text pill), the high-demand notice under it.
     const header = top + 8 + Math.round(44 * scale) + 8;
-    for (const cover of [header, header + Math.round(40 * scale)]) {
-      const cap = sheetMaxForFreeStrip({ containerHeight: container, top: cover, wanted: container * 0.85 });
-      const fit = homeSheetStops(stops, initial, container, cap);
-      const px = fit.stops.map((p) => (typeof p === 'number' ? p : (container * parseFloat(p)) / 100));
-      expect(new Set(px).size).toBe(px.length);
-      expect(fit.initialIndex).toBeGreaterThanOrEqual(0);
-      // The resting height is master's in both cases.
-      expect(px[fit.initialIndex]).toBeCloseTo((container * parseFloat(stops[initial]!)) / 100, 1);
-      if (fit.capped) {
-        for (const p of px) clear(container, cover, p);
-      } else {
-        expect(fit.stops).toEqual(stops);
-      }
+    const notice = header + Math.round(40 * scale);
+    for (const sheetH of points) {
+      const covers = homeMapCovers({ windowHeight: h, screenHeight: containerH, sheet: { px: sheetH }, top: notice });
+      if (containerH - topInset - mustShowH >= HOME_SHEET_MIN_MAP_H) clear(covers.mapHeight, covers.top, covers.bottom);
+      else expect(sheetH).toBeLessThanOrEqual(mustShowH + 1);
     }
   });
 });

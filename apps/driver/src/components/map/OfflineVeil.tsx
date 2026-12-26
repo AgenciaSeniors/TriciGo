@@ -1,8 +1,6 @@
 import { StyleSheet, View } from 'react-native';
-import { MAPBOX_LOGO_WIDTH, MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, placeMapOrnaments, type MapOrnamentCovers } from '@tricigo/utils';
+import { MAP_ORNAMENT_HEIGHT, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_ROW_WIDTH, placeMapOrnaments, type MapOrnamentCovers } from '@tricigo/utils';
 
-/** The logo, the "i" button beside it (24 points, rounded up) and a margin on each side. */
-const ROW_WIDTH = MAPBOX_LOGO_WIDTH + 28 + 2 * MAP_ORNAMENT_MARGIN;
 const ROW_HEIGHT = MAP_ORNAMENT_HEIGHT + MAP_ORNAMENT_MARGIN;
 
 /**
@@ -14,7 +12,7 @@ export function OfflineVeil({ color, covers }: { color: string; covers: MapOrnam
   const top = Math.round(covers.mapHeight - placeMapOrnaments(covers) - MAP_ORNAMENT_HEIGHT - MAP_ORNAMENT_MARGIN / 2);
   const parts = [
     { top: 0, left: 0, height: Math.max(0, top) },
-    { top, left: ROW_WIDTH, height: ROW_HEIGHT },
+    { top, left: MAP_ORNAMENT_ROW_WIDTH, height: ROW_HEIGHT },
     { top: top + ROW_HEIGHT, left: 0, bottom: 0 },
   ];
   return parts.map((part, i) => (

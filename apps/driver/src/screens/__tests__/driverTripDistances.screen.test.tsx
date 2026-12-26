@@ -161,7 +161,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-import { haversineDistance } from '@tricigo/utils';
+import { MAP_ORNAMENT_ROW_WIDTH, haversineDistance } from '@tricigo/utils';
 import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import Toast from 'react-native-toast-message';
 import { rideService } from '@tricigo/api';
@@ -1444,6 +1444,30 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     });
     expect(screenText()).not.toContain('Second guest');
     expect(screenText()).not.toContain(label('call_requester'));
+  });
+});
+
+// TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
+// never sits on the right column of round buttons when the sheet rises. On the left it goes after the
+// Mapbox logo and its "i" (TG-8).
+describe('driver home recenter button side (TG-110 m2 B6)', () => {
+  const recenter = () => getButton(tr('map.recenter', D));
+  it.each([['left', `${MAP_ORNAMENT_ROW_WIDTH}px`, ''], ['right', '', '16px']] as const)('recenterSide %s', async (side, left, right) => {
+    await renderScreen(() => (
+      <RideMapView
+        height={800}
+        driverLocation={{ latitude: 23.1357, longitude: -82.3666 }}
+        followMode={false}
+        onRecenter={() => undefined}
+        recenterBottom={500}
+        recenterSide={side}
+      />
+    ));
+    // The button comes with the map (TG-8): over its cover there is nothing to recenter.
+    await act(async () => { mapSignals.styleReady?.(); mapSignals.frameReady?.(); });
+    await waitFor(() => expect(recenter().style.bottom).toBe('500px'), WAIT_MS);
+    expect(recenter().style.left).toBe(left);
+    expect(recenter().style.right).toBe(right);
   });
 });
 

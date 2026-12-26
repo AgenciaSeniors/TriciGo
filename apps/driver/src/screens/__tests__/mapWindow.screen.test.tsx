@@ -86,12 +86,13 @@ async function resizeWindow(height: number, tabBar = 0) {
   Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: height });
   Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 360 });
   await act(async () => { window.dispatchEvent(new Event('resize')); });
-  const map = document.querySelector('[data-testid="bottom-sheet"], [data-testid="sheet-web-panel"]')?.parentElement?.firstElementChild;
-  if (map) await act(async () => layoutView(map, { y: 0, height: height - tabBar }));
+  // The home measures its screen, and the trip the box of its map, as tall as the screen.
+  const screen = document.querySelector('[data-testid="bottom-sheet"], [data-testid="sheet-web-panel"]')?.parentElement;
+  if (screen) await act(async () => { await layoutView(screen, { y: 0, height: height - tabBar }); await layoutView(screen.firstElementChild!, { y: 0, height: height - tabBar }); });
 }
-/** The top of the native sheet on the screen. The one of a trip stops 96 points under the header. */
+/** The top of the native sheet on the screen: it stops under the header, the one of a trip 96 points further down. */
 const putSheetAt = (top: number) => act(async () => {
-  sheet.position = top - (useDriverRideStore.getState().activeTrip ? TRIP_HEADER_H + 96 : 0);
+  sheet.position = top - TRIP_HEADER_H - (useDriverRideStore.getState().activeTrip ? 96 : 0);
   sheet.move?.();
   await new Promise((resolve) => setTimeout(resolve, 120));
 });

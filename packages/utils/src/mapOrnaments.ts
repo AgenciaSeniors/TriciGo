@@ -22,6 +22,9 @@ export const MAP_ORNAMENT_HEIGHT = 28;
 /** The free height a map needs for the ornaments: one row and a margin on each side (44 pt). */
 export const MAP_ORNAMENT_STRIP = MAP_ORNAMENT_HEIGHT + 2 * MAP_ORNAMENT_MARGIN;
 
+/** What the row takes from the map's left edge: the wordmark, the "i" beside it, and a margin on each side. */
+export const MAP_ORNAMENT_ROW_WIDTH = MAPBOX_LOGO_WIDTH + MAP_ORNAMENT_HEIGHT + 2 * MAP_ORNAMENT_MARGIN;
+
 /**
  * What covers a map, in its own coordinates, measured on screen: `top` is the height
  * covered from its top edge (a header, an address card), `bottom` the height covered
