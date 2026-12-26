@@ -1402,14 +1402,24 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
   - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
   - Un servicio nuevo de la búsqueda de la dirección de un punto (`reverseGeocodeStructured`) va también en `connect-src` del CSP: lo exige `addressLookupCsp.test.ts`.
 
-### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
+### Placeholders de carga: 1,35:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
 
 Las barras de `Skeleton` (`@tricigo/ui/Skeleton`) eran `#E2E8F0` y `#262626` al 40–80 % de opacidad: entre 1,03 y 1,27:1 contra su fondo en todas las pantallas de las dos apps, o sea invisibles (captura `pas/01`, el inicio del pasajero).
-- **El color es `colors.skeleton`** (`packages/theme/src/colors.ts`): `#7A726B` en claro y `#6B7F8F` en oscuro. El pulso va de `SKELETON_OPACITY.max` (1) a `.min` (0,85), y en ese punto todavía llega a 3:1 (la regla para lo que no es texto) contra cada fondo donde se dibuja: las páginas de `Screen`, el papel y las tarjetas cubanas (`elev2` incluido) y las cajas de `SkeletonCard` y `SkeletonBalance`. Lo mide `apps/client/src/screens/__tests__/skeletonContrast.screen.test.tsx`; un fondo nuevo se suma ahí.
-- **No pisar el color con `style={{ backgroundColor }}`.** Así lo hace todavía la lista de notificaciones del conductor (`neutral-200` sobre `#F8FAFC`, ~1,2:1). Bajar `.min` o aclarar el color vuelve a dejar las barras por debajo de 3:1.
+- **El color es `colors.skeleton`** (`packages/theme/src/colors.ts`): `#CFC7B9` en claro y `#33405F` en oscuro. El pulso va de `SKELETON_OPACITY.max` (1) a `.min` (0,85), y en ese punto todavía llega a 1,35:1 contra cada fondo donde se dibuja (no 3:1: un placeholder no es un control): las páginas de `Screen`, el papel y las tarjetas cubanas (`elev2` incluido) y las cajas de `SkeletonCard` y `SkeletonBalance`. Lo mide `apps/client/src/screens/__tests__/skeletonContrast.screen.test.tsx`; un fondo nuevo se suma ahí.
+- **No pisar el color con `style={{ backgroundColor }}`.** Así lo hace todavía la lista de notificaciones del conductor (`neutral-200` sobre `#F8FAFC`, ~1,2:1). Un esqueleto propio usa `colors.skeleton` y `SKELETON_OPACITY`, y empieza en `.max`: con las animaciones apagadas se queda ahí.
 - **`Skeleton` lee el tema de NativeWind salvo que reciba `mode`.** Una pantalla que pinta con los tokens del store de tema (`cubanLight`/`cubanDark`) le pasa `mode`, así la barra y su fondo salen del mismo tema; en las pruebas de pantalla el stub de NativeWind es siempre claro.
 - **El estado de carga tiene la forma de la pantalla que reemplaza.** El del inicio del pasajero (`HomeLoadingState`) dibuja la barra de arriba, la tarjeta del saldo, «¿A dónde vamos hoy?» con su buscador y la fila de servicios, sobre el papel y las tarjetas `elev1` del inicio. Antes dibujaba el diseño viejo de mapa a pantalla completa (un bloque `elev2` y una hoja abajo), un mapa que el inicio ya no tiene. Lo comprueba `homeLoading.screen.test.tsx`.
-- **Sin arreglar:** el esqueleto propio de la búsqueda de direcciones (`SkeletonRows` en `AddressSearchInput.tsx`, `#e5e5e5`/`#f0f0f0` y `#252540`/`#1a1a2e`) y la lista de notificaciones del conductor.
+- **Sin arreglar:** la lista de notificaciones del conductor.
+
+### Superficies oscuras del pasajero: azul marino, nunca un gris (TG-101, 2026-12-24)
+
+En oscuro, lo que dibuja el pasajero (`apps/client` y `packages/ui`) usa la familia `cuban-dark-*`, o `cubanDark` si el color va en el código. Se elige mirando qué hay detrás:
+- **`paper`:** una página o una hoja (`Screen`, `BottomSheet`).
+- **`elev1`:** lo que se apoya en ellas: tarjetas, campos, fichas.
+- **`elev2`:** lo que se apoya en un `elev1`, lo presionado o lo elegido. También una forma sin borde que tiene que verse sobre las dos (la burbuja del otro en el chat, `IconButton` secundario).
+- **`border`:** bordes y divisores. Es 1,2:1 sobre `elev1`: si el borde es la única señal de un control (una casilla vacía) va `ink-3`, y la línea de una ruta va `dusk`.
+- `apps/client/src/__tests__/darkGreys.test.ts` falla con un `dark:bg|border|divide-neutral-600…900`, con `darkColors.background|border|card|hover` en el pasajero y con una clase `cuban-dark-*` mal escrita, que no pinta nada. Lo que se queda gris está en su lista, con el motivo.
+- Una pantalla se mide en los dos temas con `darkSurfaces.screen.test.tsx`.
 
 ### `KeyboardAvoidingView` no sirve dentro de `Screen` (Android 2026-11-20, QA R2-07; iPhone 2026-12-10, TG-150)
 

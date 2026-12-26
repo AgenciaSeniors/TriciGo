@@ -13,7 +13,7 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
 import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore, useSystemThemeSync } from '@/stores/theme.store';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { getSupabaseClient, driverService } from '@tricigo/api';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { initSentry, Sentry } from '@/lib/sentry';
@@ -303,7 +303,7 @@ function RootNavigator() {
   // blank screen or the onboarding form.
   if (isLoading || (isAuthenticated && !isProfileLoaded)) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.neutral[900] }}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cubanDark.bg.paper }}>
         <ActivityIndicator size="large" color={colors.brand.orange} />
       </View>
     );
