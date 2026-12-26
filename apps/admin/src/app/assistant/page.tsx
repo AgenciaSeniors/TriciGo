@@ -202,7 +202,7 @@ function Conversation({ conversation, message }: { conversation: PanelAssistantC
       <header className="flex flex-wrap items-center gap-3">
         <Face character={conversation.character} size={48} />
         <div className="min-w-0">
-          <h2 className="font-display text-[18px] font-semibold text-ink">
+          <h2 className="font-display text-title-lg font-semibold text-ink">
             {conversation.driver_profile_id ? <Link className="hover:underline" href={`/drivers/${conversation.driver_profile_id}`}>{conversation.driver_name?.trim() || t('assistant_page.no_name')}</Link> : (conversation.driver_name?.trim() || t('assistant_page.no_name'))}
           </h2>
           <p className="text-[13px] text-ink-muted">{t('assistant_page.with', { name: character })} · {t(`assistant_page.language_${conversation.locale}`)}</p>

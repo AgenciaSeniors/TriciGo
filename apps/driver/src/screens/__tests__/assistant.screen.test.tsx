@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Linking } from 'react-native';
@@ -16,6 +16,7 @@ import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantChar
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
@@ -65,7 +66,6 @@ async function ask(text: string) {
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   AccessibilityInfo.announceForAccessibility = vi.fn();
   vi.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
   useAssistantStore.setState({ userId: null, character: undefined, open: false });
@@ -457,13 +457,23 @@ describe('the cards', () => {
 });
 
 describe('the picture', () => {
+  // As the app starts. Until it knows the phone, nothing moves: that is how every test above runs.
+  const phone = async ({ gb = 6, reduceMotion = false } = {}) => {
+    vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduceMotion);
+    configureMotion({ device: { os: 'android', totalMemory: gb * 1024 ** 3, apiLevel: 34, yearClass: null } });
+    await act(async () => { startMotion(); });
+  };
+  afterEach(resetMotionForTests);
   it('moves only for who wants movement; the arrival ends in the greeting', async () => {
-    vi.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    await phone();
     await open();
     await waitFor(() => { if (byId('assistant-pose-glad') || byId('assistant-pose-serious') || byId('assistant-pose-talk')) throw new Error('already there'); }, 1000);
     await waitFor(() => { if (!byId('assistant-pose-serious')) throw new Error('not yet'); }, 6000);
   });
-  it('who asked the phone for less movement finds the character already there', async () => {
+  it.each([
+    ['who asked the phone for less movement', { reduceMotion: true }], ['who has a phone with little memory', { gb: 1 }],
+  ])('%s finds the character already there', async (_who, theirs) => {
+    await phone(theirs);
     await renderScreen(() => <CharacterStage character="yani" mode="arrive" height={300} label="Yani" />);
     expect(byId('assistant-pose-glad')).not.toBeNull();
   });

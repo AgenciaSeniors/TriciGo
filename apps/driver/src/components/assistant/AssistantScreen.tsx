@@ -407,7 +407,7 @@ function Closed({ onPerson, registering }: { onPerson: () => void; registering: 
   const palette = usePalette();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg.paper }} testID="assistant-closed">
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14 }}>
         <View style={{ alignSelf: 'flex-start' }}><RoundButton icon="chevron-back" label={t('common:back')} onPress={() => router.back()} /></View>
         <Text variant="displayLg" accessibilityRole="header" style={{ color: palette.ink.primary }}>{t('assistant.closed_title')}</Text>
         <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.closed_body')}</Text>

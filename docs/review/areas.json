@@ -82,7 +82,6 @@
     "apps/driver/src/hooks/useNotificationsBlocked.ts",
     "apps/driver/src/hooks/usePageScheme.ts",
     "apps/driver/src/hooks/usePopularLocations.ts",
-    "apps/driver/src/hooks/useReduceMotion.ts",
     "apps/driver/src/hooks/useRefreshOnFocus.ts",
     "apps/driver/src/hooks/useReportAppOpen.ts",
     "apps/driver/src/hooks/useRoutePolyline.ts",

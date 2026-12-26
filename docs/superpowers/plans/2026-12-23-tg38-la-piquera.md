@@ -89,7 +89,7 @@ get to it through functions.
 | Function | Returns |
 | --- | --- |
 | `get_my_assistant(p_with_facts)` | whether it is available and the messages left today; with `true`, also the first name, the facts for the greeting and the open conversation |
-| `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection or suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
+| `assistant_my_approval()` | status (also a registration that was never sent), reason of a rejection (`get_my_driver_rejection_reason()`, 00822) or of a suspension, documents missing, in review or rejected with their reason, vehicles, whether a review can be requested |
 | `assistant_my_balance()` | balance, commission rate, the smallest commission of a trip for their vehicle, last 10 movements |
 | `assistant_my_trips()` | online or not, last signal, minutes online and offers today and yesterday, requests for their vehicle in 24 hours, last 5 trips and offers, what is blocking offers now |
 | `assistant_my_reputation()` | rating and number of reviews, acceptance, cancellations that count, active pause |
@@ -259,9 +259,10 @@ model.
   that disappears with an offer too), wallet, application under review, a rejected document, and **the header of the
   registration**. On 2026-12-23 there were 900 drivers with the registration unfinished, more than
   the 708 approved: they are the ones who need to know what is missing.
-- `onboarding/pending` reads the reason of a rejection with `assistant_my_approval()`. It read
-  `admin_actions`, which a driver cannot read, so the reason never showed.
-- Pictures: WebP with transparency, one set per character, in the bundle.
+- `onboarding/pending` and the assistant give the same reason of a rejection: both read
+  `get_my_driver_rejection_reason()` (00822).
+- Pictures: WebP with transparency, one set per character, in the bundle. The characters move with
+  the level of the phone (`useMotionLevel`): on a `basic` one only the pose changes.
 
 ## 5. Panel
 

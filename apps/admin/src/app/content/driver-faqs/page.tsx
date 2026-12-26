@@ -195,7 +195,7 @@ export default function DriverFaqsPage() {
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="font-display text-[19px] font-semibold text-ink">{editing.base.question_es || editing.base.topic}</h2>
+                    <h2 className="font-display text-title-lg font-semibold text-ink">{editing.base.question_es || editing.base.topic}</h2>
                     <p className="mt-0.5 text-[12.5px] text-ink-muted">
                       {t('driver_faqs.last_edit', { editor: writer(editing.base), date: formatAdminDate(editing.base.updated_at) })}
                     </p>

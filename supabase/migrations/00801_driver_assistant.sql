@@ -18,6 +18,8 @@
 -- A turn is one row with its question and its answer, so it cannot be half written. It opens with
 -- begin and closes once: answered, failed or abandoned. An abandoned one (the function died) has a
 -- lease of 60 seconds and is closed by the next question; a late finish changes nothing.
+--
+-- It needs 00822 (get_my_driver_rejection_reason), in production since 2026-12-25.
 
 SET LOCAL lock_timeout = '2s';   -- the foreign keys lock users and driver_profiles for an instant
 
@@ -214,8 +216,8 @@ BEGIN
     v_missing := '[]';      -- the team already decided with what there was
   END IF;
   IF v_dp.status = 'rejected' THEN
-    SELECT a.reason INTO v_reason FROM public.admin_actions a
-     WHERE a.target_id = v_dp.id::text AND a.action = 'reject_driver' ORDER BY a.created_at DESC LIMIT 1;
+    -- The one of the waiting screen (00822). It answers for the session, and p_user is always its own.
+    v_reason := public.get_my_driver_rejection_reason();
   ELSIF v_dp.status = 'suspended' THEN
     v_reason := v_dp.suspended_reason;
   END IF;

@@ -4,7 +4,7 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { ASSISTANT_CHARACTERS } from '@tricigo/utils';
 import type { AssistantCharacter } from '@tricigo/types';
-import { useReduceMotion } from '@/hooks/useReduceMotion';
+import { useMotionLevel } from '@tricigo/ui/motion';
 import { LOOKS, STREET } from './looks';
 import { CharacterFace, Choice, ON_ORANGE, ORANGE, SkyFade, usePalette } from './parts';
 
@@ -24,7 +24,7 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
   const { t } = useTranslation('driver');
   const palette = usePalette();
   const { width } = useWindowDimensions();
-  const still = useReduceMotion();
+  const still = useMotionLevel() === 'basic';
   const scroll = useRef<ScrollView>(null);
   const street = height * ZOOM * STREET.ratio;
   const center = (character: AssistantCharacter) => {
@@ -32,7 +32,7 @@ export function StreetPicker({ selected, height, onSelect, onTalk }: {
     return Math.min(Math.max((left + wide / 2) * street - width / 2, 0), Math.max(street - width, 0));
   };
   useEffect(() => {
-    scroll.current?.scrollTo?.({ x: center(selected), animated: still === false });
+    scroll.current?.scrollTo?.({ x: center(selected), animated: !still });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `center` only depends on the size
   }, [selected, street, width, still]);
 

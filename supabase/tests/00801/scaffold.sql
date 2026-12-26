@@ -1,6 +1,7 @@
 -- Scaffold of the rehearsal of 00801: the live objects the migration leans on, read from
--- production on 2026-12-23, with the tables reduced to the columns that the bodies and tests.sql
--- use. The last block checks the md5 of the live bodies. run.sh applies 00800 on top, because the
+-- production on 2026-12-23 (that of 00822 on 2026-12-25), with the tables reduced to the columns
+-- that the bodies and tests.sql use. The last block checks the md5 of the live bodies, which were
+-- the same in production on 2026-12-25. run.sh applies 00800 on top, because the
 -- assistant reads its questions. A role named postgres that is not a superuser owns everything, and
 -- new tables of public are born open to the API roles, as in production until 2026-10-30.
 SET client_min_messages = warning;
@@ -338,6 +339,24 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.get_my_driver_rejection_reason()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $f$
+  SELECT a.reason
+    FROM public.driver_profiles dp
+    JOIN public.admin_actions a
+      ON a.target_id = dp.id::text AND a.target_type = 'driver_profile' AND a.action = 'reject_driver'
+   WHERE dp.user_id = auth.uid() AND dp.status = 'rejected'
+   ORDER BY a.created_at DESC
+   LIMIT 1
+$f$;
+REVOKE ALL ON FUNCTION public.get_my_driver_rejection_reason() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_driver_rejection_reason() TO authenticated, service_role;
+
 DO $md5$
 DECLARE v_bad text;
 BEGIN
@@ -349,7 +368,7 @@ BEGIN
       ('13d2587037eca74854cf2394ba42a90c', 'get_platform_config_numeric'), ('407a7b835c527164a4aa8b3aa8525ba5', 'get_platform_config_text'),
       ('a0b1b63fcf1499ffb407a5718826b02c', 'get_service_role_key'), ('22cb75e91980d512498034cd33e1eda2', 'is_admin'),
       ('1903156b6a1218a543888ae2ebfb3656', 'is_marketing'), ('d6774e4677be1072e66b247492e9cb9a', 'is_ops_staff'),
-      ('0a902c34a1148dac5686403a7c941bc0', 'log_rpc_attempt')) AS e(md5, name)
+      ('0a902c34a1148dac5686403a7c941bc0', 'log_rpc_attempt'), ('ff82c9fa07aeda280d6bc21f21b1663a', 'get_my_driver_rejection_reason')) AS e(md5, name)
     LEFT JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = e.name
    WHERE md5(p.prosrc) IS DISTINCT FROM e.md5;
   IF v_bad IS NOT NULL THEN

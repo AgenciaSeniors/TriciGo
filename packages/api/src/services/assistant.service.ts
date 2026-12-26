@@ -5,7 +5,6 @@
 // ============================================================
 
 import type {
-  AssistantApproval,
   AssistantCharacter,
   AssistantConversationFilter,
   AssistantLocale,
@@ -99,11 +98,6 @@ export const assistantService = {
   async requestReview(): Promise<{ ticketId: string } | { refused: ReviewRequestRefusal }> {
     const result = await read<{ ticketId?: string; error?: ReviewRequestRefusal }>('request_driver_review');
     return result.ticketId ? { ticketId: result.ticketId } : { refused: result.error ?? 'not_driver' };
-  },
-
-  /** The state of the caller's application, with the reason of a rejection. null: it cannot be read. */
-  async getMyApproval(): Promise<AssistantApproval | null> {
-    return read<AssistantApproval | null>('assistant_my_approval');
   },
 
   // The panel -----------------------------------------------------------------------------------

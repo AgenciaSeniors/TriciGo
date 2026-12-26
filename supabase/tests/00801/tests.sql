@@ -307,11 +307,12 @@ INSERT INTO public.driver_documents (driver_id, document_type, uploaded_at, is_v
 SELECT rehearsal.fail('P2 the newest file counts, and another vehicle''s does not', a -> 'missing' = '["vehicle_registration"]' AND a -> 'inReview' = '["drivers_license", "selfie"]'
     AND a -> 'rejected' = '{"vehicle_photo": "Foto borrosa"}' AND a ->> 'canRequestReview' = 'false', a::text) FROM rehearsal.approval(103) a;
 INSERT INTO public.admin_actions (admin_id, action, target_type, target_id, reason, created_at) VALUES
-  (rehearsal.id(1), 'reject_driver', 'driver', rehearsal.id(204)::text, 'Antigua', now() - interval '1 day'), (rehearsal.id(1), 'reject_driver', 'driver', rehearsal.id(204)::text, 'Falta la licencia', now()),
-  (rehearsal.id(1), 'suspend_driver', 'driver', rehearsal.id(204)::text, 'Otra cosa', now());
+  (rehearsal.id(1), 'reject_driver', 'driver_profile', rehearsal.id(204)::text, 'Antigua', now() - interval '1 day'), (rehearsal.id(1), 'reject_driver', 'driver_profile', rehearsal.id(204)::text, 'Falta la licencia', now()),
+  (rehearsal.id(1), 'suspend_driver', 'driver_profile', rehearsal.id(204)::text, 'Otra cosa', now());
 BEGIN;
 SELECT rehearsal.act('authenticated', rehearsal.id(104));
-SELECT rehearsal.fail('P3 a rejected driver reads why', a @> '{"status": "rejected", "reason": "Falta la licencia"}', a::text) FROM public.assistant_my_approval() a;
+SELECT rehearsal.fail('P3 a rejected driver reads why, in the words of the waiting screen', a @> '{"status": "rejected", "reason": "Falta la licencia"}'
+    AND a ->> 'reason' = public.get_my_driver_rejection_reason(), a::text) FROM public.assistant_my_approval() a;
 SELECT rehearsal.act('authenticated', rehearsal.id(105));
 SELECT rehearsal.fail('P4 a suspended one too', a @> '{"status": "suspended", "reason": "Quejas repetidas"}', a::text) FROM public.assistant_my_approval() a;
 SELECT rehearsal.act('authenticated', rehearsal.id(108));
