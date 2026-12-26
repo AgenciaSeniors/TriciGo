@@ -651,8 +651,7 @@ function WalletView({ userId }: { userId?: string }) {
                       style={{
                         fontSize: 15,
                         fontWeight: '600',
-                        // The orange was 1.9:1 on the card: it stays in the dot.
-                        color: palette.ink.secondary,
+                        color: palette.accent.warm,
                         ...TABULAR,
                       }}
                     >

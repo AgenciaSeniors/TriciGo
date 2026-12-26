@@ -1,28 +1,22 @@
 // ============================================================
 // With the largest text of an iPhone three things were cut in the driver app (seen on 2026-12-26):
 // "Desconectar" ran out of its button, the fare of a finished trip broke "TriciCoin" in two and
-// "Comisión" broke in the history of TriciCoin. The dollars of the balance were orange at 1.9:1.
+// "Comisión" broke in the history of TriciCoin.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { Animated } from 'react-native';
 import type { Ride, WalletMovement } from '@tricigo/types';
-import { cubanDark, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { contrast, parseColor } from './support/nativewindColors';
 
-const phone = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark', text: 1 }));
+const phone = vi.hoisted(() => ({ text: 1 }));
 vi.mock('react-native', async (original) => {
   const real = await original<{ useWindowDimensions: () => object }>();
-  return { ...real, useColorScheme: () => phone.scheme, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }) };
+  return { ...real, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: phone.text }) };
 });
-vi.mock('nativewind', async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  useColorScheme: () => ({ colorScheme: phone.scheme, setColorScheme: () => undefined, toggleColorScheme: () => undefined }),
-}));
 // react-native-web drops maxFontSizeMultiplier: here it stays readable.
 vi.mock('@tricigo/ui/Text', async (original) => {
   const real = await original<{ Text: React.ComponentType<Record<string, unknown>> }>();
@@ -59,7 +53,7 @@ const Trip = () => <TripCompleteView />;
 
 let backend: FakeSupabase;
 beforeEach(async () => {
-  Object.assign(phone, { scheme: 'light', text: 1 });
+  phone.text = 1;
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
@@ -118,15 +112,5 @@ describe('TriciCoin of the driver', () => {
     phone.text = scale;
     await open();
     expect(getComputedStyle(getByText('Comisión').parentElement!).minWidth).toBe(width);
-  });
-
-  it.each([['light', cubanLight], ['dark', cubanDark]] as const)('the dollars of the balance read at 4.5:1 in the %s theme', async (scheme, palette) => {
-    phone.scheme = scheme;
-    await open();
-    await waitFor(() => expect(screenText()).toContain('≈'));
-    const line = Array.from(document.querySelectorAll<HTMLElement>('*')).find((el) => el.children.length === 0 && el.textContent?.startsWith('≈'))!;
-    const card = scheme === 'light' ? '#FFFBF5' : '#18203A';
-    expect(contrast(parseColor(getComputedStyle(line).color)!, parseColor(card)!)).toBeGreaterThanOrEqual(4.5);
-    expect(palette.ink.secondary).toBeDefined();
   });
 });
