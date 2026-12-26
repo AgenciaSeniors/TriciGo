@@ -74,7 +74,8 @@ if [ "$MIG" = none ]; then fresh; else
   # it is a debt, what is only the dollar, and what another recharge already paid. There was none on 2026-12-26. The
   # migration stops, and leaves nothing half done.
   stops() { # <what happened> <movements before the migration>
-    fresh; db -c "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'); $2" >/dev/null || exit 2
+    # Each movement in its own transaction, as they happen: with -c they would all have the same time.
+    fresh; db <<< "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'); $2" >/dev/null || exit 2
     err=$(apply "$MIG" 2>&1) && { echo "FAIL H0 it ran with $1"; FAILED=1; }
     case "$err" in *"before 00862"*) ;; *) echo "FAIL H0 $1 stopped for another reason: $err"; FAILED=1;; esac
     check "H0 $1: it left nothing behind" "$(value "SELECT count(*) FROM information_schema.columns WHERE table_name = 'wallet_accounts' AND column_name = 'debt_cup'")" 0
@@ -82,7 +83,23 @@ if [ "$MIG" = none ]; then fresh; else
   stops "a driver below zero" "SELECT stub.move('H1', -1)"
   stops "a company whose debt a recharge covered" "SELECT stub.move('H2', -50000); SELECT stub.recharge('H2', 'H2 r', 60)"
   stops "a debt that a night forgave" "SELECT stub.move('H1', -50000); SELECT stub.night()"
+  # A ride read 1,500, a gift took them, and the ride wrote -1,500 with a balance of 0.
+  stale="SELECT stub.move('H1', -1500, 'transfer_out');
+    WITH t AS (INSERT INTO public.ledger_transactions (idempotency_key, type, status, reference_type) VALUES ('stale H1', 'ride_payment', 'posted', 'ride') RETURNING id), w AS (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('H1'))
+      INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) SELECT t.id, w.id, -1500, 0 FROM t, w;
+    UPDATE public.wallet_accounts SET balance = balance - 1500 WHERE user_id = stub.id('H1');"
+  stops "a debt that no entry shows" "SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60)"
+  stops "a movement that does not add up, and nobody below zero" "SELECT stub.move('H1', 5000, 'recharge'); $stale"
   stops "a recharge returned untouched" "SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
+  # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
+  sed "s/c_settled constant uuid\[\] := '{}'/c_settled constant uuid[] := ARRAY[stub.id('H1 wallet')]/; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
+  for rate in 950 1050; do
+    fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60)" >/dev/null || exit 2
+    apply "$TMP/settled.sql" >/dev/null || { echo "FAIL H1 the settled wallet still stops it"; FAILED=1; }
+    db -c "SELECT stub.night()" >/dev/null; check "H1 settled, and the night leaves it so ($rate)" "$(value "SELECT stub.balance('H1')")" 58500
+    db -c "SELECT stub.rate($rate); SELECT stub.returned('H1 r'); SELECT stub.night()" >/dev/null
+    check "H1 and the recharge returned at $rate leaves the debt it paid" "$(value "SELECT balance || ' ' || debt_cup FROM public.wallet_accounts WHERE user_id = stub.id('H1')")" "-1500 1500"
+  done
   # A rider can have one. The second pass runs from a copy with Windows line ends, as the SQL editor gets it from this PC.
   fresh; db -c "SELECT stub.open('H3', 'customer_cash'), stub.recharge('H3', 'H3 r', 50); SELECT stub.move('H3', -20000, 'ride_payment'); SELECT stub.returned('H3 r')" >/dev/null || exit 2
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"

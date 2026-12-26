@@ -50,23 +50,42 @@ END
 $guard$;
 
 DO $column$
-DECLARE v_wallet uuid;
+DECLARE
+  v_wallet uuid;
+  -- The wallets of before that somebody looked at. Nobody had to on 2026-12-26: 731 wallets, 1,099 movements, none stops
+  -- this. For one that does, write its id here and, after the ALTER TABLE, what it needs: how much backs it
+  -- (balance = dollars at the rate of the last night + unbacked_cup - debt_cup) and, in each recharge that paid part of a
+  -- debt, how much (debt_paid_cup in the metadata of its transaction): a refund takes that part in pesos. run.sh does
+  -- it with one (H1).
+  c_settled constant uuid[] := '{}';
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
   ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
     CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
-  -- Nobody owes when this arrives: no driver or company was ever below zero, and no recharge was ever returned
-  -- (2026-12-26). If there is one by then, nothing in the wallet says what of it is a debt, what is only the dollar, and
-  -- what another recharge or the night already paid. That is a decision about somebody's money: this file stops, and is
-  -- changed to say it.
-  SELECT w.id INTO v_wallet FROM public.wallet_accounts w
-   WHERE w.account_type IN ('corporate_cash', 'tricicoin')
-     AND (w.balance < 0 OR EXISTS (SELECT 1 FROM public.ledger_entries e JOIN public.ledger_transactions t ON t.id = e.transaction_id
-                                    WHERE e.account_id = w.id AND (e.balance_after < 0 OR t.idempotency_key LIKE 'recharge\_refund\_%')))
-   ORDER BY w.id LIMIT 1;
+  -- settled: nothing
+  -- Nobody owes when this arrives: no driver or company was ever below zero, and no recharge was ever returned. If there
+  -- is one by then, nothing in the wallet says what of it is a debt, what is only the dollar, and what another recharge or
+  -- the night already paid. That is a decision about somebody's money, so this file stops. Two transactions at once can
+  -- write an old balance_after: the balance after each movement is counted back from the one of today, and when no movement
+  -- of that moment wrote it, what happened there is not known either.
+  SELECT m.id INTO v_wallet FROM (
+    SELECT h.id, h.left_it, min(h.balance_after) AS wrote, bool_or(h.balance_after = h.left_it) AS adds_up,
+           bool_or(h.idempotency_key LIKE 'recharge\_refund\_%') AS returned
+      FROM (
+        SELECT w.id, e.created_at, e.balance_after, t.idempotency_key,
+               w.balance - (SUM(e.amount) OVER (PARTITION BY w.id ORDER BY e.created_at DESC) - SUM(e.amount) OVER (PARTITION BY w.id, e.created_at)) AS left_it
+          FROM public.wallet_accounts w
+          JOIN public.ledger_entries e ON e.account_id = w.id
+          JOIN public.ledger_transactions t ON t.id = e.transaction_id
+         WHERE w.account_type IN ('corporate_cash', 'tricicoin')) h
+     GROUP BY h.id, h.created_at, h.left_it
+    UNION ALL
+    SELECT id, balance, balance, true, false FROM public.wallet_accounts WHERE account_type IN ('corporate_cash', 'tricicoin')) m
+   WHERE (m.left_it < 0 OR m.wrote < 0 OR NOT m.adds_up OR m.returned) AND m.id <> ALL (c_settled)
+   ORDER BY m.id LIMIT 1;
   IF v_wallet IS NOT NULL THEN
-    RAISE EXCEPTION '00862: wallet % was below zero, or had a recharge returned, before 00862', v_wallet
-      USING HINT = 'Look at its movements, decide what it owes, and write it in this file before applying it.';
+    RAISE EXCEPTION '00862: wallet % was below zero, had a recharge returned or has a movement that does not add up, before 00862', v_wallet
+      USING HINT = 'Look at its movements, decide what it owes, and write it in this file (c_settled) before applying it.';
   END IF;
 END
 $column$;
@@ -275,16 +294,16 @@ DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '2309ff26af750aaaf4eb4f8371b3de34',
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '97cab8f531c4efbf85f28888cdeb820c',
       ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_from_account_id))',
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
-    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '1570df9102aa85bcb57833475c11885b',
+                       'brings_cup', v_unbacked_used + ROUND(v_backed_usd_cents * v_rate / 100, 4))$p$]),
+    ('public.admin_reverse_gift(uuid,uuid)', '87c784a97d0f98d6f08844fba76cb323', '91c6c7d546d0c9aa9b6f98482e419807',
       ARRAY['ROUND(v_backed_used / v_rate * 100)', 'LEAST(v_backed_used / v_rate * 100, (SELECT COALESCE(anchor_usd_cents, 0) FROM wallet_accounts WHERE id = v_recip_account_id))',
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)$p$,
             $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents,
-                       'brings_cup', v_unbacked_used + v_backed_usd_cents * v_rate / 100)$p$]),
+                       'brings_cup', v_unbacked_used + ROUND(v_backed_usd_cents * v_rate / 100, 4))$p$]),
     ('public.process_recharge_payment(uuid,jsonb)', 'ed16a0053b01e6419627e2aba90954a2', 'c040841863497e8aa95d0deedd190f6e', ARRAY[
 $p$ ELSE '{}'::jsonb END,  -- 00860
 $p$,

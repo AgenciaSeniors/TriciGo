@@ -297,6 +297,18 @@ SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(990); SELECT stub.
 SELECT stub.night();
 SELECT pg_temp.is('G13 a gift taken back pays a debt', stub.balance('G13') || ' ' || stub.balance('G13 friend'), '0 29500');
 
+-- At a rate that does not divide the amount, a gift that is backed whole brings all of it: 20 of them pay a debt to the peso.
+SELECT stub.rate(950); SELECT stub.open('G14', 'customer_cash'), stub.open('G14 friend'), stub.open('G15', 'customer_cash'), stub.open('G15 friend'), stub.recharge('G14', 'G14 r', 50), stub.recharge('G15 friend', 'G15 r', 50);
+SELECT stub.move('G14 friend', -(SELECT sum(1000 + i)::int FROM generate_series(1, 20) i));
+SELECT stub.gift('G14', 'G14 friend', 1000 + i) FROM generate_series(1, 20) i;
+SELECT pg_temp.is('G14 gifts that pay a debt exactly', (SELECT concat_ws(' ', x.balance, to_jsonb(x) ->> 'debt_cup', round(x.anchor_usd_cents, 6), x.unbacked_cup) FROM stub.wallet('G14 friend') x), '0 0 0.000000 0');
+CREATE TEMP TABLE gift_15 AS SELECT stub.gift('G15 friend', 'G15', 1000) AS id; SELECT stub.move('G15 friend', -47500 + 0);
+SELECT stub.ungift(id) FROM gift_15;
+SELECT pg_temp.is('G15 and one that is taken back', (SELECT concat_ws(' ', x.balance, to_jsonb(x) ->> 'debt_cup', round(x.anchor_usd_cents, 6), x.unbacked_cup) FROM stub.wallet('G15 friend') x), '0 0 0.000000 0');
+SELECT stub.rate(1050); SELECT stub.night();
+SELECT pg_temp.is(w || ' and the night gives nothing', stub.balance(w), 0) FROM unnest(ARRAY['G14 friend','G15 friend']) w;
+SELECT stub.rate(1000); SELECT stub.night();
+
 -- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
 CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e
   JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' AND e.account_id IN ((stub.wallet(p_a)).id, (stub.wallet(p_b)).id)) $$;
