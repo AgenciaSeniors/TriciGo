@@ -1,7 +1,7 @@
 ---
 {
   "title": "Request a Sport Motorbike or turn on alerts",
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "audience": "pasajero",
   "features": [
     "moto-deportiva"
@@ -16,7 +16,6 @@
 
 For a personal ride now, set the pickup and the destination. If **Sport Motorbike** appears and you can choose it, check the price and confirm. This option may be hidden, and it is not offered for company or scheduled rides.
 
-- If you see **Busy · on a trip**, choose another vehicle or look again later.
 - If you see **Not available now**, tap **Notify me** to get an alert when it is available. The alert goes to the app: have it installed and allow notifications on your phone. It does not reserve a motorcycle for you.
 - To stop those alerts, tap **We'll let you know** in the same place.
 

@@ -1,7 +1,7 @@
 ---
 {
   "title": "Pedir uma Moto Esportiva ou ativar avisos",
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "audience": "pasajero",
   "features": [
     "moto-deportiva"
@@ -16,7 +16,6 @@
 
 Para uma viagem pessoal imediata, informe o embarque e o destino. Se aparecer **Moto Esportiva** e você puder escolhê-la, confira o preço e confirme. Essa opção pode ficar oculta e não é oferecida para viagens de empresa nem agendadas.
 
-- Se aparecer **Ocupada · em uma viagem**, escolha outro veículo ou olhe de novo mais tarde.
 - Se aparecer **Indisponível agora**, toque em **Me avise** para receber um aviso quando estiver disponível. O aviso chega no app: tenha-o instalado e permita as notificações no celular. Ele não reserva uma moto para você.
 - Para deixar de receber esses avisos, toque em **Vamos te avisar** no mesmo lugar.
 

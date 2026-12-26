@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   motoDeportivaCard, shouldOfferMotoFallback, MOTO_FALLBACK_AFTER_S,
-  parseMotoDeportivaStatus, applyMotoDeportivaOffset,
+  parseMotoDeportivaStatus, showsSportMotoNotice,
 } from '../motoDeportiva';
 
 describe('motoDeportivaCard', () => {
@@ -45,14 +45,14 @@ describe('shouldOfferMotoFallback', () => {
   });
 });
 
-describe('applyMotoDeportivaOffset', () => {
-  it('subtracts 200 from the moto fare', () => {
-    expect(applyMotoDeportivaOffset(1500, -200, 553)).toBe(1300);
+describe('showsSportMotoNotice', () => {
+  it('tells the rider of a regular moto ride taken by a sport moto', () => {
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_standard', ride_mode: 'passenger' })).toBe(true);
   });
-  it('never goes below the Moto Deportiva minimum', () => {
-    expect(applyMotoDeportivaOffset(753, -200, 600)).toBe(600);
-  });
-  it('treats a missing or non-numeric offset as 0', () => {
-    expect(applyMotoDeportivaOffset(1500, Number.NaN, 553)).toBe(1500);
+  it('says nothing for a Moto Deportiva request, a delivery or a regular moto', () => {
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_deportiva', ride_mode: 'passenger' })).toBe(false);
+    expect(showsSportMotoNotice({ vehicle_is_sport: true, service_type: 'moto_standard', ride_mode: 'cargo' })).toBe(false);
+    expect(showsSportMotoNotice({ vehicle_is_sport: false, service_type: 'moto_standard', ride_mode: 'passenger' })).toBe(false);
+    expect(showsSportMotoNotice(null)).toBe(false);
   });
 });

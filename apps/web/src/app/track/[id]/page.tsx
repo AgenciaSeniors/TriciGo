@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
-import { serviceMarkerType } from '@tricigo/utils';
+import { serviceMarkerType, showsSportMotoNotice } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { mergeRideDetail, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
@@ -1179,6 +1179,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
               plate={ride.vehicle_plate}
               profileHref={ride.driver_user_id ? `/driver-profile/${ride.driver_user_id}` : null}
             >
+              {showsSportMotoNotice(ride) && (
+                <div className="track-driver-sport" data-testid="sport-moto-notice">
+                  {guest.isGuest
+                    ? t('track.sport_moto_notice_guest', { defaultValue: 'El conductor viene en una moto deportiva.' })
+                    : t('track.sport_moto_notice', { defaultValue: 'Tu conductor viene en una moto deportiva.' })}
+                </div>
+              )}
               {!isTerminal && (driverActive || ride.driver_phone) && (
                 <div className="track-contact">
                   {ride.driver_phone && (

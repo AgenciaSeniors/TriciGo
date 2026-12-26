@@ -410,6 +410,18 @@ describe('driverService', () => {
       expect(result).toEqual(mockVehicle);
     });
 
+    // 00856: "Editar vehículo" from the profile reads it here, and from "Mis vehículos" with getVehicles.
+    it('says why the sport mark was refused, as the list does', async () => {
+      const row = { id: 'v-1', driver_id: 'd-1', is_active: true, review_status: 'approved', sport_status: 'rejected' };
+      const chain = createMockQueryChain();
+      chain.maybeSingle.mockResolvedValue({ data: row, error: null });
+      mockFrom.mockReturnValueOnce(chain).mockReturnValueOnce(createMockQueryChain({
+        data: [{ vehicle_id: 'v-1', review_reason: null, sport_review_reason: 'Es una moto de 125' }], error: null,
+      }));
+
+      await expect(driverService.getVehicle('d-1')).resolves.toEqual({ ...row, sport_reason: 'Es una moto de 125' });
+    });
+
     it('throws on supabase error', async () => {
       const err = { message: 'DB error', code: '42P01' };
       const chain = createMockQueryChain();
@@ -1825,6 +1837,19 @@ describe('driverService: several vehicles (00745)', () => {
       ]);
       expect(mockFrom).toHaveBeenNthCalledWith(2, 'vehicle_review_notes');
       expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
+    });
+
+    // 00856: a moto whose sport mark was rejected gets that reason, and its own review stays as it was.
+    it('adds the sport reason to a moto whose sport mark was rejected', async () => {
+      const rows = [{ id: 'v-3', is_active: true, review_status: 'approved', sport_status: 'rejected' }];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-3', review_reason: null, sport_review_reason: 'Es una moto de 125' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([{ ...rows[0], sport_reason: 'Es una moto de 125' }]);
+      expect(notes.select).toHaveBeenCalledWith('vehicle_id, review_reason, sport_review_reason');
     });
 
     it('does not read notes when no vehicle is rejected', async () => {

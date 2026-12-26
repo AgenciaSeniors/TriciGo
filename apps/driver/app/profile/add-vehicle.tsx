@@ -29,6 +29,7 @@ import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlots';
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload } from '@/lib/vehiclePlate';
+import { sportPayload } from '@/components/vehicle/SportMotoField';
 import { vehicleErrorText } from '@/lib/vehicleLabel';
 import { isMissingUploadFileError } from '@/lib/documentUploadError';
 import { newUuid } from '@/lib/device';
@@ -160,6 +161,7 @@ export default function AddVehicleScreen() {
         ...vehicleNumbers(fields),
         color: fields.color.trim(),
         ...platePayload(fields.plate, fields.hasPlate, fields.type),
+        ...sportPayload(fields.type, fields.sport),
       };
       const saved = JSON.stringify(details);
       if (!registered.current) {

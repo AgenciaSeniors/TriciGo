@@ -65,6 +65,7 @@ export default function VehicleReviewPage() {
     () => ({
       pending: (cards ?? []).filter((c) => c.review_status === 'pending').length,
       plates: (cards ?? []).filter((c) => c.plate_to_confirm).length,
+      sport: (cards ?? []).filter((c) => c.sport_status === 'pending' && c.review_status === 'approved').length,
     }),
     [cards],
   );
@@ -97,6 +98,11 @@ export default function VehicleReviewPage() {
           <span className="rounded-full bg-amber-500/10 px-2.5 py-1 font-medium text-amber-800 dark:text-amber-400">
             {t('vehicle_review.summary_pending', { n: counts.pending })}
           </span>
+          {counts.sport > 0 && (
+            <span className="rounded-full bg-amber-500/10 px-2.5 py-1 font-medium text-amber-800 dark:text-amber-400">
+              {t('vehicle_review.summary_sport', { n: counts.sport })}
+            </span>
+          )}
           {counts.plates > 0 && (
             <span className="rounded-full bg-surface-sunken px-2.5 py-1 font-medium text-ink-muted">
               {t('vehicle_review.summary_plates', { n: counts.plates })}

@@ -224,6 +224,8 @@ export const AUDIT_ACTION_LABEL = entries('audit.action_', {
   approve_vehicle: 'Aprobó vehículo',
   confirm_vehicle_plate: 'Confirmó chapa del vehículo',
   reject_vehicle: 'Rechazó vehículo',
+  approve_vehicle_sport: 'Aprobó moto deportiva',
+  reject_vehicle_sport: 'Rechazó moto deportiva',
   approve_driver: 'Aprobó conductor',
   reject_driver: 'Rechazó conductor',
   suspend_driver: 'Suspendió conductor',

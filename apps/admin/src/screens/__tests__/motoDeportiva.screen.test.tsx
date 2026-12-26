@@ -20,8 +20,10 @@ const at = '2026-01-07T12:00:00Z';
 const summary = {
   active: true, status: 'available', waitlist_count: 2, last_notice_at: at,
   pilots: [
-    { driver_profile_id: 'a', full_name: 'Pilot A', is_online: true, status: 'approved' },
-    { driver_profile_id: 'b', full_name: 'Pilot B', is_online: false, status: 'approved' },
+    { driver_profile_id: 'a', full_name: 'Pilot A', is_online: true, status: 'approved', vehicle_id: 'va',
+      make: 'Yamaha', model: 'R6', plate_number: 'M100', is_chosen: true, vehicle_review_status: 'approved', sport_status: 'approved' },
+    { driver_profile_id: 'b', full_name: 'Pilot B', is_online: false, status: 'approved', vehicle_id: 'vb',
+      make: 'Honda', model: 'CBR', plate_number: null, is_chosen: true, vehicle_review_status: 'approved', sport_status: 'pending' },
   ],
 };
 const waiting = [
@@ -76,10 +78,23 @@ describe('Moto Deportiva overview', () => {
 
   it('keeps the pilot connection state attached to the right pilot', async () => {
     await open();
-    expect(tableRow('Pilot A').slice(0, 2)).toEqual(['Pilot A', label('yes')]);
-    expect(tableRow('Pilot B').slice(0, 2)).toEqual(['Pilot B', label('no')]);
+    expect(tableRow('Pilot A').slice(0, 4)).toEqual(['Pilot A', 'Yamaha · R6 · M100', label('mark_approved'), label('yes')]);
+    expect(tableRow('Pilot B').slice(0, 4)).toEqual(['Pilot B', `Honda · CBR · ${label('no_plate')}`, label('mark_pending'), label('no')]);
+    // 00856: no pilot is added by phone any more; the marks are reviewed with the vehicles.
+    expect(screenText()).not.toContain(tr('moto_deportiva.pilot_phone', { ns: 'admin' }));
+    expect(screenText()).toContain(label('pilots_how'));
     expect(queryAllButtons(label('hide_card'))).toHaveLength(1);
     expect(screenText()).not.toContain(label('card_hidden_badge'));
+  });
+
+  // Each mark to review leads to where it can be decided.
+  it.each([
+    ['approved', 'approved', '/vehicle-review'], ['suspended', 'pending', '/vehicle-review'],
+    ['under_review', 'pending', '/drivers/b'], ['approved', 'rejected', '/drivers/b'],
+  ])('a mark of a driver %s with a moto %s goes to %s', async (status, vehicle_review_status, href) => {
+    backend.onPath(overview, () => json({ ...summary, visible: true, pilots: [{ ...summary.pilots[1], status, vehicle_review_status }] }));
+    await open();
+    expect(getByText(label('mark_pending')).closest('a')?.getAttribute('href')).toBe(href);
   });
 
   it('supports an older overview without a card switch and empty lists', async () => {

@@ -66,9 +66,6 @@ import {
   trimNotes,
   guestRideFields,
   isLiveActiveRide,
-  applyMotoDeportivaOffset,
-  MOTO_DEPORTIVA_OFFSET_KEY,
-  MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
   RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
@@ -879,37 +876,6 @@ export const rideService = {
     /** A ride for later (TG-90): priced with the time band of this instant, not of now. */
     scheduled_at?: string;
   }): Promise<FareEstimate> {
-    // Moto Deportiva: the moto fare for the same trip plus a configurable offset
-    // (−200 CUP), floored at its own minimum. Both reads are best-effort: with the
-    // migration not applied, fall back to the default offset and no minimum.
-    if (params.service_type === 'moto_deportiva') {
-      const moto = await this.getLocalFareEstimate({ ...params, service_type: 'moto_standard' });
-      const sb = getSupabaseClient();
-      const [cfgRes, svcRes] = await Promise.all([
-        sb.from('platform_config').select('value').eq('key', MOTO_DEPORTIVA_OFFSET_KEY).maybeSingle()
-          .then((r) => r, () => ({ data: null })),
-        sb.from('service_type_configs').select('min_fare_cup').eq('slug', 'moto_deportiva').maybeSingle()
-          .then((r) => r, () => ({ data: null })),
-      ]);
-      const rawOffset = (cfgRes.data as { value?: unknown } | null)?.value;
-      const parsedOffset = rawOffset == null ? Number.NaN : Number(rawOffset);
-      const offset = Number.isFinite(parsedOffset) ? parsedOffset : MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP;
-      const rawMin = Number((svcRes.data as { min_fare_cup?: unknown } | null)?.min_fare_cup);
-      const minFare = Number.isFinite(rawMin) ? rawMin : 0;
-      const apply = (v: number) => applyMotoDeportivaOffset(v, offset, minFare);
-      const fare = apply(moto.estimated_fare_cup);
-      return {
-        ...moto,
-        service_type: 'moto_deportiva',
-        estimated_fare_cup: fare,
-        estimated_fare_trc: fare,
-        fare_range_min_cup: apply(moto.fare_range_min_cup),
-        fare_range_max_cup: apply(moto.fare_range_max_cup),
-        fare_range_min_trc: apply(moto.fare_range_min_trc),
-        fare_range_max_trc: apply(moto.fare_range_max_trc),
-      };
-    }
-
     // Validate ride distance is within reasonable bounds (50km max, stops included: TG-397).
     // TG-357: a typed code, so screens say it in the rider's language and do
     // not offer a retry that cannot change the distance (getErrorMessage maps it).
@@ -2022,6 +1988,7 @@ export const rideService = {
       vehicle_photo_url: null,
       vehicle_year: null,
       vehicle_type: null,
+      vehicle_is_sport: null,
     };
 
     // If driver assigned, fetch details
@@ -2122,12 +2089,13 @@ export const rideService = {
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
         const rideVehicleId = rideData.vehicle_id ?? null;
         if (!hasVehicleColumn || rideVehicleId) {
+          // '*': sport_status (00856) is read when the column exists, without failing before it.
           const vehicleQuery = supabase
             .from('vehicles')
-            .select('make, model, color, plate_number, photo_url, year');
+            .select('*');
           const vehicleRead = await settleRead<{
             make: string; model: string; color: string; plate_number: string;
-            photo_url: string | null; year: number | null;
+            photo_url: string | null; year: number | null; sport_status?: string | null;
           }>(() => (rideVehicleId
             ? vehicleQuery.eq('id', rideVehicleId)
             : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
@@ -2144,6 +2112,7 @@ export const rideService = {
             result.vehicle_plate = vehicle.plate_number;
             result.vehicle_photo_url = vehicle.photo_url ?? null;
             result.vehicle_year = vehicle.year ?? null;
+            result.vehicle_is_sport = vehicle.sport_status === 'approved';
           }
         }
       } else {
