@@ -35,7 +35,7 @@ const LOST = 'No llegó la respuesta y puede que ya esté hecho. Confirma otra v
 const DONE = 'Este movimiento ya se hizo (500 CUP a Rita P.). Cierra la ventana y revisa el saldo antes de hacer otro.';
 
 let backend: FakeSupabase;
-const ONCE = /Este ajuste ya había llegado y se hizo una sola vez\. Balance después de ese ajuste: 1,500 (TRC|CUP)\. Si querías otro igual, vuelve a enviarlo\./;
+const ONCE = /Este ajuste ya había llegado y se hizo una sola vez\. Saldo después de ese ajuste: 1,500 TriciCoin\. Si querías otro igual, vuelve a enviarlo\./;
 /** What moved, in order. */
 let moved: Record<string, unknown>[];
 /** The answers of the next sends do not come back: it was 'done', it 'never' arrived, or it was done and the page still 'waits'.
@@ -99,7 +99,7 @@ const fill = async (amount: string, reason = 'cobro repetido') => {
   await typeInto(document.querySelector<HTMLInputElement>('[role=dialog] input[type=number]')!, amount);
   await typeInto(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!, reason);
 };
-const openAdjust = () => press(getButton(/Ajustar saldo TC$/));
+const openAdjust = () => press(getButton(/Ajustar saldo TriciCoin$/));
 const confirm = async () => { await press(getButton('Confirmar ajuste')); await waitFor(() => expect(screenText()).not.toContain('Aplicando…')); };
 
 describe.each([
@@ -131,7 +131,7 @@ describe.each([
       await fill('500');
       await confirm();
       await waitFor(() => expect(dialog()).toBeNull());
-      expect(screenText()).toContain(`Saldo ajustado. Nuevo balance: ${times ? '2,000' : '1,500'}`);
+      expect(screenText()).toContain(`Saldo ajustado. Nuevo saldo: ${times ? '2,000' : '1,500'}`);
     }
     expect(moved).toHaveLength(2);
     expect(new Set(ids('admin_adjust_wallet_keyed')).size).toBe(2);
