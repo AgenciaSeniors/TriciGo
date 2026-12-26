@@ -8,7 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import {
   ASSISTANT_CHARACTERS, assistantHeadline, formatTriciCoin, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl, type AssistantHeadline,
 } from '@tricigo/utils';
-import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
+import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantProposalOutcome, AssistantScreen as Destination, DocumentType } from '@tricigo/types';
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { Text } from '@tricigo/ui/Text';
@@ -18,7 +18,7 @@ import { setAssistantOpen } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
-import { ActionCard, factsOutsideTheCard } from './ActionCard';
+import { ActionCard, factsOutsideTheCard, type CardStep } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
 import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { CharacterFace, Choice, Line, ON_ORANGE, ORANGE, RoundButton, SoftBox, usePalette } from './parts';
@@ -270,7 +270,7 @@ function Greeting({ headline, firstName, helloKey, unreachable, registering, can
       ) : null}
       {limited ? <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.limit_reached')} {t('assistant.limit_person')}</Text> : null}
       {reviewing ? (
-        <ActionCard action={{ type: 'review' }} facts={[]} question="" userId={userId} onOutcome={() => {}} onSeeTicket={registering ? undefined : openTicket} />
+        <ActionCard action={{ type: 'review' }} facts={[]} userId={userId} onStep={(step) => { if (step === 'cancelled') setReviewing(false); }} onSeeTicket={registering ? undefined : openTicket} />
       ) : (
         <View style={{ gap: 8 }}>
           {button ? <Choice primary title={t(button.titleKey)} onPress={button.onPress} testID="assistant-main" /> : null}
@@ -295,10 +295,13 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   const palette = usePalette();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [helped, setHelped] = useState<boolean | null>(null);
-  // An answer that did not help ends in a ticket, unless the driver already sent something to the team.
-  const sent = useRef(false);
-  const [toPerson, setToPerson] = useState(false);
   const { answer, status, turnId, question } = exchange;
+  const [message, setMessage] = useState(question);
+  // The card that came with the answer. Once the driver confirms it, it is theirs and on its way to
+  // the team: it stays, also when it did not go, because it goes again as the same one.
+  const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
+  // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
+  const toPerson = helped === false && card !== 'confirmed';
   const asked = (
     <Text variant="body" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 22 }}>
       <Text variant="body" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 22, fontWeight: '700' }}>{t('assistant.you')} </Text>{question}
@@ -324,19 +327,22 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
   }
 
   const facts = factsOutsideTheCard(answer);
-  const outcome = (proposalOutcome: 'confirmed' | 'cancelled') => { if (turnId) void assistantService.rate(turnId, { proposalOutcome }); };
+  const outcome = (proposalOutcome: AssistantProposalOutcome) => { if (turnId) void assistantService.rate(turnId, { proposalOutcome }); };
   const rate = (value: boolean) => {
     setHelped(value);
-    setToPerson(!value && !sent.current);
     if (turnId) void assistantService.rate(turnId, { helped: value });
   };
-  const card = (offered: AssistantAction | null) => {
+  const offer = (offered: AssistantAction | null, onStep?: (step: CardStep) => void) => {
     if (!offered) return null;
     if (offered.type === 'navigate') {
       return canOpen(offered.screen) ? <Choice primary title={t(SCREEN_KEYS[offered.screen])} onPress={() => { outcome('confirmed'); onOpen(offered.screen); }} testID="assistant-open" /> : null;
     }
     if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
-    return <ActionCard key={offered.type} action={offered} facts={answer.facts} question={question} userId={userId} onOutcome={(result) => { sent.current ||= result === 'confirmed'; outcome(result); }} onSeeTicket={registering ? undefined : openTicket} />;
+    const step = (now: CardStep) => {
+      onStep?.(now);
+      if (now === 'sent' || now === 'cancelled') outcome(now === 'sent' ? 'confirmed' : now);
+    };
+    return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
   };
   return (
     <>
@@ -346,7 +352,7 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
         <Choice primary icon={<Ionicons name="call" size={20} color={ON_ORANGE} />} title={t('common:safety.emergency_call_button')} onPress={() => { Linking.openURL('tel:106').catch(() => {}); }} testID="assistant-police" />
       ) : null}
       {facts.length ? <SoftBox testID="assistant-facts">{facts.map((fact) => <Line key={fact.id} label={fact.label} value={fact.value} />)}</SoftBox> : null}
-      {toPerson ? null : card(answer.action)}
+      {toPerson && card === 'open' ? null : offer(answer.action, (step) => setCard(step === 'cancelled' ? 'open' : step === 'refused' ? step : 'confirmed'))}
       {answer.source ? (
         <View style={{ gap: 8 }}>
           <Pressable onPress={() => setSourceOpen(!sourceOpen)} accessibilityRole="button" accessibilityState={{ expanded: sourceOpen }} testID="assistant-source">
@@ -371,7 +377,7 @@ function ExchangeView({ exchange, waitText, registering, userId, canOpen, onOpen
       ) : toPerson ? (
         <>
           <Text variant="body" style={{ color: palette.ink.primary }}>{t('assistant.not_helped_person')}</Text>
-          {card({ type: 'ticket' })}
+          {offer({ type: 'ticket' })}
         </>
       ) : <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.secondary }}>{t('assistant.helped_thanks')}</Text>}
     </>

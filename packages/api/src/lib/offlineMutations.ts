@@ -94,6 +94,7 @@ let unsentTicket: { content: string; id: string } | null = null;
 
 /**
  * Open a support ticket now, or keep it on the phone and open it later (TG-334).
+ * Says with which id, for a screen that offers to see it.
  * The id is chosen here, before the first request: if that one was saved and its
  * answer got lost, the repeated one finds the ticket instead of opening another.
  * Throws when the server rejected it or the phone could not keep it.
@@ -103,7 +104,7 @@ let unsentTicket: { content: string; id: string } | null = null;
  * was edited in between is another one. With the id of the first, the server
  * would keep the old text and the new one would be lost without a word.
  */
-export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<Delivery> {
+export async function openTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<{ delivery: Delivery; id: string }> {
   validate(createTicketSchema, params);
   const content = JSON.stringify(params);
   const id = unsentTicket?.content === content ? unsentTicket.id : newUuid();
@@ -111,5 +112,10 @@ export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promi
   const delivery = await sendOrQueue('support.createTicket', { ...params, id });
   if (unsentTicket?.id === id) unsentTicket = null;
   // A ticket is never 'already' there: only a rating has one place for each ride.
-  return delivery === 'sent' ? 'sent' : 'queued';
+  return { delivery: delivery === 'sent' ? 'sent' : 'queued', id };
+}
+
+/** The same, for a screen that only says what became of it. */
+export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promise<Delivery> {
+  return (await openTicketOrQueue(params)).delivery;
 }

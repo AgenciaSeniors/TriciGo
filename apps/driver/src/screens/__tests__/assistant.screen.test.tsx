@@ -11,6 +11,7 @@ import { act } from 'react';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Linking } from 'react-native';
 import { router } from 'expo-router';
+import { getPendingCount, initOfflineQueue, setOfflineQueueAccount, setOnlineStatus } from '@tricigo/api';
 import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -77,7 +78,12 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/incident_reports', (request) => json({ id: 'i-1', ...(request.body as object) }));
   backend.onPath('/rest/v1/rpc/request_driver_review', () => json({ success: true, ticketId: 'k-2' }));
   backend.onFunction('driver-assistant', () => reply());
+  await backend.signIn({ id: USER });
   useAuthStore.setState({ user: { id: USER, full_name: 'Eduardo' } as never, isAuthenticated: true });
+  // As the app starts: the queue that a ticket goes through (TG-334), with the connection of the phone.
+  await initOfflineQueue(AsyncStorage);
+  setOfflineQueueAccount(USER);
+  setOnlineStatus(true);
 });
 
 describe('the street', () => {
@@ -126,6 +132,16 @@ describe('the greeting', () => {
     expect(byId('assistant-greeting')!.textContent).toContain('Todavía no has subido: Selfie de verificación, Foto del vehículo.');
     await press(getButton(tr('assistant.go_registration')));
     expect(router.back).toHaveBeenCalled();
+  });
+  it('a review that the driver leaves aside gives the options back', async () => {
+    facts = mine({ approval: { ...APPROVED, status: 'under_review', canRequestReview: true } });
+    await open({ registering: true });
+    await press(getButton(tr('assistant.go_review')));
+    expect(byId('assistant-main')).toBeNull();
+    await press(byId('assistant-card-cancel')!);
+    expect(byId('assistant-card')).toBeNull();
+    getButton(tr('assistant.go_review'));
+    expect(written()).toEqual([]);
   });
   it('without a network says so, and the question can still be written', async () => {
     backend.onPath('/rest/v1/rpc/get_my_assistant', () => { throw new TypeError('Network request failed'); });
@@ -331,6 +347,114 @@ describe('the cards', () => {
     }
     expect(written()).toHaveLength(2);
   });
+  const CARDS = [
+    ['a ticket', { type: 'ticket' }, '/rest/v1/support_tickets'],
+    ['a report', { type: 'incident', rideId: RIDE }, '/rest/v1/incident_reports'],
+    ['a request for a review', { type: 'review' }, '/rest/v1/rpc/request_driver_review'],
+  ] as const;
+  const accepted = (request: FakeRequest) => json(request.path.includes('/rpc/') ? { success: true, ticketId: 'k-2' } : request.body);
+  const cards = () => document.querySelectorAll('[data-testid="assistant-card"]');
+  /** What the driver fills in before Confirm. */
+  const fill = async (action: AssistantAction, words?: string) => {
+    if (action.type === 'incident') await press(document.querySelector<HTMLElement>('[role="radio"]')!);
+    if (words && action.type !== 'review') await typeInto(getField(tr('assistant.card_message')), words);
+  };
+  it.each(CARDS)('%s on its way stays when the answer did not help, and no other is offered', async (_name, action, path) => {
+    let arrive!: () => void;
+    backend.onPath(path, (request) => new Promise<Response>((resolve) => { arrive = () => resolve(accepted(request)); }));
+    await answered(action);
+    await fill(action);
+    await act(async () => { byId('assistant-card-confirm')!.click(); });
+    await waitFor(() => expect(written()).toHaveLength(1));
+    await act(async () => { byId('assistant-not-helped')!.click(); });
+    expect(cards()).toHaveLength(1);
+    expect(isDisabled(byId('assistant-card-confirm')!)).toBe(true);
+    expect(screenText()).toContain(tr('assistant.helped_thanks'));
+    await act(async () => { arrive(); });
+    await see('assistant-card-sent');
+    expect(cards()).toHaveLength(0);
+    expect(written()).toHaveLength(1);
+  });
+  it.each(CARDS)('%s that did not go stays too, as the driver left it, and goes again as the same one', async (_name, action, path) => {
+    let fail = true;
+    backend.onPath(path, (request) => {
+      if (!fail) return accepted(request);
+      // A ticket that only lost the connection waits on the phone (below): this one the server refused.
+      if (action.type === 'ticket') return json({ code: '42501', message: 'permission denied' }, { status: 403 });
+      throw new TypeError('Network request failed');
+    });
+    await answered(action);
+    await fill(action, 'Fueron 450 el martes');
+    await press(byId('assistant-card-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    await press(byId('assistant-not-helped')!);
+    expect(cards()).toHaveLength(1);
+    fail = false;
+    await press(byId('assistant-card-confirm')!);
+    await see('assistant-card-sent');
+    const [first, again, ...others] = written().map((request) => request.body);
+    expect(others).toEqual([]);
+    expect(again).toEqual(first);
+    if (action.type !== 'review') expect(first).toMatchObject({ id: expect.any(String), description: 'Fueron 450 el martes' });
+  });
+  it('one that did not go and is left aside gives way to a person, once', async () => {
+    backend.onPath('/rest/v1/incident_reports', () => { throw new TypeError('Network request failed'); });
+    await answered({ type: 'incident', rideId: RIDE });
+    await fill({ type: 'incident', rideId: RIDE });
+    await press(byId('assistant-card-confirm')!);
+    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
+    await press(byId('assistant-not-helped')!);
+    await press(byId('assistant-card-cancel')!);
+    expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
+    await press(byId('assistant-card-cancel')!);
+    expect(cards()).toHaveLength(0);
+  });
+  it('a report left aside and written again is still the same one', async () => {
+    let fail = true;
+    backend.onPath('/rest/v1/incident_reports', (request) => { if (fail) throw new TypeError('Network request failed'); return accepted(request); });
+    for (const again of [false, true]) {
+      const screen = await answered({ type: 'incident', rideId: RIDE });
+      await fill({ type: 'incident', rideId: RIDE });
+      fail = !again;
+      await press(byId('assistant-card-confirm')!);
+      await waitFor(() => { if (!byId('assistant-card-sent') && !screenText().includes(tr('assistant.card_failed'))) throw new Error('nothing yet'); });
+      await screen.unmount();
+    }
+    const [first, second] = written().map((request) => (request.body as { id: string }).id);
+    expect(second).toBe(first);
+  });
+  it('a ticket that was open goes down with what the driver had already written', async () => {
+    await answered({ type: 'ticket' });
+    await fill({ type: 'ticket' }, 'Fueron 450 el martes');
+    await press(byId('assistant-not-helped')!);
+    expect(cards()).toHaveLength(1);
+    expect(getField(tr('assistant.card_message')).value).toBe('Fueron 450 el martes');
+  });
+  it('without a connection a ticket waits on the phone, and the server has it once', async () => {
+    const stored = new Map<string, object>();
+    let up = false;
+    backend.onPath('/rest/v1/support_tickets', (request) => {
+      if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
+      const { id, ...row } = request.body as { id: string };
+      if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
+      stored.set(id, row);
+      // It arrived; what got lost is the answer.
+      if (!up) throw new TypeError('Network request failed');
+      return json({ id, ...row });
+    });
+    await answered({ type: 'ticket' });
+    await press(byId('assistant-card-confirm')!);
+    expect((await see('assistant-card-sent')).textContent).toBe(`${text('offline_banner.ticket_queued')}${text('offline_banner.queued_note')}`);
+    // There is nothing to open on the server yet, as far as the phone knows.
+    expect(byId('assistant-see-ticket')).toBeNull();
+    await press(byId('assistant-not-helped')!);
+    expect(cards()).toHaveLength(0);
+    expect(getPendingCount()).toBe(1);
+    up = true;
+    await act(async () => { setOnlineStatus(false); setOnlineStatus(true); });
+    await waitFor(() => expect(getPendingCount()).toBe(0));
+    expect([...stored.values()]).toEqual([expect.objectContaining({ description: 'Me quitaron 450 y no sé por qué' })]);
+  });
   it('a ticket goes as the driver left it, once, and only after Confirm', async () => {
     await answered({ type: 'ticket' }, { facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−450 TriciCoin' }] });
     expect(written()).toEqual([]);
@@ -356,24 +480,11 @@ describe('the cards', () => {
     expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)');
     expect(router.push).not.toHaveBeenCalled();
   });
-  it('one that did not go stays there to try again', async () => {
-    let fail = true;
-    backend.onPath('/rest/v1/support_tickets', () => { if (fail) throw new TypeError('Network request failed'); return json({ id: 'k-1' }); });
-    await answered({ type: 'ticket' });
-    await press(byId('assistant-card-confirm')!);
-    await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
-    fail = false;
-    await press(byId('assistant-card-confirm')!);
-    await see('assistant-card-sent');
-  });
-  describe.each([
-    ['ticket', '/rest/v1/support_tickets', { type: 'ticket' } as AssistantAction],
-    ['report', '/rest/v1/incident_reports', { type: 'incident', rideId: RIDE } as AssistantAction],
-  ] as const)('a %s that arrived although its answer did not', (_name, table, action) => {
+  describe('a report that arrived although its answer did not', () => {
     const stored = new Map<string, { description: string }>();
     const lost = async () => {
       stored.clear();
-      backend.onPath(table, (request) => {
+      backend.onPath('/rest/v1/incident_reports', (request) => {
         if (request.method === 'GET') return restRowsResponse(request, [...stored].filter(([id]) => request.path.includes(id)).map(([id, row]) => ({ id, ...row })));
         const { id, ...row } = request.body as { id: string; description: string };
         if (stored.has(id)) return json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 });
@@ -381,8 +492,8 @@ describe('the cards', () => {
         if (stored.size === 1) throw new TypeError('Network request failed');
         return json({ id, ...row });
       });
-      await answered(action);
-      if (action.type === 'incident') await press([...document.querySelectorAll<HTMLElement>('[role="radio"]')][0]!);
+      await answered({ type: 'incident', rideId: RIDE });
+      await fill({ type: 'incident', rideId: RIDE });
       await press(byId('assistant-card-confirm')!);
       await waitFor(() => expect(screenText()).toContain(tr('assistant.card_failed')));
     };
@@ -415,6 +526,10 @@ describe('the cards', () => {
     await answered({ type: 'review' });
     await press(byId('assistant-card-confirm')!);
     expect((await see('assistant-card-refused')).textContent).toBe(tr('assistant.review_too_soon'));
+    // Nothing of the driver's is on its way: a person is offered, and why it was refused stays.
+    await press(byId('assistant-not-helped')!);
+    expect(byId('assistant-card-refused')).not.toBeNull();
+    expect(byId('assistant-card')!.textContent).toContain(tr('assistant.card_ticket'));
   });
   it('inside the registration a person is on WhatsApp, with the question written', async () => {
     await answered({ type: 'ticket' }, {}, true);

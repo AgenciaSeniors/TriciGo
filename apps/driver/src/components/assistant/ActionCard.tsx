@@ -3,12 +3,14 @@ import { Pressable, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
-import { assistantService, incidentService, supportService } from '@tricigo/api';
-import type { AssistantAction, AssistantAnswer, AssistantFact, AssistantProposalOutcome, IncidentType, TicketCategory } from '@tricigo/types';
+import { assistantService, incidentService, openTicketOrQueue } from '@tricigo/api';
+import type { AssistantAction, AssistantAnswer, AssistantFact, IncidentType, TicketCategory } from '@tricigo/types';
 import { newUuid } from '@/lib/device';
 import { Choice, Line, SoftBox, usePalette } from './parts';
 
 type WriteAction = Exclude<AssistantAction, { type: 'navigate' }>;
+/** What became of a card, for whoever shows it. `sending`: the driver confirmed it. */
+export type CardStep = 'sending' | 'sent' | 'refused' | 'cancelled';
 
 const TRIP_FACT = /^V\d$/;
 const PROBLEMS: ReadonlyArray<{ type: IncidentType; labelKey: string }> = [
@@ -23,6 +25,12 @@ const TOPICS: Record<'account_issue' | 'payment_issue' | 'ride_issue' | 'other',
   ride_issue: 'assistant.topic_ride',
   other: 'assistant.topic_other',
 };
+const DONE: Record<WriteAction['type'] | 'queued', { titleKey: string; bodyKey: string }> = {
+  ticket: { titleKey: 'assistant.sent_ticket', bodyKey: 'assistant.sent_ticket_body' },
+  review: { titleKey: 'assistant.sent_review', bodyKey: 'assistant.sent_review_body' },
+  incident: { titleKey: 'assistant.sent_incident', bodyKey: 'assistant.sent_incident_body' },
+  queued: { titleKey: 'common:offline_banner.ticket_queued', bodyKey: 'common:offline_banner.queued_note' },
+};
 
 /** What the ticket is about: the part of the account that the answer read. */
 export function ticketCategory(facts: readonly AssistantFact[]): keyof typeof TOPICS {
@@ -36,30 +44,43 @@ export function ticketCategory(facts: readonly AssistantFact[]): keyof typeof TO
 export const factsOutsideTheCard = ({ facts, action }: AssistantAnswer): AssistantFact[] =>
   action?.type === 'incident' ? facts.filter((fact) => !TRIP_FACT.test(fact.id)) : facts;
 
+/** The last report that nobody knows whether it arrived, with the id it went out with. */
+let unsentReport: { content: string; id: string } | null = null;
+/**
+ * The same report goes again with the same id, also from another card, and the server does not write
+ * it twice. With other words it is another one. A ticket has this in its queue (openTicketOrQueue).
+ */
+async function sendReport(report: Omit<Parameters<typeof incidentService.createSafetyReport>[0], 'id'>): Promise<void> {
+  const content = JSON.stringify(report);
+  const id = unsentReport?.content === content ? unsentReport.id : newUuid();
+  unsentReport = { content, id };
+  await incidentService.createSafetyReport({ ...report, id });
+  if (unsentReport?.id === id) unsentReport = null;
+}
+
 /**
  * What the assistant offers to send. The driver reads what will be sent, can change it, and nothing
- * is written until they tap Confirm. A second tap while it is being sent does nothing.
+ * is written until they tap Confirm. A second tap while it is being sent does nothing. Whoever shows
+ * the card never puts another in its place once it was confirmed: there would be two of the same.
  */
-export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTicket }: {
+export function ActionCard({ action, facts, message = '', onMessage, userId, onStep, onSeeTicket }: {
   action: WriteAction;
   facts: readonly AssistantFact[];
-  question: string;
+  /** Kept by whoever shows the card: what the driver wrote outlives it. A review has none. */
+  message?: string;
+  onMessage?: (message: string) => void;
   userId: string;
-  onOutcome: (outcome: AssistantProposalOutcome) => void;
+  onStep: (step: CardStep) => void;
   /** Absent where the ticket cannot be opened. */
   onSeeTicket?: (ticketId: string) => void;
 }) {
   const { t } = useTranslation('driver');
   const palette = usePalette();
-  const [message, setMessage] = useState(question);
   const [problem, setProblem] = useState<IncidentType | null>(null);
-  const [state, setState] = useState<'open' | 'sending' | 'failed' | 'sent' | 'closed'>('open');
+  const [state, setState] = useState<'open' | 'sending' | 'failed' | 'sent' | 'queued' | 'closed'>('open');
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
   const sending = useRef(false);
-  // Nobody knows whether one that failed arrived. The same words go again with the same id, and the
-  // server does not write them twice; other words are another message.
-  const last = useRef<{ sent: string; id: string } | null>(null);
   const category = ticketCategory(facts);
   const trip = facts.find((fact) => TRIP_FACT.test(fact.id));
 
@@ -67,26 +88,28 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
     if (sending.current) return;
     sending.current = true;
     setState('sending');
-    const sent = JSON.stringify([message.trim(), problem]);
-    if (last.current?.sent !== sent) last.current = { sent, id: newUuid() };
-    const { id } = last.current;
+    onStep('sending');
+    const description = message.trim();
+    let done: 'sent' | 'queued' = 'sent';
     try {
       if (action.type === 'ticket') {
-        const ticket = await supportService.createTicket({ id, user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description: message.trim() });
+        const ticket = await openTicketOrQueue({ user_id: userId, category: category as TicketCategory, subject: t(TOPICS[category]), description });
         setTicketId(ticket.id);
+        done = ticket.delivery;
       } else if (action.type === 'incident') {
-        await incidentService.createSafetyReport({ id, ride_id: action.rideId, reported_by: userId, type: problem!, description: message.trim() });
+        await sendReport({ ride_id: action.rideId, reported_by: userId, type: problem!, description });
       } else {
         const result = await assistantService.requestReview();
         if ('refused' in result) {
           setRefusedKey(result.refused === 'too_soon' ? 'assistant.review_too_soon' : result.refused === 'documents_pending' ? 'assistant.review_documents' : 'assistant.review_not_under');
           setState('closed');
+          onStep('refused');
           return;
         }
         setTicketId(result.ticketId);
       }
-      onOutcome('confirmed');
-      setState('sent');
+      setState(done);
+      onStep('sent');
     } catch (error) {
       console.warn('[Assistant] the card was not sent:', action.type, error instanceof Error ? error.name : 'error');
       setState('failed');
@@ -98,21 +121,19 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
   if (state === 'closed') {
     return refusedKey ? <SoftBox testID="assistant-card-refused"><Text variant="body" style={{ color: palette.ink.primary }}>{t(refusedKey)}</Text></SoftBox> : null;
   }
-  if (state === 'sent') {
+  if (state === 'sent' || state === 'queued') {
+    const { titleKey, bodyKey } = DONE[state === 'queued' ? state : action.type];
     return (
       <View style={{ gap: 8 }}>
         <SoftBox testID="assistant-card-sent">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }} accessibilityLiveRegion="polite">
-            <Ionicons name="checkmark-circle" size={24} color={palette.bg.paper === '#FFFBF5' ? '#0F6B3A' : '#6BD79A'} />
-            <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', flexShrink: 1 }}>
-              {t(action.type === 'ticket' ? 'assistant.sent_ticket' : action.type === 'review' ? 'assistant.sent_review' : 'assistant.sent_incident')}
-            </Text>
+            {state === 'queued' ? <Ionicons name="time-outline" size={24} color={palette.ink.primary} />
+              : <Ionicons name="checkmark-circle" size={24} color={palette.bg.paper === '#FFFBF5' ? '#0F6B3A' : '#6BD79A'} />}
+            <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '600', flexShrink: 1 }}>{t(titleKey)}</Text>
           </View>
-          <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>
-            {t(action.type === 'ticket' ? 'assistant.sent_ticket_body' : action.type === 'review' ? 'assistant.sent_review_body' : 'assistant.sent_incident_body')}
-          </Text>
+          <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>{t(bodyKey)}</Text>
         </SoftBox>
-        {ticketId && onSeeTicket ? <Choice arrow title={t('assistant.see_ticket')} onPress={() => onSeeTicket(ticketId)} testID="assistant-see-ticket" /> : null}
+        {state === 'sent' && ticketId && onSeeTicket ? <Choice arrow title={t('assistant.see_ticket')} onPress={() => onSeeTicket(ticketId)} testID="assistant-see-ticket" /> : null}
       </View>
     );
   }
@@ -146,7 +167,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
           <TextInput
             testID="assistant-card-message"
             value={message}
-            onChangeText={setMessage}
+            onChangeText={onMessage}
             editable={state !== 'sending'}
             multiline
             maxLength={2000}
@@ -159,7 +180,7 @@ export function ActionCard({ action, facts, question, userId, onOutcome, onSeeTi
       ) : null}
       {state === 'failed' ? <Text variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.primary, fontWeight: '600' }}>{t('assistant.card_failed')}</Text> : null}
       <Choice primary title={t(state === 'sending' ? 'assistant.card_sending' : 'assistant.card_confirm')} disabled={!ready || state === 'sending'} onPress={send} testID="assistant-card-confirm" />
-      <Choice title={t('assistant.card_cancel')} disabled={state === 'sending'} onPress={() => { onOutcome('cancelled'); setState('closed'); }} testID="assistant-card-cancel" />
+      <Choice title={t('assistant.card_cancel')} disabled={state === 'sending'} onPress={() => { setState('closed'); onStep('cancelled'); }} testID="assistant-card-cancel" />
     </View>
   );
 }

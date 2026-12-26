@@ -30,6 +30,10 @@ Opening a screen needs no confirmation. A ticket, a review request (once every 2
 `request_driver_review`) and a trip report wait for the driver's tap on Confirm, and the app writes them
 with the driver's session. Nothing moves money or changes an approval.
 
+An answer that did not help offers a ticket, unless the driver confirmed the card of that answer: that one
+stays, also when it could not be sent, and goes again as the same one. A ticket goes through the queue of
+the app (`openTicketOrQueue`), so without a connection it waits on the phone and is sent later, once.
+
 ## Limits and data
 
 `driver_assistant_daily_limit` questions per driver and Havana day, `driver_assistant_monthly_usd` for

@@ -201,6 +201,17 @@ describe('a connection that drops', () => {
     expect(tickets.map((ticket) => ticket.subject)).toEqual([TICKET.subject, 'Con más detalle']);
   });
 
+  // The driver's assistant offers to see the ticket that it opened (TG-38).
+  it('openTicketOrQueue says with which id the server has the ticket, or will have it', async () => {
+    const app = await start();
+    const now = await app.openTicketOrQueue(TICKET);
+    answer = noNetwork;
+    const later = await app.openTicketOrQueue({ ...TICKET, subject: 'Sin señal' });
+    answer = save;
+    await vi.advanceTimersByTimeAsync(TICK);
+    expect([now, later]).toEqual([{ delivery: 'sent', id: tickets[0]!.id }, { delivery: 'queued', id: tickets[1]!.id }]);
+  });
+
   // Seen in the emulator: a ticket sent again every 4 to 6 seconds. Each failure makes the apps ask
   // NetInfo again, and its answer ("still connected") came back here as news.
   it('waits for the tick when the phone only repeats that it is connected', async () => {
