@@ -49,8 +49,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{
     id: 'rate-1', source: 'eltoque_api', usd_cup_rate: 695, fetched_at: new Date().toISOString(), is_current: true,
   }]));
-  await backend.signIn({ id: DRIVER });
-  useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+  // The country of the card starts with the one of a confirmed phone (TG-491): without it the payment asks for it.
+  await backend.signIn({ id: DRIVER, phone: '+5350000001' });
+  useAuthStore.setState({ user: { id: DRIVER, phone: '+5350000001' } as never, isAuthenticated: true });
   useDriverStore.setState({ profile: { id: PROFILE, user_id: DRIVER } as never });
 });
 
@@ -65,6 +66,7 @@ describe.each([0, 47, 59])('driver recharge layout with a %i pt top inset', (top
     expect(sideMargin(getByText('Selecciona o ingresa el monto que deseas recargar.'))).toBe(20);
 
     await press(amount);
+    await waitFor(() => getButton('País de la tarjeta: Cuba'), 3000);
     await press(getButton('Pagar con tarjeta'));
     const done = await waitFor(() => getByText('¡Recarga exitosa!'), 3000);
 
