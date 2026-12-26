@@ -101,6 +101,10 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
   const { t } = useTranslation('rider');
   const look = useWebMapStyle();
   const { theme, tokens, styleURL, attempt, onLoaded } = look;
+  // The map outlives the theme it was opened with: who hears that a style loaded is the one of now.
+  // Set in the same pass that asks for the style, before it (the effects run in order).
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => { onLoadedRef.current = onLoaded; }, [onLoaded]);
   const reducedMotion = useReducedMotion();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import('mapbox-gl').Map | null>(null);
@@ -133,7 +137,7 @@ export const WebMapView = forwardRef<WebMapViewRef, WebMapViewProps>(function We
     map.on('style.load', () => {
       loadedRef.current = true;
       drawRef.current();
-      onLoaded();
+      onLoadedRef.current();
     });
     // The container gets its size after the first layout.
     map.on('load', () => map.resize());

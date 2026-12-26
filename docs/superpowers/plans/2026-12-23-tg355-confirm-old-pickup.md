@@ -49,16 +49,20 @@ also run an hour ahead of the GPS, whose time a fix can carry.
   the uptime of the phone. Both phones can answer with a position measured before they were asked, and
   this is the most that either gives: so an answer counts for 115 s after the question. Android makes sure
   by its own uptime that it is at most 3 s, with the two accuracies that `newFix` takes;
-  `latestPosition.test.ts` reads the installed expo-location and fails if that changes. iOS can answer with one it had stored, and
-  only its date tells: one dated more than 5 s before the question, or without a date, is not noted, and
-  "Centrar en mi ubicación" does not take the pin to it. To look at on an iPhone: a rider who does not
-  move should not be asked.
+  `latestPosition.test.ts` reads the installed expo-location and fails if that changes.
+- **On an iPhone, the first position of a visit proves nothing, whatever its date** (Codex, ninth review).
+  iOS can answer with the one it had stored, and only a date tells its age: with the hour set back by that
+  very age before the app opened, one of an hour ago is dated now. So before each question the app reads what
+  the iPhone has stored, and an answer counts only when it is another one, newer than that and than any other
+  of the visit, dated from 5 s before the question to its answer. The same one again asks to confirm, and
+  "Centrar en mi ubicación" does not take the pin to it. An iPhone that measures is not asked: its answer is
+  newer than the stored one from the first question. If it gives nothing stored, the first answer is only
+  that, and the next one counts. To look at on an iPhone: how often it answers with the stored one a rider
+  who comes back to the app and taps "Solicitar" at once.
 - On an iPhone, a measurement the app already knew (it remembers its date) keeps the age of the first time,
   by the uptime: the hour going back does not make it young, and one from before the app left the front is
-  not new. It also remembers whether its date was of that moment: one that was old when it was first seen is
-  old for good, also if the hour changes seconds later (Codex, fourth review).
-- Not covered: an iPhone whose hour went back, before the question, by the very age of a position the app had
-  not seen, give or take 5 s and what it took to answer. Nothing in the answer tells it apart.
+  not new. One that was not new when it was first seen is old for good, also if the hour changes seconds
+  later (Codex, fourth review).
 - **The position the phone had stored never answers the question.** It brings only a date. It still
   writes the first pickup, which is asked about unless a new position says the rider is there.
 - **What was known or asked before the app left the front, or while it was away, is forgotten.** The

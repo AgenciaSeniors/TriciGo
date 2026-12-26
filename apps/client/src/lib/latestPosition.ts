@@ -39,10 +39,10 @@ export interface PositionQuestion {
 
 export const askNow = (): PositionQuestion => ({ askedAt: performance.now(), date: Date.now(), visit });
 
-/** The first time the app saw a measurement: for which question, and whether its date was of that moment. */
+/** The first time the app saw a measurement: for which question, and whether it was made while the app asked. */
 interface Sighting {
   question: PositionQuestion;
-  datedNow: boolean;
+  madeNow: boolean;
 }
 
 /** Whether a measurement is dated between a bit before the question and its answer, on the clock of the phone. */
@@ -59,12 +59,27 @@ function isDatedNow(fix: Location.LocationObject, question: PositionQuestion): b
 const firstSeen = new Map<number, Sighting>();
 const FIXES_REMEMBERED = 50;
 
-function firstTime(fix: Location.LocationObject, question: PositionQuestion): Sighting {
-  if (Platform.OS === 'android') return { question, datedNow: true };
-  const before = firstSeen.get(fix.timestamp);
+/**
+ * The newest date an iPhone gave in this visit. A date that agrees with the hour proves nothing on its own: the
+ * hour can have gone back by the very age of the position, before the app opened. What does is that another one,
+ * newer, comes after it: the phone did not have it when it was asked for what it had. The first one of a visit
+ * is only that, what the phone had.
+ */
+let newest: { visit: number; timestamp: number } | null = null;
+
+/** `stored`: it is what the phone had, not what it answered. */
+function firstTime(fix: Location.LocationObject, question: PositionQuestion, stored = false): Sighting {
+  if (Platform.OS === 'android') return { question, madeNow: true };
+  const { timestamp } = fix;
+  if (!Number.isFinite(timestamp)) return { question, madeNow: false };
+  const had = newest?.visit === visit ? newest.timestamp : null;
+  if (had === null || timestamp > had) newest = { visit, timestamp };
+  const before = firstSeen.get(timestamp);
   if (before) return before;
-  const sighting = { question, datedNow: isDatedNow(fix, question) };
-  firstSeen.set(fix.timestamp, sighting);
+  // A browser has nothing stored to compare with, and "Solicitar" does not ask there: its date is enough.
+  const afterIt = Platform.OS !== 'ios' || (!stored && had !== null && timestamp > had);
+  const sighting = { question, madeNow: afterIt && isDatedNow(fix, question) };
+  firstSeen.set(timestamp, sighting);
   if (firstSeen.size > FIXES_REMEMBERED) firstSeen.delete(firstSeen.keys().next().value!);
   return sighting;
 }
@@ -76,7 +91,7 @@ function firstTime(fix: Location.LocationObject, question: PositionQuestion): Si
 export async function lastKnownFix(): Promise<Location.LocationObject | null> {
   const question = askNow();
   const fix = await Location.getLastKnownPositionAsync();
-  if (fix) firstTime(fix, question);
+  if (fix) firstTime(fix, question, true);
   return fix;
 }
 
@@ -85,6 +100,8 @@ export type FixAccuracy = Location.Accuracy.Balanced | Location.Accuracy.High;
 
 /** A position measured now. It counts when it arrives, also for who stopped waiting for it. */
 export async function newFix(options: { accuracy: FixAccuracy; mayShowUserSettingsDialog?: boolean }): Promise<Location.LocationObject> {
+  // An iPhone can answer with the one it has: read first, each time, it is known not to be the answer.
+  if (Platform.OS === 'ios') await lastKnownFix().catch(() => null);
   const question = askNow();
   const fix = await Location.getCurrentPositionAsync(options);
   noteNewFix(fix, question);
@@ -94,16 +111,16 @@ export async function newFix(options: { accuracy: FixAccuracy; mayShowUserSettin
 /**
  * Whether the phone measured this for the question, or at most MEASURED_BEFORE_MS before. Android makes
  * sure of it, by its own uptime, and its date can be the GPS's: it is not read. iOS can answer with one
- * it had stored, dated on its own clock: only the date tells, and without one nobody knows how old it is.
- * What it took to answer is counted by the uptime: the hour can move meanwhile. One the app saw earlier than
- * that, before it left the front, or with a date of another moment, is not new whatever its date says now.
+ * it had stored, dated on its own clock: it is new when it comes after that one (`newest`) with a date of
+ * this moment. What it took to answer is counted by the uptime: the hour can move meanwhile. One the app saw
+ * earlier than that, or before it left the front, is not new whatever its date says now.
  */
 export function isNewFix(fix: Location.LocationObject, question: PositionQuestion): boolean {
   const seen = firstTime(fix, question);
   if (question.visit !== visit) return false;
   if (Platform.OS === 'android') return true;
   if (seen.question.visit !== visit || question.askedAt - seen.question.askedAt > MEASURED_BEFORE_MS) return false;
-  return seen.datedNow && isDatedNow(fix, question);
+  return seen.madeNow && isDatedNow(fix, question);
 }
 
 /** Tells "Solicitar" what the phone answered. */

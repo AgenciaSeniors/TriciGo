@@ -11,7 +11,7 @@
 // ============================================================
 
 import { act } from 'react';
-import { AccessibilityInfo, Animated, AppState } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
@@ -846,6 +846,31 @@ describe('the clock of the phone changes', { timeout: 30_000 }, () => {
     await act(async () => { late(fix(CAPITOLIO)); });
     await request();
     await expectQuestion();
+  });
+
+  // Codex, ninth review: the position is of an hour ago, and the hour went back one before the app opened. It
+  // looks measured now, and an iPhone can give it again when it is asked to measure.
+  describe('on an iPhone', () => {
+    const os = Platform.OS;
+    beforeEach(() => { Object.assign(Platform, { OS: 'ios' }); });
+    afterEach(() => { Object.assign(Platform, { OS: os }); });
+
+    it('set back before the app opened: the old position looks new, and it asks', async () => {
+      const old = fix(CAPITOLIO);
+      phone.last = old;
+      phone.now = async () => old;
+      await book();
+      await request();
+      await expectQuestion();
+    });
+
+    it.each([['an hour', HOUR], ['a few seconds', 3_000]])('that measures where it is, with one of %s stored: requested, no question', async (_age, age) => {
+      phone.last = fix(CAPITOLIO, age);
+      phone.now = async () => fix(ACROSS_THE_STREET);
+      await book();
+      await request();
+      await expectRequested();
+    });
   });
 
   it('back in front, a new position counts', async () => {
