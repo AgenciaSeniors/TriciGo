@@ -13,6 +13,12 @@ Left to right in each picture: before in light, after in light, before in dark, 
 | The company balance fails | ![360](company-360.png) | ![1366](company-1366.png) |
 | The company balance was read and a later read fails: the last balance known | ![360](company-last-known-360.png) | ![1366](company-last-known-1366.png) |
 
+## A payment in the address, until it is known whose it is
+
+Taken later, over the page of #2063, in the light and the dark theme: what `/wallet?intent=<id>` said when it could not be read, what it says while it asks and when it cannot, and the person's own payment, that looks the same. Also measured at 1366 px, and at 320 px with text at 200 % in es, en and pt.
+
+![360](wallet-payment-owner-360.png)
+
 ## What was measured
 
 Measured at `37c903750`, before the state of TG-464 and the message under "Historial de transacciones" were added; those two were only looked at in the pictures above.

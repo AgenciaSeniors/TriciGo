@@ -156,6 +156,8 @@ export interface Ride {
   // Promo
   promo_code_id: string | null;
   discount_amount_cup: number;
+  /** The part of the discount that comes from a partner place (00559). TriciGo pays it to the driver, like a promo code's. */
+  partner_discount_cup?: number;
 
   // Compartir viaje (shared ride) — 00347
   shared_ride?: boolean;
@@ -388,7 +390,8 @@ export interface CompleteRideResult {
   /** 00636: 'mixed' when the rider's wallet could not cover a TriciCoin fare
    *  and the rest is cash (see cash_amount_cup). */
   payment_method: PaymentMethod;
-  share_token: string;
+  /** The link the ride already had; null when the rider closed it (00831). */
+  share_token: string | null;
   surge_multiplier: number;
   driver_custom_rate_cup: number | null;
   payment_status: PaymentStatus;

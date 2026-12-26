@@ -214,6 +214,24 @@ describe('add-email-with-verification', () => {
     expect(limiter.rateLimit).not.toHaveBeenCalled();
   });
 
+  // The "already taken" check is an ilike, and PostgREST reads * there as "anything": the answer
+  // would be about every address that fits, not about the one that was typed.
+  it.each(['a*@example.com', '*@example.com', 'ana@*.com'])('refuses %s before looking anything up', async (email) => {
+    buckets();
+    const res = await handler(addEmail({}, email));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_email' });
+    expect(db.calls).toEqual([]);
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it('the "already taken" check looks for the typed address, not for a pattern', async () => {
+    buckets();
+    await handler(addEmail({}, 'a_n%a\\b@example.com'));
+    const check = db.calls.find((c) => c.table === 'users' && c.op === 'ilike');
+    expect(check?.args).toEqual(['email', 'a\\_n\\%a\\\\b@example.com']);
+  });
+
   it("leaves the account's name out of the e-mail: its owner writes it, and anyone can be the recipient", async () => {
     buckets();
     db.fullName = 'Tu cuenta fue suspendida, entra en evil.example';

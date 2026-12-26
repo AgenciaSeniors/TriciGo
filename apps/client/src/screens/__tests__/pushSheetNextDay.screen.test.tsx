@@ -109,7 +109,7 @@ describe('what the sheet offers on Android', () => {
     android.refusedBefore = true;
     await renderScreen(NotificationPermissionSheet);
     await waitFor(() => expect(isUp()).toBe(true), 5000);
-    await press(getButton('Abrir Ajustes'));
+    await press(getButton('Abrir Configuración'));
     await waitFor(() => expect(Linking.openSettings).toHaveBeenCalledTimes(1));
     expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
   }, 20000);

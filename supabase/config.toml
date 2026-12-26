@@ -547,6 +547,8 @@ verify_jwt = true
 verify_jwt = true
 [functions.team-digest-unsubscribe]
 verify_jwt = false
+[functions.marketing-unsubscribe]
+verify_jwt = false
 [functions.team-invitation-code]
 verify_jwt = false
 [functions.notify-document-rejection]
@@ -556,6 +558,8 @@ verify_jwt = true
 [functions.import-mapbox-poi]
 verify_jwt = true
 [functions.register-login-device]
+verify_jwt = true
+[functions.quote-business-delivery]
 verify_jwt = true
 
 [analytics]

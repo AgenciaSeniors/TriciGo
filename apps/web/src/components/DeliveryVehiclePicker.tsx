@@ -3,6 +3,7 @@
 import { useTranslation } from '@tricigo/i18n/web';
 import { INCOMPATIBILITY_REASON_LABELS, deliveryAmount, type DeliveryVehicleOption, type PackageSpecs } from '@tricigo/utils';
 import type { PackageCategory, ServiceTypeSlug, VehicleType } from '@tricigo/types';
+import { ChoiceMark } from './ui/ChoiceMark';
 import './booking-fields.css';
 
 /** The vehicles a web delivery can go in (the picker shows the ones in `options`), with the slug it is priced at
@@ -100,7 +101,7 @@ export function DeliveryVehiclePicker({ selected, onSelect, options, lang, price
               onClick={() => onSelect(v.slug)}
             >
               <img src={v.icon} alt="" />
-              <span>{labelOf(v)}{price && <> <small>{price}</small></>}</span>
+              <span>{selected === v.slug && <ChoiceMark />}{labelOf(v)}{price && <> <small>{price}</small></>}</span>
             </button>
           );
         })}

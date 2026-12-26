@@ -484,17 +484,6 @@
   text-align: center;
 }
 
-/* A circle of 32 px that answers to a finger of 44. */
-.book-swap {
-  position: relative;
-}
-.book-swap::after {
-  content: '';
-  position: absolute;
-  inset: -7px;
-  border-radius: 50%;
-}
-
 /* The tip of the pin is the middle of the map: the point that is confirmed. */
 .map-center-pin {
   position: absolute;

@@ -37,6 +37,16 @@ library changes any of these.
   waits for `setAccessToken` to answer first.
 - `createPack` resolves when the load starts. A failure arrives later as an error
   event with a free text message, or as nothing.
+- Without signal there is no error either (read in the binary of Mapbox's store after the test
+  in the emulator, 2026-12-23). A tile pack that fails is counted and the load goes on; at the
+  end it says `complete`, short of some, with no text. So the runner asks the phone: a failure
+  without a reason is the signal if the phone lost it during the download, or if it notices
+  within 90 s. NetInfo looks once a minute, so the runner has it look right away.
+- A phone without room does end the load (read in the same binary: under 12 MB free, plus the
+  file). The type of the error says so, but the library passes on only its text, which is the
+  one of a canceled load: "Load was canceled". Nothing in the apps cancels a load except
+  deleting its pack in the middle of it. So the runner reads those words as a full phone,
+  unless it deleted that pack in the last minute, and then only once.
 - Events are dropped until `createPack` has resolved. If everything was already on
   the phone, Android reports the end without progress and sends **no** event.
 - `state: 'complete'` only means `completed === required`, so an empty region
@@ -108,8 +118,13 @@ Rules:
    was the signal or a question that costs nothing. Up to 6 h, starting at 30 min with a
    full phone, when it was anything else: each of those tries can fetch what the phone
    then loses. That wait is remembered, so opening the app again is not one more try.
+   What failed for the signal is tried as soon as the signal is back, whatever its wait was.
+   Never twice in 25 s, and three times in a row at most with nothing gained: on a line that
+   falls every minute, all day, each try can fetch what the phone then loses.
 6. A pack that two tries could not get any further is started over once per session. If
-   that did not help, doing it again only costs more data.
+   that did not help, doing it again only costs more data. Not one that is short of tile packs
+   that could not be fetched (`incomplete`): starting over does not bring them, and the
+   others would be paid for again.
 7. A download is timed only while the app is open and there is signal. Hours in a
    pocket, without signal, or an hour the person moved on the clock are not a failure.
 8. The budget is 220 tile packs. The limit is 750 and the SDK does not say whether a

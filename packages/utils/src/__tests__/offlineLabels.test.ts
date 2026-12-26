@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getOfflineActionKey, timeAgoUnits } from '../offlineLabels';
+import { getOfflineActionKey, getOfflineUnsentKey, timeAgoUnits } from '../offlineLabels';
 
 const ACTIONS = ['ride.cancel', 'ride.complete', 'review.submit', 'incident.sos', 'support.createTicket', 'location.flush'];
 
@@ -26,6 +26,18 @@ describe('offline queue actions', () => {
 
   it('has no key for an action it does not know', () => {
     expect(getOfflineActionKey('some.other')).toBeNull();
+  });
+});
+
+describe('an action that could not be sent (TG-334)', () => {
+  it.each([
+    ['review.submit', 'No pudimos enviar tu calificación del viaje'],
+    ['support.createTicket', 'No pudimos enviar tu ticket de soporte'],
+    ['some.other', 'Hay algo que no pudimos enviar'],
+  ])('%s says so in es, en and pt', (action, spanish) => {
+    const key = getOfflineUnsentKey(action);
+    expect(lookup('es', key)).toBe(spanish);
+    for (const lang of ['en', 'pt']) expect(typeof lookup(lang, key), `${lang} ${key}`).toBe('string');
   });
 });
 

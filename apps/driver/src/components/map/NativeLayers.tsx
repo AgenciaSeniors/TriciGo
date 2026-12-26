@@ -9,6 +9,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, View } from 'react-native';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
+import { Motion } from '@tricigo/ui/motion';
 import { camelPaint, mapBasePaint, type GeoPoint, type MapThemeName } from '@tricigo/utils';
 import type { DemandHotspot, NearbyVehicle } from '@tricigo/types';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
@@ -206,7 +207,7 @@ export function OwnVehicle({ tracker, type, theme, still }: {
   tracker: VehicleTracker;
   type: string | null | undefined;
   theme: MapThemeName;
-  /** "Reduce motion": the halo does not beat. */
+  /** "Reduce motion", or a phone that cannot take it: the halo does not beat. */
   still: boolean;
 }) {
   const frame = useVehicleFrame(tracker);
@@ -228,8 +229,8 @@ const HaloWave = memo(function HaloWave({ theme, beating }: { theme: MapThemeNam
   const wave = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!beating) return undefined;
-    const beat = Animated.loop(
-      Animated.timing(wave, { toValue: 1, duration: WAVE_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    const beat = Motion.loop(
+      Motion.timing(wave, { toValue: 1, duration: WAVE_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
     );
     beat.start();
     return () => beat.stop();

@@ -52,6 +52,23 @@ export function corporateAllowsRide(
  */
 export const CORPORATE_REQUEST_COMMENT_MAX = 1000;
 
+/** The most monthly rides a company request takes. */
+export const CORPORATE_REQUEST_RIDES_MAX = 999_999;
+
+/**
+ * What the monthly rides field of a company request keeps of the typed text:
+ * its digits. «1.500» is 1500 in Spanish, and Number() read 1.5, which the
+ * service refuses with a text in one language (TG-251).
+ */
+export function corporateRequestRidesText(text: string): string {
+  return text.replace(/\D/g, '');
+}
+
+/** True for a number over the limit: the form says so, and never sends another one in its place. */
+export function corporateRequestRidesTooMany(rides: string): boolean {
+  return Number(rides) > CORPORATE_REQUEST_RIDES_MAX;
+}
+
 /** True when the comment, trimmed as it is sent, is over the limit. */
 export function corporateRequestCommentTooLong(comment: string): boolean {
   return comment.trim().length > CORPORATE_REQUEST_COMMENT_MAX;

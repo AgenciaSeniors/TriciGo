@@ -117,6 +117,9 @@ export const createRideSchema = z.object({
   // discount is computed server-side (trigger 00347) — not trusted here.
   share_ride: z.boolean().optional(),
   declared_passengers: z.number().int().min(1).max(8).optional(),
+  // TG-478: how many people travel, the rider included. On a shared ride
+  // declared_passengers is that number.
+  passenger_count: z.number().int().min(1).max(8).optional(),
   // The limits of the delivery forms (DELIVERY_MAX_* in @tricigo/utils
   // deliveryForm.ts); src/__tests__/deliveryLimits.test.ts keeps them equal.
   delivery_details: z.object({
@@ -161,11 +164,14 @@ export const rechargeSchema = z.object({
   amount: z.number().positive().min(100).max(50000), // CUP limits
 });
 
+/** The largest gift, in TriciCoin. */
+export const GIFT_MAX_TRC = 100_000;
+
 // Gift ("Regalo") — closed-loop user-to-user transfer (00343).
 export const sendGiftSchema = z.object({
   fromUserId: uuidSchema,
   toUserId: uuidSchema,
-  amount: z.number().int().positive().min(1).max(100000),
+  amount: z.number().int().positive().min(1).max(GIFT_MAX_TRC),
   note: z.string().max(500).optional(),
   // Source wallet the gift is debited from, by app context: the driver app
   // sends 'tricicoin', the client/web apps send 'customer_cash'. Optional —
@@ -272,6 +278,7 @@ type _TicketCategoryParity = AssertNever<
 >;
 
 export const createTicketSchema = z.object({
+  id: uuidSchema.optional(),
   user_id: uuidSchema,
   ride_id: uuidSchema.optional(),
   category: z.enum(TICKET_CATEGORIES),

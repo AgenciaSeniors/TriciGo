@@ -289,7 +289,7 @@ describe('the scanner', () => {
   it('leaves through a plain link, so the camera policy does not follow', async () => {
     await renderScreen(GiftScanPage);
     await waitFor(() => expect(screenText()).toContain(HINT));
-    const back = link(`← ${tr('back')}`);
+    const back = link(tr('back'));
     expect(back.getAttribute('href')).toBe('/wallet/gift');
     expect(back.hasAttribute('data-next-link')).toBe(false);
   });

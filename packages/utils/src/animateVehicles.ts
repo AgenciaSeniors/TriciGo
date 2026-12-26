@@ -1,4 +1,5 @@
 import { lerpCoordinate, lerpHeading } from './animateCoordinate';
+import { haversineDistance } from './geo';
 
 /** A vehicle as the server reports it. */
 export interface VehicleTarget {
@@ -42,6 +43,8 @@ export interface StepOptions {
   moveMs: number;
   /** Time to fade a vehicle in or out. */
   fadeMs: number;
+  /** Further than this it did not drive there on the screen: it fades in at its new place. Default: it always slides. */
+  maxSlideM?: number;
 }
 
 function progress(now: number, startedAt: number, durationMs: number): number {
@@ -71,7 +74,9 @@ export function stepVehicles(
     if (!t?.id || !Number.isFinite(t.latitude) || !Number.isFinite(t.longitude)) continue;
     seen.add(t.id);
     const heading = Number.isFinite(t.heading) ? t.heading : 0;
-    const existing = prev.get(t.id);
+    const last = prev.get(t.id);
+    const far = !!last && haversineDistance({ latitude: last.toLat, longitude: last.toLng }, t) > (opts.maxSlideM ?? Infinity);
+    const existing = far ? undefined : last;
 
     if (!existing) {
       // First sighting: appear where it actually is, faded out, then fade in.

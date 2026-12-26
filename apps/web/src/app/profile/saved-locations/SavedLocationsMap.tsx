@@ -41,6 +41,8 @@ interface SavedLocationsMapProps {
   selectMode?: boolean;
   /** The point that was tapped, while its address is on its way and once the form has it: its pin. */
   chosenPoint?: GeoPoint | null;
+  /** What the map is of, for a reader. The saved places of the person, unless somebody else says. */
+  name?: string;
 }
 
 const MOVE_MS = 800;
@@ -49,12 +51,12 @@ const ZOOM_BUTTONS_ROOM = 86;
 /** What is left for the places in a very narrow map: Mapbox does not move a camera without room. */
 const PLACES_ROOM = 20;
 
-export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, chosenPoint }: SavedLocationsMapProps) {
+export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode, chosenPoint, name }: SavedLocationsMapProps) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
 
   const { containerRef, map, state, unavailable, retry } = useWebMap({
-    name: t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
+    name: name ?? t('map.saved_places', { defaultValue: 'Mapa de tus lugares guardados' }),
     camera: () => ({ center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude], zoom: 13 }),
     sharesScroll: true,
   });

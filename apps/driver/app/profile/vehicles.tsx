@@ -13,7 +13,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { MAX_VEHICLES_PER_DRIVER, getErrorMessage } from '@tricigo/utils';
+import { MAX_VEHICLES_PER_DRIVER, readErrorKey } from '@tricigo/utils';
 import type { Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -60,7 +60,7 @@ export default function VehiclesScreen() {
         setVehicles(list);
         setError(null);
       })
-      .catch((err) => { if (read === lastRead.current) setError(getErrorMessage(err)); });
+      .catch((err) => { if (read === lastRead.current) setError(readErrorKey(err, 'driver/vehicles')); });
   }, [driverId]);
 
   // The list changes behind the screen: a review, an edit, a new vehicle.
@@ -123,7 +123,7 @@ export default function VehiclesScreen() {
             title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
             onBack={() => router.back()}
           />
-          <ErrorState title={t('common:errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={load} />
+          <ErrorState title={t('common:errors.generic_title', { defaultValue: 'Error' })} description={t(error)} onRetry={load} />
         </View>
       </Screen>
     );
@@ -374,7 +374,12 @@ function CardAction({
       style={{ flexDirection: 'row', alignItems: 'center', opacity: disabled ? 0.4 : 1 }}
     >
       <Ionicons name={icon} size={16} color={tint} />
-      <Text style={{ color: tint, fontSize: 13, fontWeight: '600', marginLeft: 4 }}>{label}</Text>
+      <Text
+        color={danger ? 'error' : undefined}
+        style={[{ fontSize: 13, fontWeight: '600', marginLeft: 4 }, !danger && { color: palette.ink.secondary }]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }

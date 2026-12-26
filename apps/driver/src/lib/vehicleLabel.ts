@@ -45,5 +45,5 @@ export function vehicleErrorText(err: unknown, t: Translate): string {
   if (isMissingUploadFileError(err)) {
     return t('errors.upload_file_missing', { ns: 'driver' });
   }
-  return uploadFailedText(err, t) ?? getErrorMessage(err);
+  return uploadFailedText(err, t) ?? getErrorMessage(err, t);
 }
