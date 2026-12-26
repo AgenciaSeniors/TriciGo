@@ -1252,6 +1252,20 @@ describe('adminService', () => {
       expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000, participants: [] }]);
     });
 
+    // The refund of a recharge (00467) writes one debit, which can be part of the amount (00639).
+    it.each([
+      ['a refund', 'refund', [-13600], -13600],
+      ['a partial refund', 'refund', [-350], -350],
+      ['several debits', 'adjustment', [-100, -20], -120],
+      ['debits and credits', 'ride_payment', [-115, 100, 15], 115],
+      ['no entries', 'adjustment', [], 0],
+    ])('the amount of %s', async (_what, type, legs, amount) => {
+      const ledger_entries = (legs as number[]).map((leg) => ({ amount: leg }));
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ id: 'lt-1', type, ledger_entries }], error: null }));
+      const [row] = await adminService.getAdminTransactions(0, 20);
+      expect(row!.amount).toBe(amount);
+    });
+
     it('keeps distinct account owners, including unreadable users, without changing the amount', async () => {
       const sender = { user_id: 'sender', owner: { full_name: 'Test Sender' } };
       const recipient = { user_id: 'recipient', owner: null };

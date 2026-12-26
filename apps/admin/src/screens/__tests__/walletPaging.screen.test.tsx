@@ -20,6 +20,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: nav.role, loading: false }) }));
 
+const written = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+vi.mock('@/lib/exportCsv', () => ({ exportToCsv: (rows: Record<string, unknown>[]) => { written.rows = rows; } }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: '00000000-0000-4000-8000-000000000001' }) }));
 let backend: FakeSupabase;
 beforeEach(async () => {
@@ -179,6 +181,24 @@ it('filters ledger parents by type, status, Havana days and exact reference with
   expect(api.lastPage().has('type')).toBe(false);
   expect(api.lastPage().has('reference_id')).toBe(false);
   expect(backend.requests.filter(r => r.path.includes('get_admin_wallet_stats'))).toHaveLength(1);
+});
+
+// The refund of a recharge is one debit, sometimes of a part (00639). The stored text said its amount
+// in CUP and the column said 0: with the text shortened, the ledger and its CSV lost it.
+it('a movement with only debits says what left, in the page and in the CSV', async () => {
+  const refund = (n: number, amount: number) => ({
+    id: id(n), type: 'refund', status: 'posted', reference_type: 'payment_intent', reference_id: reference, created_at: at,
+    description: `Refund of wallet recharge: -${-amount} CUP (~-$20.00 USD)`, ledger_entries: [{ amount }],
+  });
+  serve(backend, 'ledger_transactions', [refund(1, -13600), refund(2, -350)]);
+  backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json({ total_in_circulation: 0 }));
+  await render(WalletPage);
+  expect([...rows()].map((row) => row.textContent)).toEqual(expect.arrayContaining([
+    expect.stringContaining(formatTRC(-13600)), expect.stringContaining(formatTRC(-350)),
+  ]));
+  expect(screenText()).toContain('Devolución de una recarga (~$20.00 USD)');
+  await press(getButton(/Exportar/));
+  expect(written.rows.map((row) => row.amount).sort()).toEqual([-13600, -350]);
 });
 
 it('finds an active gift beyond an initial page of legacy transfers', async () => {

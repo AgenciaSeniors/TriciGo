@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService, validLedgerReference, type LedgerFilters } from '@tricigo/api/services/admin';
-import { formatTriciCoin, formatTriciCoinNumber } from '@tricigo/utils';
+import { formatTRC, formatTriciCoinNumber } from '@tricigo/utils';
 import { PersonCell, PLATFORM_USER_ID } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -76,7 +76,7 @@ export default function WalletPage() {
         header: t('wallet_admin.col_amount', { defaultValue: 'Monto' }),
         cell: (tx) => (
           <span className="font-medium text-ink tabular-nums">
-            {tx.amount != null ? formatTriciCoin(tx.amount) : '—'}
+            {tx.amount != null ? formatTRC(tx.amount) : '—'}
           </span>
         ),
         width: '120px',
