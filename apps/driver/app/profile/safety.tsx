@@ -220,17 +220,16 @@ export default function DriverSafetyCenterScreen() {
         {/* Safety Tips for Drivers */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <Pressable
-            className="flex-row items-center justify-between"
+            className="flex-row items-center"
             onPress={() => setTipsExpanded(!tipsExpanded)}
           >
-            <View className="flex-row items-center">
-              <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
-                <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
-              </View>
-              <Text variant="body" color="primary" className="font-semibold">
-                {t('safety.tips_title')}
-              </Text>
+            <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
+              <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
+            {/* TG-480: takes what is left and goes down a line, or large text pushes the arrow out of the card. */}
+            <Text variant="body" color="primary" className="font-semibold" style={{ flex: 1 }}>
+              {t('safety.tips_title')}
+            </Text>
             <Ionicons
               name={tipsExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
@@ -259,7 +258,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
               <Ionicons name="document-text-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
-            <Text variant="body" className="font-semibold" style={{ color: midnightEmber.screen.text.primary }}>
+            <Text variant="body" className="font-semibold" style={{ flex: 1, color: midnightEmber.screen.text.primary }}>
               {t('safety.my_reports')}
             </Text>
           </View>
