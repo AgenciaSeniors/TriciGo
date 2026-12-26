@@ -98,7 +98,8 @@ GRANT EXECUTE ON FUNCTION public.apply_digits_sms_receipt(text, integer, timesta
 -- ── B. The e-mail of a route that does not deliver names who sends ─────────────────────
 DO $patch$
 DECLARE
-  v_def text := pg_get_functiondef('public.check_sms_delivery_rate()'::regprocedure);
+  -- Without the carriage returns of a file pasted from Windows, here and in the texts below.
+  v_def  text := replace(pg_get_functiondef('public.check_sms_delivery_rate()'::regprocedure), chr(13), '');
   v_swap text[];
 BEGIN
   IF position('00869' IN v_def) > 0 THEN RETURN; END IF;
@@ -114,6 +115,7 @@ BEGIN
     [$a$'sale bien. Abrir ticket en <code>app.d7networks.com</code> pidiendo el motivo del '$a$, $b$'sale bien. Abrir ticket con ' || COALESCE(v_quien, 'el proveedor') || ' pidiendo el motivo del '$b$],
     [$a$'<p>Ojo: <b>cada intento se cobra igual</b> (~$0.07 a Cuba) aunque no se entregue.</p>'$a$, $b$'<p>Ojo: un intento que no llega <b>puede cobrarse igual</b>.</p>'$b$]
   ] LOOP
+    v_swap := ARRAY[replace(v_swap[1], chr(13), ''), replace(v_swap[2], chr(13), '')];
     IF (length(v_def) - length(replace(v_def, v_swap[1], ''))) <> length(v_swap[1]) THEN
       RAISE EXCEPTION '00869: this text is not in check_sms_delivery_rate exactly once: %', v_swap[1];
     END IF;

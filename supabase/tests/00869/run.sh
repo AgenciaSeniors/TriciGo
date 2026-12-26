@@ -34,7 +34,7 @@ fresh() { # an empty database with the scaffold
          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 }
 apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
-record() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '${2//\'/}')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
+record() { local why="${2:-}"; db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '${why//\'/}')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
 one() { db -c "$1" | tr -d '\r'; }
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 
