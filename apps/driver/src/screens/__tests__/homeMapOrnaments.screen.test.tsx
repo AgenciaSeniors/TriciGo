@@ -33,6 +33,9 @@ const home = vi.hoisted(() => ({
   // The library's own position of the sheet (TG8-01): set it and call move().
   position: 400,
   move: undefined as ((position: number) => void) | undefined,
+  // The sheet says onChange when its opening ends. Held, the test says it.
+  opening: false,
+  onChange: undefined as ((index: number) => void) | undefined,
 }));
 
 const network = vi.hoisted(() => ({ config: null as null | { reachabilityUrl: string; reachabilityMethod: string; useNativeReachability: boolean; reachabilityTest: (r: Response) => Promise<boolean> }, failure: null as null | (() => void), listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
@@ -59,7 +62,8 @@ vi.mock('@gorhom/bottom-sheet', async (original) => {
   const Sheet = forwardRef<unknown, Record<string, unknown>>(function Sheet(p, ref) {
     home.snapPoints.push(p.snapPoints as (string | number)[]);
     home.contentRestMax = p.maxDynamicContentSize as number | undefined;
-    return createElement(actual.default, { ...p, ref });
+    home.onChange = p.onChange as (index: number) => void;
+    return createElement(actual.default, { ...p, onChange: home.opening ? undefined : p.onChange, ref });
   });
   return { ...actual, default: Sheet, useBottomSheet: () => ({ ...actual.useBottomSheet(), animatedPosition: { get value() { return home.position; } } }) };
 });
@@ -90,7 +94,8 @@ vi.mock('@/services/locationBackgroundTask', () => ({
 }));
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 
-import { HomeBottomSheet, type HomeBottomSheetProps, type HomeSheetCover } from '@/components/HomeBottomSheet';
+import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
+import type { HomeSheetCover } from '@/stores/homeSheet.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -137,6 +142,33 @@ describe('the home sheet says where it rests (TG8-02)', () => {
     await renderScreen(() => <HomeBottomSheet {...props} maxSheetPx={168} containerPx={296} />);
     expect(home.snapPoints.at(-1)).toEqual([133.2, 168]);
     expect(home.contentRestMax).toBe(168);
+  });
+
+  // TG-463: a sheet whose stops change while the library opens it can stay closed, and "Conectarme" with it.
+  it.each([false, true])('online %s: its stops do not change until it opened', async (isOnline) => {
+    home.snapPoints.length = 0;
+    home.opening = true;
+    try {
+      let measured: (m: { maxSheetPx: number; containerPx: number }) => void = noop;
+      const Measured = () => {
+        const [m, setM] = React.useState<{ maxSheetPx: number | null; containerPx: number | null }>({ maxSheetPx: null, containerPx: null });
+        measured = setM;
+        return <HomeBottomSheet {...props} isOnline={isOnline} {...m} />;
+      };
+      await renderScreen(Measured);
+      const master = home.snapPoints[0];
+      for (const m of [{ containerPx: 600, maxSheetPx: 510 }, { containerPx: 600, maxSheetPx: 300 }]) {
+        await act(async () => measured(m));
+        // Not even a new array with the same stops.
+        expect(home.snapPoints.at(-1)).toBe(master);
+        expect(home.contentRestMax).toBeUndefined();
+      }
+      await act(async () => home.onChange!(isOnline ? 1 : 0));
+      expect(home.snapPoints.at(-1)).toEqual(isOnline ? [108, 270, 300] : [270, 300]);
+      expect(home.contentRestMax).toBe(300);
+    } finally {
+      home.opening = false;
+    }
   });
 
   it('a cap under the resting stop leaves master’s ladder', async () => {
@@ -222,6 +254,8 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
     const tallest = home.snapPoints.at(-1)!.at(-1) as number;
     expect(tallest).toBe(Math.min(0.85 * screenH, screenH - 82 - MAP_ORNAMENT_STRIP));
     expect(home.contentRestMax).toBe(tallest);
+    const drawn = home.snapPoints.length;
+    const { onChange } = home;
     for (const top of [screenH - tallest, 262, 110.4, screenH * 0.55]) {
       await act(async () => { home.move?.(top); await new Promise((r) => setTimeout(r, 120)); });
       const covers = home.ornamentCovers.at(-1) as Covers;
@@ -233,6 +267,14 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
       if (Math.round(top) >= 82 + MAP_ORNAMENT_STRIP) expect(b).toBeGreaterThanOrEqual(covers.bottom + MAP_ORNAMENT_MARGIN);
       expectVeilAround(windowH, b);
     }
+    // Only the map followed it: the home, and the sheet under the finger, were not drawn again.
+    expect(home.snapPoints).toHaveLength(drawn);
+    // And when something else draws the home, the sheet gets the same stops and the same onChange.
+    const stops = home.snapPoints.at(-1);
+    await act(async () => { useDriverStore.setState({ profile: { ...useDriverStore.getState().profile! } }); });
+    expect(home.snapPoints.length).toBeGreaterThan(drawn);
+    expect(home.snapPoints.at(-1)).toBe(stops);
+    expect(home.onChange).toBe(onChange);
     // Online there is no veil.
     await act(async () => { useDriverStore.setState({ isOnline: true }); });
     expect(veil()).toHaveLength(0);

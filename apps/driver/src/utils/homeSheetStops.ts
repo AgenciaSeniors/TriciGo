@@ -3,15 +3,16 @@
  * through the cap (in points: gorhom reads a number as a height and a percent string as a
  * share of its container), repeated heights go, and the initial index points at the same
  * resting height in the list that is left. If the cap is below the resting stop, the sheet
- * could not show its content there: the ladder stays master's (the content comes first).
+ * could not show its content there: the ladder stays master's (the content comes first),
+ * the same array: the library works its stops out again for a new one.
  */
 export function homeSheetStops(
-  ladder: ReadonlyArray<string | number>,
+  ladder: (string | number)[],
   initialIndex: number,
   containerPx: number | null | undefined,
   cap: number | null | undefined,
 ): { stops: (string | number)[]; initialIndex: number; capped: boolean } {
-  const master = { stops: [...ladder], initialIndex, capped: false };
+  const master = { stops: ladder, initialIndex, capped: false };
   if (typeof containerPx !== 'number' || !Number.isFinite(containerPx) || containerPx <= 0) return master;
   if (typeof cap !== 'number' || !Number.isFinite(cap)) return master;
   const px = ladder.map((p) => (typeof p === 'number' ? p : (containerPx * parseFloat(p)) / 100));

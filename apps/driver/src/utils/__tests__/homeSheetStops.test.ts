@@ -39,6 +39,6 @@ describe('homeSheetStops', () => {
 
   it('nothing measured: master’s ladder', () => {
     expect(homeSheetStops(ONLINE, 1, null, 168)).toEqual({ stops: ONLINE, initialIndex: 1, capped: false });
-    expect(homeSheetStops(ONLINE, 1, 600, undefined)).toEqual({ stops: ONLINE, initialIndex: 1, capped: false });
+    expect(homeSheetStops(ONLINE, 1, 600, undefined).stops).toBe(ONLINE);
   });
 });

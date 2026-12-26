@@ -20,7 +20,7 @@
  * Lógica intacta: todos los snap points, callbacks, haptics, accessibility,
  * desktop sidebar fallback, useEffect del status dot pulse.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Pressable,
@@ -50,6 +50,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import type { HomeSheetCover } from '@/stores/homeSheet.store';
 import { homeSheetStops, sheetIndexAfterStopsChange } from '@/utils/homeSheetStops';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -73,12 +74,6 @@ export interface NearestHotspot {
   liveCount: number;
   source?: 'live' | 'popular';
 }
-
-/**
- * TG-8: where the sheet is: its real top in its container (native), or the panel's
- * height (web, desktop). The home map puts the Mapbox logo and the "i" above it.
- */
-export type HomeSheetCover = { top: number } | { px: number };
 
 export interface HomeBottomSheetProps {
   /** TG-8: told where the sheet is, on mount and each time it moves. */
@@ -241,37 +236,45 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const palette = isDark ? cubanDark : cubanLight;
 
   const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} />;
-  const baseLadder = props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE;
-  const { maxSheetPx } = props;
+  const shift = props.isOnline ? 'on' : 'off';
+  const initialIndex = props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE;
+  const { maxSheetPx, containerPx } = props;
+  // TG-463: stops that change while the library opens the sheet can leave it closed, and "Conectarme"
+  // with it. The limit is measured after the mount, so it waits for the first onChange: it opened.
+  const [openedAs, setOpenedAs] = useState<string | null>(null);
+  const limit = (Platform.OS === 'web' || openedAs === shift) && typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx)
+    ? maxSheetPx
+    : undefined;
   // TG8-02: the tallest rest never reaches the logo's strip under the header. One min():
   // the library takes a number as points and a string as a percent of its container.
   // TG8-C3-05: every stop goes through it (homeSheetStops); a cap under the resting stop
-  // leaves master's ladder, so the sheet still shows its content.
-  const fit = homeSheetStops(
-    baseLadder,
-    props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE,
-    props.containerPx,
-    typeof maxSheetPx === 'number' && Number.isFinite(maxSheetPx) ? maxSheetPx : undefined,
+  // leaves master's ladder, so the sheet still shows its content. The resting stop keeps its index.
+  // The same array while nothing changes: the library works its stops out again for a new one.
+  const { stops: ladder, capped } = useMemo(
+    () => homeSheetStops(shift === 'on' ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE, initialIndex, containerPx, limit),
+    [shift, initialIndex, containerPx, limit],
   );
-  const cap = fit.capped && typeof maxSheetPx === 'number' ? maxSheetPx : undefined;
-  const ladder = fit.stops;
-  const initialIndex = fit.initialIndex;
+  const cap = capped ? limit : undefined;
   // TG8-C4-03: when the cap moves (the high-demand notice under the header comes or goes),
   // gorhom keeps its index; if that index is gone it does not move at all and stays over
   // the new limit. The index the sheet rests at is followed here, and one past the new
   // stops goes to the highest stop that is still there.
   const sheetRef = useRef<SheetHandle | null>(null);
   const sheetIndex = useRef<number>(initialIndex);
-  const stopsKey = `${props.isOnline ? 'on' : 'off'}|${ladder.join(',')}|${cap ?? ''}`;
-  const lastStopsKey = useRef(stopsKey);
+  const lastLadder = useRef({ shift, ladder });
   useEffect(() => {
-    if (lastStopsKey.current === stopsKey) return;
-    const sameShift = lastStopsKey.current.split('|')[0] === stopsKey.split('|')[0];
-    lastStopsKey.current = stopsKey;
+    const last = lastLadder.current;
+    lastLadder.current = { shift, ladder };
+    if (last.ladder === ladder) return;
     // The online⇄offline flip remounts the sheet at its initial index.
-    if (!sameShift) { sheetIndex.current = initialIndex; return; }
+    if (last.shift !== shift) { sheetIndex.current = initialIndex; return; }
     if (sheetIndexAfterStopsChange(sheetIndex.current, ladder.length) === 'top') sheetRef.current?.expand();
-  }, [stopsKey, initialIndex, ladder.length]);
+  }, [shift, ladder, initialIndex]);
+  // Always the same function: a new one makes the library build its gestures again, under a finger.
+  const onIndex = useCallback((index: number) => {
+    sheetIndex.current = index;
+    if (index >= 0) setOpenedAs(shift);
+  }, [shift]);
   const { onSheetCover } = props;
   // TG-8: the desktop sidebar sits on the right and covers nothing at the map's bottom;
   // the web panel reports its own height; the native sheet its real top (SheetTopReporter).
@@ -309,7 +312,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
       maxDynamicContentSize={cap}
       initialIndex={initialIndex}
       sheetRef={sheetRef}
-      onChange={(index) => { sheetIndex.current = index; }}
+      onChange={onIndex}
       theme={isDark ? 'dark' : 'light'}
       scrollable
       onWebHeight={(height) => onSheetCover?.({ px: height })}

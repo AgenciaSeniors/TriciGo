@@ -33,7 +33,6 @@ import {
   havanaMidnightUtc,
   emailNoticeVisible,
   formatTime,
-  homeMapCovers,
   sheetMaxForFreeStrip,
 } from '@tricigo/utils';
 import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
@@ -47,6 +46,7 @@ import { StepEnter, usePressMotion } from '@tricigo/ui/motion';
 import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
+import { useHomeSheetStore } from '@/stores/homeSheet.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { phoneSchemeStore } from '@/stores/theme.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
@@ -58,10 +58,10 @@ import {
 } from '@/hooks/useDriverRide';
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
-import { HomeBottomSheet, type HomeSheetCover } from '@/components/HomeBottomSheet';
+import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
 import { MapStatusBar } from '@/components/map/MapStatusBar';
-import { OfflineVeil } from '@/components/map/OfflineVeil';
+import { HomeMap } from '@/components/map/HomeMap';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -271,16 +271,11 @@ function NativeDriverHomeScreen() {
   // Map ref for imperative camera control
   const mapRef = useRef<RideMapViewRef>(null);
   // What covers the map, measured: its Mapbox logo and "i" go in what is left free. The height of the
-  // screen (without the tab bar), where the sheet is, and what is over the map's top on the side of the
-  // logo: the header and, on the home, the notice of high demand.
+  // screen (without the tab bar) and what is over the map's top on the side of the logo: the header and,
+  // on the home, the notice of high demand. Where the sheet is goes straight to the map (homeSheet.store).
   const [homeScreenH, setHomeScreenH] = useState<number | null>(null);
-  const [homeSheetCover, setHomeSheetCover] = useState<HomeSheetCover>({ px: SCREEN_HEIGHT * 0.45 });
   const [homeHeaderBottom, setHomeHeaderBottom] = useState<number | null>(null);
   const [homeDemandBottom, setHomeDemandBottom] = useState<number | null>(null);
-  // The sheet reports while it moves: a report of where it already is renders nothing.
-  const onHomeSheetCover = useCallback((next: HomeSheetCover) => {
-    setHomeSheetCover((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-  }, []);
 
   // BUG-218: own vehicle type for the IDLE map marker (was hardcoded
   // "triciclo"). Maps DriverProfile vehicle.type → marker icon slug.
@@ -1322,7 +1317,6 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
   const demandNoticeShown = isOnline && !simpleMapMode && demandHotspots.length > 0;
   const homeTopCover = Math.max(homeHeaderBottom ?? 0, demandNoticeShown ? homeDemandBottom ?? 0 : 0);
-  const homeCovers = homeMapCovers({ windowHeight: SCREEN_HEIGHT, screenHeight: homeScreenH, sheet: homeSheetCover, top: homeTopCover });
 
   return (
     <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
@@ -1335,8 +1329,8 @@ function NativeDriverHomeScreen() {
            back to full mode is instant — only the visual layers are
            suppressed. */}
       <View style={StyleSheet.absoluteFillObject} onLayout={(e) => setHomeScreenH(e.nativeEvent.layout.height)}>
-        <RideMapView
-          ref={mapRef}
+        <HomeMap
+          mapRef={mapRef}
           driverLocation={driverLocation}
           driverHeading={idleHeading}
           nearbyDrivers={vehiclePreview ? previewVehicles : (simpleMapMode ? [] : nearbyDrivers)}
@@ -1348,12 +1342,13 @@ function NativeDriverHomeScreen() {
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
-          ornamentCovers={homeCovers}
+          screenHeight={homeScreenH}
+          topCover={homeTopCover}
+          // The state itself is said by the sheet and the header.
+          veil={isOnline ? null : mapLand}
           onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
-        {/* The state itself is said by the sheet and the header. */}
-        {!isOnline && <OfflineVeil color={mapLand} covers={homeCovers} />}
       </View>
 
       {/* ── Layer 1.5: the system clock over the map ── */}
@@ -1510,7 +1505,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
-        onSheetCover={onHomeSheetCover}
+        onSheetCover={useHomeSheetStore.getState().setCover}
         maxSheetPx={homeScreenH == null ? null : sheetMaxForFreeStrip({ containerHeight: homeScreenH, top: homeTopCover, wanted: homeScreenH * 0.85 })}
         containerPx={homeScreenH}
         tripFeedback={<>
