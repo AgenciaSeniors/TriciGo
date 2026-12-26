@@ -20,7 +20,7 @@ import { useModalFocus } from '@/lib/useModalFocus';
 
 export interface ConfirmOptions {
   title: string;
-  /** What happens if the person confirms. */
+  /** What happens if the person confirms. A blank line (\n\n) starts another paragraph. */
   message?: string;
   confirmLabel: string;
   cancelLabel?: string;
@@ -85,7 +85,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
       >
         <h2 id={titleId} style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 0.5rem' }}>{title}</h2>
         {message && (
-          <p id={messageId} style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 1.25rem', lineHeight: 1.5 }}>
+          <p id={messageId} style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 1.25rem', lineHeight: 1.5, whiteSpace: 'pre-line' }}>
             {message}
           </p>
         )}

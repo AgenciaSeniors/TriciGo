@@ -127,7 +127,7 @@ export default function EmailLoginScreen() {
               />
 
               {error ? (
-                <Text variant="bodySmall" color="error" className="mt-2">
+                <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mt-2">
                   {error}
                 </Text>
               ) : null}

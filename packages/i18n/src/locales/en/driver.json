@@ -616,7 +616,8 @@
     "load_error": "We could not load your performance. Check your connection and try again.",
     "retry": "Try again",
     "acceptance_label": "Acceptance",
-    "acceptance_hint": "Recent offered rides",
+    "acceptance_hint": "Without the rides another driver took",
+    "acceptance_hint_few": "Not enough data yet",
     "cancellation_label": "Cancellations",
     "cancellation_hint": "Policy: <15%",
     "completion_label": "Completion",
@@ -631,8 +632,8 @@
     "trend_unavailable": "Daily trend not available yet. Check back in a few days.",
     "alert_cancellation_title": "You canceled {{pct}}% of rides — over the 15% policy",
     "alert_cancellation_body": "Repeated cancellations affect your match score and the offers you receive. Ignore this if it was a one-off.",
-    "alert_acceptance_title": "Your acceptance dropped {{pct}}% this week",
-    "alert_acceptance_body": "Did something change? Accepting more rides improves your matching position."
+    "alert_acceptance_title": "Your acceptance dropped {{points}} points this week",
+    "alert_acceptance_body": "Compared with the week before. Rides another driver took do not count."
   },
 
   "earnings": {

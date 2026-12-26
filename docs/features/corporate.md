@@ -53,6 +53,27 @@ no control that sets the company on a ride. A company ride is prepaid:
 the company balance has to cover the estimate, counting the rides already
 in progress (00625).
 
+## Removing an employee, or suspending the company
+
+A person's open rides are decided by the database (00855, TG-492), not by
+the screen that removes them:
+
+- With a driver assigned or under way, the ride goes on and the company
+  pays it.
+- Without a driver, scheduled or searching, it is canceled with the reason
+  `company_no_longer_pays`. That frees the money it held, and the person
+  gets a push and an SMS. It never becomes a ride they pay.
+- If its driver leaves it later, `dispatch_ride` cancels it instead of
+  offering it to others. If the driver only lost signal, it waits for
+  them like any other ride (00686).
+
+The app and the web read `corporate_open_rides` first and show both
+numbers in the question. `remove_corporate_employee` removes the person
+only if those are still the numbers; if a driver took one meanwhile it
+answers `rides_changed`, and the screen asks again. Older builds remove
+with a plain update of `is_active`, and the same rule runs. On a server
+without 00855 the screens show no numbers and remove as before.
+
 ## Role checks
 
 The rider app resolves the employee role per account. Policy editing,

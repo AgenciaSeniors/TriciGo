@@ -616,7 +616,8 @@
     "load_error": "No pudimos cargar tu desempeño. Revisa tu conexión e inténtalo de nuevo.",
     "retry": "Reintentar",
     "acceptance_label": "Aceptación",
-    "acceptance_hint": "Últimos viajes ofrecidos",
+    "acceptance_hint": "Sin los viajes que tomó otro conductor",
+    "acceptance_hint_few": "Aún no hay datos suficientes",
     "cancellation_label": "Cancelaciones",
     "cancellation_hint": "Política: <15%",
     "completion_label": "Completitud",
@@ -631,8 +632,8 @@
     "trend_unavailable": "Tendencia diaria no disponible aún. Vuelve en unos días.",
     "alert_cancellation_title": "Cancelaste {{pct}}% de tus viajes — sobre el límite del 15%",
     "alert_cancellation_body": "Cancelaciones repetidas bajan tu puntuación y tus ofertas. Si pasó algo puntual, ignora este aviso.",
-    "alert_acceptance_title": "Tu acceptance rate bajó {{pct}}% esta semana",
-    "alert_acceptance_body": "¿Algo cambió? Aceptar más viajes mejora tu posición en el matching."
+    "alert_acceptance_title": "Tu aceptación bajó {{points}} puntos esta semana",
+    "alert_acceptance_body": "Es la comparación con la semana anterior. No cuentan los viajes que tomó otro conductor."
   },
 
   "earnings": {

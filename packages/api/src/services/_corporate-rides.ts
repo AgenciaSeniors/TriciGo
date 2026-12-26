@@ -23,7 +23,8 @@ export function corporatePreCheckRejection(reason: string | undefined): AppError
 }
 
 /**
- * The error for a ride tg_rides_validate_corporate turned down (00625): its
+ * The error for a ride, or a stop added to one (00834), that
+ * tg_rides_validate_corporate turned down (00625): its
  * message is already a Spanish sentence and its DETAIL, which PostgREST returns
  * as `details`, is a code starting with corporate_. Null for any other error.
  */
