@@ -27,12 +27,15 @@ import { useAuthStore } from '@/stores/auth.store';
 import { navigationTheme } from '@/lib/navigationTheme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useThemeSync } from '@/stores/themeSync';
+import { AccountUnread } from '@tricigo/ui/AccountUnread';
 import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { OpeningSplash, useOpeningDrawn, useOpeningVisible } from '@tricigo/ui/motion';
 import { reportOpening } from '@/lib/motion';
 import { colors } from '@tricigo/theme';
 import { getSupabaseClient } from '@tricigo/api';
+import { retryAccount } from '@/hooks/useAuth';
+import { useLogout } from '@/hooks/useLogout';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
@@ -92,6 +95,8 @@ ensureMapboxToken(true);
 function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const accountUnread = useAuthStore((s) => s.accountUnread);
+  const logout = useLogout();
   const segments = useSegments();
 
   // Dark mode: sync NativeWind and the phone's appearance with the theme store
@@ -226,7 +231,9 @@ function RootNavigator() {
     const bgColor = resolvedScheme === 'dark' ? colors.background.dark : colors.background.primary;
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: bgColor }}>
-        <ActivityIndicator size="large" color={colors.brand.orange} />
+        {accountUnread
+          ? <AccountUnread onRetry={retryAccount} onSignOut={logout} />
+          : <ActivityIndicator size="large" color={colors.brand.orange} />}
       </View>
     );
   }
