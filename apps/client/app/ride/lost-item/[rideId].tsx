@@ -12,7 +12,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuth } from '@/lib/useAuth';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, cubanDark, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import type { LostItemCategory } from '@tricigo/types';
 
@@ -137,7 +137,7 @@ export default function LostItemReportScreen() {
               className={`items-center justify-center w-[22%] py-3 rounded-xl border-2 ${
                 category === c.key
                   ? 'border-primary-500 bg-primary-500/10'
-                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900'
+                  : 'border-neutral-200 dark:border-cuban-dark-border bg-white dark:bg-cuban-dark-elev1'
               }`}
             >
               <Ionicons
@@ -159,10 +159,10 @@ export default function LostItemReportScreen() {
         {/* Description */}
         <Text variant="label" className="mb-2">{t('lost_found.description_label')}</Text>
         <TextInput
-          className="border border-neutral-200 dark:border-neutral-700 rounded-xl px-4 py-3 text-base min-h-[120px] mb-6"
+          className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl px-4 py-3 text-base min-h-[120px] mb-6"
           placeholder={t('lost_found.description_placeholder')}
           placeholderTextColor={isDark ? darkColors.text.tertiary : '#999'}
-          style={isDark ? { color: darkColors.text.primary, backgroundColor: darkColors.background.secondary } : undefined}
+          style={isDark ? { color: darkColors.text.primary, backgroundColor: cubanDark.bg.elev1 } : undefined}
           value={description}
           onChangeText={setDescription}
           multiline

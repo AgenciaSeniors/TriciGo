@@ -348,17 +348,25 @@ describe.each(FORMS)('company request form at $title', (form) => {
     await waitFor(() => expect(registerCalls()).toHaveLength(1));
   });
 
-  it('asks for whole rides per month under the field, and sends the number', async () => {
+  it('keeps whole rides per month, whatever is typed, and sends the number', async () => {
     const phone = await openFilledForm(form);
     await typeInto(phone, '55512345');
-    const rides = getField(tr('company_signup.rides_placeholder', { ns: 'web' }));
-    for (const wrong of ['12.5', '-3', '3000000000']) {
-      await typeInto(rides, wrong);
-      expect(document.getElementById('rides-error')?.textContent).toBe(tr('corporate_request.rides_invalid', { ns: 'web' }));
-      expect(isDisabled(getButton(SEND))).toBe(true);
+    const rides = getField(tr('company_signup.rides_placeholder', { ns: 'web' })) as HTMLInputElement;
+    for (const [typed, kept] of [['1.500', '1500'], ['-3', '3'], ['unos', '']] as const) {
+      await typeInto(rides, typed);
+      expect(rides.value).toBe(kept);
+      expect(isDisabled(getButton(SEND))).toBe(false);
     }
-    await typeInto(rides, '0');
+    // Codex on #2032: a pasted 1000000 was sent as 100000.
+    const tooMany = tr('corporate_request.rides_too_many', { ns: 'web', max: '999,999' });
+    await typeInto(rides, '1000000');
+    expect(rides.value).toBe('1000000');
+    expect(document.getElementById('rides-error')?.textContent).toBe(tooMany);
+    expect(isDisabled(getButton(SEND))).toBe(true);
+    await typeInto(rides, '999999');
     expect(document.getElementById('rides-error')).toBeNull();
+    expect(isDisabled(getButton(SEND))).toBe(false);
+    await typeInto(rides, '0');
     await press(getButton(SEND));
     await waitFor(() => expect(registerCalls()).toHaveLength(1));
     expect(registerCalls()[0]!.body).toHaveProperty('p_request.estimated_rides_per_month', 0);

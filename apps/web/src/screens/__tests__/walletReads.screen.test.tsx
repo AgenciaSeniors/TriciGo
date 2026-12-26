@@ -582,21 +582,93 @@ describe('TG-454: a payment of another account', { timeout: 30_000 }, () => {
     expect(reads(RESULT)).toHaveLength(1);
   });
 
-  it('while nobody can say whose it is, it claims nothing and offers no other payment', async () => {
+  const ASKING = 'Comprobando si tienes un pago pendiente…';
+  const UNREAD = 'No pudimos comprobar si tienes un pago pendiente.';
+  /** Its state, its reference and what can be done with it: none of it for somebody it may not belong to. */
+  const SAYS_OF_IT = /Pago en proceso|Salí sin pagar|E0000000|Pago no completado|Recarga exitosa|pagado|procesad/;
+  const purchase = () => document.getElementById('wallet-recharge')!;
+
+  it('while nobody can say whose it is, it says nothing of it and offers no other payment', async () => {
     backend.onPath(PAYMENTS, down);
     await renderScreen(WalletPage);
-    await waitFor(() => expect(reads(PAYMENTS)).toHaveLength(1));
-    await flush();
-    expect(screenText()).toContain('Pago en proceso');
-    expect(screenText()).not.toContain('Recarga exitosa');
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
     expect(screenText()).not.toContain('Continuar al pago');
+    // Whoever has just paid can write to somebody. Without the reference: it may not be theirs.
+    expect([...purchase().querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Escribir a soporte', '/support']]);
+    // The balance and the history are of this account: they stay.
+    expect(screenText()).toContain('Feliz cumple');
+    expect(reads(RESULT)).toHaveLength(0);
     expect(window.location.search).toBe(`?intent=${INTENT}`);
     // Asking the provider can close the payment, and it may be of somebody else.
-    await press(getButton('Salí sin pagar'));
     expect(backend.calls('check-netopia-payment')).toHaveLength(0);
     backend.onPath(PAYMENTS, paymentOf(RIDER));
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+  });
+
+  it('a question on its way says that it is checking, not that there is a payment', async () => {
+    const answer = gate();
+    backend.onPath(PAYMENTS, async (req) => { await answer.wait; return paymentOf(RIDER)(req); });
+    backend.onPath(RESULT, () => json('processing'));
+    // Neither before asking nor once it is known is the form to pay drawn.
+    const first = await drawnDuring(async () => {
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(purchase().textContent).toContain(ASKING));
+    });
+    expect(first).not.toContain('Continuar al pago');
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
+    const drawn = await drawnDuring(async () => {
+      await answer.open();
+      await waitFor(() => expect(purchase().textContent).toContain('Pago en proceso'));
+    });
+    expect(drawn).not.toContain('Continuar al pago');
+    expect(purchase().textContent).toContain('E0000000');
+  });
+
+  it('another account that signs in, when whose it is cannot be read, sees nothing of the one before', async () => {
+    backend.onPath(RESULT, () => json('processing'));
+    backend.onPath(PAYMENTS, paymentOf(RIDER));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain('E0000000'));
+    backend.onPath(PAYMENTS, down);
+    await act(async () => { await backend.signIn({ id: OTHER }); });
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(purchase().textContent).not.toMatch(SAYS_OF_IT);
+    // It is of the other account after all: as if it had never been there.
+    backend.onPath(PAYMENTS, (req) => emptyRestResponse(req));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(screenText()).toContain('Continuar al pago'));
+    expect(window.location.search).toBe('');
+  });
+
+  it('"Reintentar" asks once, says so meanwhile and keeps the focus on its card', async () => {
+    backend.onPath(PAYMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    const answer = gate();
+    backend.onPath(PAYMENTS, async (req) => { await answer.wait; return paymentOf(RIDER)(req); });
+    const asked = reads(PAYMENTS).length;
+    const retry = getButton('Reintentar');
+    await act(async () => { retry.focus(); });
+    await press(retry);
+    expect(purchase().textContent).toContain(ASKING);
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
+    expect(reads(PAYMENTS)).toHaveLength(asked + 1);
+    expect(document.activeElement).toBe(purchase());
+    await answer.open();
+    await waitFor(() => expect(screenText()).toContain('Recarga exitosa'));
+    expect(document.activeElement).toBe(purchase());
+  });
+
+  it('"Reintentar" that fails again says it again', async () => {
+    backend.onPath(PAYMENTS, down);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    await press(getButton('Reintentar'));
+    await waitFor(() => expect(purchase().textContent).toContain(UNREAD));
+    expect(queryAllButtons('Reintentar')).toHaveLength(1);
+    expect(screenText()).not.toContain('Continuar al pago');
   });
 });
 
@@ -922,6 +994,76 @@ describe('the history with large text and in both themes', { timeout: 30_000 }, 
     expect(screenText()).toContain('+1 TriciCoin');
     expect(screenText()).not.toContain('$0.00');
   });
+});
+
+// TG-489: elTOQUE's terms ask to be named as the source of its rate. Once in the page, under the first
+// dollars it prices: with no balance those are the ones of the month, or of the movements.
+describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => {
+  const SOURCE = 'Tasa informal de elTOQUE';
+  const serveRate = (source: string) => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true, source }]));
+  };
+  const serveMonth = () => backend.onPath(MONTH, () => json([{ month_start: '2026-12-01T04:00:00Z', ride_count: 2, total_fare_cup: 4850 }]));
+  afterEach(() => exchangeRateService.invalidateCache());
+
+  it.each([
+    ['the balance', 970, true, '≈ $1.00 USD'],
+    ['the month, with no balance', 0, true, 'Promedio por viaje'],
+    ['the movements, with no balance and no rides', 0, false, 'Todos'],
+  ])('under %s', async (_where, balance, rides, before) => {
+    serveRate('eltoque_api');
+    wallet.balance = balance;
+    wallet.rows = [gift('in', 'Para Ana', 970)];
+    if (rides) serveMonth();
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ +$1.00'));
+    await waitFor(() => getByText(SOURCE));
+    expect(queryAllByText(SOURCE)).toHaveLength(1);
+    const text = screenText();
+    expect(text.indexOf(SOURCE)).toBeGreaterThan(text.indexOf(before));
+    // Above whatever comes next: nothing between the first dollars and their source.
+    expect(text.slice(text.indexOf(before), text.indexOf(SOURCE))).not.toContain('≈ +$1.00');
+  });
+
+  // An FX row says that its dollars did not change, and one worth less than half a cent says none.
+  it.each([
+    ['only a revaluation', [movement('fx', { kind: 'fx', txn_type: 'fx_revaluation', net_amount: 970, leg_amounts: [970] })], false],
+    ['only one worth less than a cent', [gift('small', 'Para Ana', 4)], false],
+    ['one with dollars among them', [movement('fx', { kind: 'fx', txn_type: 'fx_revaluation', net_amount: 3, leg_amounts: [3] }), gift('in', 'Para Ana', 970)], true],
+  ])('over the movements only if one says its dollars: %s', async (_what, rows, named) => {
+    serveRate('eltoque_api');
+    wallet.balance = 0;
+    wallet.rows = rows;
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(named ? '≈ +$1.00' : 'TriciCoin'));
+    await waitFor(() => expect(screenText()).not.toContain('Sin transacciones'));
+    await flush();
+    expect(queryAllByText(SOURCE)).toHaveLength(named ? 1 : 0);
+  });
+
+  it('not over movements that take the rate of the day the wallet moved to dollars', async () => {
+    serveRate('eltoque_api');
+    wallet.balance = 0;
+    wallet.extra = { migration_rate: 500 };
+    wallet.rows = [gift('in', 'Para Ana', 1000)];
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ +$2.00'));
+    await flush();
+    expect(screenText()).not.toContain(SOURCE);
+  });
+
+  it.each([['typed by an admin', 'manual', 970], ['with no dollars on the page', 'eltoque_api', 0]])(
+    'not for a rate %s', async (_why, source, balance) => {
+      serveRate(source);
+      wallet.balance = balance;
+      wallet.rows = [];
+      await renderScreen(WalletPage);
+      await waitFor(() => expect(screenText()).toContain(balance ? '≈ $1.00 USD' : 'Sin transacciones'));
+      await flush();
+      expect(screenText()).not.toContain(SOURCE);
+    },
+  );
 });
 
 describe('TG-122: a gift opened from its notification', { timeout: 30_000 }, () => {

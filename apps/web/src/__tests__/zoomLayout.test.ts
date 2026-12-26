@@ -165,3 +165,26 @@ describe('store names with enlarged text (TG-314)', () => {
     expect(declarations(block!.body, '.footer-store-separator')).toMatch(/display:\s*none/);
   });
 });
+
+describe('active rides with enlarged text (TG-10)', () => {
+  it('moves tracking below the title as text grows beyond the phone breakpoint', () => {
+    const banner = declarations(topLevel(CSS), '.active-ride-banner');
+    expect(banner).toMatch(/container-type:\s*inline-size/);
+    expect(banner).toMatch(/container-name:\s*active-ride/);
+    const block = remMaxWidthBlocks('active-ride').find((b) =>
+      /flex-basis:\s*100%/.test(declarations(b.body, '.active-ride-banner__cta')));
+    expect(declarations(block?.body ?? '', '.active-ride-banner__inner')).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it('reserves the 2px focus outline and 2px offset when tabbing between rides', () => {
+    const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
+    const margin = link.match(/scroll-margin-block:\s*(\d+)px\s*;/);
+    expect(Number(margin?.[1] ?? 0)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('allows the tracking label to wrap inside a phone', () => {
+    const link = declarations(topLevel(CSS), '.active-ride-banner__cta');
+    expect(link).not.toMatch(/white-space:\s*nowrap/);
+    expect(link).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});

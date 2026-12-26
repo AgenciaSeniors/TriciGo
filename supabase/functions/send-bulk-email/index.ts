@@ -22,6 +22,8 @@ import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchMailableEmails } from '../_shared/mailable-emails.ts';
 import { isPanelStaffRole } from '../_shared/panel-roles.ts';
 import { bulkCampaignHtml } from '../_shared/email-templates/bulk_campaign.ts';
+import { WEB_ORIGIN } from '../_shared/email-templates/_layout.ts';
+import { listUnsubscribeHeaders, marketingSecret, unsubscribeLinks } from '../_shared/marketing-unsubscribe.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -125,12 +127,17 @@ Deno.serve(async (req) => {
     // 3. Send in a loop with 50ms throttle (~20/sec)
     let sent = 0;
     let failed = 0;
+    const unsubscribeSecret = marketingSecret((name) => Deno.env.get(name), serviceRoleKey);
     for (const user of recipients) {
+      const unsubscribe = await unsubscribeLinks({
+        secret: unsubscribeSecret, webOrigin: WEB_ORIGIN, supabaseUrl, userId: user.id,
+      });
       // Same brand layout as every other TriciGo email (shared header, footer).
       const personalizedHtml = bulkCampaignHtml({
         full_name: user.full_name,
         body_html,
         promo_code: promoCode,
+        unsubscribe_url: unsubscribe.page,
       });
 
       try {
@@ -143,6 +150,7 @@ Deno.serve(async (req) => {
             to: user.email,
             subject,
             html: personalizedHtml,
+            headers: listUnsubscribeHeaders(unsubscribe.oneClick),
           }),
         });
         if (r.ok) sent++; else failed++;

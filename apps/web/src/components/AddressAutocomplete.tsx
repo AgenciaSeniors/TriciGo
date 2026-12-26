@@ -418,7 +418,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled, cornerSettled] = await Promise.allSettled([
         fetchSearchBox(q, controller.signal, categorySearch),
         searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
-        searchStreetsSupabase(q, proximity ?? null, 8).then((items) =>
+        searchStreetsSupabase(q, proximity ?? null, 8, undefined, controller.signal).then((items) =>
           items.map((r) => ({ ...fromSearchBox(r, 'supabase'), place_name: r.place_name || r.address }))),
         searchNominatimEnhanced(q, controller.signal),
         corner

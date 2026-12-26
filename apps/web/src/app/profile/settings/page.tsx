@@ -183,7 +183,7 @@ function ThemeChoices({ label }: { label: string }) {
   );
 }
 
-/** The site sends no push: these are the app's notifications, the SMS and the campaign emails (TG-136, TG-93). */
+/** The site sends no push: these are the app's notifications, the SMS and the marketing emails (TG-136, TG-93). */
 function NoticesGroup({ userId }: { userId: string | null }) {
   const { t } = useTranslation();
   const notices = useRead(userId, readNotices);

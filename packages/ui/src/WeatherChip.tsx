@@ -4,13 +4,16 @@
  * Renders as: [icon] 28° · Habana
  *
  * Hides itself when no temperature data is available (no "--°" placeholder).
- * City name truncates at ~14 chars to fit in the header next to other actions.
+ * City name truncates at ~14 chars to fit in the header next to other actions,
+ * and goes away with large text: there it had no room and the chip ended on top
+ * of the button beside it (P35). A screen reader still says it.
  */
 import React from 'react';
-import { View, Text as RNText } from 'react-native';
+import { View, Text as RNText, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
+import { isLargeText } from './largeText';
 
 export interface WeatherChipProps {
   tempC: number;
@@ -37,6 +40,7 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light', access
   const { t } = useTranslation('common');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const iconName = getIconName(conditionCode);
+  const { fontScale } = useWindowDimensions();
 
   return (
     <View
@@ -73,7 +77,7 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light', access
       >
         {Math.round(tempC)}°
       </RNText>
-      {city && (
+      {city && !isLargeText(fontScale) && (
         <>
           <RNText
             style={{

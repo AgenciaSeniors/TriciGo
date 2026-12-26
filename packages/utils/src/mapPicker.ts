@@ -20,7 +20,6 @@ export type PinConfidence = 'exact' | 'near' | 'none';
 export function pinConfidence(source: StructuredAddress['source'] | null | undefined): PinConfidence {
   switch (source) {
     case 'cross_streets':
-    case 'overpass':
     case 'road':
       return 'exact';
     case 'nearest_street':

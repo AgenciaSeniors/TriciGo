@@ -150,6 +150,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   const data: Record<string, Answer> = {
     get_admin_dashboard_metrics: METRICS,
     ops_vehicles_to_review: 4,
+    // A count: PostgREST answers it in a header.
+    panel_ride_disputes: () => ({ body: [], headers: { 'Content-Range': '*/3' } }),
     admin_support_waiting_rides_v2: waitingRides(waiting),
     service_type_configs: SERVICES,
     zones: ZONES,
@@ -163,8 +165,8 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
     const name = url.pathname.split('/').pop()!;
     const answer = data[name];
     if (typeof answer === 'function') {
-      const { status = 200, body } = await (answer as () => Promise<{ status?: number; body: unknown }>)();
-      return route.fulfill({ status, json: body });
+      const { status = 200, body, headers } = await (answer as () => Promise<{ status?: number; body: unknown; headers?: Record<string, string> }>)();
+      return route.fulfill({ status, json: body, headers });
     }
     return route.fulfill({ json: answer ?? [], headers: name in counts ? { 'content-range': `*/${counts[name]}` } : {} });
   });
@@ -183,6 +185,9 @@ async function openPanel(browser: Browser, options: OpenOptions): Promise<Page> 
   await page.locator('#main-content').waitFor({ timeout: 30_000 }).catch((error: Error) => {
     throw new Error(`the panel did not open: ${errors.join('\n') || error.message}`);
   });
+  // The rides come after the page, late on a busy machine: a test that looked before them went over none.
+  // Marketing has no banner.
+  if (waiting > 0 && role !== 'marketing') await page.locator('[role="status"] ul').waitFor({ timeout: 30_000 });
   await page.waitForTimeout(150);
   return page;
 }
@@ -242,7 +247,8 @@ export function coveredText(page: Page): Promise<string[]> {
           const { overflowX, overflowY } = getComputedStyle(box);
           if (overflowX === 'visible' && overflowY === 'visible') continue;
           const edge = box.getBoundingClientRect();
-          inView = x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+          // The box is cut at whole pixels: less than one from its edge, the point is of what is outside.
+          inView = x > edge.left + 1 && x < edge.right - 1 && y > edge.top + 1 && y < edge.bottom - 1;
         }
         if (!inView) continue;
         const top = document.elementFromPoint(x, y);

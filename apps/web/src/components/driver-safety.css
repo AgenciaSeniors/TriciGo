@@ -1,0 +1,112 @@
+/* Block or report the driver: the card of the ride detail and the menu of the chat. */
+.driver-safety-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.driver-safety-action {
+  display: flex;
+  align-items: center;
+  gap: min(0.625rem, 3vw);
+  width: 100%;
+  min-height: 48px;
+  padding: 0.5rem min(1rem, 4vw);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.driver-safety-action svg {
+  flex-shrink: 0;
+}
+
+.driver-safety-action:not([aria-disabled='true']):hover {
+  background: var(--bg-hover);
+}
+
+.driver-safety-action[aria-disabled='true'] {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.driver-safety-action--danger svg {
+  color: var(--error);
+}
+
+.driver-safety-notice {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--success);
+  border-radius: 0.5rem;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+
+.driver-safety-notice--error {
+  border-left-color: var(--error);
+}
+
+.driver-safety-card {
+  padding: 1rem min(1rem, 5vw);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg-card);
+}
+
+.driver-safety-card h2 {
+  margin: 0 0 0.25rem;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.driver-safety-card > p {
+  margin: 0 0 0.75rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.driver-safety-menu {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.driver-safety-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.driver-safety-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.driver-safety-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  width: min(18rem, calc(100vw - 32px));
+  padding: min(0.75rem, 3vw);
+  border: 1px solid var(--border-light);
+  border-radius: 1rem;
+  background: var(--bg-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}

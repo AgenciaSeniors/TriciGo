@@ -53,7 +53,7 @@ it('a ride asked with both saved shows and sends quiet mode only', async () => {
   backend.onPath('/rest/v1/customer_profiles', (req) =>
     restRowsResponse(req, [{ id: 'cp1', user_id: RIDER.id, ride_preferences: { quiet_mode: true, conversation_ok: true, luggage_trunk: true } }]));
   await backend.signIn(RIDER);
-  sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
+  sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, ...DRAFT }));
   localStorage.setItem('tricigo_payment_method', 'cash');
 
   await renderScreen(BookPage);

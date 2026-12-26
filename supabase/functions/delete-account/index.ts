@@ -29,8 +29,13 @@
 //      tables (wallet_accounts, trusted_contacts, notifications,
 //      recurring_rides, driver_profiles, etc.). The phone/email is
 //      freed for re-registration.
+//   6. Best effort: revoke TriciGo's permission at Apple, when the account
+//      signed in with Apple and the app sent a code of Apple's sheet
+//      (`{ apple: { code, app } }` in the body, _shared/apple-revocation).
+//      Last, so nothing at Apple can block a deletion.
 //
-// Returns: { success: true, anonymized: <stats jsonb> } on success.
+// Returns: { success: true, anonymized: <stats jsonb>, apple } on success.
+//   apple is 'revoked', 'skipped' or 'failed'; the reason stays in the logs.
 // Returns: { error: <code>, message?: <Spanish text> } with HTTP 4xx/5xx on
 // failure. `message` is set only when the person can do something about it.
 //
@@ -58,6 +63,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { prepareAccountDeletion } from '../_shared/account-deletion.ts';
 import { cleanUpAccountStorage, logAccountStorageCleanup } from '../_shared/account-storage-cleanup.ts';
+import {
+  appleSubject,
+  readAppleAuthorization,
+  readAppleKey,
+  revokeApplePermission,
+} from '../_shared/apple-revocation.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 
@@ -117,6 +128,10 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, { error: 'forbidden_system_account' }, 403);
   }
 
+  // Only the Apple code is read from the body. Older apps send {} and an unreadable
+  // body counts as no code: the deletion does not depend on it.
+  const appleAuthorization = readAppleAuthorization(await req.json().catch(() => null));
+
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -162,7 +177,21 @@ Deno.serve(async (req: Request) => {
       throw new Error(`auth_delete_failed: ${deleteErr.message}`);
     }
 
-    return jsonResponse(req, { success: true, anonymized, settled }, 200);
+    // ─── 6. Best-effort: TriciGo's permission at Apple ───
+    //     `user` was read before the deletion, so it still has the identity.
+    //     Never throws. The account is already gone whatever Apple answers.
+    const apple = await revokeApplePermission({
+      authorization: appleAuthorization,
+      subject: appleSubject(user),
+      key: readAppleKey((name) => Deno.env.get(name), appleAuthorization?.app),
+    });
+    if (apple.status === 'revoked') {
+      console.log('[delete-account] Apple permission revoked for user', userId);
+    } else if (apple.reason !== 'no_apple_identity') {
+      console.warn(`[delete-account] Apple permission ${apple.status} for user ${userId}: ${apple.reason}`);
+    }
+
+    return jsonResponse(req, { success: true, anonymized, settled, apple: apple.status }, 200);
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'unknown_error';
     console.error('[delete-account] failed for user', userId, ':', msg);

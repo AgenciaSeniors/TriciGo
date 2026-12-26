@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Pressable,
   Text,
   View,
   ActivityIndicator,
@@ -10,7 +9,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
+import { PressSink } from './motion';
 
 export interface ButtonProps extends Omit<PressableProps, 'children'> {
   title: string;
@@ -40,13 +40,13 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
 }
 
 /**
- * A disabled button uses opaque greys (TG-100). The label passes 4.5:1
- * on the grey fill and, for outline and ghost, on the app surfaces. Applied as
- * inline style so it wins over the variant classes and a caller's className.
+ * A disabled button uses opaque quiet colors (TG-100): greys in light, the brand's navy in dark
+ * (TG-101). The label passes 4.5:1 on the fill and, for outline and ghost, on the app surfaces.
+ * Applied as inline style so it wins over the variant classes and a caller's className.
  */
 export const buttonDisabledColors = {
   light: { fill: colors.neutral[200], border: colors.neutral[300], label: colors.neutral[600] },
-  dark: { fill: colors.neutral[800], border: colors.neutral[700], label: colors.neutral[400] },
+  dark: { fill: cubanDark.border, border: cubanDark.accent.duskDeep, label: colors.neutral[400] },
 } as const;
 
 const variantStyles = {
@@ -66,8 +66,9 @@ const variantStyles = {
     container: 'bg-transparent active:bg-neutral-100 dark:active:bg-white/10',
     text: 'text-neutral-900 dark:text-neutral-100',
   },
+  // The red of the SOS button: white is 4.8:1 on it, and 3.8:1 on `bg-error`.
   danger: {
-    container: 'bg-error active:bg-error-dark',
+    container: 'bg-red-600 active:bg-error-dark',
     text: 'text-white',
   },
 } as const;
@@ -83,6 +84,8 @@ const forceDarkVariantStyles: Partial<Record<string, { container: string; text: 
     text: 'text-white',
   },
 };
+
+const NOT_PRESSED: PressableStateCallbackType = { pressed: false };
 
 const sizeStyles = {
   sm: { container: 'px-4 py-2.5 rounded-lg min-h-[40px]', text: 'text-sm font-semibold' },
@@ -110,7 +113,7 @@ export function Button({
   const s = sizeStyles[size];
   const isDisabled = !!disabled || loading;
   // Loading keeps the variant's colours and shows the spinner: it is busy, not
-  // missing anything. Only a plain disabled button turns grey.
+  // missing anything. Only a plain disabled button changes its colors.
   const looksDisabled = !!disabled && !loading;
   const isDark = forceDark || (!forceLight && colorScheme === 'dark');
   const dc = buttonDisabledColors[isDark ? 'dark' : 'light'];
@@ -124,15 +127,14 @@ export function Button({
       : variant === 'outline'
         ? { backgroundColor: 'transparent', borderColor: dc.border }
         : { backgroundColor: dc.fill };
-  const pressableStyle = disabledContainer
-    ? typeof style === 'function'
-      ? (state: PressableStateCallbackType) => [style(state), disabledContainer]
-      : [style as StyleProp<ViewStyle>, disabledContainer]
-    : style;
+  // The button sinks when pressed, so its style is animated and has to be a
+  // plain one: a style function is read once, not pressed.
+  const callerStyle = typeof style === 'function' ? style(NOT_PRESSED) : style;
+  const pressableStyle = [callerStyle as StyleProp<ViewStyle>, disabledContainer];
   const reason = looksDisabled && disabledReason?.trim() ? disabledReason.trim() : undefined;
 
   const button = (
-    <Pressable
+    <PressSink
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
@@ -160,7 +162,7 @@ export function Button({
       >
         {title}
       </Text>
-    </Pressable>
+    </PressSink>
   );
 
   if (disabledReason === undefined) return button;

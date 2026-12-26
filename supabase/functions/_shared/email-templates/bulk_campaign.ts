@@ -8,13 +8,15 @@
 // (#1290: the all-white logo on the brand orange).
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, unsubscribeNote } from './_layout.ts';
 
 export interface BulkCampaignData {
   full_name?: string | null;
   /** Campaign body, already HTML. Inserted as is. */
   body_html: string;
   promo_code?: string | null;
+  /** The reader's own link to stop marketing e-mail (_shared/marketing-unsubscribe.ts). */
+  unsubscribe_url?: string | null;
 }
 
 export function bulkCampaignHtml(data: BulkCampaignData): string {
@@ -43,7 +45,6 @@ export function bulkCampaignHtml(data: BulkCampaignData): string {
 
   return wrapHtml({
     body,
-    footerNote:
-      '¿Ya no quieres recibir estos correos? Responde a este mensaje y te damos de baja.',
+    footerNote: unsubscribeNote(data.unsubscribe_url),
   });
 }

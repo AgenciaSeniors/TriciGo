@@ -4,6 +4,7 @@
 // ============================================================
 
 import type {
+  Ride,
   RideDispute,
   DisputeReason,
   DisputeStatus,
@@ -104,16 +105,19 @@ export const disputeService = {
    * `setLoading(false)` — so the respondent wrote their defence without ever
    * seeing the claim, the amount, or the rider's message. RLS scopes reads to
    * the parties on the dispute, same as `getDisputeByRide`.
+   *
+   * With how the ride was paid: the screen says the fare in that currency (TG-102). Null when the
+   * reader cannot see the ride.
    */
-  async getDisputeById(disputeId: string): Promise<RideDispute | null> {
+  async getDisputeById(disputeId: string): Promise<(RideDispute & { ride?: Pick<Ride, 'payment_method'> | null }) | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('ride_disputes')
-      .select('*')
+      .select('*, ride:rides!ride_disputes_ride_id_fkey(payment_method)')
       .eq('id', disputeId)
       .maybeSingle();
     if (error) throw error;
-    return data as RideDispute | null;
+    return data as unknown as (RideDispute & { ride?: Pick<Ride, 'payment_method'> | null }) | null;
   },
 
   /**

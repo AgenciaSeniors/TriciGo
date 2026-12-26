@@ -139,6 +139,98 @@ describe('notifications inbox icons (TG-84)', () => {
   });
 });
 
+// TG-102 R1-02: the "Viaje completado" body comes from the server: "Pago: 2,974 TRC" since 00699,
+// "Pago: $2.974 CUP" before it, whatever the payment method. Its data carries final_fare_cup and
+// payment_method (00402, kept by send-push), so the inbox writes the amount from the data. Only a body
+// written since 00699 can say TriciCoin: before it, the data's method was read before a ride the wallet
+// did not cover was turned mixed (R1-01). Without that data the body stays as it came.
+describe('the amount of a completed ride (TG-102)', () => {
+  const completed = (id: string, body: string, data: Record<string, unknown>) => ({
+    id, user_id: RIDER.id, type: 'ride', title: `Viaje completado ${id}`, body,
+    data: { type: 'ride', ride_id: RIDE_ID, status: 'completed', ...data },
+    read: true, created_at: new Date().toISOString(),
+  });
+  const ROWS = [
+    completed('trc', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'tricicoin' }),
+    // A6 of supabase/tests/00699: before 00699 the data took the method before complete_ride_and_pay
+    // turned a ride the wallet did not cover into mixed, so a legacy body may say tricicoin and
+    // have been settled partly in cash.
+    completed('legacy', 'Pago: $2.974 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 2974, payment_method: 'tricicoin' }),
+    // After 00699 the body and the data carry the final method.
+    completed('mixed', 'Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 2974, payment_method: 'mixed' }),
+    completed('cash', 'Pago: $4.568 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'cash' }),
+    completed('nodata', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', {}),
+  ];
+
+  beforeEach(() => {
+    backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, ROWS));
+  });
+
+  it('names TriciCoin for a ride paid with TriciCoin, in the row and its label', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado trc: Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!');
+    expect(row.textContent).not.toMatch(/TRC|CUP|\$/);
+  });
+
+  it('keeps CUP on a body written before 00699, whatever method its data names (R1-01)', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado legacy: Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 2,974 CUP.');
+    expect(row.textContent).not.toMatch(/TriciCoin|TRC|\$/);
+  });
+
+  it('keeps CUP on a current mixed ride (R1-01)', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado mixed: Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 2,974 CUP.');
+    expect(row.textContent).not.toContain('TriciCoin');
+  });
+
+  it('keeps CUP for a cash ride, without the dollar sign', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 CUP.');
+    expect(row.textContent).not.toContain('$');
+  });
+
+  it('keeps the body as it came when the data does not say the amount and the method', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado nodata: Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 TRC.');
+  });
+
+  // R1-03: only a completed ride's own body is rewritten; anything else stays as it came.
+  describe('leaves other bodies alone (R1-03)', () => {
+    const DATA = { final_fare_cup: 4568, payment_method: 'tricicoin' };
+    const OTHERS = [
+      { ...completed('wallet', 'Pago: 4,568 TRC. Recarga', DATA), type: 'wallet', data: { type: 'wallet', status: 'completed', ...DATA } },
+      { ...completed('noride', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', DATA), data: { type: 'ride', status: 'completed', ...DATA } },
+      completed('nodigits', 'Pago: ., TRC. ¡Gracias por viajar con TriciGo!', DATA),
+      completed('cupones', 'Pago: 4568 CUPONES.', { ...DATA, payment_method: 'cash' }),
+      completed('trcx', 'Pago: 4,568 TRCX.', DATA),
+      completed('otheramount', 'Pago: 100 TRC. ¡Gracias por viajar con TriciGo!', DATA),
+    ];
+
+    beforeEach(() => {
+      backend.onPath('/rest/v1/notifications', (req) => restRowsResponse(req, OTHERS));
+    });
+
+    it.each(OTHERS.map((r) => [r.id, r.body] as const))('%s keeps its text and label', async (id, body) => {
+      await renderScreen(NotificationsScreen);
+      const row = await waitFor(() => getButton(`Viaje completado ${id}: ${body}`));
+      expect(row.textContent).toContain(body);
+      expect(row.textContent).not.toContain('TriciCoin');
+    });
+  });
+
+  it('reads no ride to write the amounts', async () => {
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => getButton('Viaje completado cash: Pago: 4,568 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+  });
+});
+
 // TG-122: the history moves on (the daily exchange rate adjustment adds rows), so the tab opens on the gift.
 describe('a gift notification', { timeout: 30_000 }, () => {
   it.each([

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, ScrollView, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -12,7 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { cubaTimeZone, getErrorMessage, logger } from '@tricigo/utils';
+import { cubaTimeZone, logger, readErrorKey } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
@@ -51,15 +51,21 @@ export default function RecurringRidesScreen() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingRide, setEditingRide] = useState<RecurringRide | null>(null);
 
+  // Only the newest read writes the screen: one that ends later, with rows or
+  // with a failure, is from before (TG-390).
+  const latestRead = useRef(0);
   const fetchRides = useCallback(async () => {
     if (!userId) return;
+    const read = ++latestRead.current;
     try {
       const data = await recurringRideService.getRecurringRides(userId);
+      if (read !== latestRead.current) return;
       setRides(data);
+      setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (read === latestRead.current) setError(readErrorKey(err, 'rider.recurring_rides'));
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [userId]);
 
@@ -139,16 +145,16 @@ export default function RecurringRidesScreen() {
   // No create action while the list could not load.
   if (error) {
     return (
-      <Screen edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
+      <Screen bg="cuban" className="pt-4" edges={enabled ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
-        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />
+        <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={t(error)} onRetry={() => { setError(null); setLoading(true); fetchRides(); }} />
       </Screen>
     );
   }
 
   if (!enabled) {
     return (
-      <Screen>
+      <Screen bg="cuban" className="pt-4">
         <ScreenHeader title={t('recurring.title')} onBack={() => router.back()} />
         <View className="flex-1 items-center justify-center px-6">
           <Ionicons name="time-outline" size={48} color={isDark ? darkColors.text.tertiary : colors.neutral[300]} />
@@ -159,7 +165,7 @@ export default function RecurringRidesScreen() {
   }
 
   return (
-    <Screen edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" className="pt-4" edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('recurring.title')}
         onBack={() => router.back()}
@@ -200,7 +206,7 @@ export default function RecurringRidesScreen() {
               <View className="flex-row items-start mb-2">
                 <View className="mt-1 mr-2">
                   <View className="w-2.5 h-2.5 rounded-full bg-primary-500" />
-                  <View className="w-px h-3 bg-neutral-200 dark:bg-neutral-700 ml-[4px]" />
+                  <View className="w-px h-3 bg-neutral-200 dark:bg-cuban-dark-dusk ml-[4px]" />
                   <View className="w-2.5 h-2.5 rounded-full bg-neutral-400" />
                 </View>
                 <View className="flex-1">
@@ -222,10 +228,10 @@ export default function RecurringRidesScreen() {
                     <View
                       key={day}
                       className={`w-7 h-7 rounded-full items-center justify-center ${
-                        isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                        isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev2'
                       }`}
                     >
-                      <Text className={`text-xs font-semibold ${isActive ? 'text-white' : 'text-neutral-400 dark:text-neutral-500'}`}>
+                      <Text className={`text-xs font-semibold ${isActive ? 'text-white' : 'text-neutral-400'}`}>
                         {t(`recurring.${DAY_KEYS[day - 1]}`)}
                       </Text>
                     </View>
@@ -245,7 +251,7 @@ export default function RecurringRidesScreen() {
               )}
 
               {/* Actions */}
-              <View className="flex-row gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">
+              <View className="flex-row gap-2 pt-2 border-t border-neutral-100 dark:border-cuban-dark-border">
                 {actionLoading === ride.id ? (
                   <ActivityIndicator size="small" color={isDark ? colors.primary[400] : colors.primary[500]} />
                 ) : (
@@ -254,7 +260,7 @@ export default function RecurringRidesScreen() {
                       onPress={() =>
                         ride.status === 'active' ? handlePause(ride.id) : handleResume(ride.id)
                       }
-                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev2"
                     >
                       <Ionicons
                         name={ride.status === 'active' ? 'pause-outline' : 'play-outline'}
@@ -267,7 +273,7 @@ export default function RecurringRidesScreen() {
                     </Pressable>
                     <Pressable
                       onPress={() => setEditingRide(ride)}
-                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-neutral-800"
+                      className="flex-row items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-100 dark:bg-cuban-dark-elev2"
                     >
                       <Ionicons name="pencil-outline" size={14} color={isDark ? darkColors.text.secondary : colors.neutral[600]} />
                       <Text className="text-xs font-medium text-neutral-600 dark:text-neutral-400">
@@ -281,7 +287,7 @@ export default function RecurringRidesScreen() {
                       {/* Bugfix: colors.error is `{ light, DEFAULT, dark }` —
                           Ionicons needs a concrete string, not the object. */}
                       <Ionicons name="trash-outline" size={14} color={colors.error.DEFAULT} />
-                      <Text className="text-xs font-medium text-red-600">{t('recurring.delete')}</Text>
+                      <Text color="error" className="text-xs font-medium">{t('recurring.delete')}</Text>
                     </Pressable>
                   </>
                 )}
