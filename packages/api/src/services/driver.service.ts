@@ -330,6 +330,17 @@ export const driverService = {
   },
 
   /**
+   * Why the caller's own driver application was rejected, as the operator wrote it in the panel, or
+   * null when it is not rejected or has no reason (00822). admin_actions, where the reason lives, is
+   * only for admins. Throws when it could not be read, so a screen keeps what it already shows.
+   */
+  async getMyRejectionReason(): Promise<string | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_driver_rejection_reason');
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
+  },
+
+  /**
    * Resilient profile fetch used by the app's boot/routing logic.
    *
    * `getProfile` collapses two very different outcomes into `null`/throw:
@@ -876,11 +887,16 @@ export const driverService = {
    * Send heartbeat to keep driver marked as online.
    * Called every 60s by the driver app. Stale drivers (no heartbeat for 3min)
    * are marked offline by the mark_stale_drivers_offline() pg_cron function.
+   *
+   * It does not throw when the server fails: the next beat covers it. Whoever
+   * depends on this one (the heartbeat also gives a released ride back, 00686)
+   * reads what it returns.
    */
-  async sendHeartbeat(driverId: string): Promise<void> {
+  async sendHeartbeat(driverId: string): Promise<DriverPushResult | 'failed'> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return;
-    await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    if (await skipWithoutSession(supabase, 'driver_heartbeat')) return 'no_session';
+    const { error } = await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
+    return error ? 'failed' : 'sent';
   },
 
   /**

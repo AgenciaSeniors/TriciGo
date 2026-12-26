@@ -1078,11 +1078,10 @@ function NativeRidesScreen() {
             }
             ListFooterComponent={
               moreError && !loading ? (
-                <EmptyState
-                  compact
-                  icon="cloud-offline-outline"
-                  title={t(moreError)}
-                  action={{ label: t('common:retry', { defaultValue: 'Reintentar' }), onPress: retryMore }}
+                <ErrorState
+                  title={t('rides_history.error_title')}
+                  description={t(moreError)}
+                  onRetry={retryMore}
                 />
               ) : hasMore ? (
                 <Button

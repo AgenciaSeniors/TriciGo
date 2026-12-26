@@ -262,7 +262,7 @@ export default function ChatScreen() {
   };
 
   return (
-    <Screen bg="lightPrimary">
+    <Screen bg="lightPrimary" padded={false}>
       {/* Not KeyboardAvoidingView: on Android with edge-to-edge it left the
            input and Send under the keyboard (QA R2-07). */}
       <KeyboardAwareView>

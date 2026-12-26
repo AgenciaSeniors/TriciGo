@@ -24,18 +24,18 @@ export interface FirstRideCelebrationData {
 export const firstRideCelebrationSubject = '🎉 Tu primer viaje — TriciGo';
 
 export function firstRideCelebrationHtml(data: FirstRideCelebrationData): string {
-  const name = data.full_name?.trim() || 'pasajero';
+  const name = data.full_name?.trim();
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      ¡Gracias por tu primer viaje, <strong>${escapeHtml(name)}</strong>!
+      ¡Gracias por tu primer viaje${name ? `, <strong>${escapeHtml(name)}</strong>` : ''}!
     </p>
     <p style="margin: 0 0 16px;">
-      Esperamos que la pasada haya sido cómoda. Con TriciGo te mueves por toda
+      Esperamos que el viaje haya sido cómodo. Con TriciGo te mueves por toda
       la ciudad — del triciclo de tu barrio al auto para distancias largas.
     </p>
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 15px; font-weight: 600; color: ${COLORS.ink};">
-      Algunos tips:
+      Algunos consejos:
     </p>
     <ul style="margin: 0 0 8px; padding-left: 20px; color: ${COLORS.text}; line-height: 1.6;">
       <li style="margin: 0 0 6px;">Guarda tus direcciones frecuentes para pedir más rápido.</li>
@@ -51,7 +51,7 @@ export function firstRideCelebrationHtml(data: FirstRideCelebrationData): string
       subtitle: 'Gracias por viajar con TriciGo.',
     },
     body,
-    cta: { label: 'Pedir otro viaje', href: WEB_ORIGIN },
+    cta: { label: 'Pedir otro viaje', href: `${WEB_ORIGIN}/book` },
     footerNote:
       '¿Algo para mejorar? Escríbenos a soporte@tricigo.com.',
   });

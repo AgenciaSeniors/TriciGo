@@ -12,9 +12,13 @@ import { getMapFallbackCoordLngLat } from '@/config/demo';
 
 let _MapboxGL: unknown = undefined;
 
-/** Lazily require @rnmapbox/maps. Returns null when unavailable (web, or a
- *  build where the native module failed to link). Result is cached. */
+/** Lazily require @rnmapbox/maps. Returns null when unavailable (web, a build
+ *  where the native module failed to link, or one without a token). Result is
+ *  cached. */
 export function getMapboxGL(): any {
+  // Without a token Android closes the app when a MapView mounts
+  // (MapboxConfigurationException). No map at all is what the screens can say.
+  if (!process.env.EXPO_PUBLIC_MAPBOX_TOKEN) return null;
   if (_MapboxGL !== undefined) return _MapboxGL;
   try {
     _MapboxGL = require('@rnmapbox/maps').default;
