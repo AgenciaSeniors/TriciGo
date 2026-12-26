@@ -44,7 +44,7 @@ out="UPDATE public.corporate_employees SET is_active = false WHERE user_id = '$C
 again; two "$out" "$(as $CORA "$(book 1 1)")"
 is "taken out of the business while they book: no shipment" "$(grep -c 'No perteneces a este negocio' "$TMP/two") $(db -c "$left")" "1 0/0/0"
 again; two "$(as $CORA "$(book 1 1)")" "$out RETURNING 'out'"
-is "taken out just after: the shipment was theirs to ask for" "$(cat "$TMP/two") $(db -c "$left")" "out 1/1/1"
+is "taken out just after: it waits, and the shipment is canceled with its money back" "$(cat "$TMP/two") $(db -c "SELECT r.status || '/' || h.status FROM public.rides r JOIN public.business_holds h ON h.ride_id = r.id")" "out canceled/released"
 
 # The account of the business stays locked longer than a person should wait.
 again

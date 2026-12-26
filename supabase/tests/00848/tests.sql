@@ -36,6 +36,7 @@ DECLARE
   db text := 'SELECT set_config(''role'', ''none'', true)';           -- and back
   b1 text := rehearsal.book(1); b2 text := rehearsal.book(2);
   acc text := format('SELECT string_agg(w.balance::text, ''/'' ORDER BY w.account_type::text DESC) FROM public.wallet_accounts w WHERE w.corporate_account_id = %L', a);
+  out_ text := format('UPDATE public.corporate_employees SET is_active = false WHERE user_id = %L RETURNING 1', cora);
   st text := 'UPDATE public.rides SET status = %L WHERE corporate_account_id IS NOT NULL RETURNING status';
   own text := 'INSERT INTO public.rides (customer_id, service_type, payment_method, pickup_location, dropoff_location, estimated_fare_cup, estimated_distance_m, estimated_duration_s) '
     'VALUES (%L, ''moto_standard'', ''cash'', ST_SetSRID(ST_MakePoint(-82.38, 23.13), 4326), ST_SetSRID(ST_MakePoint(-82.36, 23.14), 4326), 1185, 6400, 700) RETURNING ''asked''';
@@ -69,6 +70,10 @@ BEGIN
     'UPDATE public.business_quotes SET surge_multiplier = 1.7, fare_cup = 2015 WHERE requested_by = ''' || cora || ''' RETURNING 1' || s || me || s || b1 || s || db || s ||
     'SELECT estimated_fare_cup || ''/'' || surge_multiplier || ''/'' || (SELECT total FROM public.ride_pricing_snapshots) FROM public.rides', '2015/1.7/2015');
   PERFORM rehearsal.t('B10 canceled before the pickup, the money comes back', cora, NULL, b1 || s || format(st, 'canceled') || s || acc, '100000/0');
+  PERFORM rehearsal.t('B10b who asked for it leaves the business before a driver takes it: canceled, and the money comes back', cora, NULL, b1 || s || out_ || s || acc, '100000/0');
+  PERFORM rehearsal.t('B10c the business is stopped: the same, and the money is still theirs', cora, NULL, b1 || s || 'AS ' || s ||
+    format('UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L RETURNING 1', a) || s || acc, '100000/0');
+  PERFORM rehearsal.t('B10d with a driver on the way it goes on, with its money', cora, NULL, b1 || s || format(st, 'accepted') || s || out_ || s || acc, '98815/1185');
   PERFORM rehearsal.t('B11 and nothing of the booking is left in the connection', cora, NULL, b1 || s ||
     'SELECT ''['' || current_setting(''app.business_booking'') || '']''', '[]');
   PERFORM rehearsal.t('B12 at the end it charges the quote and keeps the same 15 %', cora, NULL, b1 || s ||
@@ -87,10 +92,11 @@ BEGIN
     'UPDATE public.business_quotes SET expires_at = now() - interval ''1 hour'' WHERE ride_id IS NOT NULL RETURNING 1' || s || me || s || 'SELECT x->>''repeated'' FROM (' || b2 || ' AS x) y', 'true');
   PERFORM rehearsal.t('R4 with the permission taken away meanwhile: it was already asked for', cora, NULL, b1 || s ||
     format('UPDATE public.corporate_employees SET can_book = false WHERE user_id = %L RETURNING 1', cora) || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
-  PERFORM rehearsal.t('R5 and with the business stopped', cora, NULL, b1 || s || 'AS ' || s ||
-    format('UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L RETURNING 1', a) || s || 'AS ' || cora || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
-  PERFORM rehearsal.t('R5b and after leaving the business: it is on its way, and they are told so', cora, NULL, b1 || s ||
-    format('UPDATE public.corporate_employees SET is_active = false WHERE user_id = %L RETURNING 1', cora) || s || 'SELECT x->>''repeated'' FROM (' || b1 || ' AS x) y', 'true');
+  -- 00855: with no driver yet, a shipment whose business was stopped or whose requester left is canceled.
+  PERFORM rehearsal.t('R5 and with the business stopped: it was canceled, and they are told so', cora, NULL, b1 || s || 'AS ' || s ||
+    format('UPDATE public.corporate_accounts SET status = ''suspended'' WHERE id = %L RETURNING 1', a) || s || 'AS ' || cora || s || 'SELECT (x->>''repeated'') || ''/'' || (x->>''status'') FROM (' || b1 || ' AS x) y', 'true/canceled');
+  PERFORM rehearsal.t('R5b and after leaving the business, the same', cora, NULL, b1 || s || out_ || s || 'SELECT (x->>''repeated'') || ''/'' || (x->>''status'') FROM (' || b1 || ' AS x) y', 'true/canceled');
+  PERFORM rehearsal.t('R5c and after leaving with a driver on the way: it goes on', cora, NULL, b1 || s || format(st, 'accepted') || s || out_ || s || 'SELECT (x->>''repeated'') || ''/'' || (x->>''status'') FROM (' || b1 || ' AS x) y', 'true/accepted');
   PERFORM rehearsal.t('R6 a canceled one is not asked for again by itself', cora, NULL, b1 || s || format(st, 'canceled') || s || 'SELECT x->>''status'' FROM (' || b1 || ' AS x) y', 'canceled');
   PERFORM rehearsal.t('R7 the same key with something else in it is refused', cora, 'authenticated', b1 || s || rehearsal.book(1, 1, '{"recipient_phone": "55550001"}'), 'P0001:business_request_changed');
   PERFORM rehearsal.t('R8 also with another vehicle', cora, 'authenticated', b1 || s || rehearsal.book(9), 'P0001:business_request_changed');

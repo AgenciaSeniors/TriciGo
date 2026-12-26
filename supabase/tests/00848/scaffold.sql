@@ -27,7 +27,7 @@ ALTER TABLE public.rides
   ADD COLUMN scheduled_at timestamptz, ADD COLUMN is_scheduled boolean NOT NULL DEFAULT false, ADD COLUMN scheduled_notified boolean DEFAULT false,
   ADD COLUMN requester_rides_along boolean NOT NULL DEFAULT true,
   ADD COLUMN accepted_at timestamptz, ADD COLUMN driver_arrived_at timestamptz, ADD COLUMN arrived_at_destination_at timestamptz,
-  ADD COLUMN completed_at timestamptz, ADD COLUMN canceled_at timestamptz, ADD COLUMN driver_custom_rate_cup integer,
+  ADD COLUMN completed_at timestamptz, ADD COLUMN canceled_at timestamptz, ADD COLUMN cancellation_reason text, ADD COLUMN driver_custom_rate_cup integer,
   ADD COLUMN surge_multiplier numeric NOT NULL DEFAULT 1.0, ADD COLUMN discount_amount_cup integer NOT NULL DEFAULT 0,
   ADD COLUMN shared_ride boolean NOT NULL DEFAULT false, ADD COLUMN shared_ride_seats_occupied integer,
   ADD COLUMN shared_ride_discount_cup integer NOT NULL DEFAULT 0, ADD COLUMN partner_discount_cup integer NOT NULL DEFAULT 0,
@@ -77,6 +77,7 @@ INSERT INTO public.platform_config (key, value) VALUES ('commission_rate', '0.20
 
 -- What those bodies call and this rehearsal does not touch.
 CREATE TABLE public.ride_driver_exclusions (ride_id uuid, driver_profile_id uuid);
+CREATE TABLE public.dead_driver_releases (ride_id uuid, driver_profile_id uuid, released_at timestamptz DEFAULT now(), reclaimed_at timestamptz);
 CREATE TABLE public.ride_service_proposals (ride_id uuid, status text, responded_at timestamptz);
 CREATE TABLE public.validation_events (driver_id uuid, event_type text, ride_id uuid, properties jsonb);
 CREATE TABLE public.ride_offers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL, driver_profile_id uuid NOT NULL,
@@ -181,6 +182,14 @@ CREATE TRIGGER trg_dispatch_on_delivery_details AFTER INSERT ON public.delivery_
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION tricigo_owner;
 \ir ../../migrations/00847_business_holds.sql
+-- What came to master meanwhile and answers for a ride of a company: a stop it does not pay (00834), a fare that
+-- goes down (00851), and who leaves the company or a company that is suspended (00855: its rule, its triggers and its
+-- job; what it says to the rider and what the dispatch does with it are not here).
+REVOKE ALL ON FUNCTION public.tg_recalc_fare_on_waypoint_change() FROM PUBLIC, anon, authenticated;
+\ir ../../migrations/00834_company_refuses_unpaid_stop.sql
+\ir ../../migrations/00851_company_does_not_refuse_a_lower_fare.sql
+\set f `awk '/ 1 and 2[.] The rule/ { on = 1 } / 6[.] What the screens ask/ { exit } on { print }' ../../migrations/00855_*.sql`
+:f
 -- As the project is since before 2026-10-30: the clients have everything on the tables, and RLS or a guard decides.
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.ride_waypoints, public.delivery_details, public.rides TO authenticated, service_role;
 RESET SESSION AUTHORIZATION;
