@@ -24,6 +24,13 @@ describe('weeklyAcceptanceDrop', () => {
     expect(weeklyAcceptanceDrop(days([...week(4, 4), ...week(0, 10)]))).toBeNull();
     expect(weeklyAcceptanceDrop(days([...week(10, 10), ...week(0, 4)]))).toBeNull();
   });
+  it('compares before it rounds: 5 of 5 and then 11 of 13 is a fall of 15.4 points', () => {
+    expect(weeklyAcceptanceDrop(days([...week(5, 5), ...week(11, 13)]))).toBe(15);
+  });
+  it('a fall of exactly 15 points stays silent, also when the two rates do not end', () => {
+    // 58.333… and 43.333…
+    expect(weeklyAcceptanceDrop(days([...week(7, 12), ...week(13, 30)]))).toBeNull();
+  });
   it('looks at the last 14 days only, and says nothing without them', () => {
     expect(weeklyAcceptanceDrop(days([...week(0, 50), ...week(8, 10), ...week(5, 10)]))).toBe(30);
     expect(weeklyAcceptanceDrop([])).toBeNull();

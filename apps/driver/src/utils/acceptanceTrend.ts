@@ -19,6 +19,7 @@ export function weeklyAcceptanceDrop(days: DriverAcceptanceTrendDay[]): number |
   const last = rate(days.slice(-7));
   const before = rate(days.slice(-14, -7));
   if (last == null || before == null) return null;
-  const drop = Math.round(before - last);
-  return drop > DROP_POINTS ? drop : null;
+  // Only the number shown is rounded: 15.4 is more than 15. The rest is the noise of a division.
+  const drop = before - last;
+  return drop > DROP_POINTS + 1e-9 ? Math.round(drop) : null;
 }
