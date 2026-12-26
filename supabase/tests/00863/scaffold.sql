@@ -1,6 +1,6 @@
 -- Scaffold of the rehearsal of migration 00863 (TG-499).
 -- Built on the one of 00814 (rides and ride_waypoints with their policies, the stops' guard and the
--- recalc that production runs), plus 00814 itself, which 00863 needs.
+-- recalc that production ran before 00795), plus 00814 itself.
 -- Real, from their own migrations: the guards of 00653 on the five tables, register_corporate_account
 -- (00601), and the functions of live-bodies.sql. ride_disputes is the table of the rehearsal of 00607.
 -- Stand-ins, kept minimal and labelled: what a push, an SMS or a staff alert would have sent is a row
@@ -17,9 +17,6 @@ ALTER TABLE public.rides
   ADD COLUMN passenger_name text, ADD COLUMN passenger_phone text,
   ADD COLUMN payment_method text NOT NULL DEFAULT 'cash',
   ADD COLUMN final_fare_trc integer, ADD COLUMN share_token text;
-CREATE UNIQUE INDEX rides_one_active_per_customer_slot ON public.rides (customer_id, requester_rides_along)
-  WHERE status IN ('searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
-    AND NOT (COALESCE(is_scheduled, false) AND NOT COALESCE(scheduled_notified, false));
 
 -- 00299: a ride is born with the contract of its price. Only what the recalc of the stops reads.
 CREATE FUNCTION public.tg_rides_create_estimate_snapshot() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $$
@@ -99,19 +96,6 @@ CREATE POLICY ir_admin ON public.incident_reports USING (is_admin());
 CREATE POLICY ir_insert ON public.incident_reports FOR INSERT WITH CHECK (reported_by = (SELECT auth.uid()));
 CREATE POLICY ir_select ON public.incident_reports FOR SELECT USING (reported_by = (SELECT auth.uid()) OR against_user_id = (SELECT auth.uid()) OR is_admin());
 
--- 00041: the push to the driver. The trigger is written as there; what it sends goes to the outbox.
-CREATE FUNCTION public.notify_lost_item_change()
- RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $$
-BEGIN
-  IF TG_OP = 'INSERT' THEN
-    INSERT INTO outbox (kind, target, detail) VALUES ('lost_item_push', NEW.driver_id, NEW.description);
-  ELSIF NEW.status IS DISTINCT FROM OLD.status THEN
-    INSERT INTO outbox (kind, target, detail) VALUES ('lost_item_status_push', NEW.reporter_id, NEW.status);
-  END IF;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER trg_lost_item_notifications AFTER INSERT OR UPDATE ON public.lost_items
-  FOR EACH ROW EXECUTE FUNCTION public.notify_lost_item_change();
 -- 00165 and 00668: the SMS and the staff push of an SOS.
 CREATE FUNCTION public.notify_trusted_contacts_on_sos()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $$
@@ -166,15 +150,25 @@ CREATE TABLE public.corporate_employees (
 \ir live-bodies.sql
 CREATE TRIGGER trg_ride_disputes_protect_insert BEFORE INSERT ON public.ride_disputes
   FOR EACH ROW EXECUTE FUNCTION public.tg_ride_disputes_protect_insert();
-CREATE TRIGGER trg_enforce_one_active_ride_per_customer BEFORE INSERT ON public.rides
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_one_active_ride_per_customer();
-CREATE TRIGGER rides_scheduled_limit BEFORE INSERT ON public.rides
-  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_scheduled_limit();
 
 \ir ../../migrations/00601_register_corporate_account.sql
--- Plays submit_corporate_client_request (00793): another function that calls it.
+-- 00793: its table, and a stand-in of submit_corporate_client_request_keyed, which calls the one above.
+CREATE TABLE public.corporate_request_receipts (
+  owner_id uuid NOT NULL, request_id uuid NOT NULL, payload_digest text NOT NULL, account_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(), CONSTRAINT corporate_request_receipts_pkey PRIMARY KEY (owner_id, request_id));
+ALTER TABLE public.corporate_request_receipts ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION public.company_request(p_name text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_catalog' AS $$
-BEGIN RETURN register_corporate_account(auth.uid(), p_name, '+5355550001', NULL, NULL); END $$;
+DECLARE v jsonb := register_corporate_account(auth.uid(), p_name, '+5355550001', NULL, NULL);
+BEGIN
+  INSERT INTO corporate_request_receipts VALUES (auth.uid(), gen_random_uuid(), '-', (v ->> 'id')::uuid);
+  RETURN v;
+END $$;
+
+-- Tables that lost a column long ago, as some of production's: the row that is given back has to fit them.
+ALTER TABLE public.support_tickets ADD COLUMN gone text;
+ALTER TABLE public.support_tickets DROP COLUMN gone, ADD COLUMN after_gone text;
+ALTER TABLE public.ride_waypoints ADD COLUMN gone text;
+ALTER TABLE public.ride_waypoints DROP COLUMN gone, ADD COLUMN after_gone text;
 
 GRANT ALL ON public.ride_messages, public.lost_items, public.support_tickets, public.ticket_messages,
   public.incident_reports, public.ride_disputes TO anon, authenticated, service_role;
@@ -194,8 +188,6 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('tg_ride_disputes_protect_insert',      '23426e0f3faecbaaf506068b4b0a4938'),
-      ('enforce_one_active_ride_per_customer', 'cf49ca7b9c868bcab4dd5dbcf901216e'),
-      ('tg_rides_scheduled_limit',             '1d4d5af02d130c3c90c66baaafb188de'),
       ('ensure_wallet_account',                '6f01c44a2ecd5afe0b625347b43c203f'),
       ('register_corporate_account',           'dac5cd9b7280d8940a1df670c2949460')) v(fn, md5)
   LOOP

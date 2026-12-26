@@ -841,7 +841,7 @@ describe('a booking that reaches the server twice (TG-499)', () => {
   const { delivery_details: _details, ...base } = DELIVERY;
   const NOW = { ...base, ride_mode: 'passenger' as const };
   const STOP = { estimated_fare_cup: 2500, stops_surcharge_cup: 500, waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }] };
-  const BOOKED = { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"', details: 'ride_already_booked' };
+  const BOOKED = { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"', details: '' };
   const ACTIVE = { code: 'P0001', message: 'customer_has_active_ride', details: '' };
   const SLOT = { code: '23505', message: 'duplicate key value violates unique constraint "rides_one_active_per_customer_slot"', details: '' };
 
@@ -852,18 +852,26 @@ describe('a booking that reaches the server twice (TG-499)', () => {
   });
 
   it.each([
-    ['a ride for now, 00863 applied', NOW, 'insert:rides', BOOKED],
-    ['a ride for now, before 00863', NOW, 'insert:rides', ACTIVE],
+    ['a ride for now', NOW, 'insert:rides', ACTIVE],
     ['a ride for now, refused by the index', NOW, 'insert:rides', SLOT],
+    ['a ride for now, refused by its id', NOW, 'insert:rides', BOOKED],
+    ['a ride for now, one request too many', NOW, 'insert:rides', { code: 'P0001', message: 'ride_rate_limited', details: '' }],
+    ['a ride with the influencer, busy with this same ride', NOW, 'insert:rides', { code: 'P0001', message: 'No disponible', details: 'moto_deportiva_unavailable' }],
+    ['a delivery for now', DELIVERY, 'rpc:create_ride_with_delivery', ACTIVE],
     ['a ride with a stop', { ...NOW, ...STOP }, 'rpc:create_ride_with_stops', BOOKED],
     ['a scheduled ride', { ...NOW, scheduled_at: '2027-01-10T15:00:00.000Z' }, 'insert:rides', BOOKED],
     ['a scheduled delivery', { ...DELIVERY, scheduled_at: '2027-01-10T15:00:00.000Z' }, 'rpc:create_ride_with_delivery', BOOKED],
   ])('%s: the app gets the ride that was booked', async (_case, booking, request, second) => {
-    server.secondCopy.set(request, second);
-    const ride = await svc.createRide(booking, { recoverResponse: true });
-    expect(server.rides.size).toBe(1);
-    expect(ride.id).toBe([...server.rides.keys()][0]);
-    expect(server.requests.filter((r) => r === request)).toHaveLength(1);
+    // The screens ask for the recovery of a lost answer only with the rides for somebody else on.
+    for (const recoverResponse of [true, false]) {
+      server.rides.clear();
+      server.requests = [];
+      server.secondCopy.set(request, second);
+      const ride = await svc.createRide(booking, { recoverResponse });
+      expect(server.rides.size).toBe(1);
+      expect(ride.id).toBe([...server.rides.keys()][0]);
+      expect(server.requests.filter((r) => r === request)).toHaveLength(1);
+    }
   });
 
   it('a rider who does have another ride is told so, and nothing stays pending from it', async () => {
@@ -884,5 +892,18 @@ describe('a booking that reaches the server twice (TG-499)', () => {
     const ride = await svc.createRide(NOW, { recoverResponse: true });
     expect(server.rides.size).toBe(1);
     expect(ride.id).toBe([...server.rides.keys()][0]);
+  });
+
+  it.each(['Hotel Nacional', 'Otro destino'])('once that ride is over, the next booking is another ride (%s)', async (dropoff_address) => {
+    server.secondCopy.set('insert:rides', ACTIVE);
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...NOW, dropoff_address: 'Hotel Nacional' }, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    server.secondCopy.clear();
+    server.loseAnswerOf.clear();
+    // The app followed it, as the active ride, and it ended.
+    [...server.rides.values()][0]!.status = 'completed';
+    const next = await svc.createRide({ ...NOW, dropoff_address }, { recoverResponse: true });
+    expect(next).toMatchObject({ status: 'searching', dropoff_address });
+    expect(server.rides.size).toBe(2);
   });
 });

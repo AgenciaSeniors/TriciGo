@@ -48,9 +48,10 @@ wait_for() { # a query that answers t when it is time; up to 20 s
   for i in $(seq 1 400); do [ "$(one "$1" 2>/dev/null)" = t ] && return 0; sleep 0.05; done
   return 1
 }
-race() { # $1 label, $2 how A ends, $3 the request, as SQL that answers with one value
-  local label="$1" a b who="SELECT set_config('request.jwt.claim.sub', rehearsal.person('ana')::text, false)"
-  PGAPPNAME="race_a_$label" db -c "$who" -c "SET ROLE authenticated" -c "BEGIN" -c "SELECT 'answer ' || ($3)" -c "RESET ROLE" -c "SELECT rehearsal.hold('$label')" -c "$2" > "$OUT/$label.a" 2>&1 &
+race() { # $1 label, $2 how A ends, $3 the request, as SQL that answers with one value, $4 what A does instead, as the server
+  local label="$1" a b role=authenticated who="SELECT set_config('request.jwt.claim.sub', rehearsal.person('ana')::text, false)"
+  [ -z "${4:-}" ] || role=postgres
+  PGAPPNAME="race_a_$label" db -c "$who" -c "SET ROLE $role" -c "BEGIN" -c "${4:-SELECT 'answer ' || ($3)}" -c "RESET ROLE" -c "SELECT rehearsal.hold('$label')" -c "$2" > "$OUT/$label.a" 2>&1 &
   a=$!
   wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_a_$label' AND wait_event = 'PgSleep')" \
     || record "R0 $label: the first session got to hold its transaction" "$(head -c 300 "$OUT/$label.a")"
@@ -59,14 +60,21 @@ race() { # $1 label, $2 how A ends, $3 the request, as SQL that answers with one
   wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity b JOIN pg_stat_activity a ON a.pid = ANY (pg_blocking_pids(b.pid))
                             WHERE b.application_name = 'race_b_$label' AND a.application_name = 'race_a_$label' AND b.wait_event_type = 'Lock')" \
     || record "R0 $label: the second session had to wait for the first" "$(head -c 300 "$OUT/$label.b")"
-  db -c "INSERT INTO rehearsal.go VALUES ('$label')" >/dev/null || exit 2
+  if [ "$label" = arrival ]; then # R8: the driver goes third
+    go driver
+    wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_driver' AND wait_event_type = 'Lock')" \
+      || record "R0 driver: had to wait too" "$(head -c 300 "$OUT/driver.b")"
+  fi
+  go "$label"
   wait "$a"; wait "$b"
 }
+go() { db -c "INSERT INTO rehearsal.go VALUES ('$1')" >/dev/null || exit 2; }
 answer() { tr -d '\r' < "$OUT/$1" | sed -n 's/^answer //p' | tail -1; }
 races() {
-  local lost ride company stop
+  local ticket dispute stop company other
+  local ana="SELECT set_config('request.jwt.claim.sub', rehearsal.person('ana')::text, false)" trip=c0000000-0000-4000-8000-000000000001
   db -c "CREATE TABLE rehearsal.go (label text PRIMARY KEY);
-         CREATE FUNCTION rehearsal.hold(p text) RETURNS void LANGUAGE plpgsql AS \$f\$
+         CREATE FUNCTION rehearsal.hold(p text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS \$f\$
          DECLARE v boolean; BEGIN
            FOR i IN 1..600 LOOP
              SELECT EXISTS (SELECT 1 FROM rehearsal.go WHERE label = p) INTO v;
@@ -75,20 +83,40 @@ races() {
          CREATE FUNCTION rehearsal.write(p text) RETURNS text LANGUAGE plpgsql AS \$f\$
          DECLARE v text; BEGIN EXECUTE p || ' RETURNING id' INTO v; RETURN v;
          EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END \$f\$;
-         DELETE FROM public.ride_waypoints;
-         UPDATE public.rides SET status = 'canceled' WHERE scheduled_at IS NOT NULL" >/dev/null || exit 2
-  lost="rehearsal.write(\$q\$INSERT INTO public.lost_items (ride_id, reporter_id, description) VALUES (rehearsal.ride(6), rehearsal.person('ana'), 'LABEL')\$q\$)"
-  race lost COMMIT "${lost/LABEL/Gorra}"
-  expect "R1 a lost item sent twice at once is one report" "$(answer lost.b) $(one "SELECT count(*) FROM public.lost_items WHERE description = 'Gorra'")" "$(answer lost.a) 1"
-  expect "R1 the driver is told once" "$(one "SELECT count(*) FROM public.outbox WHERE detail = 'Gorra'")" 1
-  race undone ROLLBACK "${lost/LABEL/Libro}"
-  expect "R2 when the first one is undone, the second is written" "$(answer undone.b)" "$(one "SELECT id FROM public.lost_items WHERE description = 'Libro'")"
-  ride="rehearsal.write(\$q\$INSERT INTO public.rides (customer_id, service_type, pickup_location, pickup_address, dropoff_location, dropoff_address, scheduled_at) VALUES (rehearsal.person('ana'), 'moto_standard', 'POINT(-82.3 23.1)', 'Uno', 'POINT(-82.4 23.1)', 'Dos', date_trunc('hour', now() + interval '3 days'))\$q\$)"
-  race ride COMMIT "$ride"
-  expect "R3 a scheduled ride sent twice at once is one ride" "$(answer ride.b | cut -d: -f1) $(one "SELECT count(*) FROM public.rides WHERE pickup_address = 'Uno'")" "P0001 Ese viaje ya quedó programado 1"
+         DELETE FROM public.ride_waypoints" >/dev/null || exit 2
+  ticket="rehearsal.write(\$q\$INSERT INTO public.support_tickets (user_id, category, subject, description) VALUES (rehearsal.person('ana'), 'other', 'LABEL', 'Uno')\$q\$)"
+  race sent COMMIT "${ticket/LABEL/Gorra}"
+  expect "R1 a ticket sent twice at once is one ticket" "$(answer sent.b) $(one "SELECT count(*) FROM public.support_tickets WHERE subject = 'Gorra'")" "$(answer sent.a) 1"
+  race undone ROLLBACK "${ticket/LABEL/Libro}"
+  expect "R2 when the first one is undone, the second is written" "$(answer undone.b)" "$(one "SELECT id FROM public.support_tickets WHERE subject = 'Libro'")"
+  # Somebody is answering the first one when the repeat arrives.
+  race answered COMMIT "${ticket/LABEL/Libro}" "WITH t AS (UPDATE public.support_tickets SET status = 'in_progress' WHERE subject = 'Libro' RETURNING id)
+    INSERT INTO public.ticket_messages (ticket_id, sender_id, message, is_admin) SELECT id, rehearsal.person('admin'), 'Ya lo vimos', true FROM t"
+  expect "R6 what support was answering stays" "$(one "SELECT count(*) || ' ' || min(t.status) FROM public.ticket_messages m JOIN public.support_tickets t ON t.id = m.ticket_id WHERE m.message = 'Ya lo vimos'")" "1 in_progress"
+  dispute="rehearsal.write(\$q\$INSERT INTO public.ride_disputes (ride_id, opened_by, reason, description) VALUES (rehearsal.ride(7), rehearsal.person('ana'), 'wrong_fare', 'Me cobraron otra cosa')\$q\$)"
+  db -c "$ana" -c "SET ROLE authenticated" -c "SELECT $dispute" >/dev/null || exit 2
+  race refund COMMIT "$dispute" "UPDATE public.ride_disputes SET status = 'resolved_rider', refund_amount_trc = 1500 WHERE ride_id = rehearsal.ride(7)"
+  expect "R7 a refund that was being made stays" "$(one "SELECT status || ' ' || refund_amount_trc FROM public.ride_disputes WHERE ride_id = rehearsal.ride(7)") $(answer refund.b | cut -c1-5)" "resolved_rider 1500 23505"
   stop="rehearsal.write(\$q\$INSERT INTO public.ride_waypoints (ride_id, sort_order, location, address) VALUES ('c0000000-0000-4000-8000-000000000001', 0, 'POINT(-82.37 23.136)', 'Parque')\$q\$)"
   race stop COMMIT "$stop"
   expect "R4 a stop sent twice at once is one stop" "$(answer stop.b) $(one "SELECT count(*) FROM public.ride_waypoints")" "$(answer stop.a) 1"
+  # The copy that began first can write second.
+  PGAPPNAME=race_late db -c "$ana" -c "SET ROLE authenticated" -c "BEGIN" -c "SELECT now()" -c "SELECT rehearsal.hold('late')" \
+    -c "SELECT 'answer ' || (${stop/Parque/Cine})" -c "COMMIT" > "$OUT/late.a" 2>&1 &
+  other=$!
+  wait_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_late' AND wait_event = 'PgSleep')" || record "R0 late: got to begin" "$(head -c 300 "$OUT/late.a")"
+  db -c "$ana" -c "SET ROLE authenticated" -c "SELECT 'answer ' || (${stop/Parque/Cine})" > "$OUT/late.b" 2>&1
+  go late; wait "$other"
+  expect "R3 the copy that began first and wrote second is the same stop" "$(answer late.a) $(one "SELECT count(*) FROM public.ride_waypoints WHERE address = 'Cine'")" "$(answer late.b) 1"
+  # The driver marks a stop: the stop is locked and then the ride. The repeat: the ride and then the stop.
+  # Here both wait for somebody who has the ride, and nobody may be refused.
+  one "UPDATE public.rides SET driver_id = 'd1000000-0000-4000-8000-0000000000d4', status = 'in_progress' WHERE id = '$trip'" >/dev/null
+  PGAPPNAME=race_driver db -c "SELECT set_config('request.jwt.claim.sub', rehearsal.person('driver')::text, false)" -c "SET ROLE authenticated" \
+    -c "SELECT rehearsal.hold('driver')" -c "UPDATE public.ride_waypoints SET arrived_at = now() WHERE address = 'Parque' RETURNING 'answer arrived'" > "$OUT/driver.b" 2>&1 &
+  other=$!
+  race arrival COMMIT "$stop" "UPDATE public.rides SET estimated_fare_cup = estimated_fare_cup WHERE id = '$trip'"
+  wait "$other"
+  expect "R8 the driver marks a stop while it arrives again, and nobody is refused" "$(answer driver.b) $(answer arrival.b | wc -c)" "arrived 37"
   company="public.register_corporate_account('a0000000-0000-4000-8000-0000000000a1', 'Flota de noche', '+5355550001') ->> 'id'"
   race company COMMIT "$company"
   expect "R5 a company sent twice at once is one account" "$(answer company.b) $(one "SELECT count(*) FROM public.corporate_accounts WHERE name = 'Flota de noche'")" "$(answer company.a) 1"
@@ -117,13 +145,13 @@ if [ "$MIG" != none ]; then
   refuses "N1 refuses a register_corporate_account that is not the one of 00601" "is not the one this was written on" \
     "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.register_corporate_account(uuid,text,text,text,text)'::regprocedure), '''admin''', '''owner'''); END \$x\$" ""
   refuses "N2 refuses to run without register_corporate_account" "is missing" "DROP FUNCTION public.register_corporate_account(uuid,text,text,text,text)" ""
-  refuses "N3 refuses a push of lost items that is not the one of 00041" "is not the trigger of 00041" \
-    "DROP TRIGGER trg_lost_item_notifications ON public.lost_items; CREATE TRIGGER trg_lost_item_notifications AFTER INSERT ON public.lost_items FOR EACH ROW EXECUTE FUNCTION public.notify_lost_item_change()" ""
+  refuses "N3 refuses a recalc of the stops that is not the one of 00341" "is not the trigger of 00341" \
+    "DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints; CREATE TRIGGER trg_recalc_fare_on_waypoint_change AFTER INSERT ON public.ride_waypoints FOR EACH ROW EXECUTE FUNCTION public.tg_recalc_fare_on_waypoint_change()" ""
   refuses "N4 refuses to end with another trigger after the one that compares" "has to be the last BEFORE INSERT trigger of support_tickets" \
     "CREATE TRIGGER zzz_later BEFORE INSERT ON public.support_tickets FOR EACH ROW EXECUTE FUNCTION public.tg_support_tickets_client_guard()" ""
   refuses "N5 refuses to end with a trigger before the one of the stops" "has to be the first BEFORE INSERT trigger of ride_waypoints" \
     "CREATE TRIGGER a_earlier BEFORE INSERT ON public.ride_waypoints FOR EACH ROW EXECUTE FUNCTION public.tg_ride_waypoints_client_guard()" ""
-  refuses "N6 refuses to run before 00814" "has to fire right after rides_client_insert_time" "DROP TRIGGER rides_client_insert_time ON public.rides" ""
+  refuses "N6 refuses to run before 00793" "(00793) is missing" "DROP TABLE public.corporate_request_receipts" ""
   refuses "N7 refuses to end with a function a client can call" "has the wrong grants" "" "/^REVOKE ALL ON FUNCTION public.tg_same_row_again/d"
   refuses "N8 refuses a function that is not SECURITY DEFINER" "is not SECURITY DEFINER" "" "0,/^ SECURITY DEFINER/{/^ SECURITY DEFINER/d}"
   refuses "N9 refuses a patched body that is not the one of the file" "came out with md5" "" "s/interval '10 minutes'/interval '9 minutes'/"

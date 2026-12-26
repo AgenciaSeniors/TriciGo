@@ -47,22 +47,26 @@ answer to the first one, not an error.
 
 | Write | Before | Now (00863, unless it says another) |
 |---|---|---|
-| Scheduled ride | One ride per copy: it does not count as an active ride. Several drivers at the same door | The same ride within 2 minutes is not booked again, and the message says where it is. With the id of the 2.0.0, the app gets its ride |
-| Ride for now | One ride (unique index), but the app heard "you already have a ride" | The id goes first, and `createRide` reads its own ride back |
-| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times; the driver has to mark each one | One stop, with its id. The fare and the distance stay the same (checked with the recalc of 00795) |
-| Lost item | Several reports, and a push to the driver for each one | One report, one push |
+| Stop of a ride (1.8.1, and "add a stop") | The same stop two or three times: each one is charged and the driver has to mark each one | One stop, with its id. The fare, the distance and the minutes are not worked out again |
 | Safety report, SOS | Several cases for the team | One case. An SOS is never refused |
 | `broadcast-emergency` (SMS of an SOS) | The copy got a 429 and the app said that no contact was told, with the SMS already out | It waits for the first one, up to 35 s, and answers with the contacts that were texted (Edge Function). The call to 106 opens before, without waiting |
-| Ticket, message on a ticket | Several | One |
-| Dispute | The copy failed (one per ride), so the app showed an error and never marked the ride as disputed | The copy answers with the dispute |
+| Ticket, message on a ticket | Several | One. A word said again after somebody else wrote is an answer, and stays |
+| Dispute | The copy failed (one per ride), so the app showed an error and never marked the ride as disputed | For two minutes, the copy answers with the dispute |
 | Company from the fleet form, and from the company form of the 1.8.1 (`register_corporate_account`) | Two companies waiting, with the drivers in one of them | The account that is already waiting |
+| Ride for now | One ride (unique index), but the app heard "you already have a ride", or "too many requests" | The app sends an id with every ride, and when it is refused it asks for that ride first (`createRide`) |
 | `link-phone` | "Wrong code", with the phone already linked | Linked: the code that was right less than 3 minutes ago still is (Edge Function) |
 | Login (`verify-otp`), with an older code of the number still active | "Wrong code": the check compared with the older one. Without an older code it was already safe | The same rule, whatever the check said (Edge Function) |
+
+What somebody already answered, took or decided is never touched: the first row is locked, compared and
+only then given back. A row that another table points to is not touched either.
 
 ### It was already safe
 
 - **Tip:** one per ride (00818). **Gift:** `send_gift` has a key since 00518; the race between two copies
   is PR 2112 (00828).
+- **Scheduled ride:** the app that can schedule (2.0.0) and the web send an id and keep it for the next
+  tap. The 1.8.1 cannot schedule.
+- **Lost item:** one open report per ride (00041). The copy hears that there is one, and it is true.
 - **Accept, reject, steps of the trip, "I finished", charge:** they lock the ride and check its state. The
   copy gets an error and the app reads the ride again. Nothing is charged twice.
 - **Cancel:** the copy finds the ride closed, and the apps take it as done.
@@ -80,10 +84,12 @@ answer to the first one, not an error.
 
 | Write | What happens | Why it is left |
 |---|---|---|
+| Ride with stops, or delivery, of the 1.8.1 | It sends the ride and then the rest. If the ride arrives twice, the app hears "you already have a ride" and never sends the stops or the package | The 2.0.0 sends all in one call (00733, 00773). The server cannot tell a copy of a ride with no id from a second ride |
 | Chat of the 1.8.1 | The message appears two or three times | The 2.0.0 sends `client_key`. The same word twice is also something people write |
 | Documents, vehicle and selfie of the 1.8.1 | Two equal files or rows for the reviewer | The 2.0.0 sends ids. Before the approval, a vehicle takes the place of the one before |
 | Card top-up (`create-netopia-payment-intent`, `create-stripe-payment-intent`) | One or two unpaid attempts more, that count for the limit of attempts | Nothing is charged until somebody pays, and each payment is credited once |
 | Driver cancels before the pickup (since 00753 the ride goes back to the search) | "Could not cancel", and the trip leaves the screen seconds later | One cancellation, one strike. The right answer needs `cancel_ride` to know who left; not worth touching it for a message |
+| Notice of a new stop to the driver | It is shown once per copy, with one stop in the list | It is only the notice |
 | Code of a delivery, when it is wrong | One typing error counts up to 3 of the 5 tries | They come back in 10 minutes |
 | SOS whose copy arrives in the next minute | The contacts get the SMS twice | It is the limit of one a minute, as before. Better two than none |
 | Confirmation mail, receipt by mail, new device | A mail may arrive twice | It has a limit, and it is a mail |
@@ -92,8 +98,10 @@ answer to the first one, not an error.
 
 ### Found on the way, outside the two apps
 
-`admin_adjust_wallet` (the panel) has no key. A browser also sends a POST again when an open connection
-breaks, and then the money moves twice. It needs a key per attempt, like `send_gift`.
+In the panel, `admin_adjust_wallet` and `admin_send_gift` have no key (the second makes a random one inside).
+A browser also sends a POST again when an open connection breaks, and then the money moves twice; the panel
+cannot take back a gift of the platform. They need a key per attempt, like `send_gift`. The same goes for
+`admin_refund_ride_commission`, which no screen calls today.
 
 ## Turning the retry off in the app
 

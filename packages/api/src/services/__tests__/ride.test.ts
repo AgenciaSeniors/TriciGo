@@ -3647,8 +3647,8 @@ describe('createRide — corporate rejections reach the rider in Spanish (00625)
   });
 
   it('any other insert error keeps the generic wrapping', async () => {
-    insertResult({ data: null, error: { code: '23505', message: 'duplicate key value', details: 'Key (id)=(x) already exists.', hint: null } });
-    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: duplicate key value');
+    insertResult({ data: null, error: { code: '23514', message: 'violates check constraint', details: 'Failing row contains (x).', hint: null } });
+    await expect(rideService.createRide(BASE)).rejects.toThrow('createRide failed: violates check constraint');
   });
 });
 
