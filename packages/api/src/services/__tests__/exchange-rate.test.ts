@@ -174,14 +174,14 @@ describe('exchangeRateService.wasRideRateFromElToque (TG-489)', () => {
     expect(askedAt.filter((q) => q.includes('<='))).toEqual([`exchange_rates.created_at <= ${at}`, `exchange_rates.created_at <= ${paidAt}`]);
   });
 
-  it('is not theirs when only one of the two can be read', async () => {
+  it('is not known when only one of the two can be read', async () => {
     inForce = [{ data: theirs(520), error: null }, { data: null, error: { code: '08006', message: 'network down' } }];
-    await expect(exchangeRateService.wasRideRateFromElToque({ ...ride, completed_at: paidAt })).resolves.toBe(false);
+    await expect(exchangeRateService.wasRideRateFromElToque({ ...ride, completed_at: paidAt })).resolves.toBeNull();
   });
 
-  it('is not theirs when it cannot be read', async () => {
+  it('is not known when it cannot be read', async () => {
     inForce = [{ data: null, error: { code: '08006', message: 'network down' } }];
-    await expect(exchangeRateService.wasRideRateFromElToque(ride)).resolves.toBe(false);
+    await expect(exchangeRateService.wasRideRateFromElToque(ride)).resolves.toBeNull();
   });
 });
 
