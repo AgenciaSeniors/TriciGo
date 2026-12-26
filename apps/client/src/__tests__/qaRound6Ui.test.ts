@@ -18,11 +18,14 @@ function walk(node: ts.Node, visit: (n: ts.Node) => void) {
   node.forEachChild((c) => walk(c, visit));
 }
 
-/** Opening tags of `tag` whose `onPress` source contains `call`. */
+/** PressSink is a Pressable that sinks under the finger (TG-457). */
+const PRESSABLES = ['Pressable', 'PressSink'];
+
+/** Opening tags of a pressable whose `onPress` source contains `call`. */
 function pressablesCalling(sf: ts.SourceFile, call: string): ts.JsxAttributes[] {
   const out: ts.JsxAttributes[] = [];
   walk(sf, (n) => {
-    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText() === 'Pressable') {
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && PRESSABLES.includes(n.tagName.getText())) {
       const onPress = n.attributes.properties.find(
         (a) => ts.isJsxAttribute(a) && a.name.getText() === 'onPress',
       );

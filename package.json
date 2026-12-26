@@ -62,7 +62,8 @@
       "sharp"
     ],
     "patchedDependencies": {
-      "@expo/dom-webview@55.0.3": "patches/@expo__dom-webview@55.0.3.patch"
+      "@expo/dom-webview@55.0.3": "patches/@expo__dom-webview@55.0.3.patch",
+      "@react-native-community/netinfo@11.5.2": "patches/@react-native-community__netinfo@11.5.2.patch"
     }
   },
   "devDependencies": {

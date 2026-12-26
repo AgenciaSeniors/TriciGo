@@ -16,6 +16,12 @@ describe('isOnlineFromNetInfo', () => {
     expect(isOnlineFromNetInfo({ isConnected: null, isInternetReachable: undefined })).toBe(true);
   });
 
+  it('unknown reachability keeps what was known: NetInfo passes by it on every check', () => {
+    expect(isOnlineFromNetInfo({ isConnected: true, isInternetReachable: null }, false)).toBe(false);
+    expect(isOnlineFromNetInfo({ isConnected: true, isInternetReachable: null }, true)).toBe(true);
+    expect(isOnlineFromNetInfo({ isConnected: true, isInternetReachable: true }, false)).toBe(true);
+  });
+
   it('network and internet is online', () => {
     expect(isOnlineFromNetInfo({ isConnected: true, isInternetReachable: true })).toBe(true);
   });

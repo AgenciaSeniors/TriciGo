@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { Motion, useMotionLevel } from './motion';
 
 /**
  * The pulse, from max down to min and back. colors.skeleton is seen on
@@ -23,7 +24,8 @@ interface SkeletonProps {
 
 /**
  * Animated skeleton placeholder for loading states.
- * Smooth pulse animation between low and high opacity.
+ * Smooth pulse animation between low and high opacity; a still block at the
+ * basic motion level.
  */
 export function Skeleton({
   width = '100%',
@@ -37,17 +39,22 @@ export function Skeleton({
   const { colorScheme } = useColorScheme();
   const isDark = (mode ?? colorScheme) === 'dark';
   const opacity = useRef(new Animated.Value(SKELETON_OPACITY.max)).current;
+  const still = useMotionLevel() === 'basic';
 
   useEffect(() => {
-    const anim = Animated.loop(
+    if (still) {
+      opacity.setValue(SKELETON_OPACITY.max);
+      return;
+    }
+    const anim = Motion.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.min, duration: 900, useNativeDriver: true }),
+        Motion.timing(opacity, { toValue: SKELETON_OPACITY.max, duration: 900, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View

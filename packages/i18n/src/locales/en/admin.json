@@ -7,6 +7,7 @@
     "user_record": "View user profile"
   },
   "gifts": {
+    "note_hint": "The person reads this text with their gift: do not write other people's data or internal notes.",
     "summary_all": "All gifts"
   },
   "guest_ride": {
@@ -554,6 +555,7 @@
     "reject_reason_title": "Rejection reason",
     "suspend_reason_title": "Suspension reason",
     "explain_reason_placeholder": "Explain the reason...",
+    "reason_read_by_driver": "The driver reads this reason in the app and by e-mail.",
     "driver_not_found": "Driver not found",
     "doc_uploaded_at": "Uploaded:",
     "actions_section": "Actions",
@@ -2432,7 +2434,14 @@
       "other": "Other",
       "cash": "Cash",
       "tricicoin": "TriciCoin",
-      "mixed": "Mixed"
+      "mixed": "Mixed",
+      "erase_hint": "This data is erased when the request is approved or rejected.",
+      "approved": "Approved on {{date}}.",
+      "approved_by": "Approved on {{date}} by {{name}}.",
+      "rejected": "Rejected on {{date}}.",
+      "rejected_by": "Rejected on {{date}} by {{name}}.",
+      "erased_form": "The form data was erased when it was decided. The phone and the email stayed as the company's contact.",
+      "erased_all": "The form data, the phone and the email were erased when it was decided. The name and the tax ID of the company stay."
     },
     "title": "Allied companies",
     "filter_all": "All",
@@ -2457,6 +2466,15 @@
     "no_businesses": "No corporate accounts",
     "reject_reason": "Rejection reason",
     "suspend_reason": "Suspension reason",
+    "suspend_cancels_one": "{{count}} ride without a driver is canceled, and we tell the person who requested it.",
+    "suspend_cancels_many": "{{count}} rides without a driver are canceled, and we tell the people who requested them.",
+    "suspend_cancels_other": "{{count}} rides without a driver are canceled, and we tell the people who requested them.",
+    "suspend_pays_one": "{{count}} ride with a driver goes on, and the company pays for it.",
+    "suspend_pays_many": "{{count}} rides with a driver go on, and the company pays for them.",
+    "suspend_pays_other": "{{count}} rides with a driver go on, and the company pays for them.",
+    "suspend_no_rides": "It has no rides under way or scheduled.",
+    "suspend_rides_loading": "Counting its rides…",
+    "suspend_rides_failed": "We could not count its rides. If you suspend it, the ones without a driver are canceled and the company pays for the rest.",
     "not_found": "Business not found",
     "pending_drivers_one": "{{count}} driver to review",
     "pending_drivers_other": "{{count}} drivers to review",
@@ -2470,7 +2488,13 @@
     "commission_reverted": "Commission is back to the general one",
     "tax_id": "NIT (tax ID): {{id}}",
     "current_commission": "Current commission: {{value}}%. The platform absorbs the {{diff}}-point difference.",
-    "commission_hint": "The general commission is 15%. Lower it only for special agreements: the rider pays less and the driver earns the same. Leave it empty to use the general one."
+    "commission_hint": "The general commission is 15%. Lower it only for special agreements: the rider pays less and the driver earns the same. Leave it empty to use the general one.",
+    "contact_erased": "Erased when the request was decided.",
+    "contact_erased_short": "Erased",
+    "reject_erases": "Rejecting erases the form data and the company's phone and email. The name and the tax ID stay. It cannot be undone.",
+    "reject_may_erase": "Rejecting can erase the form data and the company's phone and email, with no way to get them back.",
+    "contact_none": "No phone or email.",
+    "outdated": "This account changed and we could not read it again. What was here no longer applies."
   },
   "disputes": {
     "title": "Ride disputes",
@@ -3598,6 +3622,7 @@
     "done_release": "The ride is searching for a driver again",
     "done_advance": "Ride updated",
     "done_complete": "Ride finished: {{total}} charged",
+    "error_company_stopped_paying": "The company no longer pays for this ride, so it cannot be given to another driver.",
     "error_ride_changed": "The ride changed while you were looking. Check it and try again.",
     "error_amount_changed": "The amount changed while you were looking. Check it and try again.",
     "error_ride_not_releasable": "This ride can no longer go back to search.",
@@ -3764,6 +3789,7 @@
     "checking": "Checking your account…"
   },
   "admin_ops": {
+    "reason_hint": "The person reads this text in their history: do not write other people's data or internal notes. It also stays in the audit log and is sent to the team's e-mail.",
     "adjust_success": "Balance adjusted. New balance: {{balance}}",
     "adjust_wallet_btn": "Adjust TC balance"
   },
@@ -4022,6 +4048,7 @@
     "account_not_found": "We couldn't find this account.",
     "not_a_fleet": "This account is not a fleet: an admin reviews it.",
     "account_changed": "The account changed while you were reviewing. Reload the page and try again.",
+    "CORPORATE_REQUEST_DECIDED": "This request was already decided. The page shows the decision.",
     "member_not_found": "We couldn't find this fleet driver. Reload the page.",
     "ONBOARDING_UNAVAILABLE": "This action isn't available on the server yet. Tell the tech team.",
     "invalid_status": "That status doesn't exist.",

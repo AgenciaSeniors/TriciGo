@@ -9,7 +9,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getByText, getButton, getField, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, getField, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const navigation = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { getRequestButton } from './requestButton';
 
 const TRICICLO_CONFIG = {
   id: '9b0e7f3a-5c1d-4e2f-8a6b-0c1d2e3f4a5b', slug: 'triciclo_basico', name_es: 'Triciclo', is_active: true,
@@ -146,7 +147,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
       : emptyRestResponse(req))),
       async (shown) => { await press(await waitFor(() => getByText(shown), 8000)); }],
     // "Cambiar a Moto" on the track page opens /book with the ride's own texts.
-    ['the draft of the track page', (text, at) => sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ dropoff: { label: text, address: text, ...at } })), null],
+    ['the draft of the track page', (text, at) => sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ owner: RIDER.id, dropoff: { label: text, address: text, ...at } })), null],
   ];
   for (const [source, put, pick] of SOURCES) {
     for (const [kind, write, shown] of [
@@ -171,6 +172,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
     const from = newPoint();
     const to = newPoint();
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: coordinate(from), address: coordinate(from), ...from },
       dropoff: { label: coordinate(to), address: coordinate(to), ...to },
     }));
@@ -178,7 +180,7 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
     await lookupEnded(from);
     await lookupEnded(to);
     const request = await waitFor(() => {
-      const button = getButton('Solicitar viaje ahora');
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, 8000);
@@ -193,13 +195,14 @@ describe('web /book, the same from every source of a destination (TG-105, R1)', 
     const from = newPoint();
     const to = newPoint();
     sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+    owner: RIDER.id,
       pickup: { label: 'Parque Independencia', address: 'Parque Independencia, Baracoa', ...from },
       dropoff: { label: '4JG2+X45, Baracoa, Cuba', address: '4JG2+X45, Baracoa, Cuba', ...to },
     }));
     await renderScreen(BookPage);
     await lookupEnded(to);
     await press(await waitFor(() => {
-      const button = getButton('Solicitar viaje ahora');
+      const button = getRequestButton();
       expect(isDisabled(button)).toBe(false);
       return button;
     }, 8000));

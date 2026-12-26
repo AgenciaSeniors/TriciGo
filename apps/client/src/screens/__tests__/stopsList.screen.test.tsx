@@ -2,11 +2,11 @@
 // written in Spanish in the component, and stayed so in English and Portuguese.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, Fragment } from 'react';
 import { i18n } from '@tricigo/i18n';
-import { StopsList } from '@tricigo/ui';
+import { StopMarker, StopsList } from '@tricigo/ui';
 import { getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { contrast, over, sameColour } from './colour';
 
 const AT = '2026-12-10T18:00:00Z';
@@ -51,5 +51,21 @@ describe('the list of stops', () => {
       from = at + label.length;
     }
     expect(document.querySelector(`[aria-label="${remove}"]`)).not.toBeNull();
+  });
+});
+
+describe.each(['light', 'dark'] as const)('numbered stops in %s mode (TG-8)', (mode) => {
+  it.each([28, 32, 36])('keeps the numbers legible on the %i px orange disc', async (size) => {
+    await renderScreen(() => createElement(Fragment, null,
+      createElement(StopMarker, { mode, size, index: 1, status: 'current' }),
+      createElement(StopMarker, { mode, size, index: 2, status: 'pending' }),
+    ));
+    for (const number of ['1', '2']) {
+      const text = getByText(number);
+      const disc = getComputedStyle(text.parentElement!).backgroundColor;
+      expect(sameColour(disc, colors.brand.orange)).toBe(true);
+      const ink = over(getComputedStyle(text).color, disc);
+      expect.soft(contrast(ink, disc), number).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
