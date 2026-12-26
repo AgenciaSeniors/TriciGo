@@ -199,6 +199,16 @@ describe('the buttons', () => {
     expect(onConfirm).toHaveBeenCalledWith('Calle 23 e/ L y M, Vedado', CAPITOLIO);
   });
 
+  it('keeps its name for a screen reader while it confirms, when only the spinner is seen', async () => {
+    geocoder.answer = () => new Promise(() => {});
+    await open();
+    await finishStyle();
+    const button = confirmButton();
+    await act(async () => { button.click(); });
+    expect(button.getAttribute('aria-label')).toBe(tr('ride.confirm_location', { ns: 'rider' }));
+    expect(button.textContent).toBe('');
+  });
+
   it('and once too when the address is the one that was picked, which has nothing to wait for', async () => {
     const onConfirm = vi.fn();
     await open({ onConfirm, initialAddress: 'Hotel Nacional, Calle 21 y O' });
