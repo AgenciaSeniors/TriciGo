@@ -73,6 +73,7 @@ const DARK_PANELS = [
   'apps/driver/src/components/trip/DeliveryDetailsCard.tsx',
   'apps/driver/src/components/trip/FinishRideBanner.tsx',
   'apps/driver/src/components/trip/FinishRideSheet.tsx',
+  'apps/driver/src/components/trip/ParcelCard.tsx',
   'apps/driver/src/components/trip/RiderInfoCard.tsx',
   'apps/driver/src/components/trip/RiderPreferencesChips.tsx',
   'apps/driver/src/components/trip/RouteInfoCard.tsx',
