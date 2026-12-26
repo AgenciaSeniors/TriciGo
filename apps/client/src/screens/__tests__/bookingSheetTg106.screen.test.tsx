@@ -41,8 +41,6 @@ import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import type { Ride } from '@tricigo/types';
 import { contrast, toHex } from '../../__tests__/contrast';
 import HomeScreen from '../../../app/(tabs)/index';
-import { themeStore } from '@/stores/theme.store';
-import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
