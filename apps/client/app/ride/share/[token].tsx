@@ -73,8 +73,10 @@ function SharedRideLookup({ token }: { token?: string }) {
               className="mb-3"
             />
           )}
+          {/* The way out, not the main action, while the link can be asked for again. */}
           <Button
             title={t('common.go_home', { defaultValue: 'Ir al inicio' })}
+            variant={error === 'unavailable' ? 'ghost' : 'primary'}
             onPress={() => router.replace('/(tabs)')}
             size="lg"
           />

@@ -51,7 +51,7 @@ export interface User {
 }
 
 /** Where the marketing consent was given or withdrawn. */
-export type MarketingOptInSource = 'signup' | 'prompt' | 'settings';
+export type MarketingOptInSource = 'signup' | 'prompt' | 'settings' | 'email_link';
 
 export interface SavedLocation {
   label: string;

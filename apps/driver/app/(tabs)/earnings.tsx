@@ -32,6 +32,7 @@ import {
   StyleSheet,
   useColorScheme,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
@@ -172,10 +173,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,

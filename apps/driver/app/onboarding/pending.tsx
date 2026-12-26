@@ -7,7 +7,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
@@ -127,21 +127,15 @@ function ApplicationStatus({ userId }: { userId?: string }) {
           return;
         }
         setDriverStatus(profile.status);
-        setRejectionReason(null);
         setSuspensionReason(profile.status === 'suspended'
           ? (profile as { suspended_reason?: string }).suspended_reason ?? null : null);
-        if (profile.status === 'rejected') {
-          const { getSupabaseClient } = await import('@tricigo/api');
-          if (!current()) return;
-          const { data: actions } = await getSupabaseClient()
-            .from('admin_actions')
-            .select('reason')
-            .eq('target_id', profile.id)
-            .eq('action', 'reject_driver')
-            .order('created_at', { ascending: false })
-            .limit(1);
-          if (current()) setRejectionReason(actions?.[0]?.reason ?? null);
+        if (profile.status !== 'rejected') {
+          setRejectionReason(null);
+          return;
         }
+        // A read that fails keeps the reason on screen (the catch below).
+        const reason = await driverService.getMyRejectionReason();
+        if (current()) setRejectionReason(reason);
       } catch {
         // Keep the previous application on screen until a successful read.
       } finally {
@@ -212,8 +206,9 @@ function ApplicationStatus({ userId }: { userId?: string }) {
             >
               <Text
                 variant="bodySmall"
+                color="error"
+                style={{ color: colors.error.onDark }}
                 className="text-center"
-                style={{ color: midnightEmber.state.danger }}
               >
                 {rejectionReason}
               </Text>

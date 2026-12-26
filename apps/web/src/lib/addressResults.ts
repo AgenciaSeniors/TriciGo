@@ -94,7 +94,7 @@ export function fromSearchBox(r: SearchBoxResult, source?: AddressResult['source
     matchedCategory: r.matchedCategory ?? null,
     matchReason: r.matchReason,
     tricigoCategory: r.tricigoCategory ?? null,
-    source: source ?? (r.source === 'overpass' ? 'nominatim' : r.source),
+    source: source ?? r.source,
     specificity: r.specificity,
     addressNeedsStreet: r.addressNeedsStreet || undefined,
     received: r.received,

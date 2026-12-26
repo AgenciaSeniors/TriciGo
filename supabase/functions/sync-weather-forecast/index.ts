@@ -1,4 +1,4 @@
-// TriciGo — sync-weather-forecast (hourly cron, 00834)
+// TriciGo — sync-weather-forecast (hourly cron, 00872)
 //
 // A ride scheduled for later is priced with the weather of its own hour, not with the one of the
 // moment it is booked. This function reads OpenWeather's 5-day forecast (steps of 3 hours, free plan,
@@ -6,7 +6,7 @@
 // weather_forecast. get_weather_surge_at() reads it. The weather of now stays with sync-weather, and
 // the rule of both is _shared/weather-rules.ts.
 //
-// A step needs three of the five points: with fewer, the storm may be where nobody answered, and 00835
+// A step needs three of the five points: with fewer, the storm may be where nobody answered, and 00873
 // lowers prices with this. Without them it writes nothing: the rows that are there serve until they are
 // 6 hours old, and after that a scheduled ride has no weather surcharge. The 502 is what check_cron_http_failures sees.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';

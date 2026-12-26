@@ -53,6 +53,15 @@ describe('setRideWithDriver merge (TG-170)', () => {
     expect(store().rideWithDriver?.driver_name).toBe('Carlos H.');
   });
 
+  it('keeps the phone to call the driver when only that read failed', () => {
+    store().setRideWithDriver(detail({ driver_phone: '+5351111111', driver_masked_phone: '+53 *** 1111' }));
+    store().setRideWithDriver(detail({ detail_unresolved: ['contact'] }));
+    expect(store().rideWithDriver).toMatchObject({ driver_phone: '+5351111111', driver_masked_phone: '+53 *** 1111' });
+    // The server says that there is none any more.
+    store().setRideWithDriver(detail());
+    expect(store().rideWithDriver?.driver_phone).toBeNull();
+  });
+
   it('complementary partial successes add up', () => {
     store().setRideWithDriver(detail({ ...NO_PROFILE, detail_unresolved: ['profile'] }));
     store().setRideWithDriver(detail({ ...NO_VEHICLE, detail_unresolved: ['vehicle'] }));

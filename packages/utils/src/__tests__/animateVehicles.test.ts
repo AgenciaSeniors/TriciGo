@@ -30,6 +30,16 @@ describe('stepVehicles', () => {
     expect(arrived.rendered[0]!.latitude).toBe(24.0);
   });
 
+  it('does not slide further than it is allowed to: it fades in at its new place', () => {
+    const opts = { ...OPTS, maxSlideM: 1_000 };
+    const seen = stepVehicles(new Map(), [A], 0, opts);
+    const settled = stepVehicles(seen.next, [A], 400, opts);
+    const far = stepVehicles(settled.next, [{ ...A, latitude: 23.01 }], 400, opts);
+    expect(far.rendered[0]).toMatchObject({ latitude: 23.01, opacity: 0 });
+    const near = stepVehicles(settled.next, [{ ...A, latitude: 23.008 }], 400, opts);
+    expect(near.rendered[0]).toMatchObject({ latitude: 23, opacity: 1 });
+  });
+
   it('starts the next leg from where the vehicle currently IS, not from the old target', () => {
     const seen = stepVehicles(new Map(), [A], 0, OPTS);
     const settled = stepVehicles(seen.next, [A], 400, OPTS);

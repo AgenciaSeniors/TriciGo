@@ -141,6 +141,19 @@ describe('blog post body', () => {
     expect(html).not.toContain('<script>');
   });
 
+  it.each([
+    ['style', 'style="position:fixed;inset:0;z-index:9999"'],
+    ['our own overlay class', 'class="modal-overlay"'],
+  ])('does not let a post cover the page with a link (%s)', async (_, attribute) => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(`<p>Hola</p><a href="https://example.com" title="Ver" ${attribute}>Ver</a>`);
+    const link = root.querySelector('.blog-article-body a[href="https://example.com"]')!;
+    expect(link.textContent).toBe('Ver');
+    expect(link.getAttribute('title')).toBe('Ver');
+    expect(link.hasAttribute('style')).toBe(false);
+    expect(link.hasAttribute('class')).toBe(false);
+  });
+
   it('never turns text into markup', async () => {
     const html = await render('Usa <x-tag onclick=alert(1)> si 3 < 5.\nOtra línea.');
     expect(html).not.toContain('<x-tag');

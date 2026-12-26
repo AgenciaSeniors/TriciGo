@@ -1,0 +1,224 @@
+/* /chat/[rideId]: the driver's name on top, the messages in their own scroller, and what to write at
+   the bottom. The page itself never scrolls to a message: that hid the driver's name. */
+.chat-page {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  max-width: 600px;
+  /* Under the site's header, which grows with the text; never so low that no message fits. */
+  height: calc(100dvh - 4.5rem);
+  min-height: 22rem;
+  margin: 0 auto;
+  overflow-wrap: break-word;
+}
+
+.chat-page :is(button, input) {
+  font-family: inherit;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem min(1rem, 5vw);
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-card);
+}
+
+.chat-back {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -0.625rem;
+  border-radius: 50%;
+  color: var(--text-primary);
+}
+
+.chat-back:hover {
+  background: var(--bg-hover);
+}
+
+.chat-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-who h1 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.chat-who p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.chat-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 8rem;
+  padding: 1rem min(1rem, 5vw);
+  overflow-y: auto;
+}
+
+/* The last message sits by the field, as in any chat; a long talk still scrolls from its first one. */
+.chat-messages > :first-child {
+  margin-top: auto;
+}
+
+.chat-note {
+  margin: auto;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+.chat-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.chat-bubble {
+  padding: 0.625rem 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-typing {
+  border: 1px solid var(--border-light);
+  border-radius: 1rem 1rem 1rem 0.25rem;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.chat-status {
+  margin: 0;
+  padding: 0.75rem min(1rem, 5vw);
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.chat-status--offline {
+  border-top-color: var(--warning-border);
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)) var(--bg-card);
+  color: var(--warning-text);
+}
+
+.chat-compose {
+  padding: 0.625rem min(1rem, 5vw) 0.75rem;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-card);
+}
+
+.chat-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.chat-quick button {
+  min-height: 44px;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.chat-quick button:hover {
+  background: var(--bg-hover);
+}
+
+.chat-quick button:disabled {
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+/* With very large text one answer per line would push the messages out: they go in one row to slide. */
+@container (max-width: 17rem) {
+  .chat-quick {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .chat-quick button {
+    flex-shrink: 0;
+  }
+}
+
+.chat-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chat-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  /* 16 px: iOS zooms the page in on a field with smaller text. */
+  font-size: 1rem;
+}
+
+.chat-send {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  cursor: pointer;
+}
+
+.chat-send:disabled {
+  border-color: var(--border);
+  background: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.chat-count {
+  margin: 0 0 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.chat-count--full {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.chat-error {
+  margin: 0 0 0.5rem;
+  padding: 0.1rem 0 0.1rem 0.5rem;
+  border-left: 3px solid var(--error);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}

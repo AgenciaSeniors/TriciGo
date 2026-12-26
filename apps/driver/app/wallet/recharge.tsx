@@ -7,7 +7,9 @@ import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
@@ -20,7 +22,7 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, cubanDark, midnightEmber } from '@tricigo/theme';
 import { paymentService } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -54,6 +56,9 @@ const DARK_PAGE_TERTIARY = colors.neutral[400];
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -354,26 +359,14 @@ export default function RechargeScreen() {
           {/* Success card */}
           <View
             style={{
-              backgroundColor: '#1a1a2e',
+              backgroundColor: cubanDark.bg.elev1,
               borderRadius: 16,
               padding: 24,
               alignItems: 'center',
               marginTop: 24,
             }}
           >
-            <View
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 32,
-                backgroundColor: 'rgba(22,163,74,0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 16,
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={40} color="#16A34A" />
-            </View>
+            <SuccessMark style={{ marginBottom: 16 }} />
             <Text variant="h3" color="inverse" style={{ marginBottom: 8 }}>
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>
@@ -479,10 +472,13 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        ref={scrollRef}
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 + keyboardRoom, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        onFocus={revealField}
       >
+        <View ref={contentRef} collapsable={false}>
         {/* Header */}
         <View className="flex-row items-center mb-6">
           <Pressable
@@ -537,16 +533,20 @@ export default function RechargeScreen() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       paddingVertical: 16,
-                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
+                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : cubanDark.bg.elev1,
                       borderWidth: isSelected ? 2 : 1.5,
                       borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
                       borderRadius: 16,
                       minHeight: 60,
+                      paddingHorizontal: 8,
                       transform: [{ scale: pressed ? 0.97 : 1 }],
                     }}
                   >
                     <Text
                       variant="metric"
+                      // One line: at 200 % text «100 USD» broke in two against the border.
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                       style={{ color: isSelected ? colors.brand.orange : '#fff' }}
                     >
                       {presetLabel}
@@ -574,6 +574,12 @@ export default function RechargeScreen() {
             );
           })}
         </View>
+        {/* elTOQUE's terms ask to be named: once, under the first amounts its rate gives (TG-489). */}
+        {rechargeRate.status === 'ready' && rechargeRate.fromElToque && (
+          <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: -12, marginBottom: 24 }}>
+            {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+          </Text>
+        )}
 
         {/* Custom amount (USD) */}
         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
@@ -593,7 +599,7 @@ export default function RechargeScreen() {
           const fee = computeRechargeFeeUsd(selectedAmount);
           const charge = computeRechargeChargeUsd(selectedAmount);
           return (
-            <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
+            <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {t('wallet.recharge_charge_note', {
                   defaultValue: 'Pagarás {{charge}} (incluye {{fee}} de comisión de servicio)',
@@ -665,6 +671,7 @@ export default function RechargeScreen() {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}
         </Text>
+        </View>
       </ScrollView>
     </Screen>
   );

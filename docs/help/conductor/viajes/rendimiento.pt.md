@@ -15,7 +15,7 @@
 }
 ---
 
-1. Em **Perfil**, abra **Meu desempenho**. **Aceitação** é a parte das ofertas que você aceitou.
+1. Em **Perfil**, abra **Meu desempenho**. **Aceitação** é a parte das ofertas que você aceitou. Não conta as viagens que outro motorista pegou. Você verá um traço (—) até ter aceitado, recusado ou deixado vencer 5 ofertas.
 2. Veja **Cancelamentos**. Ele não conta as viagens que o passageiro cancelou nem as que você cancelou por uma pane, por segurança, por uma emergência ou porque o passageiro não apareceu.
 3. Em **Cancelamento · 30 dias** você vê como essa porcentagem mudou de um dia para o outro.
 

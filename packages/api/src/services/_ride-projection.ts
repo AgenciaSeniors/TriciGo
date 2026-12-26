@@ -15,7 +15,7 @@ export const RIDE_COLUMNS = [
   'final_fare_cup, actual_distance_m, actual_duration_s, scheduled_at, is_scheduled, scheduled_notified',
   'accepted_at, driver_arrived_at, pickup_at, arrived_at_destination_at, completed_at, canceled_at, canceled_by',
   'cancellation_reason, cancellation_reason_code, cancellation_fee_cup, cancellation_fee_trc',
-  'share_token, share_token_expires_at, promo_code_id, discount_amount_cup, shared_ride, shared_ride_seats_occupied, shared_ride_discount_cup',
+  'share_token, share_token_expires_at, promo_code_id, discount_amount_cup, partner_discount_cup, shared_ride, shared_ride_seats_occupied, shared_ride_discount_cup',
   'surge_multiplier, tip_amount, exchange_rate_usd_cup, estimated_fare_trc, final_fare_trc',
   'driver_custom_rate_cup, quota_deduction_amount, payment_status, payment_intent_id, created_at, updated_at, version',
   'city_id, dispatch_round, last_dispatched_at, searching_seen_at, corporate_account_id, next_ride_id, is_chained, is_split, insurance_selected, insurance_premium_cup, rider_preferences',

@@ -66,6 +66,8 @@ const refused = new Set<string>();
 const unreachable = new Set<string>();
 const silent = new Set<string>();
 const cutBody = new Set<string>();
+// What Resend already sent, by its Idempotency-Key.
+const delivered = new Map<string, string>();
 let errorLog: ReturnType<typeof vi.spyOn>;
 
 /** Pending until the request is aborted, as fetch and a response body are. */
@@ -79,7 +81,7 @@ beforeAll(async () => {
       handler = h;
     },
   });
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string; signal?: AbortSignal }) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string; headers: Record<string, string>; signal?: AbortSignal }) => {
     if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`unexpected fetch ${url}`);
     const body = JSON.parse(init.body);
     resendCalls.push({ to: body.to, subject: body.subject, html: body.html });
@@ -91,7 +93,10 @@ beforeAll(async () => {
     if (to.some((addr) => typeof addr !== 'string' || addr.includes(',') || refused.has(addr))) {
       return new Response(JSON.stringify({ name: 'validation_error', message: `Invalid recipient: ${to[0]}` }), { status: 422 });
     }
-    return new Response(JSON.stringify({ id: `email-${resendCalls.length}` }), { status: 200 });
+    const key = init.headers['Idempotency-Key'];
+    const id = (key && delivered.get(key)) || `email-${resendCalls.length}`;
+    if (key) delivered.set(key, id);
+    return new Response(JSON.stringify({ id }), { status: 200 });
   }));
   errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -100,7 +105,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   resendCalls.length = 0;
-  for (const set of [refused, unreachable, silent, cutBody]) set.clear();
+  for (const set of [refused, unreachable, silent, cutBody, delivered]) set.clear();
   errorLog.mockClear();
   db.businessEmail = 'ops@example.test,money@example.test, ceo@example.test';
   db.entry = { amount: 500, balance_after: 1500, account: 'tricicoin' };
@@ -137,6 +142,19 @@ describe('notify-business-movement', () => {
     const res = await notify();
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, sent: 2, failed: 1 });
+  });
+
+  it('asked for again, it sends only what did not go out the first time', async () => {
+    refused.add('money@example.test');
+    expect((await (await notify()).json()).email_ids).toEqual(['email-1', 'email-3']);
+    refused.clear();
+    // email-1 and email-3 are the ones of before: Resend sent nothing for them.
+    expect((await (await notify()).json()).email_ids).toEqual(['email-1', 'email-5', 'email-3']);
+  });
+
+  it('another event of the same movement is another alert', async () => {
+    await notify();
+    expect((await (await notify('recharge_approved')).json()).email_ids).toEqual(['email-4', 'email-5', 'email-6']);
   });
 
   it('logs which recipient failed and why, never an address', async () => {

@@ -22,9 +22,11 @@
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, TextInput } from 'react-native';
+import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { buttonDisabledColors } from '@tricigo/ui/Button';
+import { onKeyboardShown, revealFocusedField, type ShownKeyboard } from '@tricigo/ui/useRevealFocusedField';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
@@ -107,6 +109,18 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   };
   useEffect(() => stopRecheck, []);
 
+  // iOS: the sheet shows the note from its start, and with large text the driver wrote its third line
+  // behind the keyboard (TG-150). It is shown whole when the keyboard opens and each time it grows.
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const keyboard = useRef<ShownKeyboard | null>(null);
+  const showNote = () => {
+    if (keyboard.current) revealFocusedField(keyboard.current, scrollRef.current, contentRef.current, 12, 0);
+  };
+  useEffect(() => (visible && Platform.OS === 'ios'
+    ? onKeyboardShown((shown) => { keyboard.current = shown; showNote(); })
+    : undefined), [visible]);
+
   const label = (code: CancellationReasonCode) =>
     t(DRIVER_REASON_LABELS[code].labelKey, { defaultValue: DRIVER_REASON_LABELS[code].defaultLabel });
 
@@ -178,6 +192,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   const required = cancelNoteRequired(reason);
   // The verdict of this reason is known (or known to be unknown): only then can it be confirmed.
   const canSend = canSendCancellation(reason, note) && preview !== undefined && !sending;
+  // While it is sent nothing is missing: it keeps its color, like a loading Button.
+  const looksDisabled = !canSend && !sending;
   // Sends the consequence the sheet shows; the server checks it. A refusal because it changed keeps
   // the sheet open on the same reason and text, and asks again. Any other answer closes the sheet
   // (the trip screen does), so the re-ask timer stops while the cancellation is on its way.
@@ -209,7 +225,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
     // reason without seeing the text nor "Cancelar viaje" (TG-12; on iOS, TG-150). It scrolls, so a large
     // text or a short window reaches every reason.
     <BottomSheet visible={visible} onClose={close} avoidKeyboard panelColor={c.map.bg.elevated}>
-      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View ref={contentRef} collapsable={false}>
         {!reason ? (
           <>
             <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 4 }}>
@@ -293,6 +310,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
               onChangeText={(v) => setNote(v.slice(0, DRIVER_CANCEL_NOTE_MAX))}
               maxLength={DRIVER_CANCEL_NOTE_MAX}
               multiline
+              onContentSizeChange={showNote}
               accessibilityLabel={t('trip.cancel_note_label', { defaultValue: 'Qué pasó' })}
               placeholder={required
                 ? t('trip.cancel_note_placeholder_required', { defaultValue: 'Cuéntanos qué pasó' })
@@ -300,6 +318,8 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
               placeholderTextColor={c.map.text.tertiary}
               style={{
                 minHeight: 72,
+                // From here the note scrolls inside, and follows the cursor by itself.
+                maxHeight: 160,
                 borderRadius: c.radius.card,
                 borderWidth: 1,
                 borderColor: c.map.line.hairline,
@@ -326,11 +346,11 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
                 paddingVertical: 14,
                 alignItems: 'center',
                 borderRadius: c.radius.card,
-                backgroundColor: c.state.danger,
-                opacity: canSend ? 1 : 0.45,
+                // Opaque greys, like Button (TG-100): dark text at half opacity was 2:1 on the sheet.
+                backgroundColor: looksDisabled ? buttonDisabledColors.dark.fill : c.state.danger,
               }}
             >
-              <Text variant="body" style={{ color: c.map.text.onAccent, fontWeight: '700' }}>
+              <Text variant="body" style={{ color: looksDisabled ? buttonDisabledColors.dark.label : c.map.text.onAccent, fontWeight: '700' }}>
                 {sending
                   ? t('trip.cancel_sending', { defaultValue: 'Cancelando…' })
                   : t('trip.cancel_submit', { defaultValue: 'Cancelar viaje' })}
@@ -341,14 +361,15 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
               disabled={sending}
               accessibilityRole="button"
               accessibilityState={{ disabled: sending }}
-              style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4, opacity: sending ? 0.45 : 1 }}
+              style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
             >
-              <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
+              <Text variant="body" style={{ color: sending ? buttonDisabledColors.dark.label : c.map.text.secondary, fontWeight: '600' }}>
                 {t('trip.cancel_other_reason', { defaultValue: 'Elegir otro motivo' })}
               </Text>
             </Pressable>
           </>
         )}
+        </View>
       </ScrollView>
     </BottomSheet>
   );

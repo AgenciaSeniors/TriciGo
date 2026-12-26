@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
+import { useOpeningCovers } from '@tricigo/ui/motion';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
@@ -48,6 +49,8 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
   // SafeAreaView — pad the CTAs clear of the home indicator / gesture bar.
   const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState(false);
+  // A Modal is its own window: it would come up over the opening of the app.
+  const openingCovers = useOpeningCovers();
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
@@ -162,7 +165,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
     setVisible(false);
   }, [markShown]);
 
-  if (!visible) return null;
+  if (!visible || openingCovers) return null;
 
   return (
     <Modal
@@ -179,7 +182,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
       {/* Bottom sheet */}
       <View
-        className="bg-white dark:bg-neutral-900 rounded-t-3xl px-6 pt-6"
+        className="bg-white dark:bg-cuban-dark-paper rounded-t-3xl px-6 pt-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         {/* Handle */}
@@ -239,7 +242,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth

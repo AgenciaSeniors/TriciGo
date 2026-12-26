@@ -6,6 +6,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,13 +33,13 @@ export function AcceptedDriverCard({ driver, onAnimationComplete }: AcceptedDriv
   useEffect(() => {
     // Card spring-in
     Animated.parallel([
-      Animated.spring(scaleAnim, {
+      Motion.spring(scaleAnim, {
         toValue: 1,
         friction: 5,
         tension: 60,
         useNativeDriver: true,
       }),
-      Animated.timing(opacityAnim, {
+      Motion.timing(opacityAnim, {
         toValue: 1,
         duration: 200,
         useNativeDriver: true,
@@ -47,7 +48,7 @@ export function AcceptedDriverCard({ driver, onAnimationComplete }: AcceptedDriv
 
     // Checkmark bounce (delayed)
     const checkTimer = setTimeout(() => {
-      Animated.spring(checkScaleAnim, {
+      Motion.spring(checkScaleAnim, {
         toValue: 1,
         friction: 4,
         tension: 80,

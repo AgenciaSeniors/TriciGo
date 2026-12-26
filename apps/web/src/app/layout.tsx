@@ -13,6 +13,7 @@ import { SiteTop } from '../components/SiteTop';
 import { WebOfflineBanner } from '../components/WebOfflineBanner';
 import { ActiveRideBanner } from '../components/ActiveRideBanner';
 import { CookieConsent } from '../components/CookieConsent';
+import { ChatOutbox } from '@/components/ChatOutbox';
 import { MarketingConsentPrompt } from '../components/MarketingConsentPrompt';
 
 // What every page inherits; no canonical or og:url, see lib/siteMetadata.ts (TG-16).
@@ -52,6 +53,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <WebFooter />
           {/* The cookie banner; PostHog loads only after "Aceptar" (TG-16). */}
           <CookieConsent />
+          {/* Chat messages written without a connection go out from any page. */}
+          <ChatOutbox />
           {/* The one-time question about news by e-mail (TG-18), after the cookie banner. */}
           <MarketingConsentPrompt />
         </I18nProvider>

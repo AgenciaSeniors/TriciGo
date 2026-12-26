@@ -5,6 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from '@tricigo/i18n';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
+import { cubanDark } from '@tricigo/theme';
+import { useCoverHome } from '@/stores/homeCover.store';
 
 const LANGUAGES = [
   { code: 'es', label: 'ES' },
@@ -21,6 +23,8 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
   const { i18n, t } = useTranslation('driver');
   const [showPicker, setShowPicker] = useState(false);
   const currentLang = i18n.language || 'es';
+  // Over the home it hides "Quedarme aquí": the auto-navigation does not count under it (TG-110).
+  useCoverHome('language', showPicker);
 
   const handleChange = useCallback(
     (code: string) => {
@@ -93,7 +97,7 @@ const s = StyleSheet.create({
   },
   triggerPill: {
     // Almost solid: over the light map the orange on a 70 % black was 2.2:1.
-    backgroundColor: 'rgba(13,13,26,0.94)',
+    backgroundColor: 'rgba(10,14,26,0.94)',
     borderRadius: 20,
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -116,7 +120,7 @@ const s = StyleSheet.create({
     lineHeight: 13,
   },
   triggerCompact: {
-    backgroundColor: '#1a1a2e',
+    backgroundColor: cubanDark.bg.elev1,
     borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 6,

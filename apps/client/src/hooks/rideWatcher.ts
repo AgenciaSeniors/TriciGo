@@ -13,7 +13,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { rideService } from '@tricigo/api';
 import { triggerHaptic, trackEvent, logger, isWaitingForItsTime } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
-import { useRideStore, rideVehicleKey, rideDetailKey, unresolvedDetailGroups } from '@/stores/ride.store';
+import { useRideStore } from '@/stores/ride.store';
+import { rideVehicleKey, rideDetailKey, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { shouldSendSearchHeartbeat } from '@/hooks/searchHeartbeat';
 import { fireRideStatusEffects } from '@/hooks/rideStatusEffects';
 import type { Ride, RideWithDriver } from '@tricigo/types';
@@ -269,6 +270,8 @@ export function startRideWatcher(userId: string): () => void {
         if (!useRideStore.getState().updateRideFromRealtime(active)) return;
       } else {
         useRideStore.getState().setActiveRide(active);
+        // It was booked after all: «no se pudo solicitar… intenta de nuevo» stayed under «Buscando conductor».
+        useRideStore.getState().setError(null);
       }
 
       const hasDriver = !!active.driver_id;

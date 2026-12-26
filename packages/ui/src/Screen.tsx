@@ -8,6 +8,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
+import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
@@ -54,7 +55,7 @@ export interface ScreenProps extends ViewProps {
 const bgClasses = {
   white: 'bg-white dark:bg-cuban-dark-paper',
   neutral: 'bg-neutral-50 dark:bg-neutral-950',
-  dark: 'bg-[#0d0d1a]',
+  dark: 'bg-cuban-dark-paper',
   mapDark: 'bg-[#0a0a0f]',
   lightPrimary: 'bg-[#F8FAFC]',
   cuban: 'bg-cuban-paper dark:bg-cuban-dark-paper',
@@ -74,6 +75,7 @@ export function Screen({
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   useRevealFocusedField(scrollRef, contentRef);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
   const content = (
     <View
@@ -103,7 +105,7 @@ export function Screen({
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
-    statusBarBg = '#111111';
+    statusBarBg = cubanDark.bg.paper;
     resolvedBarStyle = 'light-content';
   } else if (bg === 'mapDark') {
     statusBarBg = '#0a0a0f';
@@ -125,13 +127,14 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: (scrollOwnsBottom ? insets.bottom : 0) + keyboardRoom }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // iOS only: the line being typed in scrolls above the keyboard, and the
           // end of the form can be reached with it open (TG-150). The rest of the
-          // field: useRevealFocusedField.
+          // field: useRevealFocusedField. Android: keyboardRoom.
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           refreshControl={refreshControl}
         >
           {content}

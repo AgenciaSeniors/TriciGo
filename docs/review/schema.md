@@ -14,6 +14,9 @@
 - [ ] **plpgsql traps avoided:** `RAISE EXCEPTION 'text' USING MESSAGE`, `make_interval` with a
   NUMERIC, a RECORD variable shadowing an alias, `COALESCE(<enum>, 'text')`, `RETURNING ... INTO`
   with two or more rows. (CLAUDE.md: the five "Trampa plpgsql" sections)
+- [ ] **Every `UPDATE` and `DELETE` of a function has a `WHERE`.** The connections of the API refuse one
+  without it (safeupdate); the SQL editor and the rehearsals do not. (CLAUDE.md: "Un `UPDATE` o
+  `DELETE` sin `WHERE` dentro de una función falla por la API")
 - [ ] **Cron functions:** no `EXCEPTION WHEN OTHERS` around the whole body; calls to Edge Functions
   go through `public.cron_http_post`, never `net.http_post` directly. (CLAUDE.md: "Una función de
   cron no atrapa sus propios errores"; "`pg_cron` + `net.http_post` es CIEGO")

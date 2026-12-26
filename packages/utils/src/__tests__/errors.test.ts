@@ -178,6 +178,13 @@ describe('getErrorMessage', () => {
     });
   });
 
+  // 00816: the server says it only in Spanish.
+  it('says in the language of the person that the service is off', () => {
+    const off = { code: 'SERVICE_TYPE_INACTIVE', statusCode: 400, message: 'Este servicio no está disponible en este momento. Elige otro.' };
+    expect(getErrorMessage(off)).toBe(off.message);
+    expect(getErrorMessage(off, (key) => `t:${key}`)).toBe('t:common:errors.service_type_inactive');
+  });
+
   // TG-390: PostgREST and Postgres answer in technical English. A person reads our own text; what
   // our functions RAISE is Spanish, says what to fix, and passes.
   describe("the server's own words", () => {

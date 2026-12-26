@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { Profiler, act, useState } from 'react';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { AccessibilityInfo, Animated } from 'react-native';
+import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/motion';
 import { RideMapView } from '../RideMapView';
 
 vi.hoisted(() => { process.env.EXPO_PUBLIC_MAPBOX_TOKEN = 'pk.test'; });
@@ -43,7 +44,7 @@ let listeners: Listener[] = [];
 const realAddListener = Animated.Value.prototype.addListener;
 const realRemoveListener = Animated.Value.prototype.removeListener;
 
-beforeEach(() => {
+beforeEach(async () => {
   listeners = [];
   const ids = new Map<string, Listener>();
   vi.spyOn(Animated.Value.prototype, 'addListener').mockImplementation(function (this: Animated.Value, cb: Listener) {
@@ -59,6 +60,9 @@ beforeEach(() => {
   });
   // Under react-native-web in jsdom the phone always asks for less motion.
   vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  resetMotionForTests();
+  configureMotion({ device: { os: 'android', totalMemory: 6 * 1024 ** 3, apiLevel: 34, yearClass: null } });
+  await act(async () => { startMotion(); });
 
   // Animated (react-native-web) steps on requestAnimationFrame and reads Date.now().
   vi.useFakeTimers({

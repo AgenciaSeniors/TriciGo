@@ -53,6 +53,8 @@ module.exports = {
           light: '#FEE2E2',
           DEFAULT: '#EF4444',
           dark: '#991B1B',
+          // Error text on a dark surface (TG-100). `light` is a background.
+          'on-dark': '#FCA5A5',
         },
         info: {
           light: '#DBEAFE',
@@ -89,7 +91,7 @@ module.exports = {
           elev2: '#18203A',     // Outer frame / modal backdrop
           'ink-1': '#F4F0EA',   // Primary text — warm cream, not pure white
           'ink-2': '#B7C4CF',   // Secondary text
-          'ink-3': '#6B7F8F',   // Placeholders
+          'ink-3': '#8A9BAA',   // Placeholders, meta, small hints — 5.6:1+ on paper/elev1/elev2 (TG-100)
           orange: '#FF4D00',
           warm: '#FFB547',
           dusk: '#4A6278',      // Darker dusk for dark bg

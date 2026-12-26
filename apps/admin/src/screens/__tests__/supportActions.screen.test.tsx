@@ -61,7 +61,7 @@ beforeEach(async () => {
 
 /** Adjusts the balance with the record's next read still on its way, and opens the window again. */
 async function adjustTwice(open: () => Promise<void>, table: string) {
-  rpc('admin_adjust_wallet', () => ({ new_balance: 1500 }));
+  rpc('admin_adjust_wallet_keyed', () => ({ new_balance: 1500 }));
   await open();
   await press(getButton(/Ajustar saldo TC$/));
   backend.onPath(`/rest/v1/${table}`, () => new Promise<Response>(() => {}));
@@ -69,7 +69,7 @@ async function adjustTwice(open: () => Promise<void>, table: string) {
   await typeInto(document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!, 'cobro repetido');
   await press(getButton('Confirmar ajuste'));
   await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
-  expect(sent('admin_adjust_wallet')).toHaveLength(1);
+  expect(sent('admin_adjust_wallet_keyed')).toHaveLength(1);
   await press(getButton(/Ajustar saldo TC$/));
   // The slow read belongs to the first adjustment: it does not hold the second one.
   expect(isDisabled(getButton('Cancelar'))).toBe(false);
@@ -527,6 +527,31 @@ describe('assisting a ride', () => {
     await typeInto(getField('Motivo (obligatorio)'), 'Lo hablé por teléfono');
     await press(getButton('Asignar'));
     await waitFor(() => expect(screenText()).not.toContain('1 viaje esperando conductor'), 3000);
+  });
+
+  it('assigning a ride whose company stopped paying it says why (TG-492)', async () => {
+    serve([candidate('d-1', 'Con Señal')]);
+    // A trigger of the database refuses it, not the function: it comes as an error.
+    backend.onPath('/rest/v1/rpc/admin_assign_ride_to_driver', () => json(
+      { code: 'P0001', message: 'La empresa ya no paga este viaje.', details: 'corporate_no_longer_pays', hint: null }, { status: 400 }));
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(screenText()).toContain('Con Señal'));
+    await press(inRow('Con Señal', 'Asignar directo'));
+    await typeInto(getField('Motivo (obligatorio)'), 'Lo hablé por teléfono');
+    await press(getButton('Asignar'));
+    await waitFor(() => expect(screenText()).toContain('La empresa ya no paga este viaje, así que no se le puede dar a otro conductor.'));
+  });
+
+  it('assigning it to a driver who has just changed his vehicle says why (TG-478)', async () => {
+    serve([candidate('d-1', 'Con Señal')]);
+    backend.onPath('/rest/v1/rpc/admin_assign_ride_to_driver', () => json(
+      { code: 'P0001', message: 'En el vehículo elegido no caben…', details: 'vehicle_cannot_carry', hint: null }, { status: 400 }));
+    await renderScreen(withToasts(RideAssistPage));
+    await waitFor(() => expect(screenText()).toContain('Con Señal'));
+    await press(inRow('Con Señal', 'Asignar directo'));
+    await typeInto(getField('Motivo (obligatorio)'), 'Lo hablé por teléfono');
+    await press(getButton('Asignar'));
+    await waitFor(() => expect(screenText()).toContain('El vehículo con el que trabaja este conductor no lleva este viaje'));
   });
 
   it('a finished ride says so, in Spanish', async () => {

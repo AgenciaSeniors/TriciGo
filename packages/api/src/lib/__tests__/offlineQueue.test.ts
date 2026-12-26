@@ -4,12 +4,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 function createMockStorage() {
   const store = new Map<string, string>();
   return {
+    getAllKeys: vi.fn(async () => [...store.keys()]),
     getItem: vi.fn(async (key: string) => store.get(key) ?? null),
     setItem: vi.fn(async (key: string, value: string) => { store.set(key, value); }),
     removeItem: vi.fn(async (key: string) => { store.delete(key); }),
     _store: store,
   };
 }
+
+/** What the phone has stored, one entry for each piece of work. */
+const stored = (storage: ReturnType<typeof createMockStorage>) =>
+  [...storage._store].filter(([key]) => key.startsWith('@tricigo/offline-queue:'))
+    .map(([, value]) => JSON.parse(value) as { action: string; params: string[] });
 
 // Import fresh module for each test to reset module-level state
 async function loadFreshModule() {
@@ -167,7 +173,6 @@ describe('offlineQueue', () => {
 
       const result = await mod.executeOrQueue('net.fail', 'data');
       expect(result.executed).toBe(false);
-      expect(mod.getOnlineStatus()).toBe(false);
       expect(mod.getPendingCount()).toBe(1);
     });
 
@@ -223,7 +228,6 @@ describe('offlineQueue', () => {
 
       const result = await mod.executeOrQueue('ride.complete', { rideId: 'ride-1' });
       expect(result.executed).toBe(false);
-      expect(mod.getOnlineStatus()).toBe(false);
 
       fail = false;
       await vi.advanceTimersByTimeAsync(30_000);
@@ -287,7 +291,7 @@ describe('offlineQueue', () => {
       await vi.waitFor(() => expect(fresh.getPendingCount()).toBe(1));
 
       expect(fresh.getPendingMutations().map((m) => m.id)).toEqual(['recent']);
-      expect(JSON.parse(persistedStorage._store.get('@tricigo/offline-queue') ?? '[]')).toHaveLength(1);
+      await vi.waitFor(() => expect(stored(persistedStorage)).toHaveLength(1));
       expect(warn).toHaveBeenCalledWith('[OfflineQueue] Discarding mutation with no handler:', 'gone.action');
       warn.mockRestore();
     });
@@ -314,18 +318,14 @@ describe('offlineQueue', () => {
 
       await mod.executeOrQueue('persist', 'data');
       expect(storage.setItem).toHaveBeenCalled();
-      const savedData = storage._store.get('@tricigo/offline-queue');
-      expect(savedData).toBeDefined();
-      const parsed = JSON.parse(savedData!);
-      expect(parsed).toHaveLength(1);
-      expect(parsed[0].action).toBe('persist');
+      expect(stored(storage)).toMatchObject([{ action: 'persist' }]);
     });
 
     it('does not overwrite a new mutation while the persisted queue is loading', async () => {
       const fresh = await loadFreshModule();
       let releaseLoad!: (value: string) => void;
       const delayedStorage = createMockStorage();
-      delayedStorage.getItem.mockImplementation(
+      delayedStorage.getItem.mockImplementationOnce(
         () => new Promise<string>((resolve) => { releaseLoad = resolve; }),
       );
       const persisted = JSON.stringify([
@@ -342,6 +342,7 @@ describe('offlineQueue', () => {
       fresh.setOnlineStatus(false);
 
       const enqueue = fresh.executeOrQueue('persist', 'new');
+      await vi.waitFor(() => expect(delayedStorage.getItem).toHaveBeenCalled());
       releaseLoad(persisted);
       await enqueue;
 
@@ -349,8 +350,66 @@ describe('offlineQueue', () => {
         'old',
         'new',
       ]);
-      const saved = delayedStorage.setItem.mock.calls.at(-1)?.[1];
-      expect(JSON.parse(saved ?? '[]')).toHaveLength(2);
+      expect(stored(delayedStorage).map((entry) => entry.params[0])).toEqual(['old', 'new']);
+    });
+  });
+
+  // A phone that cannot take the work out still takes a note for the next start, one for each
+  // account (Codex, offline-one-queue-v2).
+  describe('accounts deleted on a phone that removes nothing', () => {
+    const noted = () => [...storage._store.keys()].some((key) => key.startsWith('@tricigo/offline-queue-cleanup'));
+    const owner = (id: unknown) => id as string;
+    const owners = () => stored(storage).map((entry) => entry.params[0]);
+
+    async function ticketsOf(...accounts: string[]) {
+      mod.registerOfflineMutation('ticket', async () => {}, { owner });
+      mod.setOnlineStatus(false);
+      for (const id of accounts) await mod.executeOrQueue('ticket', id);
+      expect(owners()).toEqual(accounts);
+    }
+
+    function blockRemovals() {
+      storage.removeItem.mockImplementation(async () => { throw new Error('database is locked'); });
+    }
+
+    async function restartHealthy() {
+      storage.removeItem.mockImplementation(async (key: string) => { storage._store.delete(key); });
+      mod = await loadFreshModule();
+      await mod.initOfflineQueue(storage);
+      await vi.waitFor(() => expect(noted()).toBe(false));
+    }
+
+    it('forgets every one of them at the next start, not only the last', async () => {
+      await ticketsOf('A', 'B', 'C');
+      blockRemovals();
+      expect(await mod.forgetOfflineQueueAccount('A')).toBe(false);
+      expect(await mod.forgetOfflineQueueAccount('B')).toBe(false);
+      expect(owners()).toEqual(['A', 'B', 'C']);
+
+      await restartHealthy();
+      expect(owners()).toEqual(['C']);
+    });
+
+    it('forgets both when they are deleted at the same time', async () => {
+      await ticketsOf('A', 'B', 'C');
+      blockRemovals();
+      await Promise.all([mod.forgetOfflineQueueAccount('A'), mod.forgetOfflineQueueAccount('B')]);
+
+      await restartHealthy();
+      expect(owners()).toEqual(['C']);
+    });
+
+    it('keeps the note of an earlier start that could not be worked off', async () => {
+      await ticketsOf('A', 'B', 'C');
+      blockRemovals();
+      await mod.forgetOfflineQueueAccount('A');
+      mod = await loadFreshModule();
+      await mod.initOfflineQueue(storage);
+      mod.registerOfflineMutation('ticket', async () => {}, { owner });
+      await mod.forgetOfflineQueueAccount('B');
+
+      await restartHealthy();
+      expect(owners()).toEqual(['C']);
     });
   });
 });

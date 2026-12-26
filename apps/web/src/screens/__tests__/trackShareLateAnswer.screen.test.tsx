@@ -9,7 +9,7 @@
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -139,6 +139,43 @@ describe('recipient tracking when a full read returns no ride (TG-18)', () => {
   });
 });
 
+describe('recipient tracking between live positions (TG-18)', () => {
+  it.each(['failed request', 'sample without GPS'])(
+    'keeps the last marker through a %s and moves it on the next sample',
+    async (gap) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        shared('in_progress');
+        await renderScreen(SharedTrackingPage);
+        const first = { lat: String(DRIVER.lat), lng: String(DRIVER.lng) };
+        const step = () => document.querySelector('.track-status-title')?.textContent;
+        await waitFor(() => expect(mapDriver()).toEqual(first));
+        expect(step()).toBe(web('track.step_in_progress'));
+
+        // An update can advance the step without supplying a new position.
+        backend.onPath(STATE, () => gap === 'failed request'
+          ? json({ message: 'Try again' }, { status: 503 })
+          : json([{ status: 'arrived_at_destination', driver_lat: null, driver_lng: null }]));
+        await advance(3000);
+        expect(stateReads()).toBe(2);
+        expect(screenText()).toContain('Capitolio');
+        expect(mapDriver()).toEqual(first);
+        expect(step()).toBe(web(gap === 'failed request' ? 'track.step_in_progress' : 'track.step_at_destination'));
+
+        backend.onPath(STATE, () => json([{
+          status: 'arrived_at_destination', driver_lat: 23.1437, driver_lng: -82.3816,
+        }]));
+        await advance(3000);
+        expect(stateReads()).toBe(3);
+        expect(step()).toBe(web('track.step_at_destination'));
+        expect(mapDriver()).toEqual({ lat: '23.1437', lng: '-82.3816' });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
 describe('/track/share/<token>: answers that arrive late', () => {
   it.each(['completed', 'canceled', 'disputed'])(
     'once the page shows the ride %s, an earlier poll that says it is under way changes nothing',
@@ -182,12 +219,12 @@ describe('/track/share/<token>: answers that arrive late', () => {
     shared('accepted');
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain('Capitolio'));
-    expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_accepted'));
+    expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_accepted'));
 
     await waitFor(() => expect(mapDriver()).toEqual({ lat: String(DRIVER.lat), lng: String(DRIVER.lng) }));
 
     live = 'arrived_at_destination';
-    await waitFor(() => expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_at_destination')), 6000);
+    await waitFor(() => expect(document.querySelector('.track-status-title')?.textContent).toBe(web('track.step_at_destination')), 6000);
     expect(document.querySelector('[data-testid="map"]')).not.toBeNull();
   });
 

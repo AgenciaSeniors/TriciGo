@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
@@ -139,7 +139,6 @@ it('keeps the rides after a failed next page, and retries that same page', async
   const retry = await waitFor(() => getButton(tr('retry')));
   expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
   expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
-  expect(screenText()).not.toContain(label('error_title'));
   expect(screenText()).toContain(tr('ui.error_state.description'));
   expect(screenText()).not.toContain('schema cache');
   // One button for the next page, not two.
@@ -151,6 +150,19 @@ it('keeps the rides after a failed next page, and retries that same page', async
   expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
   expect(queryAllButtons(tr('retry'))).toHaveLength(0);
   expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 20]]);
+});
+
+it('draws the same notice for the first page and for the next one', async () => {
+  const notice = () => getByText(label('error_title')).parentElement!.outerHTML;
+  replies.push(schemaCache(), json(Array.from({ length: 20 }, (_, i) => ride(i + 1))), schemaCache());
+  await renderScreen(RidesScreen);
+  await waitFor(() => getByText(label('error_title')));
+  const first = notice();
+  await press(getButton(tr('retry')));
+  await waitFor(() => getButton(more));
+  await press(getButton(more));
+  await waitFor(() => getByText(label('error_title')));
+  expect(notice()).toBe(first);
 });
 
 it('another filter after a failed next page starts without its notice', async () => {

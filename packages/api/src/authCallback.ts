@@ -21,7 +21,9 @@ export type AuthCallbackOutcome =
   | 'failed'
   | 'invalid_token'
   | 'already_signed_in'
-  | 'other_account_signed_in';
+  | 'other_account_signed_in'
+  /** The link answers a login the person replaced with another. */
+  | 'superseded';
 
 export interface AuthCallbackHooks {
   readPending: () => Promise<string | null>;
@@ -60,6 +62,7 @@ export async function completeAuthCallback(
     claims: decodeAuthTokenClaims(tokens.accessToken),
     currentUserId: sessionUserId ?? hooks.currentUserId?.() ?? null,
     pending: parsePendingLogin(pendingRaw),
+    attempt: tokens.attempt,
     now: hooks.now?.() ?? Date.now(),
   });
 

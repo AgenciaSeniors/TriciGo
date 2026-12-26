@@ -8,6 +8,9 @@
 //   does to the rating, for the reason picked.
 // - While searching: only the question, as the app's search screen. Nobody has
 //   accepted, so there is no penalty and no reason to ask for.
+// - The ride moved on while the question was open (another driver, a new search, the trip started):
+//   the answer was about the ride of before, so nothing is canceled and the dialog says so. It used
+//   to close by itself, which reads as canceled.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { rideService } from '@tricigo/api';
@@ -16,42 +19,61 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
 import { trackRideCanceled } from '@/lib/rideEvents';
+import { useOneAtATime } from '@/lib/useOneAtATime';
+import { useDialog } from './useDialog';
 
 /** A slow preview must not keep someone from canceling: after this, the impact is "unknown". */
 const PREVIEW_TIMEOUT_MS = 5_000;
 
+const sameRide = (a: RideCancelExpectation, b: RideCancelExpectation) =>
+  a.status === b.status && a.driver_id === b.driver_id && a.driver_redispatch_at === b.driver_redispatch_at;
+
 interface Props {
   rideId: string;
   userId: string;
-  status: string;
+  /** The ride as it was when the question opened: what is canceled. */
   expected: RideCancelExpectation;
+  /** The ride as it is now. */
+  current: RideCancelExpectation;
+  /** The ride can still be canceled. */
+  cancelable: boolean;
+  /** Whoever cancels does not travel (TG-10). */
+  guestRide?: boolean;
+  /** The server says that the ride is another by now: read it again. */
   onVersionChanged: () => void;
+  /** Ask again, about the ride as it is now. */
+  onReview: () => void;
   onClose: () => void;
   /** The ride is canceled (or was already closed): read it again. */
   onCanceled: () => void;
 }
 
-export function CancelRideDialog({ rideId, userId, status, expected, onVersionChanged, onClose, onCanceled }: Props) {
+export function CancelRideDialog({ rideId, userId, expected, current, cancelable, guestRide = false, onVersionChanged, onReview, onClose, onCanceled }: Props) {
   const { t } = useTranslation('rider');
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [displayed] = useState(() => ({ ...expected }));
-  const searching = displayed.status === 'searching';
+  const { status } = displayed;
+  const searching = status === 'searching';
   const [reason, setReason] = useState<CancellationReasonCode | null>(null);
   const [impact, setImpact] = useState<CancellationRatingImpact | null>(null);
   const [previewLoading, setPreviewLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState(false);
+  // While it is sending, the server says whether it canceled the ride of the question.
+  const movedOn = !busy && (refused || !sameRide(displayed, current));
+  // The server knows another ride and this page has not read it yet: there is nothing new to ask about.
+  const reading = movedOn && sameRide(displayed, current);
 
-  // The impact depends on how far the ride got, so a new status asks again.
   useEffect(() => {
     if (searching) return;
-    let current = true;
+    let waiting = true;
     setImpact(null);
     setPreviewLoading(true);
     const done = (value: CancellationRatingImpact | null) => {
-      if (!current) return;
-      current = false;
+      if (!waiting) return;
+      waiting = false;
       clearTimeout(timer);
       setImpact(value);
       setPreviewLoading(false);
@@ -59,30 +81,23 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
     const timer = setTimeout(() => done(null), PREVIEW_TIMEOUT_MS);
     rideService.previewCancellationImpact(rideId).then(done, () => done(null));
     return () => {
-      current = false;
+      waiting = false;
       clearTimeout(timer);
     };
-  }, [rideId, status, searching]);
+  }, [rideId, searching]);
 
+  useDialog(dialogRef, onClose, busy);
+  // The button that had the focus is gone.
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    return () => before?.focus?.();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+    if (movedOn) dialogRef.current?.focus();
+  }, [movedOn]);
 
   const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading });
   // Nothing is sent before the rider could read what it does to her rating.
   const canConfirm = !busy && (searching || (reason !== null && notice !== null));
 
-  const confirm = async () => {
+  const oneAtATime = useOneAtATime();
+  const confirm = () => oneAtATime(async () => {
     if (!canConfirm) return;
     setBusy(true);
     setFailed(false);
@@ -92,6 +107,8 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
       trackRideCanceled(rideId, sent, canceled?.ratingImpact);
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+        setRefused(true);
+        setBusy(false);
         onVersionChanged();
         return;
       }
@@ -102,7 +119,7 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
       }
     }
     onCanceled();
-  };
+  });
 
   return (
     <div className="track-dialog-backdrop" onClick={() => { if (!busy) onClose(); }}>
@@ -119,18 +136,24 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
           {searching ? t('ride.cancel_search_title') : t('ride.cancel_title')}
         </h2>
 
-        {searching ? (
+        {movedOn ? (
+          <p role="alert" className="track-dialog-note">{cancelable ? t('web:track.cancel_moved_on') : t('web:track.cancel_too_late')}</p>
+        ) : searching ? (
           <p className="track-dialog-text">{t('ride.cancel_search_msg')}</p>
         ) : (
           <>
-            {status === 'driver_en_route' && <p className="track-dialog-note">{t('ride.cancel_driver_coming')}</p>}
-            {status === 'arrived_at_pickup' && <p className="track-dialog-note">{t('ride.cancel_driver_waiting')}</p>}
+            {status === 'driver_en_route' && (
+              <p className="track-dialog-note">{guestRide ? t('ride.cancel_fee_driver_en_route') : t('ride.cancel_driver_coming')}</p>
+            )}
+            {status === 'arrived_at_pickup' && (
+              <p className="track-dialog-note">{guestRide ? t('ride.cancel_fee_driver_arrived') : t('ride.cancel_driver_waiting')}</p>
+            )}
             <fieldset className="track-dialog-reasons" disabled={busy}>
               <legend>{t('ride.cancel_reason_label')}</legend>
               {PASSENGER_CANCELLATION_REASONS.map((code) => (
                 <label key={code}>
                   <input type="radio" name="cancel-reason" value={code} checked={reason === code} onChange={() => setReason(code)} />
-                  {t(`ride.cancel_reason_${code}`)}
+                  {guestRide && code === 'safety' ? t('web:guest_ride.cancel_reason_safety') : t(`ride.cancel_reason_${code}`)}
                 </label>
               ))}
             </fieldset>
@@ -156,13 +179,19 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
           </>
         )}
 
-        {failed && <p role="alert" className="track-dialog-error">{t('web:track.cancel_failed')}</p>}
+        {failed && !movedOn && <p role="alert" className="track-dialog-error">{t('web:track.cancel_failed')}</p>}
 
-        <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={!canConfirm} onClick={() => { void confirm(); }}>
-          {busy ? t('web:track.canceling') : searching ? t('ride.cancel_search_confirm') : t('ride.cancel_confirm')}
-        </button>
+        {movedOn ? cancelable && (
+          <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={reading} onClick={onReview}>
+            {reading ? t('common:loading') : t('web:track.cancel_ask_again')}
+          </button>
+        ) : (
+          <button type="button" className="track-dialog-btn track-dialog-btn--danger" disabled={!canConfirm} onClick={() => { void confirm(); }}>
+            {busy ? t('web:track.canceling') : searching ? t('ride.cancel_search_confirm') : t('ride.cancel_confirm')}
+          </button>
+        )}
         <button type="button" className="track-dialog-btn" disabled={busy} onClick={onClose}>
-          {searching ? t('ride.keep_searching') : t('ride.cancel_go_back')}
+          {searching && !movedOn ? t('ride.keep_searching') : t('ride.cancel_go_back')}
         </button>
       </div>
     </div>

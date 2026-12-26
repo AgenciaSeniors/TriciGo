@@ -2,10 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { i18n } from '@tricigo/i18n';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
+import { tr } from '@tricigo/screen-test/i18n';
+import { setThemeMode, themeStore } from '@/stores/theme.store';
 import SafetyCenterScreen from '../../../app/profile/safety';
+import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
+import { contrast } from './colour';
 
 // TG-116 defines the destinations. Keep them independent of the callbacks
 // and the translations so a wrong number in either place breaks the test.
@@ -55,5 +59,31 @@ describe.each(['es', 'en', 'pt'] as const)('passenger Safety Center in %s', (lan
       expect(openURL).toHaveBeenLastCalledWith('tel:' + service.number);
       expect(backend.requests).toHaveLength(reads);
     }
+  });
+});
+
+// Seen on the emulator (P11): white on the red of errors was 3.8:1. The red buttons are in dangerButton.
+describe.each(['light', 'dark'] as const)('the red of an emergency in the %s theme', (mode) => {
+  const initial = themeStore.getState().mode;
+  afterEach(() => setThemeMode(initial));
+  const user = { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'QA' } as never;
+  /** White on what this element paints itself: with nothing painted there is nothing to measure. */
+  const underWhite = (el: Element) => {
+    const { backgroundColor } = getComputedStyle(el);
+    expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    return contrast('#FFFFFF', backgroundColor);
+  };
+
+  it('is readable under the badge of an emergency contact', async () => {
+    setThemeMode(mode);
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (request) => emptyRestResponse(request));
+    backend.onPath('/rest/v1/trusted_contacts', () => json([
+      { id: 'c1', user_id: '22222222-2222-4222-8222-222222222222', name: 'Luz', phone: '+5355550101', relationship: '', auto_share: false, is_emergency: true },
+    ]));
+    useAuthStore.setState({ user, isAuthenticated: true, isLoading: false });
+    await renderScreen(TrustedContactsScreen);
+    const badge = await waitFor(() => getByText(tr('trusted_contacts.emergency_badge')));
+    expect(underWhite(badge.parentElement!)).toBeGreaterThanOrEqual(4.5);
   });
 });

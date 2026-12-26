@@ -55,8 +55,8 @@ export default function CookiesPage() {
                     <li>tu idioma, el tema claro u oscuro y tu elección sobre las cookies;</li>
                     <li>
                       lo que dejaste a medio hacer: el borrador de un viaje, tus direcciones recientes, tu método de
-                      pago, los mensajes del chat que faltan por enviar, y el código de referido o de promoción que
-                      abriste antes de crear tu cuenta;
+                      pago, los mensajes del chat que faltan por enviar, los regalos y las propinas que no sabemos si
+                      salieron, y el código de referido o de promoción que abriste antes de crear tu cuenta;
                     </li>
                     <li>los destinos que te sugerimos, los viajes cuyo enlace compartiste y el teléfono de soporte;</li>
                     <li>los avisos que ya cerraste.</li>

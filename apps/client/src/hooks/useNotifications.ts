@@ -24,6 +24,7 @@ import { clearAppBadge, ensureAndroidRidesChannel } from '@/lib/appNotifications
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { riderDisputeRoute } from '@tricigo/utils/disputePush';
 import { walletNotificationRoute } from '@/utils/walletPush';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
@@ -277,8 +278,14 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     router.push(ticketRoute);
     return;
   }
+  // Somebody opened a dispute over the person's ride (00865): open the ride, which shows it.
+  const disputeRoute = riderDisputeRoute(data);
+  if (disputeRoute) {
+    router.push(disputeRoute);
+    return;
+  }
 
-  // The price of a ride for later (00835): its detail has the question. The home knows nothing of it yet.
+  // The price of a ride for later (00873): its detail has the question. The home knows nothing of it yet.
   if (isScheduledPriceNotice(data) && typeof data.ride_id === 'string') {
     router.push(`/ride/${data.ride_id}`);
     return;

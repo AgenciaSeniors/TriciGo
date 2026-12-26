@@ -160,6 +160,22 @@ describe('support tickets follow the panel', () => {
     });
   });
 
+  // Seen on the emulator (P23): two trips of the same day read the same.
+  it('two trips of a day to the same place are told apart by the hour of Cuba, in chips easy to touch', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, ['19:40', '23:05'].map((hour, i) => ({
+      ...TRIPS[0], id: `e7320000-0000-4000-8000-00000000001${i}`, created_at: `2026-12-18T${hour}:00Z`, dropoff_address: 'Plaza de la Catedral, La Habana Vieja',
+    }))));
+    await renderScreen(HelpScreen);
+    await waitFor(() => getByText('PRUEBA QA'));
+    await press(getButton('Crear ticket de soporte'));
+    await waitFor(() => getByText('¿Qué viaje? (opcional)'));
+    const chips = queryAllButtons(/Plaza de la Catedral/);
+    expect(chips.map((chip) => chip.textContent!.replace(/\s/g, ' '))).toEqual([
+      '18 dic, 3:40 p. m. · Plaza de la Catedral', '18 dic, 7:05 p. m. · Plaza de la Catedral',
+    ]);
+    for (const chip of [...chips, getByText('Otro').parentElement!]) expect(parseFloat(getComputedStyle(chip).minHeight)).toBeGreaterThanOrEqual(44);
+  });
+
   it('a ticket that is not about a trip goes without one', async () => {
     await renderScreen(HelpScreen);
     await waitFor(() => getByText('PRUEBA QA'));

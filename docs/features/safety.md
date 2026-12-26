@@ -26,6 +26,10 @@ Support tickets have their own history. In both apps
 still falls back to an empty list, so there a missing row
 alone cannot establish whether an incident was recorded.
 
+In both apps an open report, or one being looked into, is in bold with the
+main text colour, a resolved one is green and a dismissed one is quiet.
+Orange is for the main button of a page.
+
 Use synthetic data to check a missing session, zero and multiple trips,
 a failed contact read and six incident rows. Inspect link destinations
 without placing calls, filing reports or sharing real links.

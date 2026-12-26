@@ -3,6 +3,18 @@ import { Keyboard, LayoutAnimation, Platform, View, type KeyboardEvent, type Vie
 import { keyboardInset, keyboardOverlap } from './keyboardInset';
 import { isTypingOutside } from './useRevealFocusedField';
 
+/** Android: tells how much the keyboard covers. With `fieldsRef`, only one for a field in that view. */
+function onAndroidKeyboard(tell: (inset: number) => void, fieldsRef?: RefObject<View | null>): () => void {
+  const show = Keyboard.addListener('keyboardDidShow', (e) => {
+    tell(fieldsRef && isTypingOutside(fieldsRef.current) ? 0 : keyboardInset(e));
+  });
+  const hide = Keyboard.addListener('keyboardDidHide', () => tell(0));
+  return () => {
+    show.remove();
+    hide.remove();
+  };
+}
+
 /**
  * How much of the bottom of `viewRef` the keyboard covers, 0 while it is closed.
  *
@@ -16,16 +28,7 @@ import { isTypingOutside } from './useRevealFocusedField';
 export function useKeyboardInset(viewRef: RefObject<View | null>, fieldsRef?: RefObject<View | null>): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
-    if (Platform.OS !== 'ios') {
-      const show = Keyboard.addListener('keyboardDidShow', (e) => {
-        setInset(fieldsRef && isTypingOutside(fieldsRef.current) ? 0 : keyboardInset(e));
-      });
-      const hide = Keyboard.addListener('keyboardDidHide', () => setInset(0));
-      return () => {
-        show.remove();
-        hide.remove();
-      };
-    }
+    if (Platform.OS !== 'ios') return onAndroidKeyboard(setInset, fieldsRef);
 
     // The measure answers later: one asked for a keyboard that has closed since
     // (or for a screen that is gone) does not count.
@@ -51,6 +54,19 @@ export function useKeyboardInset(viewRef: RefObject<View | null>, fieldsRef?: Re
       hide.remove();
     };
   }, [viewRef, fieldsRef]);
+  return inset;
+}
+
+/**
+ * The same for a list that iOS already makes room in (`automaticallyAdjustKeyboardInsets`):
+ * always 0 there, and nothing listens. `listens` is false for a view with no list.
+ */
+export function useAndroidKeyboardInset(fieldsRef: RefObject<View | null>, listens = true): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !listens) return;
+    return onAndroidKeyboard(setInset, fieldsRef);
+  }, [fieldsRef, listens]);
   return inset;
 }
 

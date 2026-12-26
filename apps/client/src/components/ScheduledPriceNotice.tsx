@@ -4,7 +4,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { scheduledPriceService, type ScheduledPriceChange } from '@tricigo/api';
-import { formatCUP, formatTRC, logger } from '@tricigo/utils';
+import { logger, rideAmountFormatter } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
 
 const REFUSED: Record<string, string> = {
@@ -16,7 +16,7 @@ const REFUSED: Record<string, string> = {
 };
 
 /**
- * What the forecast did to the price of a ride that waits for its hour (00835): it went down, or bad
+ * What the forecast did to the price of a ride that waits for its hour (00873): it went down, or bad
  * weather is expected and the rider decides whether it goes up. It is read again whenever the detail reads
  * the ride (`ride` is another object). `onAnswered` reads the ride, whose price may be another one.
  */
@@ -57,7 +57,7 @@ export function ScheduledPriceNotice({ ride, onAnswered }: { ride: Ride; onAnswe
     onAnswered();
   };
 
-  const money = (amount: number) => (ride.payment_method === 'tricicoin' ? formatTRC(amount) : formatCUP(amount));
+  const money = rideAmountFormatter(ride);
   const amounts = change && { before: money(change.pays_before_cup), after: money(change.pays_after_cup) };
   const said = notice && (
     <Text variant="bodySmall" className="mt-2" accessibilityRole="alert" accessibilityLiveRegion="polite">{t(notice)}</Text>

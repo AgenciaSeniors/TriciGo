@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { scheduledPriceService, type ScheduledPriceChange } from '@tricigo/api';
-import { formatCUP, formatTRC } from '@tricigo/utils';
+import { rideAmountFormatter } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
+import './part-card.css';
 
 const REFUSED: Record<string, string> = {
   question_gone: 'schedule.price_answer_gone',
@@ -13,13 +14,11 @@ const REFUSED: Record<string, string> = {
   price_changed: 'schedule.price_answer_changed',
   rider_balance_too_low: 'schedule.price_answer_balance',
 };
-const LINE = { margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-primary)' } as const;
-const BUTTON = {
-  width: '100%', padding: '0.7rem', borderRadius: '0.75rem', border: '1px solid var(--primary)', fontWeight: 600, fontSize: '0.875rem',
-} as const;
+
+const GAP = { marginTop: '0.625rem' } as const;
 
 /**
- * What the forecast did to the price of a ride that waits for its hour (00835): it went down, or bad
+ * What the forecast did to the price of a ride that waits for its hour (00873): it went down, or bad
  * weather is expected and the rider decides whether it goes up. It is read again whenever the detail reads
  * the ride (`ride` is another object). `onAnswered` reads the ride, whose price may be another one.
  */
@@ -58,30 +57,31 @@ export function ScheduledPriceNotice({ ride, onAnswered }: { ride: Ride; onAnswe
     onAnswered();
   }
 
-  const money = (amount: number) => (ride.payment_method === 'tricicoin' ? formatTRC(amount) : formatCUP(amount));
+  const money = rideAmountFormatter(ride);
   const amounts = change && { before: money(change.pays_before_cup), after: money(change.pays_after_cup) };
-  const said = notice && <p role="alert" style={{ ...LINE, marginTop: '0.5rem' }}>{t(notice)}</p>;
+  const said = notice && <p role="alert" className="part-error">{t(notice)}</p>;
   if (!change || !amounts) return said || null;
 
   if (change.status !== 'asked') {
     return (
       <>
-        <p style={LINE}>{t(change.status === 'lowered' ? 'schedule.price_lowered' : 'schedule.price_accepted', amounts)}</p>
+        <p className="part-text" style={GAP}>{t(change.status === 'lowered' ? 'schedule.price_lowered' : 'schedule.price_accepted', amounts)}</p>
         {said}
       </>
     );
   }
-  const cursor = answering ? 'not-allowed' : 'pointer';
   return (
-    <div style={{ padding: '0.75rem', marginBottom: '0.75rem', borderRadius: '0.75rem', border: '1px solid var(--primary)' }}>
-      <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('schedule.price_ask_title')}</p>
-      <p style={{ ...LINE, marginTop: '0.25rem' }}>{t('schedule.price_ask_body', amounts)}</p>
-      <button type="button" disabled={answering} onClick={() => void answer(true)} style={{ ...BUTTON, cursor, background: 'var(--primary)', color: 'var(--on-primary)' }}>
-        {t('schedule.price_ask_yes', { after: amounts.after })}
-      </button>
-      <button type="button" disabled={answering} onClick={() => void answer(false)} style={{ ...BUTTON, cursor, marginTop: '0.5rem', background: 'transparent', color: 'var(--primary-text)' }}>
-        {t('schedule.price_ask_no', { before: amounts.before })}
-      </button>
+    <div style={GAP}>
+      <p className="part-title">{t('schedule.price_ask_title')}</p>
+      <p className="part-text">{t('schedule.price_ask_body', amounts)}</p>
+      <div className="part-buttons">
+        <button type="button" className="part-btn part-btn--primary" disabled={answering} onClick={() => void answer(true)}>
+          {t('schedule.price_ask_yes', { after: amounts.after })}
+        </button>
+        <button type="button" className="part-btn" disabled={answering} onClick={() => void answer(false)}>
+          {t('schedule.price_ask_no', { before: amounts.before })}
+        </button>
+      </div>
       {said}
     </div>
   );
