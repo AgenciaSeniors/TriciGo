@@ -243,7 +243,7 @@ export function RideCompleteView() {
   const splitChannelRef = useRef<any>(null);
   // The summary waits for a read of this ride; a failed read retries on its own, and a
   // realtime change reads again at once (TG-111 R1). Shared with the active ride (TG-109).
-  const { splitsRead, readAgainIfFailed } = useRideSplitsRead(activeRide?.id, activeRide?.is_split);
+  const { splitsRead, readAgainIfFailed } = useRideSplitsRead(activeRide);
   useEffect(() => {
     // Clean up previous subscription
     if (splitChannelRef.current) {

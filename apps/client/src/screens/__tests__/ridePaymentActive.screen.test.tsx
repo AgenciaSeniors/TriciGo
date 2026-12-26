@@ -17,10 +17,11 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { act, createElement } from 'react';
+import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { rideService } from '@tricigo/api';
 import { formatCUP, formatTRC } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -365,6 +366,13 @@ describe('the end of the ride says what the app knows', () => {
     expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
   });
 
+  // R1-03: 00187 leaves it completed, with no final fare and no completed_at.
+  it.each(['cash', 'tricicoin', 'mixed', 'corporate'])('a %s ride closed without a charge asks for nothing', async (payment_method) => {
+    await showComplete(closed({ payment_method, completed_at: null }));
+    expect(document.querySelector('[data-testid="ride-payment-line"]')).toBeNull();
+    expect(screenText()).not.toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));
+  });
+
   it('company: charged to the company', async () => {
     await showComplete(closed({ payment_method: 'corporate', final_fare_cup: 1544, final_fare_trc: 1544 }));
     expect(paymentLine().textContent).toBe(rt('ride_payment.closed_corporate', { amount: cup(1544) }));
@@ -376,5 +384,106 @@ describe('the end of the ride says what the app knows', () => {
     expect(text).toContain(rt('ride_payment.arrived_cash', { amount: cup(1544) }));
     expect(text).toContain(rt('ride_payment.note_estimate_closed'));
     expect(screenText()).toContain(`~${cup(1544)}`);
+  });
+});
+
+// Codex, first round on #1474: an amount of another person must never read as the requester's.
+describe('a split ride: which read of the splits counts', { timeout: 20_000 }, () => {
+  const invite = (extra: Record<string, unknown> = {}) => ({
+    id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending',
+    accepted_at: null, created_at: new Date().toISOString(), ...extra,
+  });
+  const ACCEPTED = invite({ accepted_at: new Date().toISOString() });
+  const PAID = invite({ accepted_at: new Date().toISOString(), payment_status: 'paid', amount_trc: 772 });
+  const SPLIT = { payment_method: 'tricicoin', is_split: true };
+  const CHARGED = { ...SPLIT, completed_at: new Date().toISOString(), final_fare_cup: 1544, final_fare_trc: 1544 };
+  const line = () => document.querySelector('[data-testid="ride-payment-line"]');
+  const reads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_splits')).length;
+  const whole = rt('ride_payment.closed_tricicoin', { amount: trc(1544) });
+  const held = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    return { gate, release };
+  };
+
+  it('a read dropped for the one of the split sheet, which fails, does not count (R1-02)', async () => {
+    const first = held();
+    let asked = 0;
+    backend.onPath('/rest/v1/ride_splits', async (req) => {
+      asked += 1;
+      const mine = asked;
+      if (mine === 1) await first.gate;
+      // The sheet's read fails for good: postgrest-js retries a 503 on its own, not a 500.
+      return mine === 2 ? json({ message: 'timeout' }, { status: 500 }) : restRowsResponse(req, [ACCEPTED]);
+    });
+    await showActive(ride('accepted', SPLIT));
+    await waitFor(() => expect(reads()).toBe(1));
+    // As FareSplitSheet does when it opens.
+    await useRideStore.getState().refreshSplits(RIDE_ID, () => rideService.getSplitsForRide(RIDE_ID)).catch(() => {});
+    first.release();
+    await waitFor(() => expect(backend.inFlight('/rest/v1/ride_splits')).toBe(0));
+    await flush();
+    expect(asked).toBe(2);
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(rt('ride_payment.before_tricicoin', { amount: trc(1544) }));
+    // It reads again on its own.
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(772) })), 8000);
+  });
+
+  it('the ride closes: the list from before does not count, nor a read that started before and answers late (R1-01)', async () => {
+    const late = held();
+    const after = held();
+    let answer: 'pending' | 'late' | 'after' = 'pending';
+    backend.onPath('/rest/v1/ride_splits', async (req) => {
+      const mine = answer;
+      if (mine === 'late') await late.gate;
+      if (mine === 'after') await after.gate;
+      return restRowsResponse(req, [mine === 'after' ? PAID : invite()]);
+    });
+    await showActive(ride('in_progress', SPLIT));
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: trc(1544) })));
+
+    // The invitee accepts, and the driver charges the ride, while a read is on its way.
+    answer = 'late';
+    void useRideStore.getState().refreshSplits(RIDE_ID, () => rideService.getSplitsForRide(RIDE_ID));
+    await waitFor(() => expect(reads()).toBe(2));
+    answer = 'after';
+    await act(async () => { useRideStore.setState({ activeRide: ride('completed', CHARGED) as never }); });
+    expect(line()).toBeNull();
+    late.release();
+    await flush();
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(whole);
+    after.release();
+    await waitFor(() => expect(line()?.textContent).toBe(rt('ride_payment.closed_tricicoin', { amount: trc(772) })));
+  });
+
+  it('the summary opens with the list from before the close, and the read after it fails first (R1-01)', async () => {
+    let failing = true;
+    backend.onPath('/rest/v1/ride_splits', (req) =>
+      failing ? json({ message: 'timeout' }, { status: 503 }) : restRowsResponse(req, [PAID]));
+    useRideStore.setState({ splits: [invite()] as never, splitsRead: { rideId: RIDE_ID, closed: false } });
+    await showComplete(ride('completed', CHARGED));
+    await waitFor(() => expect(reads()).toBe(1));
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(whole);
+    failing = false;
+    // With the invitee charged, the summary says each one's part in its own card.
+    await waitFor(() => expect(screenText()).toContain(rt('ride.split_your_share')), 8000);
+    expect(screenText()).not.toContain(whole);
+  });
+});
+
+// R1-05: a 100 % discount leaves the fare at 0, and the wait at the pickup can still add to it.
+describe('a ride whose discount takes the whole fare', () => {
+  it.each([
+    ['cash', 'accepted', 'ride_payment.before_cash', { amount: formatCUP(0) }],
+    ['cash', 'arrived_at_destination', 'ride_payment.arrived_cash', { amount: formatCUP(0) }],
+    ['tricicoin', 'accepted', 'ride_payment.before_tricicoin', { amount: formatTRC(0) }],
+    ['mixed', 'accepted', 'ride_payment.before_mixed', { wallet: formatTRC(0), cash: formatCUP(0) }],
+  ])('%s, %s: the method, "~0" and that it is an estimate', async (payment_method, status, key, values) => {
+    await showActive(ride(status, { payment_method, wallet_ratio: 0.5, discount_amount_cup: 1544 }));
+    expect(paymentLine().textContent).toContain(rt(key, values));
+    expect(paymentLine().textContent).toMatch(/Monto estimado/);
   });
 });

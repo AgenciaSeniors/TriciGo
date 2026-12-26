@@ -58,6 +58,8 @@ export interface RidePaymentView {
 /** The ride columns the payment line reads. Loose, so tests and partial rows fit. */
 export interface RidePaymentInput {
   status: string;
+  /** Written with final_fare_cup when the server charges the ride. */
+  completed_at?: string | null;
   payment_method?: string | null;
   estimated_fare_cup?: number | null;
   estimated_fare_trc?: number | null;
@@ -118,8 +120,9 @@ export function ridePaymentView(
   const phase = ridePaymentPhase(ride.status);
   const method = ride.payment_method ?? '';
   if (!phase || !KINDS.has(method)) return null;
-  // Support can move a ride in progress to disputed (00098): it may never be charged.
-  if (ride.status === 'disputed' && ride.final_fare_cup == null) return null;
+  // Closed and never charged: support can move a ride in progress to disputed (00098), and a dispute
+  // settled without a charge leaves it completed, with no final fare and no completed_at (00187).
+  if (phase === 'closed' && ride.final_fare_cup == null && (ride.status === 'disputed' || !ride.completed_at)) return null;
   const fixed = phase === 'closed' && ride.final_fare_cup != null;
   const view = (kind: RidePaymentKind, cashCup: number, walletTrc: number, companyCup = 0, tipTrc = 0): RidePaymentView => ({
     phase,
@@ -133,7 +136,8 @@ export function ridePaymentView(
   const fareCup = riderExpectedFareCup(ride);
   // 1 TriciCoin = 1 CUP. Never a *_trc field: on rides completed before 00379 it holds USD cents (TG-102).
   const fareTrc = fareCup;
-  if (!fixed && fareCup <= 0) return null;
+  // A discount can take the whole fare: the rider still has a method, and the wait can add to that 0.
+  if (!fixed && whole(ride.estimated_fare_cup) <= 0) return null;
 
   // add_tip always takes the tip from the rider's balance (customer_cash), never
   // in cash nor from the company: it is apart from the fare on those rides.
@@ -180,9 +184,9 @@ export interface RidePaymentText {
   values?: Record<string, string>;
 }
 
-/** A mixed ride with nothing on one side reads as the other method. */
+/** A mixed ride with nothing on one side reads as the other method; with both still at 0, as mixed. */
 export function shownRidePaymentKind(view: RidePaymentView): RidePaymentKind {
-  if (view.kind !== 'mixed') return view.kind;
+  if (view.kind !== 'mixed' || (!view.fixed && view.cashCup === 0 && view.walletTrc === 0)) return view.kind;
   if (view.cashCup === 0) return 'tricicoin';
   if (view.walletTrc === 0) return 'cash';
   return 'mixed';

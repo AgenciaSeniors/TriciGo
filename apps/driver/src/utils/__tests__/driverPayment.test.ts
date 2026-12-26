@@ -129,8 +129,12 @@ describe('driverPaymentView — estimate', () => {
   });
 
   it('without a rate only the fare and the cash are known', () => {
-    expect(driverPaymentView({ ...base, status: 'completed', payment_method: 'cash' }, null))
+    expect(driverPaymentView({ ...base, status: 'completed', completed_at: '2026-12-26T10:00:00Z', payment_method: 'cash' }, null))
       .toMatchObject({ fixed: false, cashCup: 2600, commissionCup: null, subsidyCup: null, netCup: null });
+  });
+
+  it('a ride closed without a charge says nothing to collect (00187, R1-03 of TG-109)', () => {
+    expect(driverPaymentView({ ...base, status: 'completed', completed_at: null, payment_method: 'cash' }, 0.15)).toBeNull();
   });
 
   it('ignores what the server recorded until the ride is charged', () => {

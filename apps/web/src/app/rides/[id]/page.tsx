@@ -121,7 +121,7 @@ function RideDetail({ rideId, userId, authLoading }: { rideId: string | undefine
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
 
   // ── Fare-split participants (read-only status, only when is_split) ──
-  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined, ride?.status);
 
   // ── TG-36: what the server recorded about the price (stops, airport, time band) ──
   const fareRecord = useRideFareRecord(ride);

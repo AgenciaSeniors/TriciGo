@@ -35,7 +35,7 @@ describe('ridePaymentView', () => {
   it('a figure is final only on a closed ride with final_fare_cup', () => {
     expect(ridePaymentView({ ...base, status: 'arrived_at_destination' })?.fixed).toBe(false);
     // complete_ride_and_pay writes final_fare_cup with the status; a row without it is not final.
-    expect(ridePaymentView({ ...base, status: 'completed' })?.fixed).toBe(false);
+    expect(ridePaymentView({ ...base, status: 'completed', completed_at: '2026-12-26T10:00:00Z' })?.fixed).toBe(false);
     expect(ridePaymentView({ ...base, status: 'completed', final_fare_cup: 1600 })).toMatchObject({
       fixed: true,
       kind: 'cash',
@@ -51,6 +51,25 @@ describe('ridePaymentView', () => {
     expect(ridePaymentView({ ...base, status: 'disputed' })).toBeNull();
     // Disputed after it closed: the server already charged it.
     expect(ridePaymentView({ ...base, status: 'disputed', final_fare_cup: 1544 })).toMatchObject({ fixed: true, cashCup: 1544 });
+  });
+
+  it('a ride closed without a charge asks for nothing: a dispute from before it, settled later (00187, R1-03)', () => {
+    for (const payment_method of ['cash', 'tricicoin', 'mixed', 'corporate']) {
+      expect(ridePaymentView({ ...base, payment_method, status: 'completed', completed_at: null })).toBeNull();
+    }
+  });
+
+  it('a discount that takes the whole fare keeps the method and the ~0: the wait can add to it (R1-05)', () => {
+    const free = { ...base, discount_amount_cup: 1544 };
+    const says = (ride: Parameters<typeof ridePaymentView>[0]) => {
+      const { main } = ridePaymentTexts(ridePaymentView(ride)!, false);
+      return [main.key.replace('ride_payment.', ''), ...Object.values(main.values ?? {})];
+    };
+    expect(says(free)).toEqual(['before_cash', '0 CUP']);
+    expect(says({ ...free, status: 'arrived_at_destination' })).toEqual(['arrived_cash', '0 CUP']);
+    expect(says({ ...free, payment_method: 'tricicoin' })).toEqual(['before_tricicoin', '0 TriciCoin']);
+    expect(says({ ...free, payment_method: 'mixed', wallet_ratio: 0.5 })).toEqual(['before_mixed', '0 CUP', '0 TriciCoin']);
+    expect(says({ ...free, payment_method: 'corporate' })).toEqual(['before_corporate', '0 CUP']);
   });
 
   it('add_tip takes the tip from the balance: never in the cash nor the company figure', () => {

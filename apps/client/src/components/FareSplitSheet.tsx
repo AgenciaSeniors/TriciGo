@@ -39,7 +39,10 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
   // minus every invitee's part, so the rounding and any withdrawn invite land here.
   // TG-109: only the invites the server charges (accepted), as on the ride screen;
   // a pending one is paid by the requester if nobody accepts it (00616).
-  const myShare = requesterShareTrc(estimatedFareTrc, splits.filter(isChargedSplit));
+  // On a split ride no part is said until a read of its splits lands: the whole fare would read as
+  // the requester's, with an invitee who already accepted.
+  const unread = useRideStore((s) => s.activeRide?.is_split === true && s.splitsRead?.rideId !== rideId);
+  const myShare = unread ? null : requesterShareTrc(estimatedFareTrc, splits.filter(isChargedSplit));
   const somePending = splits.some((split) => !isChargedSplit(split));
 
   // Read the splits again each time the sheet opens: an invitee who declined
@@ -176,7 +179,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.split_estimated_share')}
           </Text>
           <Text variant="body" className="font-bold">
-            {formatCUP(myShare)}
+            {myShare == null ? '—' : formatCUP(myShare)}
           </Text>
         </View>
         {somePending && (

@@ -60,6 +60,8 @@ export interface DriverPaymentView {
 /** The ride columns the payment figures read. Loose, so tests and partial rows fit. */
 export interface DriverPaymentInput {
   status: string;
+  /** Written with final_fare_cup when the server charges the ride. */
+  completed_at?: string | null;
   payment_method?: string | null;
   estimated_fare_cup?: number | null;
   final_fare_cup?: number | null;
@@ -147,8 +149,9 @@ export function driverPaymentView(
   const method = ride.payment_method ?? '';
   if (!phase || !KINDS.has(method)) return null;
   const kind = method as DriverPaymentKind;
-  // Support can move a ride in progress to disputed (00098): it may never be charged.
-  if (ride.status === 'disputed' && ride.final_fare_cup == null) return null;
+  // Closed and never charged: support can move a ride in progress to disputed (00098), and a dispute
+  // settled without a charge leaves it completed, with no final fare and no completed_at (00187).
+  if (phase === 'closed' && ride.final_fare_cup == null && (ride.status === 'disputed' || !ride.completed_at)) return null;
 
   if (phase === 'closed' && ride.final_fare_cup != null) {
     const read = money ?? NOT_READ;

@@ -7,9 +7,9 @@
 // backend; only the Mapbox map is left out: it needs a device.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { formatCUP, formatTRC } from '@tricigo/utils';
@@ -132,4 +132,27 @@ describe('a split ride back in the search', () => {
     failing = false;
     await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })), 8000);
   }, 15_000);
+});
+
+// R1-04: an invitee can accept or decline while the ride is searched again (00616).
+describe('a split ride being searched: the part follows the invites', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('one accepts, then declines', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const invite = (accepted_at: string | null) => ({ id: 's1', ride_id: RIDE.id, user_id: 'u1', share_pct: 50, amount_trc: null, payment_status: 'pending', accepted_at, created_at: RIDE.created_at });
+    let rows = [invite(null)];
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, rows));
+    const says = (amount: number) => waitFor(() => expect(document.querySelector('[data-testid="ride-payment-line"]')?.textContent)
+      .toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(amount) })));
+    useRideStore.setState({ activeRide: { ...RIDE, payment_method: 'tricicoin', is_split: true } as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await says(1544);
+    rows = [invite(new Date().toISOString())];
+    await advance(20_000);
+    await says(772);
+    rows = [];
+    await advance(20_000);
+    await says(1544);
+  }, 30_000);
 });

@@ -84,7 +84,7 @@ function RideDetail() {
   const [ride, setRide] = useState<RideWithDriver | null>(null);
   const guestEnabled = useGuestRidesEnabled();
   const guest = useRideGuestLabel(ride, userId, guestEnabled);
-  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined, ride?.status);
   const fareRecord = useRideFareRecord(ride);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   // TG-214: a read that failed is not "no report". Only a successful read that

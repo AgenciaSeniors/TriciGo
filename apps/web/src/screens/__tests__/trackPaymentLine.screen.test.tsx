@@ -240,3 +240,82 @@ describe('web /track: the payment line (TG-109)', () => {
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(false);
   });
 });
+
+// Codex, first round on #1474.
+describe('web /track: a split ride that closes with the page open (R1-01)', () => {
+  const CLOSED = {
+    status: 'completed', payment_method: 'tricicoin', is_split: true, completed_at: new Date().toISOString(),
+    final_fare_cup: 1544, final_fare_trc: 1544,
+  };
+  const PAID = { ...splitRow(true), payment_status: 'paid', amount_trc: 772 };
+  const whole = rt('ride_payment.closed_tricicoin', { amount: formatTRC(1544) });
+  const splitReads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_splits')).length;
+
+  /** The page on a ride in progress whose invitee has not answered. */
+  async function openInProgress() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    backend.onPath('/rest/v1/ride_splits', () => json([splitRow(false)]));
+    await showRide({ payment_method: 'tricicoin', is_split: true });
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(1544) })));
+  }
+  /** The driver charges the ride; the page learns it in its own 3 s read. */
+  async function close() {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride(CLOSED)]));
+    await advance(3_000);
+    await waitFor(() => expect(screenText()).toContain(rt('ride.split_ride_total')));
+  }
+
+  it('waits for a read made after the close, also when the first one fails', async () => {
+    await openInProgress();
+    let fail = true;
+    backend.onPath('/rest/v1/ride_splits', () => (fail ? json({ message: 'timeout' }, { status: 500 }) : json([PAID])));
+    const before = splitReads();
+    await close();
+    await waitFor(() => expect(splitReads()).toBeGreaterThan(before));
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(whole);
+    fail = false;
+    await advance(4_000);
+    await waitFor(() => expect(line()?.textContent).toBe(rt('ride_payment.closed_tricicoin', { amount: formatTRC(772) })));
+  }, 30_000);
+
+  it('a poll that started before the close and answers after it does not count', async () => {
+    await openInProgress();
+    let releaseLate!: () => void;
+    const late = new Promise<void>((resolve) => { releaseLate = resolve; });
+    let releaseAfter!: () => void;
+    const after = new Promise<void>((resolve) => { releaseAfter = resolve; });
+    let asked = 0;
+    backend.onPath('/rest/v1/ride_splits', async () => {
+      asked += 1;
+      if (asked === 1) { await late; return json([splitRow(false)]); }
+      await after;
+      return json([PAID]);
+    });
+    await advance(20_000);
+    await waitFor(() => expect(asked).toBe(1));
+    await close();
+    await waitFor(() => expect(asked).toBe(2));
+    releaseLate();
+    await advance(100);
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(whole);
+    releaseAfter();
+    await waitFor(() => expect(line()?.textContent).toBe(rt('ride_payment.closed_tricicoin', { amount: formatTRC(772) })));
+  }, 30_000);
+});
+
+describe('web /track: what the line says at the edges', () => {
+  // R1-03: 00187 leaves it completed, with no final fare and no completed_at.
+  it.each(['cash', 'tricicoin', 'mixed'])('a %s ride closed without a charge asks for nothing', async (payment_method) => {
+    await showRide({ status: 'completed', payment_method, completed_at: null });
+    expect(line()).toBeNull();
+    expect(screenText()).not.toContain(rt('ride_payment.arrived_cash', { amount: formatCUP(1544) }));
+  });
+
+  // R1-05: the wait at the pickup can still add to a fare the discount left at 0.
+  it('a discount of the whole fare keeps the method and "~0"', async () => {
+    await showRide({ discount_amount_cup: 1544 });
+    await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_cash', { amount: formatCUP(0) })));
+  });
+});

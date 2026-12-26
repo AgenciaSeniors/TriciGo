@@ -25,7 +25,7 @@ let rows: ReturnType<typeof split>[] = [];
 
 /** The card as the ride page feeds it: the one split list, master's useRideSplitRows. */
 function Card() {
-  const { rows: splits, reload } = useRideSplitRows(RIDE_ID, 20_000);
+  const { rows: splits, reload } = useRideSplitRows(RIDE_ID, 'accepted', 20_000);
   return (
     <FareSplitCard
       rideId={RIDE_ID}

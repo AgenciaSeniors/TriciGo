@@ -5732,8 +5732,9 @@ function SearchingView() {
   const isDelivery = isDeliveryRide(activeRide);
   const deliveryDetails = useRideDeliveryDetails(activeRide);
   // TG-109: a split ride back in the search (a driver canceled after an invitee accepted)
-  // says the rider's own part, so the payment line waits for a read of its splits.
-  const { splitsRead } = useRideSplitsRead(activeRide?.id, activeRide?.is_split);
+  // says the rider's own part, so the payment line waits for a read of its splits. An invitee can
+  // still accept or decline here (00616), so the list is read again every 20 s, as on the web.
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
   const splits = useRideStore((s) => s.splits);
 
   // ── Interactive searching: real-time driver presence ──

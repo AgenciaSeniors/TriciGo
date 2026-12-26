@@ -440,7 +440,7 @@ export function RideActiveView() {
   // The store coordinates reads across all screens and preserves mutations.
   // A failed read is tried again, and until one of this ride lands the payment
   // line waits: it would say the whole fare as the rider's (TG-109).
-  const { splitsRead } = useRideSplitsRead(activeRide?.id, activeRide?.is_split, activeRide?.status);
+  const { splitsRead } = useRideSplitsRead(activeRide);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -1682,7 +1682,7 @@ export function RideActiveView() {
                     {t('ride.split_estimated_share')}
                   </Text>
                   <Text variant="bodySmall" className="font-bold">
-                    {formatCUP(requesterShareTrc(fareTrc, splits.filter(isChargedSplit)))}
+                    {splitsRead ? formatCUP(requesterShareTrc(fareTrc, splits.filter(isChargedSplit))) : '—'}
                   </Text>
                 </View>
                 {/* TG-109: the server charges only accepted invites; a pending part stays the rider's. */}

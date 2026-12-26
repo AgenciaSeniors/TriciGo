@@ -110,8 +110,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
     ? ride.id
     : undefined;
-  const splitPollMs = ride?.status === 'completed' || ride?.status === 'disputed' ? undefined : 20_000;
-  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, splitPollMs);
+  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, ride?.status, 20_000);
   const fareRecord = useRideFareRecord(ride);
   const [loading, setLoading] = useState(true);
   // Which notice to show, translated while rendering: a change of language does not read again.
