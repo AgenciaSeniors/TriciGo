@@ -35,6 +35,13 @@ CREATE TABLE rehearsal.webs AS
 SELECT g, (SELECT array_agg(ST_SetSRID(ST_MakePoint(CASE g % 3 WHEN 0 THEN -82.42 + random() * 0.14 WHEN 1 THEN -82.36 + random() * 0.03 ELSE -82.37 + random() * 0.08 END,
                                                    CASE g % 3 WHEN 0 THEN 23.09 + random() * 0.08 WHEN 1 THEN 23.115 + random() * 0.035 ELSE 23.115 + random() * 0.045 END), 4326) ORDER BY s) FROM generate_series(1, 5) s) AS p
 FROM generate_series(1, 3000) g;
+-- The points of legs.psv (on every stretch and vertex of the two lines, and 0.000001 degrees beside
+-- them), and the path between each two of them and 30 points of the city.
+CREATE TABLE rehearsal.contacts AS
+SELECT row_number() OVER () AS id, g FROM (
+  SELECT DISTINCT ST_SetSRID(ST_MakePoint(lng1, lat1), 4326) AS g FROM rehearsal.legs
+  UNION SELECT ST_SetSRID(ST_MakePoint(lng2, lat2), 4326) FROM rehearsal.legs
+  UNION SELECT p[1] FROM rehearsal.webs WHERE g <= 30) x;
 -- The fare with no stop, with one, two and three, and then with two, one and none again.
 CREATE FUNCTION rehearsal.there_and_back(p_service text, p float8[], q float8[], p_stops jsonb) RETURNS int[] LANGUAGE plpgsql AS $$
 DECLARE v uuid := rehearsal.book(p_service, p, q, '[]'); f int[] := ARRAY[rehearsal.fare(v)];
@@ -108,6 +115,23 @@ BEGIN
     FROM rehearsal.webs g, (VALUES (ARRAY[2,3,4]), (ARRAY[2,4,3]), (ARRAY[3,2,4]), (ARRAY[3,4,2]), (ARRAY[4,2,3]), (ARRAY[4,3,2])) v(o)) m
   WHERE m.whole < m.less - 1;
   IF n > 0 THEN PERFORM rehearsal.ko('B9 a stop never makes a path shorter, in any order', n || ' of 18000: ' || bad); END IF;
+  -- A stop on a line, or a hair beside it, is a stop like any other (review of #2128).
+  SELECT count(*), min(l.lat1 || ',' || l.lng1 || ' to ' || l.lat2 || ',' || l.lng2) INTO n, bad FROM rehearsal.legs l,
+    LATERAL (SELECT ST_SetSRID(ST_MakePoint(lng1, lat1), 4326) f, ST_SetSRID(ST_MakePoint(lng2, lat2), 4326) t) g,
+    LATERAL (SELECT array_agg(ST_GeomFromText(x[1], 4326)) a FROM regexp_matches((SELECT prosrc FROM pg_proc WHERE proname = '_vehicle_path_m'), '(LINESTRING[^'']*)', 'g') x) y
+  WHERE public._leg_crosses(f, t, y.a[1]) <> l.cut OR public._leg_crosses(f, t, y.a[2]) <> l.shore
+     OR public._leg_crosses(t, f, y.a[1]) <> l.cut OR public._leg_crosses(t, f, y.a[2]) <> l.shore;
+  IF n > 0 OR (SELECT count(*) FROM rehearsal.legs) < 400 THEN PERFORM rehearsal.ko('B12 the side of a point on a line is the one of legs.psv', n || ': ' || bad); END IF;
+  CREATE TEMP TABLE d ON COMMIT DROP AS
+    SELECT a.id p, b.id q, public._vehicle_path_m('triciclo_basico', ST_MakeLine(a.g, b.g)) m FROM rehearsal.contacts a, rehearsal.contacts b;
+  ANALYZE d;
+  SELECT count(*), max(x.m - y.m - z.m) INTO n, bad FROM d x JOIN d y ON y.p = x.p JOIN d z ON z.p = y.q AND z.q = x.q WHERE y.m + z.m < x.m - 0.5;
+  IF n > 0 THEN PERFORM rehearsal.ko('B13 a stop on a line never makes a path shorter', n || ' of ' || (SELECT count(*) FROM rehearsal.contacts) ^ 3 || ', up to ' || bad || ' m'); END IF;
+  a := rehearsal.quote('triciclo_basico', catedral, near, morro);
+  b := rehearsal.quote('triciclo_basico', catedral, near, morro || '[{"lat": 23.144, "lng": -82.352}]');
+  IF b < a OR a < 17000 THEN PERFORM rehearsal.ko('B14 a stop where the two lines part keeps the way round', a || ' > ' || b); END IF;
+  a := rehearsal.quote('triciclo_basico', ARRAY[23.14, -82.342], ARRAY[23.14, -82.336], '[{"lat": 23.14, "lng": -82.339}]');
+  IF a <> 0 THEN PERFORM rehearsal.ko('B15 a stop along the shore costs nothing', a::text); END IF;
   -- And never shorter than the straight line, nor another the other way.
   SELECT count(*) INTO n FROM rehearsal.webs g, LATERAL (SELECT ST_MakeLine(g.p) l) x, LATERAL (SELECT public._vehicle_path_m('moto_standard', l) go, public._vehicle_path_m('moto_standard', ST_Reverse(l)) back) y
   WHERE y.go < ST_Length(x.l::geography) - 0.01 OR abs(y.go - y.back) > 0.01;

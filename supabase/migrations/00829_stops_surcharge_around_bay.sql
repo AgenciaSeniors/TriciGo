@@ -13,7 +13,8 @@
 --      shores counts the way round for those vehicles, never for a car. There are two lines nobody
 --      crosses: the bay down to its head, and the shore of El Morro and Casablanca as far as the
 --      junction of the Vía Monumental. A leg that one of them cuts is the shortest way round their
---      ends, so it is a distance: one more stop never makes a trip shorter, in any order.
+--      ends, so it is a distance: one more stop never makes a trip shorter, in any order. Which
+--      side a point is on is decided once, in _leg_crosses, also for a point on the line itself.
 --   2. preview_stops_surcharge (the quote) and _waypoint_pricing (the charge, and the preview of a
 --      stop added during the ride) measure with it, the direct trip as well as the one with
 --      stops: a stop that is on the way round adds little or nothing.
@@ -57,6 +58,7 @@
 --   ALTER TABLE public.ride_pricing_snapshots DROP COLUMN stops_around_bay;
 --   DROP FUNCTION public._stops_around_bay_on();
 --   DROP FUNCTION public._vehicle_path_m(text, geometry);
+--   DROP FUNCTION public._leg_crosses(geometry, geometry, geometry);
 --
 -- Rehearsal: supabase/tests/00829/run.sh
 
@@ -81,6 +83,33 @@ END
 $guard$;
 
 -- ── 1. The length of a path for a vehicle ──
+CREATE OR REPLACE FUNCTION public._leg_crosses(p_from geometry, p_to geometry, p_line geometry)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public', 'extensions', 'pg_catalog'
+AS $function$
+DECLARE
+  -- Every point is taken a tenth of a millimetre to the north-east, so none is on a line: the pins
+  -- have six decimals. North of the end of the lines, at sea, a point counts as beside them.
+  fx double precision := ST_X(p_from) + 1.1e-9;
+  fy double precision := LEAST(ST_Y(p_from), 23.39) + 1.7e-9;
+  tx double precision := ST_X(p_to) + 1.1e-9;
+  ty double precision := LEAST(ST_Y(p_to), 23.39) + 1.7e-9;
+BEGIN
+  -- 00829: true when a straight leg ends on the other side of the line: it cuts it an odd number of
+  -- times. crossesBayLines (packages/utils/src/bayStops.ts) is the same sum: change them together.
+  RETURN (
+    SELECT count(*) % 2 = 1
+    FROM (SELECT ST_X(ST_PointN(p_line, k)) AS ax, ST_Y(ST_PointN(p_line, k)) AS ay,
+                 ST_X(ST_PointN(p_line, k + 1)) AS bx, ST_Y(ST_PointN(p_line, k + 1)) AS by
+          FROM generate_series(1, ST_NumPoints(p_line) - 1) k) s
+    WHERE ((bx - ax) * (fy - ay) - (by - ay) * (fx - ax) > 0) <> ((bx - ax) * (ty - ay) - (by - ay) * (tx - ax) > 0)
+      AND ((tx - fx) * (ay - fy) - (ty - fy) * (ax - fx) > 0) <> ((tx - fx) * (by - fy) - (ty - fy) * (bx - fx) > 0)
+  );
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public._vehicle_path_m(p_service_type text, p_path geometry)
  RETURNS double precision
  LANGUAGE plpgsql
@@ -102,10 +131,12 @@ DECLARE
   c_between constant double precision := ST_Length(ST_MakeLine(c_head, c_junct)::geography);
   v_straight double precision := ST_Length(p_path::geography);
   v_extra    double precision := 0;
-  v_round    double precision;
   v_from     geometry;
   v_to       geometry;
-  v_legs     double precision[];  -- from, to: to the head and to the junction; NULL when a line is in between
+  v_from_head  double precision;
+  v_from_junct double precision;
+  v_to_head    double precision;
+  v_to_junct   double precision;
 BEGIN
   -- 00829: metres of a path in straight legs. For a vehicle that may not use the bay tunnel, a leg
   -- that a line cuts is the shortest way round the ends of the lines. It is a distance: a stop in
@@ -118,21 +149,20 @@ BEGIN
   FOR i IN 2 .. ST_NumPoints(p_path) LOOP
     v_from := ST_PointN(p_path, i - 1);
     v_to   := ST_PointN(p_path, i);
-    -- An odd number of crossings leaves the ends on different sides of a line.
-    CONTINUE WHEN COALESCE(ST_NumGeometries(ST_Intersection(ST_MakeLine(v_from, v_to), c_cut)), 0) % 2 = 0
-              AND COALESCE(ST_NumGeometries(ST_Intersection(ST_MakeLine(v_from, v_to), c_shore)), 0) % 2 = 0;
-    -- A leg to the end of one line is cut only by the other.
-    SELECT array_agg(CASE WHEN COALESCE(ST_NumGeometries(ST_Intersection(l.leg, l.line)), 0) % 2 = 0
-                          THEN ST_Length(l.leg::geography) END ORDER BY l.n)
-      INTO v_legs
-    FROM (VALUES (1, ST_MakeLine(v_from, c_head), c_shore), (2, ST_MakeLine(v_from, c_junct), c_cut),
-                 (3, ST_MakeLine(v_to, c_head), c_shore),   (4, ST_MakeLine(v_to, c_junct), c_cut)) AS l(n, leg, line);
-    v_round := LEAST(v_legs[1] + v_legs[3], v_legs[2] + v_legs[4],
-                     v_legs[1] + c_between + v_legs[4], v_legs[2] + c_between + v_legs[3],
-                     v_legs[2] + 2 * c_between + v_legs[4])
-               - ST_Length(ST_MakeLine(v_from, v_to)::geography);
-    -- The cut runs out to sea, where a point beside it would add 60 km. On land it is 14 at most.
-    v_extra := v_extra + LEAST(GREATEST(COALESCE(v_round, 0), 0), 15000);
+    CONTINUE WHEN NOT public._leg_crosses(v_from, v_to, c_cut) AND NOT public._leg_crosses(v_from, v_to, c_shore);
+    v_from_head  := ST_Length(ST_MakeLine(v_from, c_head)::geography);
+    v_from_junct := ST_Length(ST_MakeLine(v_from, c_junct)::geography);
+    v_to_head    := ST_Length(ST_MakeLine(v_to, c_head)::geography);
+    v_to_junct   := ST_Length(ST_MakeLine(v_to, c_junct)::geography);
+    -- Round the end of one line when the other leaves both points on the same side; round the two
+    -- ends always, so there is always a way. The cut runs out to sea, where a point beside it would
+    -- add 60 km. On land it is 14 at most.
+    v_extra := v_extra + LEAST(15000, GREATEST(0, LEAST(
+      CASE WHEN public._leg_crosses(v_from, c_head, c_shore) = public._leg_crosses(v_to, c_head, c_shore) THEN v_from_head + v_to_head END,
+      CASE WHEN public._leg_crosses(v_from, c_junct, c_cut) = public._leg_crosses(v_to, c_junct, c_cut) THEN v_from_junct + v_to_junct END,
+      v_from_head + c_between + v_to_junct,
+      v_from_junct + c_between + v_to_head
+    ) - ST_Length(ST_MakeLine(v_from, v_to)::geography)));
   END LOOP;
   RETURN v_straight + v_extra;
 EXCEPTION WHEN OTHERS THEN
@@ -154,9 +184,11 @@ AS $function$
 $function$;
 
 -- The quote runs as the client (preview_stops_surcharge is SECURITY INVOKER, also before signing
--- in), so the clients execute both. They read nothing but the switch, which is public.
+-- in), so the clients execute the three. They read nothing but the switch, which is public.
+REVOKE ALL ON FUNCTION public._leg_crosses(geometry, geometry, geometry) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public._vehicle_path_m(text, geometry) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public._stops_around_bay_on() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._leg_crosses(geometry, geometry, geometry) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public._vehicle_path_m(text, geometry) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public._stops_around_bay_on() TO anon, authenticated, service_role;
 
@@ -324,7 +356,7 @@ BEGIN
   FOR r IN
     SELECT p.oid FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname IN ('_vehicle_path_m', '_stops_around_bay_on', '_waypoint_pricing', 'preview_stops_surcharge')
+      AND p.proname IN ('_leg_crosses', '_vehicle_path_m', '_stops_around_bay_on', '_waypoint_pricing', 'preview_stops_surcharge')
       AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
@@ -340,7 +372,8 @@ DECLARE
 BEGIN
   SELECT string_agg(e.name || ' ' || coalesce(md5(p.prosrc) || '/' || length(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('_vehicle_path_m',         'bb9e248e05122f81c0895053f97b1c8c/3441', false),
+    ('_leg_crosses',            'e1a7348695a5dfe6f3ae88464c347787/1151', false),
+    ('_vehicle_path_m',         'f46d968bcb2a444a26971496ce67bed4/3321', false),
     ('_stops_around_bay_on',    'c9f1001d5418a837e340dea88e4f69dd/180', false),
     ('_waypoint_pricing',       'eb2afad8f34feef921045e2559abb58e/2033', true),
     ('preview_stops_surcharge', '924295e8345fb971d37c20c93e7d136c/2066', false)
@@ -360,6 +393,7 @@ BEGIN
 
   IF has_function_privilege('anon', 'public._waypoint_pricing(uuid, double precision, double precision)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._waypoint_pricing(uuid, double precision, double precision)', 'EXECUTE')
+     OR NOT has_function_privilege('anon', 'public._leg_crosses(geometry, geometry, geometry)', 'EXECUTE')
      OR NOT has_function_privilege('anon', 'public._vehicle_path_m(text, geometry)', 'EXECUTE')
      OR NOT has_function_privilege('anon', 'public._stops_around_bay_on()', 'EXECUTE')
      OR NOT has_function_privilege('anon', 'public.preview_stops_surcharge(text, double precision, double precision, double precision, double precision, jsonb, numeric)', 'EXECUTE')

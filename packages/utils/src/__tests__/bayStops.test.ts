@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { stopsMayGoRoundBay } from '../bayStops';
+import { crossesBayLines, stopsMayGoRoundBay } from '../bayStops';
 
 const CAPITOLIO = { lat: 23.1352, lng: -82.3597 };
 const NACIONAL = { lat: 23.1437, lng: -82.3816 };
@@ -28,6 +28,27 @@ describe('stopsMayGoRoundBay (TG-89)', () => {
     expect(stopsMayGoRoundBay([CAPITOLIO, { lat: 23.1225, lng: -82.3866 }, NACIONAL], 'moto_standard')).toBe(false);
     expect(stopsMayGoRoundBay([{ lat: 23.1, lng: -82.4 }, { lat: 23.08, lng: -82.35 }, COTORRO], 'moto_standard')).toBe(false);
     expect(stopsMayGoRoundBay([CAPITOLIO, MORRO], null)).toBe(false);
+  });
+
+  // Points on each stretch of the two lines, on each vertex and 0.000001 degrees to each side (review
+  // of #2128). The rehearsal of 00829 reads the same table: the server and the app never disagree.
+  const legs = readFileSync(resolve(__dirname, '../../../../supabase/tests/00829/legs.psv'), 'utf8').trim().split('\n')
+    .map((row) => row.split('|').map(Number) as [number, number, number, number, number, number]);
+
+  it('puts a point on a line on the same side as the server', () => {
+    expect(legs.length).toBeGreaterThan(400);
+    const wrong = legs.filter(([lat1, lng1, lat2, lng2, cut, shore]) => [[lat1, lng1, lat2, lng2], [lat2, lng2, lat1, lng1]].some((l) =>
+      crossesBayLines({ lat: l[0]!, lng: l[1]! }, { lat: l[2]!, lng: l[3]! }).map(Number).join() !== `${cut},${shore}`));
+    expect(wrong).toEqual([]);
+  });
+
+  it('is true with any stop when the trip without it crosses, also a stop on a line', () => {
+    const contacts = [...new Set(legs.map((l) => `${l[0]}|${l[1]}`))].map((p) => p.split('|').map(Number)).map(([lat, lng]) => ({ lat: lat!, lng: lng! }));
+    expect(contacts.filter((stop) => !stopsMayGoRoundBay([CAPITOLIO, stop, MORRO], 'moto_standard'))).toEqual([]);
+  });
+
+  it('is false along the shore of Casablanca', () => {
+    expect(stopsMayGoRoundBay([-82.342, -82.339, -82.336].map((lng) => ({ lat: 23.14, lng })), 'triciclo_basico')).toBe(false);
   });
 
   it('knows the vehicles and the two lines of _vehicle_path_m', () => {

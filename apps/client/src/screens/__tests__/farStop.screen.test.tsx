@@ -196,4 +196,40 @@ describe('a stop across the bay whose cost the server does not answer', () => {
     expect(screenText()).not.toContain(NO_COST);
     expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
   });
+
+  // Review of #2128, R1: the answer of a stop given up turned the "calculating" of the next one off.
+  it('does not take the answer of a stop given up for the one of the next', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const down = () => json({ message: 'down' }, { status: 503 });
+    const answer = (k: number, response: Response) => act(async () => { answers[k]!(response); await new Promise((done) => { setTimeout(done, 50); }); });
+    useRideStore.getState().setActiveRide({ ...RIDE, service_type: 'moto_standard' } as never);
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_km_rate_cup: 237 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [SERVER_RIDE]));
+    backend.onPath('/rest/v1/rpc/estimate_waypoint_surcharge_preview', () => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const asked = (n: number) => waitFor(() => expect(answers).toHaveLength(n));
+    await choose(CASABLANCA);
+    await asked(1);
+    await answer(0, down());
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    await press(getButton('Reintentar'));
+    await asked(2);
+
+    // Given up: nothing is being worked out any more.
+    await press(getButton('Cancelar'));
+    expect(screenText()).not.toContain('Calculando costo adicional');
+
+    // The next stop is asked for, and asked for again; then the answer of the first one arrives.
+    await press(getButton('Elegir la parada'));
+    await asked(3);
+    await answer(2, down());
+    await waitFor(() => expect(screenText()).toContain(NO_COST));
+    await press(getButton('Reintentar'));
+    await asked(4);
+    await answer(1, json({ extra_distance_km: 1, extra_fare_cup: 111, new_total_cup: 1655 }));
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(true);
+    expect(screenText()).not.toContain('111 CUP');
+    await answer(3, json({ extra_distance_km: 29.4, extra_fare_cup: 17481, new_total_cup: 18731 }));
+    await waitFor(() => expect(screenText()).toContain('17,481 CUP'));
+    expect(isDisabled(getButton('Confirmar parada'))).toBe(false);
+  });
 });

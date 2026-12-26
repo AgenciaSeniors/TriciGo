@@ -34,6 +34,10 @@ db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NU
        GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 db -c "CREATE TABLE rehearsal.bank_routes (name text, lat1 float8, lng1 float8, lat2 float8, lng2 float8, m int)" >/dev/null \
   && db -c "\\copy rehearsal.bank_routes FROM '$DIR/bank_routes.psv' WITH (DELIMITER '|')" >/dev/null || { echo "could not load bank_routes.psv"; exit 2; }
+# Legs from points on the two lines, and 0.000001 degrees beside them, with the side they end on
+# (computed with exact fractions). packages/utils/src/__tests__/bayStops.test.ts reads it too.
+db -c "CREATE TABLE rehearsal.legs (lat1 float8, lng1 float8, lat2 float8, lng2 float8, cut boolean, shore boolean)" >/dev/null \
+  && db -c "\\copy rehearsal.legs FROM '$DIR/legs.psv' WITH (DELIMITER '|')" >/dev/null || { echo "could not load legs.psv"; exit 2; }
 
 if [ "$MIG" != none ]; then
   # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,

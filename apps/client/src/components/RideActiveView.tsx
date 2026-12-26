@@ -450,6 +450,11 @@ export function RideActiveView() {
   >(null);
   const [estimatingStop, setEstimatingStop] = useState(false);
   const stopQuote = useRef(0);
+  /** The answer still on its way is for a stop given up or already added: it changes nothing. */
+  const dropStopQuote = () => {
+    stopQuote.current += 1;
+    setEstimatingStop(false);
+  };
 
   const handleAddStop = async (address: string, location: GeoPoint) => {
     if (!activeRide) return;
@@ -510,12 +515,14 @@ export function RideActiveView() {
       // a note that the amount is added (QA R8-09 review).
       setPendingStop({ address, location, extraDistanceKm: 0, extraFareCup: 0, estimateFailed: true });
     } finally {
-      setEstimatingStop(false);
+      // Another stop may be on its way by now: its button stays off until its own answer.
+      if (quote === stopQuote.current) setEstimatingStop(false);
     }
   };
 
   const confirmAddStop = async () => {
     if (!activeRide || !pendingStop) return;
+    dropStopQuote();
     setAddingStop(true);
     try {
       const wp = await rideService.addWaypointToActiveRide(
@@ -1767,7 +1774,7 @@ export function RideActiveView() {
       <BottomSheet
         visible={addStopVisible || !!pendingStop}
         avoidKeyboard
-        onClose={() => { stopQuote.current += 1; setAddStopVisible(false); setPendingStop(null); }}
+        onClose={() => { dropStopQuote(); setAddStopVisible(false); setPendingStop(null); }}
       >
         {pendingStop ? (
           /* Confirm step — fare delta preview */
@@ -1843,7 +1850,7 @@ export function RideActiveView() {
                   title={t('common.cancel', { defaultValue: 'Cancelar' })}
                   variant="outline"
                   size="md"
-                  onPress={() => { stopQuote.current += 1; setPendingStop(null); }}
+                  onPress={() => { dropStopQuote(); setPendingStop(null); }}
                   disabled={addingStop}
                   fullWidth
                 />

@@ -9,21 +9,32 @@ const GOES_ROUND = ['moto_standard', 'moto_deportiva', 'triciclo_basico', 'trici
 const LINES = [
   [[-82.357, 23.4], [-82.357, 23.15], [-82.352, 23.144], [-82.346, 23.139], [-82.343, 23.133], [-82.342, 23.124], [-82.3425, 23.1185]],
   [[-82.357, 23.4], [-82.357, 23.15], [-82.352, 23.144], [-82.3472, 23.14], [-82.3, 23.14]],
-] as const;
+] as [number, number][][];
 
 type Point = { lat: number; lng: number };
-const side = (a: readonly number[], b: readonly number[], c: readonly number[]) =>
-  Math.sign((b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!));
+/** Twice the area of the triangle a, b, c: positive with c on the left of a to b. */
+const turn = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 
-/** True when a leg of the trip, or the trip without its stops, may have to go round the bay for this vehicle. */
+/**
+ * Whether a straight leg ends on the other side of the bay, and of the shore. It is _leg_crosses
+ * (00829): change them together. Every point is taken a tenth of a millimetre to the north-east, so
+ * none is on a line, and north of the end of the lines, at sea, it counts as beside them.
+ */
+export function crossesBayLines(from: Point, to: Point): boolean[] {
+  const fx = from.lng + 1.1e-9;
+  const fy = Math.min(from.lat, 23.39) + 1.7e-9;
+  const tx = to.lng + 1.1e-9;
+  const ty = Math.min(to.lat, 23.39) + 1.7e-9;
+  return LINES.map((line) => line.filter(([bx, by], k) => {
+    if (k === 0) return false;
+    const [ax, ay] = line[k - 1]!;
+    return turn(ax, ay, bx, by, fx, fy) > 0 !== turn(ax, ay, bx, by, tx, ty) > 0
+      && turn(fx, fy, tx, ty, ax, ay) > 0 !== turn(fx, fy, tx, ty, bx, by) > 0;
+  }).length % 2 === 1);
+}
+
+/** True when a leg of the trip, or the trip without its stops, has to go round the bay for this vehicle. */
 export function stopsMayGoRoundBay(points: Point[], service: string | null | undefined): boolean {
   if (!service || !GOES_ROUND.includes(service) || points.length < 2) return false;
-  const path = [...points, points[0]!].map((p) => [p.lng, p.lat]);
-  return path.some((to, i) => {
-    const from = path[i - 1];
-    return !!from && LINES.some((line) => line.some((b, k) => {
-      const a = line[k - 1];
-      return !!a && side(a, b, from) !== side(a, b, to) && side(from, to, a) !== side(from, to, b);
-    }));
-  });
+  return [...points, points[0]!].some((to, i, path) => i > 0 && crossesBayLines(path[i - 1]!, to).includes(true));
 }
