@@ -94,22 +94,30 @@ describe('the map of the booking on a phone, longer than what shows of it', () =
   });
 });
 
-describe('the zoom buttons and the "i", on the same side', () => {
-  const BUTTONS = 98;
-  const CREDITS = 44;
+describe('the buttons and the "i", on the same side', () => {
+  const HIGH = { '.map-recenter': 44, '.mapboxgl-ctrl-group': 88, '.mapboxgl-ctrl-bottom-right': 44 };
+  const ON = { beside: 'data-recenter-beside', byLogo: 'data-credits-by-logo', noZoom: 'data-no-zoom', noRecenter: 'data-no-recenter' };
+  const on = () => Object.entries(ON).filter(([, attribute]) => canvas().hasAttribute(attribute)).map(([name]) => name);
+
   it.each([
-    // Between the header and the panel of a ride: at rest, on a short phone with the SOS, and with the panel all the way up.
-    [232, { byLogo: false, buttons: true }],
-    [128, { byLogo: true, buttons: true }],
-    [44, { byLogo: true, buttons: false }],
-  ])('in a strip of %d', async (room, { byLogo, buttons }) => {
+    // Between the header and the panel of a ride, at rest: all of them, one under the other.
+    [232, [], []],
+    [160, [], ['byLogo']],
+    // A short phone with the SOS. "Centrar" was hidden here, and the zoom with it, as soon as the rider moved the map.
+    [128, ['byLogo'], ['beside', 'byLogo']],
+    [121, ['byLogo'], ['beside', 'byLogo']],
+    // Another notice over the panel: room for one button.
+    [60, ['byLogo', 'noZoom'], ['beside', 'byLogo', 'noZoom']],
+    // The panel all the way up.
+    [44, ['byLogo', 'noZoom'], ['beside', 'byLogo', 'noZoom', 'noRecenter']],
+  ])('in a strip of %d', async (room, following, movedByHand) => {
     const heard: (() => void)[] = [];
     vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { heard.push(cb); } observe() {} disconnect() {} });
     boxes.map = [0, 800];
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(360);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.matches('.mapboxgl-ctrl-top-right') ? BUTTONS : this.matches('.mapboxgl-ctrl-bottom-right') ? CREDITS : 0;
+      return this.hidden ? 0 : Object.entries(HIGH).find(([selector]) => this.matches(selector))?.[1] ?? 0;
     });
     // What covers the map is measured in trackMapOrnaments; here, a header of 69 and a panel under `room` points of map.
     boxes.button = [69 + room, 800 - 69 - room];
@@ -122,11 +130,15 @@ describe('the zoom buttons and the "i", on the same side', () => {
     ));
     await finishStyle();
     await act(async () => { for (const cb of heard) cb(); });
-    expect({ byLogo: canvas().hasAttribute('data-credits-by-logo'), buttons: !canvas().hasAttribute('data-no-buttons') }).toEqual({ byLogo, buttons });
+    expect(on()).toEqual(following);
+    // "Centrar" comes with the gesture: nothing changed size, so nothing else would make room for it.
+    await act(async () => { theMap().moveByHand({ zoom: 16 }); });
+    expect(on()).toEqual(movedByHand);
   });
 
   it('the page moves them', () => {
-    expect(mapCss).toMatch(/\.map-canvas\[data-no-buttons\] \.mapboxgl-ctrl-top-right \{\s*visibility: hidden;/);
+    expect(mapCss).toMatch(/\.map-canvas\[data-recenter-beside\] \.map-recenter \{\s*position: absolute;\s*top: 0;\s*right: 54px;/);
+    expect(mapCss).toMatch(/\.map-canvas\[data-no-zoom\] \.mapboxgl-ctrl-top-right \.mapboxgl-ctrl-group:not\(\.map-recenter\),\s*\.map-canvas\[data-no-recenter\] \.map-recenter \{\s*visibility: hidden;/);
     expect(mapCss).toMatch(/\.map-canvas\[data-credits-by-logo\] \.mapboxgl-ctrl-bottom-right \{\s*right: auto;\s*left: 100px;/);
   });
 });

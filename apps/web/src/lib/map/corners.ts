@@ -12,18 +12,27 @@ import { coveredHeight, onCoveredChange } from '@/lib/coveredEdges';
 /** A corner's control and the margin Mapbox leaves under it. */
 const CORNER_PX = 34;
 
+/** Mapbox leaves this over each group of buttons. */
+const GROUP_MARGIN_PX = 10;
+
 /**
- * The "i" is under the zoom buttons. In a strip with no room for both it goes beside the logo, and the
- * buttons stay while they fit. Worked out from the sizes: where the corners are may still be moving.
+ * The buttons are over the "i": the zoom, and "Centrar" once the rider moves the map. In a short strip, in
+ * this order: "Centrar" goes beside the zoom, the "i" beside the logo, and what still does not fit is hidden,
+ * the zoom first. Worked out from the sizes: where the corners are may still be moving.
  */
 export function fitCorners(map: HTMLElement): void {
   const px = (el: HTMLElement | null, name: string) => parseFloat(el?.style.getPropertyValue(name) ?? '') || 0;
-  const high = (corner: string) => map.querySelector<HTMLElement>(`.mapboxgl-ctrl-${corner}`)?.offsetHeight ?? 0;
+  const high = (selector: string) => map.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0;
+  const group = (selector: string) => { const height = high(selector); return height && height + GROUP_MARGIN_PX; };
   const frame = map.parentElement;
   const room = map.clientHeight - px(frame, '--map-covered-top') - Math.max(px(frame, '--map-covered-bottom'), px(map, '--map-past-view'));
-  const buttons = high('top-right');
-  map.toggleAttribute('data-credits-by-logo', room < buttons + high('bottom-right'));
-  map.toggleAttribute('data-no-buttons', room < buttons);
+  const zoom = group('.mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:not(.map-recenter)');
+  const recenter = group('.map-recenter');
+  const beside = recenter > 0 && room < zoom + recenter;
+  map.toggleAttribute('data-recenter-beside', beside);
+  map.toggleAttribute('data-credits-by-logo', room < (beside ? zoom : zoom + recenter) + high('.mapboxgl-ctrl-bottom-right'));
+  map.toggleAttribute('data-no-zoom', room < zoom);
+  map.toggleAttribute('data-no-recenter', room < recenter);
 }
 
 /** Keeps the corners in the part of the map that shows. Returns how to stop. */

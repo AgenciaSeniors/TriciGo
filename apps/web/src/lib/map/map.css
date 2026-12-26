@@ -32,7 +32,13 @@
   top: var(--map-covered-top, 0px);
 }
 /* A short strip of map, over a raised sheet (lib/map/corners.ts). The logo is 88 px wide, with 6 on each side. */
-.map-canvas[data-no-buttons] .mapboxgl-ctrl-top-right {
+.map-canvas[data-recenter-beside] .map-recenter {
+  position: absolute;
+  top: 0;
+  right: 54px;
+}
+.map-canvas[data-no-zoom] .mapboxgl-ctrl-top-right .mapboxgl-ctrl-group:not(.map-recenter),
+.map-canvas[data-no-recenter] .map-recenter {
   visibility: hidden;
 }
 .map-canvas[data-credits-by-logo] .mapboxgl-ctrl-bottom-right {

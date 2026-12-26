@@ -77,7 +77,7 @@ describe('the maps of the web', () => {
     expect(lines(files, /AttributionControl\(/)).toEqual([]);
     const css = files.find(({ file }) => file === 'lib/map/map.css')!.text;
     const corner = /\.map-frame \.mapboxgl-ctrl-bottom-right \{([^}]*)\}/.exec(css)![1]!;
-    expect(corner).toContain('bottom: var(--map-covered-bottom, 0px);');
+    expect(corner).toContain('bottom: max(var(--map-covered-bottom, 0px), var(--map-past-view, 0px));');
     const pins = [...css.matchAll(/\.map-(?:self|vehicle|stop|place|place--selected|pickup|dropoff) \{[^}]*?z-index: (\d+)/g)]
       .map((match) => Number(match[1]));
     expect(pins.length).toBeGreaterThanOrEqual(6);
