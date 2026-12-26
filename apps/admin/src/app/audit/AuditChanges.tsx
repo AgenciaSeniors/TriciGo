@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminService, type AuditMovementEntry } from '@tricigo/api/services/admin';
-import { formatCUP } from '@tricigo/utils';
+import { formatTRC } from '@tricigo/utils';
 import type { AdminAction } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { comparison } from './auditPresentation';
@@ -76,9 +76,9 @@ export function AuditChanges({ row, movement: lookup, retry }: { row: AdminActio
               <p className="font-medium">{t('audit.ledger_linked')}</p>
               {movement.map(entry => (
                 <div key={entry.amount} className="rounded-md bg-surface-sunken p-2 tabular-nums">
-                  <strong>{t(entry.amount > 0 ? 'audit.credit' : 'audit.debit')} {entry.amount > 0 && '+'}{formatCUP(entry.amount)}</strong>
-                  <p>{t('audit.before')} {formatCUP(entry.before)}</p>
-                  <p>{t('audit.after')} {formatCUP(entry.after)}</p>
+                  <strong>{t(entry.amount > 0 ? 'audit.credit' : 'audit.debit')} {entry.amount > 0 && '+'}{formatTRC(entry.amount)}</strong>
+                  <p>{t('audit.before')} {formatTRC(entry.before)}</p>
+                  <p>{t('audit.after')} {formatTRC(entry.after)}</p>
                 </div>
               ))}
             </>

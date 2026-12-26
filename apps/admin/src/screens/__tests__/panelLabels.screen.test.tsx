@@ -307,7 +307,7 @@ describe('panel pages show labels, not stored codes', () => {
     await show(WalletPage);
     await expectLabels(['Pago de viaje', 'Comisión', 'Otro'], ['ride_payment', 'commission']);
     await press(getButton('Exportar CSV'));
-    expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto', 'Referencia', 'Fecha']);
+    expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto (TriciCoin)', 'Referencia', 'Fecha']);
     expect(panel.csv[0]?.map((row) => row.type)).toEqual(['Pago de viaje', 'Comisión', 'some_future_code']);
   });
 });

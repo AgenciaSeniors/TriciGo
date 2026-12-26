@@ -2,7 +2,7 @@ import WalletPage from '@/app/wallet/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReceiptsPage from '@/app/wallet/receipts/page';
 import { advance, getField, typeInto } from '@tricigo/screen-test/dom';
-import { formatUSD } from '@tricigo/utils';
+import { formatTRC, formatTriciCoin, formatUSD } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import type { ComponentProps, ComponentType } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -20,6 +20,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: nav.role, loading: false }) }));
 
+const written = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+vi.mock('@/lib/exportCsv', () => ({ exportToCsv: (rows: Record<string, unknown>[]) => { written.rows = rows; } }));
 vi.mock('@/lib/useAdminUser', () => ({ useAdminUser: () => ({ userId: '00000000-0000-4000-8000-000000000001' }) }));
 let backend: FakeSupabase;
 beforeEach(async () => {
@@ -95,7 +97,7 @@ it('uses operator-visible receipts, submitted search and complete PDF and money 
   await render(ReceiptsPage);
   summary('1 a 50 de 51');
   expect(screenText()).toContain(formatUSD(52.65));
-  expect(screenText()).toContain('11.11 TC');
+  expect(screenText()).toContain('11.11 TriciCoin');
   expect(screenText()).toContain('6/51');
   expect(api.lastPage().get('limit')).toBe('51');
   await press(next());
@@ -108,10 +110,10 @@ it('uses operator-visible receipts, submitted search and complete PDF and money 
   await press(getButton('Buscar'));
   summary('1 a 1 de 1');
   expect(screenText()).toContain('1/1');
-  expect(screenText()).not.toContain('11.11 TC');
+  expect(screenText()).not.toContain('11.11 TriciCoin');
   const cards = document.querySelectorAll('p.font-editorial');
   expect(cards[1]?.textContent).toBe(formatUSD(2.15));
-  expect(cards[2]?.textContent).toBe('1.11 TC');
+  expect(cards[2]?.textContent).toBe('1.11 TriciCoin');
   const filtered = api.calls.filter(r => params(r).get('or')?.includes('Special'));
   expect(filtered.filter(r => r.method === 'HEAD')).toHaveLength(2);
   expect(filtered.filter(r => r.method === 'GET')).toHaveLength(2);
@@ -181,6 +183,24 @@ it('filters ledger parents by type, status, Havana days and exact reference with
   expect(backend.requests.filter(r => r.path.includes('get_admin_wallet_stats'))).toHaveLength(1);
 });
 
+// The refund of a recharge is one debit, sometimes of a part (00639). The stored text said its amount
+// in CUP and the column said 0: with the text shortened, the ledger and its CSV lost it.
+it('a movement with only debits says what left, in the page and in the CSV', async () => {
+  const refund = (n: number, amount: number) => ({
+    id: id(n), type: 'refund', status: 'posted', reference_type: 'payment_intent', reference_id: reference, created_at: at,
+    description: `Refund of wallet recharge: -${-amount} CUP (~-$20.00 USD)`, ledger_entries: [{ amount }],
+  });
+  serve(backend, 'ledger_transactions', [refund(1, -13600), refund(2, -350)]);
+  backend.onPath('/rest/v1/rpc/get_admin_wallet_stats', () => json({ total_in_circulation: 0 }));
+  await render(WalletPage);
+  expect([...rows()].map((row) => row.textContent)).toEqual(expect.arrayContaining([
+    expect.stringContaining(formatTRC(-13600)), expect.stringContaining(formatTRC(-350)),
+  ]));
+  expect(screenText()).toContain('Devolución de una recarga (~$20.00 USD)');
+  await press(getButton(/Exportar/));
+  expect(written.rows.map((row) => row.amount).sort()).toEqual([-13600, -350]);
+});
+
 it('finds an active gift beyond an initial page of legacy transfers', async () => {
   const api = serve(backend, 'wallet_transfers', gifts.map((gift, i) => ({
     ...gift, kind: i === 20 ? 'gift' : 'transfer',
@@ -193,6 +213,30 @@ it('finds an active gift beyond an initial page of legacy transfers', async () =
   expect(rows()).toHaveLength(1);
 });
 
+// TG-120: tc_credited is whole CUP since Recarga V2 (1 TriciCoin = 1 CUP). The page showed it as
+// "13600.00 TC" next to "13,600 CUP": no thousands separator, two decimals and the old unit.
+it('shows whole TriciCoin amounts the way the rest of the panel does', async () => {
+  const whole = [{ ...receipts[0], tc_credited: '13600.00', usd_charged: '14.21' }];
+  serve(backend, 'wallet_receipts', whole);
+  await render(ReceiptsPage);
+  const cards = document.querySelectorAll('p.font-editorial');
+  expect(cards[2]?.textContent).toBe(formatTriciCoin(13600));
+  expect(rows()[0]?.textContent).toContain(formatTriciCoin(13600));
+  expect(screenText()).not.toContain('13600.00');
+  expect(screenText()).not.toMatch(/\bTC\b/);
+});
+
+it('a whole amount under 0 keeps its sign: 0 would be another receipt', async () => {
+  const whole = [{ ...receipts[0], tc_credited: '-1500.00', usd_charged: '14.21' }];
+  serve(backend, 'wallet_receipts', whole);
+  await render(ReceiptsPage);
+  const cards = document.querySelectorAll('p.font-editorial');
+  expect(cards[2]?.textContent).toBe(formatTRC(-1500));
+  expect(rows()[0]?.textContent).toContain(formatTRC(-1500));
+  expect(screenText()).not.toContain('-1500.00');
+  expect(screenText()).not.toMatch(/\bTC\b/);
+});
+
 it('keeps a complete receipt sum and PDF count when the independent total fails', async () => {
   serve(backend, 'wallet_receipts', receipts, req =>
     req.method === 'HEAD' && !params(req).has('pdf_storage_path') ? new Response(null, { status: 403 }) : undefined);
@@ -201,7 +245,7 @@ it('keeps a complete receipt sum and PDF count when the independent total fails'
   const cards = document.querySelectorAll('p.font-editorial');
   expect(cards[0]?.textContent).toBe('Total no disponible');
   expect(cards[1]?.textContent).toBe(formatUSD(52.65));
-  expect(cards[2]?.textContent).toBe('11.11 TC');
+  expect(cards[2]?.textContent).toBe('11.11 TriciCoin');
   expect(cards[3]?.textContent).toBe('6');
   expect(isDisabled(next())).toBe(false);
 });
