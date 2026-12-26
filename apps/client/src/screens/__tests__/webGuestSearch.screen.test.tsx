@@ -114,6 +114,17 @@ async function priceTheForm() {
 }
 
 describe('Expo Web home with two rides (TG-10)', () => {
+  // TG-102: the search panel decided the unit by the method alone, so a divided ride said TriciCoin.
+  it.each([[true, 'CUP'], [false, 'TriciCoin']])('the search of a TriciCoin ride, divided: %s, says %s', async (is_split, unit) => {
+    const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar', {
+      payment_method: 'tricicoin', is_split, estimated_fare_cup: 4568, estimated_fare_trc: 4568,
+    });
+    useRideStore.setState({ activeRide: searching, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain(`4,568 ${unit}`));
+    expect(screenText()).not.toContain(`4,568 ${unit === 'CUP' ? 'TriciCoin' : 'CUP'}`);
+  });
+
   it('recovers the driver and submits a rating after tipping and switching rides (review v9, B1)', async () => {
     const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
     const done = ride('66666666-6666-4666-8666-666666666666', 'completed', 'Hotel Nacional', {

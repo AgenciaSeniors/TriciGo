@@ -37,6 +37,7 @@ import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminDialog, DialogButton } from '@/components/ui/AdminDialog';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { personLabel } from '@/components/data/PersonCell';
+import { useOncePerWindow } from '@/hooks/useOncePerWindow';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -435,20 +436,24 @@ function AdminDriverDetailPage() {
     }
   };
 
+  const adjustOnce = useOncePerWindow(walletModalOpen, `adjust:${driver?.profile.user_id}`);
   const handleAdjustDriverQuota = async (args: { accountType: WalletAccountType; amountCup: number; reason: string }) => {
-    if (!profile?.user_id) return;
+    const userId = profile?.user_id;
+    if (!userId) return;
     setWalletAdjusting(true);
     try {
-      const result = await adminService.adjustWallet(profile.user_id, args.accountType, args.amountCup, args.reason);
-      showToast('success', t('admin_ops.adjust_success', {
-        balance: formatCUP(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
-      }));
+      const result = await adjustOnce((requestId) => adminService.adjustWallet(userId, args.accountType, args.amountCup, args.reason, requestId));
+      const balance = formatCUP(result.new_balance);
+      showToast('success', result.repeated
+        ? t('admin_ops.adjust_repeated', { balance })
+        : t('admin_ops.adjust_success', { balance, defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}' }));
       setWalletModalOpen(false);
       // Not waited for: the window can be opened again meanwhile.
       refreshDriver().catch((err) => showToast('error', getErrorMessage(err)));
     } catch (err) {
       showToast('error', getErrorMessage(err));
+      // It may be done all the same: what is behind the window has to be the balance of now.
+      refreshDriver().catch(() => {});
     } finally {
       setWalletAdjusting(false);
     }
@@ -1283,7 +1288,7 @@ function AdminDriverDetailPage() {
               />
               <Metric
                 label={t('drivers.acceptance_rate', { defaultValue: 'Aceptación' })}
-                value={`${Number(profile.acceptance_rate ?? 100).toFixed(0)}%`}
+                value={profile.acceptance_rate == null ? '—' : `${Number(profile.acceptance_rate).toFixed(0)}%`}
               />
             </div>
             {/* Match score mini */}

@@ -12,6 +12,8 @@ import {
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  MOVEMENT_NOTE_LINES,
   formatTime,
   checkRechargeAmount,
   computeRechargeFeeUsd,
@@ -26,6 +28,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import type { WalletMovement, WalletMovementFilter } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { RateSource } from '@/components/RateSource';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
@@ -76,6 +79,15 @@ function movementLabel(movement: Pick<WalletMovement, 'kind' | 'net_amount'>, t:
 // them it left no room to read them.
 const ROW_STYLE: CSSProperties = { flexWrap: 'wrap', gap: '0.25rem 0.5rem' };
 const ROW_TEXT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 8rem', minWidth: 'min(8rem, 100%)' };
+// The note of a gift, whole, or the text stored with the movement, cut at a few lines. Plain text that a
+// person may have written, so a long word breaks.
+const ROW_GIFT_NOTE_STYLE: CSSProperties = { fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, overflowWrap: 'anywhere' };
+const ROW_NOTE_STYLE: CSSProperties = {
+  ...ROW_GIFT_NOTE_STYLE, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: MOVEMENT_NOTE_LINES, overflow: 'hidden',
+};
+// It goes under the title and the amount, as wide as the row, with the title's margin: beside the amount
+// it was cut sooner.
+const ROW_WHOLE_LINE_STYLE: CSSProperties = { flex: '1 0 100%', minWidth: 0, paddingLeft: 'calc(8px + 0.75rem)' };
 const ROW_AMOUNT_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', textAlign: 'right' };
 
 // Label for a filter tab (i18n). Module-scope helper takes `t`.
@@ -155,7 +167,7 @@ function WalletView({ userId }: { userId: string }) {
   const { t } = useTranslation('web');
 
   // ── Wallet state ──
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
   const wallet = useWebWallet(userId, refreshUsdRate);
   const { balance, accountId, history, month, provider: providerConfig, reload: reloadWallet } = wallet;
 
@@ -275,6 +287,7 @@ function WalletView({ userId }: { userId: string }) {
   // The history moves on (the daily exchange rate adjustment adds rows), and the
   // gift of a driver goes to the driver's wallet, which is not the one below.
   const [openedGift, setOpenedGift] = useState<WalletMovement | null>(null);
+  const openedGiftNote = openedGift && movementNote(openedGift, t('wallet.gift_opened_title'));
   useEffect(() => {
     const transferId = new URLSearchParams(window.location.search).get('gift');
     if (!transferId) return;
@@ -356,6 +369,21 @@ function WalletView({ userId }: { userId: string }) {
   // (00778). It is not what the person spent: a shared or company ride counts whole.
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
+  // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
+  // shows none, and then they are the ones of the month or of the movements. The movements of a wallet
+  // that moved to dollars take the rate of that day, and nobody kept where it came from.
+  const movementsRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
+  /** The dollars said of a movement, or 0: an FX row says none, and "≈ $0.00" says nothing. */
+  const movementUsd = (movement: WalletMovement): number => {
+    if (movement.kind === 'fx' || !isUsableUsdCupRate(movementsRate)) return 0;
+    const usd = Math.abs(movement.net_amount) / movementsRate;
+    return usd >= 0.005 ? usd : 0;
+  };
+  const rateSourceAt = !rateFromElToque ? null
+    : balanceUsdLine ? 'balance'
+    : monthRides > 0 && monthValue != null ? 'month'
+    : !isUsableUsdCupRate(balance?.migrationRate) && history.items.some((movement) => movementUsd(movement) > 0) ? 'movements'
+    : null;
 
   const movementsFailed = (
     <WebEmptyState
@@ -445,6 +473,7 @@ function WalletView({ userId }: { userId: string }) {
                   {balanceUsdLine}
                 </p>
               )}
+              {rateSourceAt === 'balance' && <RateSource style={{ color: 'inherit', opacity: 0.85 }} />}
               {wallet.failed && (
                 <p role="status" style={{ fontSize: '0.8rem', margin: '0.5rem 0 0' }}>{t('rider:home.balance_last_known')}</p>
               )}
@@ -763,6 +792,7 @@ function WalletView({ userId }: { userId: string }) {
                 </div>
               ))}
             </div>
+            {rateSourceAt === 'month' && <RateSource style={{ marginTop: '0.4rem' }} />}
           </div>
         )}
 
@@ -781,8 +811,8 @@ function WalletView({ userId }: { userId: string }) {
             <div className="wallet-tx-item" style={{ ...ROW_STYLE, marginBottom: '0.75rem', borderColor: 'var(--primary)' }}>
               <div style={{ ...ROW_TEXT_STYLE, display: 'block' }}>
                 <p style={{ fontSize: 'var(--text-sm)', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{t('wallet.gift_opened_title')}</p>
-                {openedGift.gift_note && (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{openedGift.gift_note}</p>
+                {openedGiftNote && (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{openedGiftNote}</p>
                 )}
                 {openedGift.gift_reversed && (
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.15rem 0 0' }}>{t('wallet.gift_opened_reversed')}</p>
@@ -857,6 +887,7 @@ function WalletView({ userId }: { userId: string }) {
             />
           )}
 
+          {rateSourceAt === 'movements' && <RateSource style={{ marginBottom: '0.5rem' }} />}
           {(history.items.length > 0 || (history.status === 'ready' && history.next)) && (
             <div className="wallet-tx-list">
               {history.items.map((movement) => {
@@ -865,19 +896,27 @@ function WalletView({ userId }: { userId: string }) {
                 const isCredit = amount > 0;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const fare = walletRideFare(movement, amount, ride);
-                const description = fare
-                  ? fare.partial
-                    ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
-                    : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) })
-                  : movement.gift_note;
+                const title = movementLabel(movement, t);
+                const note = movementNote(movement, title);
+                const payment = fare && (fare.partial
+                  ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
+                  : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) }));
                 // FX rows preserve USD value by design: never show a USD gain/loss. The rest
                 // take the rate of the migration if there is one, otherwise today's (parity
                 // with the mobile wallet), and say nothing of a value that rounds to $0.00.
-                const usdRate = isUsableUsdCupRate(balance?.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdValue = isUsableUsdCupRate(usdRate) ? Math.abs(amount) / usdRate : 0;
+                const usdValue = movementUsd(movement);
                 const usdCaption = movement.kind === 'fx'
                   ? t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })
-                  : usdValue >= 0.005 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                  : usdValue > 0 && `≈ ${isCredit ? '+' : '-'}$${usdValue.toFixed(2)}`;
+                const small: CSSProperties = { fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' };
+                const details = (
+                  <>
+                    {payment && <p style={small}>{payment}</p>}
+                    <p style={small}>
+                      {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
+                    </p>
+                  </>
+                );
                 const content = (
                   <>
                     <div style={ROW_TEXT_STYLE}>
@@ -888,16 +927,9 @@ function WalletView({ userId }: { userId: string }) {
                       }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
-                          {movementLabel(movement, t)}
+                          {title}
                         </p>
-                        {description && (
-                          <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                            {description}
-                          </p>
-                        )}
-                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
-                          {getRelativeDay(movement.created_at, t('wallet.date_today', { defaultValue: 'Hoy' }), t('wallet.date_yesterday', { defaultValue: 'Ayer' }))} &middot; {formatTime(movement.created_at)}
-                        </p>
+                        {!note && details}
                       </div>
                     </div>
                     <div style={ROW_AMOUNT_STYLE}>
@@ -913,6 +945,12 @@ function WalletView({ userId }: { userId: string }) {
                       </div>
                       {ride && <span aria-hidden="true" style={{ color: 'var(--text-secondary)' }}>›</span>}
                     </div>
+                    {note && (
+                      <div style={ROW_WHOLE_LINE_STYLE}>
+                        <p style={movement.gift_note ? ROW_GIFT_NOTE_STYLE : ROW_NOTE_STYLE}>{note}</p>
+                        {details}
+                      </div>
+                    )}
                   </>
                 );
                 return ride ? (

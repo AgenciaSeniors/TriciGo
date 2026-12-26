@@ -7,6 +7,7 @@
     "test": "vitest run"
   },
   "exports": {
+    "./android-keyboard": "./src/androidKeyboard.ts",
     "./corporateRequest": "./src/corporateRequest.ts",
     "./animated": "./src/animated.ts",
     "./dom": "./src/dom.ts",
@@ -30,6 +31,7 @@
     "./expo-router": "./src/stubs/expo-router.ts",
     "./datetimepicker": "./src/stubs/datetimepicker.tsx",
     "./safetyHistory": "./src/safetyHistory.ts",
+    "./safetyLargeText": "./src/safetyLargeText.ts",
     "./safe-area": "./src/safeAreaInsets.ts",
     "./web": {
       "types": "./src/web.d.mts",

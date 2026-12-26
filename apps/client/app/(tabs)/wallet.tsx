@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -15,14 +15,15 @@ import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
-  formatTriciCoinUsd,
-  formatCupApprox,
   formatCUP,
   formatUSD,
   trcToUsd,
   isUsableUsdCupRate,
   useWalletExchangeRate,
   getRelativeDay,
+  movementNote,
+  movementNoteLines,
+  MOVEMENT_NOTE_LINES,
   triggerHaptic,
   triggerSelection,
   getErrorMessage,
@@ -64,7 +65,7 @@ import {
   withNextPage,
   type LoadedHistory,
 } from '@/lib/walletHistory';
-import { creditColor, ROW_AMOUNT, ROW_BODY, rowWords } from '@/lib/walletRow';
+import { creditColor, ROW_AMOUNT, ROW_BODY, ROW_WHOLE_LINE, rowWords } from '@/lib/walletRow';
 import { OpenedGift, useOpenedGift } from '@/components/OpenedGift';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -128,6 +129,26 @@ const NO_BALANCE = {
   anchorUsdCents: null,
   unbackedCup: null,
 };
+
+/**
+ * The dollars said of a movement at today's rate, or 0 when its row says none: an FX row keeps its
+ * value, "≈ $0.00" says nothing, and before Wallet v2 no row had them.
+ */
+function movementUsd(movement: WalletMovement, availableUsdCents: number | null, rate: number | null): number {
+  if (availableUsdCents == null || movement.kind === 'fx' || !isUsableUsdCupRate(rate)) return 0;
+  const usd = trcToUsd(Math.abs(movement.net_amount), rate);
+  return usd >= 0.005 ? usd : 0;
+}
+
+/** Where the rate comes from: elTOQUE's terms ask to be named (TG-489). */
+function RateSource({ color, style }: { color: string; style?: TextStyle }) {
+  const { t } = useTranslation('common');
+  return (
+    <Text style={{ fontSize: 12, color, ...style }}>
+      {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+    </Text>
+  );
+}
 
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
   const lastPress = useRef(0);
@@ -206,7 +227,7 @@ function WebWalletScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Recharge state
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id so each recharge
   // txn can render a "Descargar comprobante" button.
@@ -455,7 +476,6 @@ function WebWalletScreen() {
           {/* Wallet v2 phase 2: one-time migration announcement on web. */}
           {!migrationBannerDismissed && balance.availableUsdCents != null && (
             <WalletMigrationBanner
-              balanceUsdCents={balance.availableUsdCents}
               bonusPct={balance.migrationBonusPct ?? 0}
               card="tricicoin"
               onDismiss={dismissWebMigrationBanner}
@@ -477,7 +497,7 @@ function WebWalletScreen() {
                   className={`px-4 py-2 rounded-full border ${
                     activeFilter === opt.key
                       ? 'bg-primary-500 border-primary-500'
-                      : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                      : 'bg-neutral-50 dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
                   }`}
                   accessibilityRole="radio"
                   accessibilityLabel={opt.label}
@@ -533,25 +553,27 @@ function WebWalletScreen() {
             )
           ) : (
             <View className="mb-6">
+              {rateFromElToque
+                && movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) && (
+                <RateSource color={colors.neutral[500]} style={{ marginBottom: 4 }} />
+              )}
               {movements.map((movement) => {
                 // The net of the transaction on this wallet, never 0 (00778).
                 const amount = movement.net_amount;
                 const isCredit = amount > 0;
-                // Wallet v2 phase 2: USD-equivalent caption per txn using
-                // the wallet's stamped migration_rate (provides a stable
-                // bridge from historical CUP-pegged amounts to the new
-                // unit-of-account without rewriting historical data).
-                const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-                const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
+                // TG-102: one rate per screen. The stamped migration rate priced the rows at
+                // one rate while the balance used today's: every figure uses today's read.
+                const usdEq = movementUsd(movement, balance.availableUsdCents, exchangeRate);
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = movement.payment_intent_id ? receiptByPiId.get(movement.payment_intent_id) : null;
                 const canDownload = !!receipt?.pdf_storage_path;
                 const ride = linkedRides?.get(walletRideId(movement) ?? '');
                 const paymentLabel = ridePaymentLabel(movement, ride, t);
-                const description = paymentLabel ?? movement.gift_note;
+                const title = movementTitle(movement, t);
+                const note = movementNote(movement, title);
                 const Row = ride ? Pressable : View;
                 return (
-                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
+                  <View key={movement.transaction_id} className="py-3 border-b border-neutral-100 dark:border-cuban-dark-border">
                     <Row
                       className="flex-row items-center"
                       {...(ride && {
@@ -567,17 +589,20 @@ function WebWalletScreen() {
                       />
                       <View className="flex-1">
                         <Text variant="bodySmall" numberOfLines={1}>
-                          {movementTitle(movement, t)}
+                          {title}
                         </Text>
-                        {description ? (
-                          <Text variant="caption" color="tertiary" >{description}</Text>
-                        ) : null}
+                        {note && (
+                          <Text variant="caption" color="tertiary" numberOfLines={movement.gift_note ? undefined : MOVEMENT_NOTE_LINES}>{note}</Text>
+                        )}
+                        {paymentLabel && (
+                          <Text variant="caption" color="tertiary">{paymentLabel}</Text>
+                        )}
                         <Text variant="caption" color="tertiary">{getRelativeDay(movement.created_at, t('today'), t('yesterday'))}</Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
                         <Text
                           variant="body"
-                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}
+                          className={`font-semibold ${isCredit ? 'text-green-600 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}
                           style={{ fontVariant: ['tabular-nums'] }}
                         >
                           {isCredit ? '+' : '−'}{formatTriciCoin(Math.abs(amount))}
@@ -588,7 +613,7 @@ function WebWalletScreen() {
                             <Text variant="caption" color="tertiary">
                               {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                             </Text>
-                          ) : usdEq >= 0.005 && (
+                          ) : usdEq > 0 && (
                             <Text variant="caption" color="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
                               ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                             </Text>
@@ -637,7 +662,7 @@ function WebWalletScreen() {
           )}
 
           {/* ─── Recharge Section ─── */}
-          <View className="bg-neutral-50 dark:bg-neutral-900 rounded-2xl p-5 mb-6">
+          <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-2xl p-5 mb-6">
             <Text variant="h4" className="mb-1">
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
@@ -680,7 +705,8 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  const words = rowWords(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const words = rowWords(fontScale);
   const disabledColors = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -816,7 +842,7 @@ function NativeWalletScreen() {
   // Processing guard to prevent double-submit across all wallet actions
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
+  const [exchangeRate, refreshUsdRate, rateFromElToque] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -1308,18 +1334,22 @@ function NativeWalletScreen() {
     // The net of the transaction on this wallet, never 0 (00778).
     const amount = item.net_amount;
     const isCredit = amount > 0;
-    // Wallet v2 phase 2: USD-equivalent caption per txn (uses the
-    // wallet's stamped migration_rate as a stable bridge from
-    // historical CUP-pegged amounts to the new unit-of-account).
-    const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-    const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(amount), rateForTxn) : 0;
+    // TG-102: today's rate, the same read as the balance (one rate per screen).
+    const usdEq = movementUsd(item, balance.availableUsdCents, exchangeRate);
     // Wallet v2 PR 4: only a recharge by card has a receipt.
     const receipt = item.payment_intent_id ? receiptByPiId.get(item.payment_intent_id) : null;
     const canDownload = !!receipt?.pdf_storage_path;
     const txColor = isCredit ? creditColor(isDark) : (isDark ? '#F87171' : '#DC2626');
     const ride = linkedRides?.get(walletRideId(item) ?? '');
     const paymentLabel = ridePaymentLabel(item, ride, t);
+    const title = movementTitle(item, t);
+    const note = movementNote(item, title);
     const Row = ride ? Pressable : View;
+    const day = (
+      <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && ROW_WHOLE_LINE) }}>
+        {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
+      </Text>
+    );
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         {/* Elevated transaction card (driver parity): icon-box by type, amount
@@ -1331,10 +1361,11 @@ function NativeWalletScreen() {
             borderRadius: 14,
             ...CARD_SHADOW,
           }}
-          accessible={!ride}
         >
+          {/* The movement is one piece for a screen reader, and its receipt button is another. */}
           <Row
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+            accessible
             {...(ride && {
               accessibilityRole: 'link' as const,
               onPress: () => router.push(`/ride/${ride.id}`),
@@ -1358,16 +1389,9 @@ function NativeWalletScreen() {
                 <Text
                   style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
                 >
-                  {paymentLabel ?? movementTitle(item, t)}
+                  {paymentLabel ?? title}
                 </Text>
-                {item.gift_note && (
-                  <Text numberOfLines={2} style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 2 }}>
-                    {item.gift_note}
-                  </Text>
-                )}
-                <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                  {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
-                </Text>
+                {!note && day}
               </View>
               <View style={ROW_AMOUNT}>
                 <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, textAlign: 'right', ...TABULAR }}>
@@ -1379,13 +1403,19 @@ function NativeWalletScreen() {
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2 }}>
                       {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                     </Text>
-                  ) : usdEq >= 0.005 && (
+                  ) : usdEq > 0 && (
                     <Text style={{ color: tokens.ink.secondary, fontSize: 11, marginTop: 2, ...TABULAR }}>
                       ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                     </Text>
                   )
                 )}
               </View>
+              {note && (
+                <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...ROW_WHOLE_LINE, color: tokens.ink.secondary, fontSize: 13 }}>
+                  {note}
+                </Text>
+              )}
+              {note && day}
             </View>
             {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
           </Row>
@@ -1451,15 +1481,11 @@ function NativeWalletScreen() {
     );
   }
 
-  // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
-  // hand-rolled premium hero shows the same figures (no display regression).
-  const heroRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
-  const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
-  const heroPrimary = balanceKind === 'unknown'
-    ? '—'
-    : heroUsdMode
-      ? formatTriciCoinUsd(balance.availableUsdCents ?? 0)
-      : formatTriciCoin(displayBalance);
+  // Hero balance display. TG-102 R1-01: the CUP balance is the source of truth, for the available
+  // and the held part. balance_usd_cents is computed by the 00285 trigger at the wallet's
+  // migration_rate, so it is never shown nor converted back: the dollars are the CUP amounts at
+  // today's confirmed rate, the same read the movements use. With no rate, only CUP shows.
+  const heroPrimary = balanceKind === 'unknown' ? '—' : formatTriciCoin(displayBalance);
   const heroNotice = balanceKind === 'cached'
     ? t('home.balance_last_known', { ns: 'rider', defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
     : balanceKind === 'unknown'
@@ -1467,25 +1493,34 @@ function NativeWalletScreen() {
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
   // With no rate read the line is left out rather than priced at the constant.
+  // While the figure counts up after a recharge, its protected part is not said: that one is of the
+  // final balance, and could be more dollars than the figure next to it.
+  const counting = displayBalance !== balance.available;
   const usd = isUsableUsdCupRate(exchangeRate)
     ? walletUsdBreakdown({
       balanceCup: displayBalance, usdCupRate: exchangeRate,
-      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+      anchorUsdCents: counting ? null : balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
     })
     : null;
-  const heroSubtitle = heroUsdMode
-    ? (isUsableUsdCupRate(heroRate) ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate) : null)
-    // "≈ $0.00" says nothing (D34).
-    : usd && usd.equivalentUsd >= 0.005 && `≈ ${formatUSD(usd.equivalentUsd)}${
-      usd.allProtected
-        ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
-        : usd.protectedUsd != null
-          ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
-          : ''
-    }`;
-  const heroHasHeld = heroUsdMode ? (balance.heldUsdCents ?? 0) > 0 : balance.held > 0;
-  const heroHeldText = heroUsdMode
-    ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
+  // "≈ $0.00" says nothing (D34).
+  const heroSubtitle = usd && usd.equivalentUsd >= 0.005 && `≈ ${formatUSD(usd.equivalentUsd)}${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
+  const heroHasHeld = balance.held > 0;
+  const heldUsd = isUsableUsdCupRate(exchangeRate) ? trcToUsd(balance.held, exchangeRate) : 0;
+  // elTOQUE's terms ask to be named: once in the page, under the first dollars it prices (TG-489).
+  // With no balance those are the held ones, or the ones of the movements.
+  const rateSourceAt = !rateFromElToque ? null
+    : balanceKind !== 'unknown' && heroSubtitle ? 'balance'
+    : heldUsd >= 0.005 ? 'held'
+    : movements.some((movement) => movementUsd(movement, balance.availableUsdCents, exchangeRate) > 0) ? 'movements'
+    : null;
+  const heroHeldText = heldUsd >= 0.005
+    ? `${formatTriciCoin(balance.held)} ≈ ${formatUSD(heldUsd)}`
     : formatTriciCoin(balance.held);
 
   // One line per figure: in thirds of the screen "Valor de los viajes" took three lines
@@ -1563,9 +1598,8 @@ function NativeWalletScreen() {
               {/* Wallet v2 phase 2: one-time migration announcement (dismissible). */}
               {!migrationBannerDismissed && balance.availableUsdCents != null && (
                 <WalletMigrationBanner
-                  balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
-                  card={heroUsdMode ? 'usd' : 'tricicoin'}
+                  card="tricicoin"
                   onDismiss={dismissMigrationBanner}
                 />
               )}
@@ -1629,6 +1663,7 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {rateSourceAt === 'balance' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 14 }} />}
                       {heroNotice && (
                         <Text
                           accessibilityLiveRegion="polite"
@@ -1656,6 +1691,7 @@ function NativeWalletScreen() {
                           </Text>
                         </View>
                       )}
+                      {rateSourceAt === 'held' && <RateSource color={tokens.ink.secondary} style={{ marginTop: 4, marginLeft: 12 }} />}
                     </View>
                   </View>
                 </View>
@@ -1806,6 +1842,7 @@ function NativeWalletScreen() {
                   </View>
                 </ScrollView>
               </View>}
+              {rateSourceAt === 'movements' && <RateSource color={tokens.ink.secondary} style={{ marginBottom: 8 }} />}
             </View>
           }
           style={{ flex: 1 }}
@@ -1906,7 +1943,7 @@ function NativeWalletScreen() {
                 className={`flex-1 mx-1 py-2 rounded-full items-center ${
                   rechargeAmount === String(amount)
                     ? 'bg-primary-500'
-                    : 'bg-neutral-100 dark:bg-neutral-800'
+                    : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text
@@ -1937,7 +1974,7 @@ function NativeWalletScreen() {
             const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
-              <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-lg p-3 mb-3">
                 <Text variant="bodySmall" className="font-semibold" style={{ color: colors.brand.orange }}>
                   {t('wallet.recharge_preview_charge', {
                     defaultValue: 'Pagas ${{charge}} USD (incluye ${{fee}} de comisión)',
@@ -1952,6 +1989,11 @@ function NativeWalletScreen() {
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
                 </Text>}
+                {cupCredited !== null && rateFromElToque && (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 2 }}>
+                    {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+                  </Text>
+                )}
                 {issue && (
                   <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
                     {issue === 'below_min'

@@ -3,6 +3,9 @@ export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
+export { serverRefused } from './serverVerdict';
+export { checkTip, giveTip, type TipKeeper, type TipMark, type TipOutcome, type TipTurn } from './tip/giveTip';
+export { browserTipKeeper } from './tip/browserTipKeeper';
 export type { SupabaseClient } from './client';
 export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
@@ -25,7 +28,7 @@ export type { DocRejectionPreset } from './services/_driverDocRejectionPresets';
 export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
-export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
+export { configureStorage, didAuthStorageReadFail, storedSessionUserId, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
 export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
@@ -102,7 +105,7 @@ export type { SupportShiftStatus, SupportShiftChange } from './services/support-
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
 export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
-export { exchangeRateService } from './services/exchange-rate.service';
+export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';
 export { realtimeStatusLogger } from './services/_realtime-status';
 export {
@@ -197,6 +200,8 @@ export { paymentService, isCardRegionRefusal } from './services/payment.service'
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,
+  cubaMonthNow,
+  CORPORATE_RIDES_CHANGED,
   CORPORATE_REQUEST_SESSION_CHANGED,
   CORPORATE_REQUEST_KEY_CONFLICT,
   type CorporatePreferredPayment,

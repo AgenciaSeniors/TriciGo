@@ -14,7 +14,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decideDefaultService, defaultSelectionState, pickDefaultService } from '../defaultService';
-import { tabBarHidden } from '../tabBar';
+import { tabBarHidden, tabBarHeight } from '../tabBar';
 import { fitsPassengers, MAP_PICKUP_SIZE, MAX_SEATS, maxSharedOccupied, noRoomReason, SERVICE_SEATS, shareRideDiscount, type GeoPoint } from '@tricigo/utils';
 import { bookingMapPadding, bookingSheetLayout, bookingSheetMaxHeight, keyboardSheetMaxHeight, MAP_STRIP, OVER_SHEET, tripPinReach } from '../mapPadding';
 import { lastServiceKey, readLastService, rememberLastService } from '@/services/lastService';
@@ -202,6 +202,11 @@ describe('tabBarHidden', () => {
       expect(tabBarHidden(step, 'wallet')).toBe(true);
     }
     expect(tabBarHidden('completed', 'index')).toBe(false);
+  });
+
+  it('its height counts the navigation bar, and is 0 where it is hidden', () => {
+    expect(tabBarHeight('completed', 'index', 48)).toBe(108);
+    expect(tabBarHeight('active', 'index', 48)).toBe(0);
   });
 });
 

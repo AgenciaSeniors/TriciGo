@@ -1640,3 +1640,581 @@ BEGIN
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public._plate_key(p_plate text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  -- 00745: a plate reduced to its letters and digits, upper case; NULL when nothing is left. The
+  -- rule of plateKey in @tricigo/utils and of the 00650 guard.
+  SELECT nullif(upper(regexp_replace(coalesce(p_plate, ''), '[^A-Za-z0-9]', '', 'g')), '')
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public._plate_is_placeholder(p_key text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  -- 00745: no plate, or one the forms gave as an example (P123456, X12345, P00000...). Anchored, so
+  -- a real plate that only contains 12345 is not one. isPlaceholderPlate in @tricigo/utils is the
+  -- same rule.
+  SELECT p_key IS NULL
+      OR p_key ~ '^[A-Z]{0,2}(0+|12345|123456|1234567)$'
+      OR p_key ~ '^[A-Z]{0,2}([0-9])\1{4,}$'
+      OR p_key IN ('SINCHAPA', 'SINPLACA')
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_vehicles_client_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_status text;
+  v_count integer;
+  v_client boolean;
+  v_review boolean;
+BEGIN
+  -- 00745. A vehicle never changes account, whoever writes: its review, its documents, its note and
+  -- its plate's rule belong to the account that registered it. To pass one to another driver, it is
+  -- removed here and the other account registers it.
+  IF TG_OP = 'UPDATE' AND (NEW.id IS DISTINCT FROM OLD.id OR NEW.driver_id IS DISTINCT FROM OLD.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Un vehículo no se puede pasar a otra cuenta: se elimina de esta y la otra cuenta lo registra.',
+      DETAIL = 'vehicle_owner_locked';
+  END IF;
+  -- The 00745 functions (set_current_vehicle, remove_my_vehicle, ops_review_vehicle, the approval of
+  -- a driver, the document trigger) and this function set app.vehicles_internal around exactly the
+  -- write they need.
+  IF coalesce(current_setting('app.vehicles_internal', true), '') = '1' THEN
+    RETURN NEW;
+  END IF;
+  v_client := auth.uid() IS NOT NULL AND NOT public.is_admin();
+
+  -- A client writes only his own vehicles. Row-level security checks an insert after this trigger,
+  -- so without this a passenger could learn another driver's state (suspended, three vehicles) from
+  -- the error, and take his profile's lock.
+  IF v_client AND NOT EXISTS (SELECT 1 FROM driver_profiles dp
+                              WHERE dp.id = NEW.driver_id AND dp.user_id = auth.uid()) THEN
+    IF TG_OP = 'UPDATE' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Un vehículo no se puede pasar a otra cuenta.',
+        DETAIL = 'vehicle_owner_locked';
+    END IF;
+    RETURN NEW;  -- v_insert refuses it
+  END IF;
+
+  -- Locks the profile: the status read here holds until the end, and a choice or a review of the
+  -- same driver waits (00650).
+  SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id FOR UPDATE;
+
+  IF TG_OP = 'INSERT' THEN
+    -- Before approval a registration replaces the one before it (a retried or redone onboarding).
+    IF v_client AND NEW.is_active
+       AND (v_status IS NULL OR v_status IN ('pending_verification', 'under_review', 'rejected')) THEN
+      PERFORM set_config('app.vehicles_internal', '1', true);
+      UPDATE vehicles SET is_active = false, removed_at = now()
+       WHERE driver_id = NEW.driver_id AND removed_at IS NULL AND id IS DISTINCT FROM NEW.id;
+      PERFORM set_config('app.vehicles_internal', '', true);
+    END IF;
+    SELECT count(*) INTO v_count FROM vehicles
+     WHERE driver_id = NEW.driver_id AND removed_at IS NULL AND id IS DISTINCT FROM NEW.id;
+    -- A driver's removed_at is reset below: it does not take a vehicle out of the count.
+    IF v_count >= 3 AND (v_client OR NEW.removed_at IS NULL) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Puedes tener hasta 3 vehículos. Elimina uno para agregar otro.',
+        DETAIL = 'vehicle_limit';
+    END IF;
+  ELSIF NOT v_client AND NEW.removed_at IS NULL AND OLD.removed_at IS NOT NULL THEN
+    -- An admin who undoes a removal adds one to that driver's vehicles: the limit holds for it too.
+    -- A client cannot (below).
+    SELECT count(*) INTO v_count FROM vehicles
+     WHERE driver_id = NEW.driver_id AND removed_at IS NULL
+       AND id IS DISTINCT FROM NEW.id AND id IS DISTINCT FROM OLD.id;
+    IF v_count >= 3 THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Ese conductor ya tiene 3 vehículos: elimina uno antes.',
+        DETAIL = 'vehicle_limit';
+    END IF;
+  END IF;
+
+  IF NOT v_client THEN
+    RETURN NEW;
+  END IF;
+
+  -- What only the review, the choice and the removal write.
+  IF TG_OP = 'INSERT' THEN
+    NEW.review_status := 'pending';
+    NEW.reviewed_at := NULL;
+    NEW.plate_key := NULL;
+    NEW.removed_at := NULL;
+  ELSE
+    IF OLD.removed_at IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Ese vehículo fue eliminado.',
+        DETAIL = 'vehicle_removed';
+    END IF;
+    IF NEW.is_active IS DISTINCT FROM OLD.is_active THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Elige con qué vehículo trabajas en «Mis vehículos».',
+        DETAIL = 'vehicle_active_locked';
+    END IF;
+    NEW.review_status := OLD.review_status;
+    NEW.reviewed_at := OLD.reviewed_at;
+    NEW.plate_key := OLD.plate_key;
+    NEW.removed_at := OLD.removed_at;
+  END IF;
+
+  -- An app before 00745 does not send has_plate: a real plate written on a vehicle without one
+  -- means it has one now.
+  IF TG_OP = 'UPDATE' AND NOT OLD.has_plate AND NOT NEW.has_plate
+     AND NEW.plate_number IS DISTINCT FROM OLD.plate_number
+     AND NOT public._plate_is_placeholder(public._plate_key(NEW.plate_number)) THEN
+    NEW.has_plate := true;
+  END IF;
+
+  -- The plate: a filler plate on a moto or a triciclo means it has none; an auto needs a real one.
+  IF NEW.has_plate AND public._plate_is_placeholder(public._plate_key(NEW.plate_number))
+     AND (TG_OP = 'INSERT' OR NOT OLD.has_plate OR NEW.type IS DISTINCT FROM OLD.type
+          OR public._plate_key(NEW.plate_number) IS DISTINCT FROM public._plate_key(OLD.plate_number)) THEN
+    IF NEW.type::text IN ('moto', 'triciclo', 'bicicleta') THEN  -- 00782
+      NEW.has_plate := false;
+    ELSE
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Escribe la chapa tal como aparece en la circulación del vehículo.',
+        DETAIL = 'vehicle_plate_placeholder';
+    END IF;
+  END IF;
+  IF NOT NEW.has_plate AND NEW.type::text NOT IN ('moto', 'triciclo', 'bicicleta') THEN  -- 00782
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Un auto necesita chapa: escríbela tal como aparece en la circulación.',
+      DETAIL = 'vehicle_plate_required';
+  END IF;
+
+  -- A new type, or a different real plate (adding or removing it included). Without a plate the
+  -- text does not count: an app before 00745 cannot leave "Sin chapa" in its form and retypes a
+  -- filler, which the plate trigger turns back into "Sin chapa".
+  IF TG_OP = 'UPDATE' THEN
+    v_review := NEW.type IS DISTINCT FROM OLD.type OR NEW.has_plate IS DISTINCT FROM OLD.has_plate
+                OR CASE WHEN NEW.has_plate THEN public._plate_key(NEW.plate_number) END
+                   IS DISTINCT FROM CASE WHEN OLD.has_plate THEN public._plate_key(OLD.plate_number) END;
+  END IF;
+
+  -- Not approved yet: the vehicle is reviewed with the rest of the profile. A vehicle approved
+  -- before (a driver sent back to review by a direct write) whose type or plate changes is reviewed
+  -- again: approving the profile approves only the vehicle he works with.
+  IF v_status IS NULL OR v_status IN ('pending_verification', 'under_review', 'rejected') THEN
+    IF TG_OP = 'UPDATE' AND v_review AND OLD.review_status = 'approved' THEN
+      NEW.review_status := 'pending';
+      NEW.reviewed_at := NULL;
+      NEW.plate_key := NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF v_status <> 'approved' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Tu cuenta está suspendida: para agregar un vehículo, escribe a soporte.',
+        DETAIL = 'vehicle_add_while_suspended';
+    END IF;
+    -- A vehicle added after approval waits for its own review and is not chosen.
+    NEW.is_active := false;
+    RETURN NEW;
+  END IF;
+
+  IF NOT v_review THEN
+    -- Make, model, year, color, capacity, photo and cargo save as they are; a rejected vehicle the
+    -- driver corrects goes back to review.
+    IF OLD.review_status = 'rejected' THEN
+      NEW.review_status := 'pending';
+      NEW.reviewed_at := NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_status <> 'approved' THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Tu cuenta está suspendida: para cambiar el tipo o la chapa del vehículo, escribe a soporte.',
+      DETAIL = 'vehicle_change_while_suspended';
+  END IF;
+
+  IF OLD.is_active THEN
+    IF EXISTS (SELECT 1 FROM rides r WHERE r.driver_id = NEW.driver_id
+               AND r.status::text IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Termina el viaje en curso antes de cambiar el tipo o la chapa del vehículo.',
+        DETAIL = 'vehicle_change_during_ride';
+    END IF;
+    IF EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.id = NEW.driver_id AND dp.is_online) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.',
+        DETAIL = 'vehicle_change_while_online';
+    END IF;
+    -- It stops being chosen until a reviewer approves it again; the offers made for it expire.
+    NEW.is_active := false;
+    UPDATE ride_offers SET status = 'expired', expires_at = least(expires_at, now())
+     WHERE driver_profile_id = NEW.driver_id AND status = 'pending';
+  END IF;
+  NEW.review_status := 'pending';
+  NEW.reviewed_at := NULL;
+  NEW.plate_key := NULL;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offer_increment_offered()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  PERFORM set_config('app.trusted_driver_update', '1', true);
+  UPDATE driver_profiles
+     SET total_rides_offered = COALESCE(total_rides_offered, 0) + 1
+   WHERE id = NEW.driver_profile_id;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offer_refresh_acceptance()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_total    integer;
+  v_accepted integer;
+BEGIN
+  IF NEW.status = OLD.status THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT COUNT(*) INTO v_total
+  FROM ride_offers
+  WHERE driver_profile_id = NEW.driver_profile_id
+    AND withdrawn_at IS NULL;  -- 00781: taken back when he turned on "Solo mensajería"
+
+  SELECT COUNT(*) INTO v_accepted
+  FROM ride_offers
+  WHERE driver_profile_id = NEW.driver_profile_id
+    AND status = 'accepted';
+
+  PERFORM set_config('app.trusted_driver_update', '1', true);
+  UPDATE driver_profiles
+     SET acceptance_rate = CASE
+       WHEN v_total = 0 THEN 100.0
+       ELSE LEAST(100.0, ROUND(100.0 * v_accepted::numeric / v_total, 1))
+     END
+   WHERE id = NEW.driver_profile_id;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offers_clear_withdrawn()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  NEW.withdrawn_at := NULL;
+  RETURN NEW;
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_ride_offers_withdraw_check()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_ride    public.rides%ROWTYPE;
+  v_trusted text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND (OLD.withdrawn_at IS NULL) <> (NEW.withdrawn_at IS NULL) THEN
+    v_trusted := current_setting('app.trusted_driver_update', true);
+    PERFORM set_config('app.trusted_driver_update', '1', true);
+    UPDATE public.driver_profiles
+       SET total_rides_offered = GREATEST(0, COALESCE(total_rides_offered, 0) + CASE WHEN NEW.withdrawn_at IS NULL THEN 1 ELSE -1 END)
+     WHERE id = NEW.driver_profile_id;
+    PERFORM set_config('app.trusted_driver_update', COALESCE(v_trusted, ''), true);
+  END IF;
+  IF NEW.status = 'pending' THEN
+    SELECT * INTO v_ride FROM public.rides WHERE id = NEW.ride_id;
+    IF public._ride_refused_by_mode(v_ride, NEW.driver_profile_id) THEN
+      UPDATE public.ride_offers
+         SET status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())
+       WHERE id = NEW.id AND status = 'pending';
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tg_rides_driver_mode_check()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- Waits for a change of mode in progress; the next statement reads its result.
+  PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
+  IF public._ride_refused_by_mode(NEW, NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'Este conductor solo hace envíos y no puede tomar este viaje.',
+      DETAIL = 'driver_cargo_only';
+  END IF;
+  RETURN NEW;
+END
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.accept_ride_v2(p_ride_id uuid, p_driver_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_caller_uid             uuid;
+  v_ride                   rides%ROWTYPE;
+  v_driver                 driver_profiles%ROWTYPE;
+  v_existing_active        rides%ROWTYPE;
+  v_offer                  ride_offers%ROWTYPE;
+  v_svc_config             record;
+  v_custom_rate            numeric;
+  v_log_meta               jsonb;
+  v_fleet_required         boolean := false;
+  v_driver_in_fleet        boolean := false;
+  v_afford                 jsonb;   -- 00367: commission affordability result
+BEGIN
+  v_caller_uid := auth.uid();
+  v_log_meta   := jsonb_build_object('driver_profile_id', p_driver_id);
+
+  IF v_caller_uid IS NULL THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', NULL, p_ride_id, 'unauthenticated', v_log_meta);
+    RETURN jsonb_build_object('error','unauthenticated');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM driver_profiles WHERE id = p_driver_id AND user_id = v_caller_uid
+  ) THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'unauthorized', v_log_meta);
+    RETURN jsonb_build_object('error','unauthorized');
+  END IF;
+
+  SELECT * INTO v_ride FROM rides WHERE id = p_ride_id FOR UPDATE;
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'ride_not_found', v_log_meta);
+    RETURN jsonb_build_object('error','ride_not_found');
+  END IF;
+
+  IF v_ride.driver_id = p_driver_id AND v_ride.status IN
+     ('accepted','driver_en_route','arrived_at_pickup','in_progress') THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'idempotent', v_log_meta);
+    RETURN jsonb_build_object(
+      'success', true,
+      'ride_id', p_ride_id,
+      'idempotent', true,
+      'estimated_fare_cup', v_ride.estimated_fare_cup,
+      'estimated_fare_trc', v_ride.estimated_fare_trc,
+      'driver_custom_rate_cup', v_ride.driver_custom_rate_cup
+    );
+  END IF;
+
+  IF v_ride.status <> 'searching' THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'ride_already_taken',
+      v_log_meta || jsonb_build_object('current_status', v_ride.status));
+    RETURN jsonb_build_object('error','ride_already_taken','status',v_ride.status);
+  END IF;
+  -- 00855: the company stopped paying it. For every app it is a ride that is gone (TG-492).
+  IF public._refuse_unpaid_company_ride(v_ride) THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'company_no_longer_pays', v_log_meta);
+    RETURN jsonb_build_object('error','ride_already_taken','status','canceled');
+  END IF;
+
+  -- 00753: stale/manual pending offers never override this ride's permanent exclusion.
+  IF EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+              WHERE x.ride_id=p_ride_id AND x.driver_profile_id=p_driver_id) THEN
+    RETURN jsonb_build_object('error','offer_not_found_or_expired');
+  END IF;
+
+  SELECT * INTO v_offer FROM ride_offers
+  WHERE ride_id = p_ride_id AND driver_profile_id = p_driver_id
+    AND status = 'pending' AND expires_at > now()
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'offer_not_found_or_expired', v_log_meta);
+    RETURN jsonb_build_object('error','offer_not_found_or_expired');
+  END IF;
+
+  SELECT * INTO v_driver FROM driver_profiles WHERE id = p_driver_id;
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_not_found', v_log_meta);
+    RETURN jsonb_build_object('error','driver_not_found');
+  END IF;
+
+  IF v_driver.status <> 'approved' THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_not_approved',
+      v_log_meta || jsonb_build_object('driver_status', v_driver.status));
+    RETURN jsonb_build_object('error','driver_not_approved','driver_status',v_driver.status);
+  END IF;
+
+  IF NOT v_driver.is_online THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_not_online', v_log_meta);
+    RETURN jsonb_build_object('error','driver_not_online');
+  END IF;
+
+  IF v_driver.last_heartbeat_at IS NOT NULL
+     AND v_driver.last_heartbeat_at < now() - interval '3 minutes' THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_stale_heartbeat', v_log_meta);
+    RETURN jsonb_build_object('error','driver_stale_heartbeat');
+  END IF;
+
+  -- 00337 — Fleet membership gate.
+  IF v_ride.corporate_account_id IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM corporate_accounts ca
+      WHERE ca.id = v_ride.corporate_account_id
+        AND ca.is_fleet_owner = true
+        AND EXISTS (
+          SELECT 1 FROM fleet_members fm
+          JOIN driver_fleets df ON df.id = fm.fleet_id
+          WHERE df.corporate_account_id = ca.id
+            AND fm.status = 'active'
+            AND fm.driver_id IS NOT NULL
+        )
+    ) INTO v_fleet_required;
+
+    IF v_fleet_required THEN
+      SELECT EXISTS (
+        SELECT 1 FROM fleet_members fm
+        JOIN driver_fleets df ON df.id = fm.fleet_id
+        WHERE df.corporate_account_id = v_ride.corporate_account_id
+          AND fm.driver_id = v_driver.user_id
+          AND fm.status = 'active'
+      ) INTO v_driver_in_fleet;
+
+      IF NOT v_driver_in_fleet THEN
+        PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'not_in_fleet',
+          v_log_meta || jsonb_build_object(
+            'corporate_account_id', v_ride.corporate_account_id,
+            'driver_user_id', v_driver.user_id
+          ));
+        RETURN jsonb_build_object(
+          'error', 'not_in_fleet',
+          'corporate_account_id', v_ride.corporate_account_id
+        );
+      END IF;
+    END IF;
+  END IF;
+
+  SELECT * INTO v_existing_active FROM rides
+  WHERE driver_id = p_driver_id
+    AND status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress')
+    AND id <> p_ride_id
+  LIMIT 1;
+
+  IF FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_has_active_ride',
+      v_log_meta || jsonb_build_object('active_ride_id', v_existing_active.id));
+    RETURN jsonb_build_object('error','driver_has_active_ride','active_ride_id',v_existing_active.id);
+  END IF;
+
+  -- Validate the service type is configured (defensive). We do NOT use these
+  -- rates to recompute the fare anymore.
+  SELECT base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup
+    INTO v_svc_config
+  FROM service_type_configs
+  WHERE slug = v_ride.service_type;  -- 00816: off or not
+
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'service_config_missing', v_log_meta);
+    RETURN jsonb_build_object('error','service_config_missing');
+  END IF;
+
+  v_custom_rate := v_driver.custom_per_km_rate_cup;
+
+  -- 00377: NO recalcular el estimado. estimated_fare_cup/trc son el CONTRATO
+  -- (createRide TS + snapshot 00299). Restaura el diseño de 00299.
+
+  -- 00367 — Commission affordability gate. Usa el BRUTO existente.
+  -- 00677: the company pays the commission on a company ride, not the driver.
+  IF v_ride.payment_method::text = 'corporate' AND v_ride.corporate_account_id IS NOT NULL THEN
+    v_afford := NULL;
+  ELSE
+    v_afford := driver_can_afford_commission(p_driver_id, v_ride.estimated_fare_cup);
+  END IF;
+  IF NOT COALESCE((v_afford->>'ok')::boolean, true) THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'insufficient_balance',
+      v_log_meta || v_afford);
+    RETURN jsonb_build_object(
+      'error',           'insufficient_balance',
+      'balance_trc',     (v_afford->>'balance_trc')::int,
+      'required_trc',    (v_afford->>'required_trc')::int,
+      'commission_rate', (v_afford->>'commission_rate')::numeric
+    );
+  END IF;
+
+  BEGIN
+    UPDATE rides SET
+      driver_id              = p_driver_id,
+      status                 = 'accepted',
+      accepted_at            = now(),
+      driver_custom_rate_cup = v_custom_rate
+      -- 00377: NO TOCAR estimated_fare_cup, estimated_fare_trc.
+    WHERE id = p_ride_id AND status = 'searching';
+  EXCEPTION
+    WHEN unique_violation THEN
+      SELECT * INTO v_existing_active FROM rides
+      WHERE driver_id = p_driver_id
+        AND status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination')
+        AND id <> p_ride_id
+      LIMIT 1;
+      PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_has_active_ride_race',
+        v_log_meta || jsonb_build_object('active_ride_id', v_existing_active.id));
+      RETURN jsonb_build_object(
+        'error','driver_has_active_ride',
+        'active_ride_id', v_existing_active.id,
+        'race', true
+      );
+  END;
+
+  UPDATE ride_offers SET status = 'accepted',   responded_at = now() WHERE id = v_offer.id;
+  UPDATE ride_offers SET status = 'superseded', responded_at = now()
+   WHERE ride_id = p_ride_id AND id <> v_offer.id AND status = 'pending';
+
+  PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'success',
+    v_log_meta || jsonb_build_object(
+      'estimated_fare_cup', v_ride.estimated_fare_cup,
+      'estimated_fare_trc', v_ride.estimated_fare_trc
+    ));
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'ride_id', p_ride_id,
+    'estimated_fare_cup', v_ride.estimated_fare_cup,
+    'estimated_fare_trc', v_ride.estimated_fare_trc,
+    'driver_custom_rate_cup', v_custom_rate
+  );
+END;
+$function$
+;

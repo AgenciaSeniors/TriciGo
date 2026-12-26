@@ -27,7 +27,14 @@ button that is off) was already in this pull request.
 | Support's change of vehicle | `max_passengers` of the triciclo is 6. The people of a shared ride move to `passenger_count`, because the change clears its seats |
 
 `find_best_drivers` keeps its signature: a new argument needs a `DROP`. Its only caller filters.
-`accept_ride_v2` is not touched: an offer that is already out was made to a vehicle that fits.
+
+**The vehicle can change after the offer** (Codex, R1): 00745 lets a driver lower his seats online. The
+vehicle is asked again where 00781 asks the mode again: `rides_driver_mode_check`, at the write that
+gives the ride (accepting, support's assignment, a ride given back), and `ride_offers_withdraw_check`,
+at the write of an offer. `accept_ride_v2` is not touched, and accepting twice says what it says today.
+A new trigger of `vehicles` takes back the offers that no longer fit, so the driver reads that the offer
+is gone and the next round does not wait. It runs after the lock of the profile, so it skips an offer
+somebody holds instead of waiting for it: accepting takes them in the other order.
 
 ## Apps, web and panel
 
@@ -55,13 +62,12 @@ Until 00861 nothing sends more than 3 people: the live web stops at 3 and the ap
 
 A tab of the web opened before the deploy already read 4 and keeps it.
 
-To go back: `max_passengers` = 4 first (the old trigger reads it), then the old bodies, then delete
-the `shared_ride_seats` row.
+To go back: `max_passengers` = 4 first (the old trigger reads it), then the old bodies and the
+trigger `vehicles_withdraw_offers`, then delete the `shared_ride_seats` row.
 
 ## Known and accepted
 
-- A driver who lowers the seats of the vehicle with an offer on screen can still accept it (about a
-  minute).
+- A driver who lowers the seats after taking the ride keeps it, as before (00745 allows it).
 - A client that lies can say 6 people and one seat taken, and get the shared discount of one seat.
   It is the amount a lying client gets today.
 - Support's list of vehicles for a shared ride booked in an app without the count can show one that
@@ -71,4 +77,5 @@ the `shared_ride_seats` row.
 ## Checks
 
 `supabase/tests/00861/run.sh` fails without the migration and passes with it (applied twice, over
-00855, pasted from Windows, with an unknown body, with wrong grants).
+00855, pasted from Windows, with an unknown body, with wrong grants, with a trigger of 00781 off).
+`vehicle-change.sql` has the case of Codex and seven races between two sessions.

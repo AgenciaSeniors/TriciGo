@@ -25,6 +25,35 @@ is separate from reading a balance or a receipt.
   CSV has up to 1,000 of the latest movements.
   The export is a snapshot. The system share sheet determines save options.
 
+## The text of a movement
+
+Under its title, a movement shows the text stored with it (00820): the
+reference of a ride, the note the team wrote in an adjustment or the code of a
+bonus. A gift shows the note of who sent it, also when it was the team. The
+person reads a note of the team exactly as it was written, so it must not have
+anything internal: the panel says so next to the field.
+
+The server decides which texts are shown, by where the movement comes from: the
+first part of its idempotency key (`admin_adjust:…`), which each function that
+moves money sets with its own name. `_wallet_movement_text` (00820) has
+the list. The technical ones (the cargo bonus, a recharge, what a migration
+moved) and any origin that is not in the list keep their title and their amount
+and show no text. A new function that writes for the person must add its origin
+to that list in its own migration, starting from the body that is running;
+without it, its text never shows. A gift between two people never shows it: its
+note is `gift_note`.
+
+Among the notes of the team, in an adjustment or in a gift from the panel, it
+hides the ones that start with «Reset bono» or «Refund ride», and the ones with
+a name of the code (`driver_cash`, `admin_adjust:…`) or a whole id inside: the
+team wrote them for itself. The person reads every other note, also of an
+adjustment made by SQL with `admin_adjust_wallet`, where no panel warns: write
+the reason for the person.
+
+The apps, the web and the exported file only format what arrives, with
+`movementNote` (`packages/utils/src/ledger.ts`): plain text, and nothing when it
+only repeats the title.
+
 ## Receipts
 
 Receipt records (00235) belong to a user. The apps match recharge references

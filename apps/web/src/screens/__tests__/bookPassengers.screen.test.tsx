@@ -175,6 +175,22 @@ describe('/book, how many people travel', () => {
     expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: false, shared_ride_seats_occupied: null, passenger_count: 6 });
   });
 
+  it('with the shared trip set to 8 seats in the panel, it still stops at 6 and can be requested', async () => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [
+      { key: 'shared_ride_seats', value: 8 }, { key: 'shared_ride_discount_per_seat_pct', value: 7 },
+    ].filter((row) => req.path.includes(row.key))));
+    await openBook('triciclo_basico');
+    await press(getButton(/Compartir viaje/));
+    await add(5);
+    expect(count()).toBe('6');
+    expect(isDisabled(more())).toBe(true);
+    // Six of the eight seats of the panel: it is still offered, with the two that are left.
+    expect(getButton(/Compartir viaje/).textContent).toContain('2 asientos libres');
+    await press(getRequestButton());
+    await waitFor(() => expect(ridesPosted()).toHaveLength(1), WAIT_MS);
+    expect(ridesPosted()[0]!.body).toMatchObject({ shared_ride: true, shared_ride_seats_occupied: 6, passenger_count: 6 });
+  });
+
   it('before the trip is set there is nothing to request, so it does not ask for another vehicle', async () => {
     window.history.replaceState({}, '', '/book');
     await renderScreen(BookPage);

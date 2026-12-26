@@ -21,13 +21,32 @@
 --   5. max_passengers of triciclo_basico is 6, so support can move a ride of 5 or 6 people to it. When
 --      support changes the vehicle of a shared ride, its people stay in passenger_count: the change
 --      clears the seats, and the ride would go on as one person.
+--   6. A driver can lower the seats of his vehicle with an offer on his screen (00745). So the vehicle is
+--      asked again when it counts, in the two triggers of "Solo mensajería" (00781, section C):
+--        * rides_driver_mode_check, at the write that gives a ride to a driver: accepting, support's
+--          assignment and a ride given back. It answers for all three, and accept_ride_v2 is not touched:
+--          a second accept of the same offer never gets to that write, and says what it says today.
+--        * ride_offers_withdraw_check, at the write of an offer.
+--      And vehicles_withdraw_offers takes back the offers that no longer fit when the vehicle changes: the
+--      driver reads that the offer is gone, and the next round does not wait for its time to run out.
+--      Both apply to deliveries too, with the rule of 00781 (category, weight, size).
+--      Locks: accepting takes the ride, the offer and then the driver's profile. Saving a vehicle takes
+--      the vehicle and then the profile (00745), so whoever has the profile goes first and the other one
+--      reads what it left. The offers come after the profile there, the other way round, so an offer
+--      somebody holds is skipped, never waited for: whoever holds it asks for the profile next, and
+--      rides_driver_mode_check refuses the ride.
 --
 -- Order: right after the web deploy of the same pull request, and before anything that lets a rider say
 -- 4 to 6 people (the web of #2140 and the 2.0.0 apps). The web before that deploy reads the seats of
 -- the discount from max_passengers: with 6 there it would show a price below what is charged.
 -- 00855 (#2160) goes before this one: it stops at the dispatch_ride that this file leaves.
--- To go back: first max_passengers = 4 (the old trigger reads it), then the old bodies, then delete the
--- shared_ride_seats row, or applying this file again would not set the 6.
+-- To go back: first max_passengers = 4 (the old trigger reads it), then the old bodies and the trigger
+-- vehicles_withdraw_offers, then delete the shared_ride_seats row, or applying this file again would not
+-- set the 6.
+
+-- The trigger of vehicles waits for the writes in progress, and new ones wait for it. Under
+-- deadlock_timeout (1 s): on a cycle with the apps this file is the one undone. Run it again.
+SET LOCAL lock_timeout = '500ms';
 
 -- ── 1. How many people travel ───────────────────────────────
 
@@ -86,7 +105,35 @@ AS $function$
     END
 $function$;
 
--- ── 3 and 4. Five live bodies, each changed in one place ────
+-- ── 6. The vehicle changes with an offer on the screen ──────
+
+CREATE OR REPLACE FUNCTION public.tg_vehicles_withdraw_offers()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE v_offers uuid[];
+BEGIN
+  -- 00861. The guard of vehicles (00745) has it already for almost every writer.
+  PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
+  SELECT array_agg(x.id) INTO v_offers FROM (
+    SELECT o.id FROM public.ride_offers o
+      JOIN public.rides r ON r.id = o.ride_id
+     WHERE o.driver_profile_id = NEW.driver_id AND o.status = 'pending' AND o.expires_at > clock_timestamp()
+       AND NOT public._chosen_vehicle_carries(r, NEW.driver_id)
+       FOR UPDATE OF o SKIP LOCKED) x;
+  -- As "Solo mensajería" takes one back (00781): it does not count in his acceptance.
+  UPDATE public.ride_offers
+     SET status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())
+   WHERE id = ANY (v_offers) AND status = 'pending';
+  RETURN NULL;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.tg_vehicles_withdraw_offers() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.tg_vehicles_withdraw_offers() TO service_role;
+
+-- ── 3, 4 and 6. Eight live bodies, each changed in one place ──
 
 -- dispatch_ride has two rows: with and without 00855, which changes another line of it.
 DO $patch$
@@ -147,6 +194,36 @@ $t$]),
 $t$],
      ARRAY[$t$    -- 00861: the seats the discount counts are not the people a triciclo carries.
     v_cap := LEAST(GREATEST(ROUND(get_platform_config_numeric('shared_ride_seats', 4)), 2), 8)::integer;
+$t$]),
+    ('public.tg_rides_driver_mode_check()', 'c752368decf3d7ab556ed1c9de06b0b0', 'cffc2c12fdc3791049db0b39813f43a6',
+     ARRAY[$t$  -- Waits for a change of mode in progress; the next statement reads its result.
+$t$, $t$      DETAIL = 'driver_cargo_only';
+  END IF;
+$t$],
+     ARRAY[$t$  -- Waits for a change of mode, or of his vehicle, in progress; the next statement reads its result.
+$t$, $t$      DETAIL = 'driver_cargo_only';
+  END IF;
+  -- 00861: he may have changed his vehicle since the offer was made.
+  IF NOT public._chosen_vehicle_carries(NEW, NEW.driver_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'En el vehículo elegido no caben las personas o el paquete de este viaje.',
+      DETAIL = 'vehicle_cannot_carry';
+  END IF;
+$t$]),
+    ('public.tg_ride_offers_withdraw_check()', 'd3fe22cdbc0402fcadf53266bd71ff52', '9c6dc117523739d47dfa22756014dfde',
+     ARRAY[$t$    IF public._ride_refused_by_mode(v_ride, NEW.driver_profile_id) THEN
+$t$],
+     ARRAY[$t$    IF public._ride_refused_by_mode(v_ride, NEW.driver_profile_id)
+       OR NOT public._chosen_vehicle_carries(v_ride, NEW.driver_profile_id) THEN  -- 00861
+$t$]),
+    -- The reason support reads when the driver changed something at that same moment.
+    ('public.admin_offer_ride_to_driver(uuid,uuid)', 'bb359cab986b094fbc92888df330af6a', 'b4bbf3542f67842243038b95672f381f',
+     ARRAY[$t$ AND withdrawn_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('error', 'driver_cargo_only');
+$t$],
+     ARRAY[$t$ AND withdrawn_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('error', CASE WHEN public._ride_refused_by_mode(v_ride, v_dp.id)  -- 00861
+                                            THEN 'driver_cargo_only' ELSE 'vehicle_cannot_carry' END);
 $t$])
   ) AS t(fn, before_md5, after_md5, old_text, new_text)
   LOOP
@@ -163,9 +240,9 @@ $t$])
     EXECUTE v_def;
   END LOOP;
 
-  -- The two written whole above, pasted from Windows too.
+  -- The three written whole, pasted from Windows too.
   FOR r IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-             AND p.proname IN ('_ride_people', '_chosen_vehicle_carries') AND position(chr(13) IN p.prosrc) > 0 LOOP
+             AND p.proname IN ('_ride_people', '_chosen_vehicle_carries', 'tg_vehicles_withdraw_offers') AND position(chr(13) IN p.prosrc) > 0 LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
   END LOOP;
 END
@@ -189,7 +266,17 @@ BEGIN
 END
 $data$;
 
--- ── 6. Checks ───────────────────────────────────────────────
+-- Last, so vehicles is held for as little as possible. No column list: a BEFORE trigger changes some of them.
+CREATE OR REPLACE TRIGGER vehicles_withdraw_offers
+  AFTER UPDATE ON public.vehicles
+  FOR EACH ROW WHEN (NEW.is_active AND
+    (OLD.is_active, OLD.capacity, OLD.accepts_cargo, OLD.accepted_cargo_categories, OLD.max_cargo_weight_kg,
+     OLD.max_cargo_length_cm, OLD.max_cargo_width_cm, OLD.max_cargo_height_cm) IS DISTINCT FROM
+    (NEW.is_active, NEW.capacity, NEW.accepts_cargo, NEW.accepted_cargo_categories, NEW.max_cargo_weight_kg,
+     NEW.max_cargo_length_cm, NEW.max_cargo_width_cm, NEW.max_cargo_height_cm))
+  EXECUTE FUNCTION public.tg_vehicles_withdraw_offers();
+
+-- ── 7. Checks ───────────────────────────────────────────────
 
 DO $check$
 DECLARE v_bad text;
@@ -202,7 +289,11 @@ BEGIN
     ('public._apply_ride_service_change(uuid,text,integer)', ARRAY['1f55ede644cc7283d130186e226957bd']),
     ('public.tg_rides_validate_promo_discount()', ARRAY['8c459d806f7778f67a785d77b0e717ac']),
     ('public._chosen_vehicle_carries(public.rides,uuid)', ARRAY['3d2a408396d2ee894281a12a009a6464']),
-    ('public._ride_people(public.rides)', ARRAY['8fa8ed54ef2bb0bdd1e8ac1c5b172fd1'])
+    ('public._ride_people(public.rides)', ARRAY['8fa8ed54ef2bb0bdd1e8ac1c5b172fd1']),
+    ('public.tg_rides_driver_mode_check()', ARRAY['cffc2c12fdc3791049db0b39813f43a6']),
+    ('public.tg_ride_offers_withdraw_check()', ARRAY['9c6dc117523739d47dfa22756014dfde']),
+    ('public.admin_offer_ride_to_driver(uuid,uuid)', ARRAY['b4bbf3542f67842243038b95672f381f']),
+    ('public.tg_vehicles_withdraw_offers()', ARRAY['1b51007fcf10dd7f60bf7071fc9de425'])
   ) AS e(fn, wants)
   LEFT JOIN pg_proc p ON p.oid = to_regprocedure(e.fn)
   WHERE p.oid IS NULL OR NOT md5(p.prosrc) = ANY (e.wants);
@@ -212,11 +303,19 @@ BEGIN
   SELECT string_agg(p.proname, ', ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
      AND p.proname IN ('_ride_people', '_chosen_vehicle_carries', 'dispatch_ride', 'tg_rides_validate_promo_discount',
-                       '_ride_service_change_error', '_apply_ride_service_change', 'notify_offline_drivers_for_searching_rides')
+                       '_ride_service_change_error', '_apply_ride_service_change', 'notify_offline_drivers_for_searching_rides',
+                       'tg_rides_driver_mode_check', 'tg_ride_offers_withdraw_check', 'tg_vehicles_withdraw_offers')
      AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
           OR p.proowner <> 'postgres'::regrole);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION '00861: wrong grants or owner: %', v_bad;
+  END IF;
+  -- What section 6 stands on: the two triggers of 00781 are there and on.
+  SELECT string_agg(e.name, ', ') INTO v_bad
+  FROM (VALUES ('public.rides', 'rides_driver_mode_check'), ('public.ride_offers', 'ride_offers_withdraw_check')) AS e(tab, name)
+  WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = e.tab::regclass AND t.tgname = e.name AND t.tgenabled = 'O');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '00861: missing or disabled trigger: %', v_bad;
   END IF;
 END
 $check$;

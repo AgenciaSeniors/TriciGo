@@ -21,7 +21,7 @@ const OTHER = '33333333-3333-4333-8333-333333333333';
 const TOKEN = 'ExponentPushToken[screen-test]';
 const PREF = '@tricigo/notifications_enabled';
 let backend: FakeSupabase;
-let logout: () => Promise<void>;
+let logout: () => Promise<boolean>;
 let listeners: Set<(state: string) => void>;
 let rows: Set<string>;
 const key = (user: string, token: string) => `${user}:${token}`;
@@ -150,7 +150,7 @@ describe('client: logout removes only this phone push token', () => {
     const remove = vi.spyOn(notificationService, 'removePushToken');
     const signOut = vi.spyOn(authService, 'signOut');
     vi.useFakeTimers();
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     await act(async () => { pending = logout(); });
     await vi.advanceTimersByTimeAsync(2999);
     if (failure !== 'offline') expect(signOut).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe('client: logout removes only this phone push token', () => {
     await settle();
     expect(writes().some((r) => r.method === 'POST')).toBe(true);
     const signOut = vi.spyOn(authService, 'signOut');
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     await act(async () => { pending = logout(); });
     await settle();
     expect(signOut).not.toHaveBeenCalled();
@@ -255,7 +255,7 @@ describe('client: logout removes only this phone push token', () => {
     await AsyncStorage.setItem(PREF, 'true');
     const signOut = vi.spyOn(authService, 'signOut');
     vi.useFakeTimers();
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     await act(async () => { pending = logout(); });
     await settle();
     expect(signOut).not.toHaveBeenCalled();
@@ -321,7 +321,7 @@ describe('client: logout removes only this phone push token', () => {
     await settle();
     expect(writes().filter((r) => r.method === 'POST')).toHaveLength(2);
     const signOut = vi.spyOn(authService, 'signOut');
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     await act(async () => { pending = logout(); });
     await settle();
     expect(signOut).not.toHaveBeenCalled();

@@ -1375,7 +1375,13 @@ export const rideService = {
     const recoveryKey = scheduledKey ?? (guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null);
     let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
-    const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    let recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    // That ride was made, or called off, since: what is asked for now is another one.
+    if (recoveryKey && recovered && ['completed', 'canceled', 'disputed'].includes(recovered.status)) {
+      if (pendingBookings.get(recoveryKey) === previous) pendingBookings.delete(recoveryKey);
+      previous = undefined;
+      recovered = null;
+    }
     // A retry of the same confirmation resumes the interrupted request with its quote and
     // stops. A draft changed since (destination, contact, payment, price) never takes the
     // earlier one's place (TG-10 review v4, B1).
@@ -1402,7 +1408,8 @@ export const rideService = {
       params: validParams,
       waypointIds: (validParams.waypoints ?? []).map(() => newBookingId()),
     } : undefined;
-    const bookingId = booking?.id;
+    // Every ride goes with an id, so a refused request can tell whether that ride is saved (TG-499).
+    const bookingId = booking?.id ?? newBookingId();
 
     // 00633: a quote with stops includes the detour surcharge the server adds
     // when the stops are inserted below. The ride is created without it, so
@@ -1436,7 +1443,7 @@ export const rideService = {
     // insert is retried WITHOUT them on the precise PostgREST error for
     // those columns; any other missing column still fails loudly.
     const rideRow: Record<string, unknown> = {
-        ...(bookingId && { id: bookingId }),
+        id: bookingId,
         ...(guest && guestRideFields({ name: validParams.passenger_name!, phone: validParams.passenger_phone! })),
         customer_id: user.id,
         service_type: validParams.service_type,
@@ -1592,20 +1599,22 @@ export const rideService = {
           ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
         }
       }
-      if (recoveryKey && bookingId && error) {
-        if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
-          const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
-          if (existing) {
-            data = existing;
-            error = null;
-            // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
-            if (deliveryParams && insertedAtomically) deliverySaved = true;
-          } else if (error.code === '23505') {
-            if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
-            if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
-          }
-        } else if (pendingBookings.get(recoveryKey) === booking) {
-          pendingBookings.delete(recoveryKey);
+      if (error) {
+        // One call can reach the server more than once: Android sends it again when the connection drops
+        // (TG-499). The first copy books the ride and the next ones are refused because of it: its id,
+        // the active ride, too many requests in a row. So a refusal asks for that id before it is an error.
+        const unanswered = isPostgrestTransportError(error);
+        const taken = error.code === '23505' || error.message === 'customer_has_active_ride';
+        const existing = (unanswered ? recoveryKey : taken || error.code === 'P0001')
+          ? await this.getRideById(bookingId, user.id).catch(() => undefined) : null;
+        if (existing) {
+          data = existing;
+          error = null;
+          // Saved by create_ride_with_delivery: the details and stops are in the same transaction.
+          if (deliveryParams && insertedAtomically) deliverySaved = true;
+        } else if (!unanswered) {
+          if (taken && (existing === undefined || error.message.includes('"rides_pkey"'))) throw new NetworkError();
+          if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         }
       }
     }
@@ -1784,7 +1793,7 @@ export const rideService = {
         // no se aplicó en prod, el INSERT falla con "columna desconocida"
         // y el catch externo deja todo en best-effort (sin romper el ride).
         await supabase.from('ride_pricing_snapshots').insert({
-          ...(bookingId && { id: bookingId }),
+          id: bookingId,
           ride_id: rideData.id,
           snapshot_type: 'estimate',
           base_fare: validParams.base_fare_cup,
@@ -3410,8 +3419,34 @@ export const rideService = {
 
   // ==================== TIPS ====================
 
+  /** The tip that the ride has, 0 without one. It throws when it cannot be read. */
+  async getRideTip(rideId: string): Promise<number> {
+    const { data, error } = await getSupabaseClient().from('rides').select('tip_amount').eq('id', rideId).single();
+    if (error) throw error;
+    return Number(data.tip_amount) || 0;
+  },
+
   /**
-   * Add a tip to a completed ride (100% to driver, no commission).
+   * Whether the server takes one tip per ride, so that sending it again charges nothing (00818). false
+   * until that is applied, and when it cannot be asked.
+   */
+  async takesOneTipPerRide(): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('one_tip_per_ride');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Add a tip to a completed ride (100% to driver, no commission). A screen uses `giveTip`: this charges
+   * on every call until 00818.
+   *
+   * A ride takes one tip from its rider (00818), so it can be sent again when its answer is lost: the
+   * server answers with the tip that was charged. With another amount it throws `TIP_ALREADY_SENT`,
+   * with what was charged in `details.amount`, and charges nothing. The messages are for a screen that
+   * does not know the code yet.
    */
   async addTip(rideId: string, fromUserId: string, amount: number): Promise<string> {
     const supabase = getSupabaseClient();
@@ -3420,8 +3455,16 @@ export const rideService = {
       p_from_user_id: fromUserId,
       p_amount: amount,
     });
+    if (error?.details === 'tip_already_sent') {
+      throw new AppError(error.message, 'TIP_ALREADY_SENT', 409, { amount: Number(error.hint) });
+    }
+    if (error?.message === 'Insufficient balance for tip') {
+      throw new AppError('No tienes saldo para esa propina.', 'TIP_NO_BALANCE', 400);
+    }
     if (error) throw error;
-    return data as string;
+    // Without the id of the tip nobody knows how it ended, as when the answer is lost.
+    if (typeof data !== 'string') throw new NetworkError('No sabemos si la propina salió.');
+    return data;
   },
 
   /**
@@ -3676,6 +3719,9 @@ export const rideService = {
         if (error.details === 'waypoint_locked' && error.message) {
           throw new AppError(error.message, 'WAYPOINT_LOCKED', 409);
         }
+        // 00834: the company that pays the ride does not pay it with this stop.
+        const corporateRejection = corporateServerRejection(error);
+        if (corporateRejection) throw corporateRejection;
         throw error;
       }
       return data as Waypoint;

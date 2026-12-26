@@ -116,6 +116,41 @@ describe('web trusted contact settings', () => {
     expect(cards()).toEqual(['First fixture', 'Second fixture', 'Rosa']);
   });
 
+  // TG-481: the account can change in this tab while the page is open (a sign-in in another tab).
+  it.each(['saved', 'refused'])('a contact of the account before, %s once another one signed in, stays out of its page', async (outcome) => {
+    const other = '22222222-2222-4222-8222-222222222222';
+    const backend = installFakeSupabase();
+    let release: (() => void) | undefined;
+    backend.onPath('/rest/v1/trusted_contacts', (req) => {
+      if (req.method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(outcome === 'saved'
+            ? json({ ...contacts[0]!, id: '00000000-0000-4000-8000-000000000009', name: 'Rosa' }, { status: 201 })
+            : json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+        });
+      }
+      const owner = new URL(req.path, 'https://fixture.invalid').searchParams.get('user_id');
+      return restRowsResponse(req, owner === `eq.${other}` ? [{ ...contacts[0]!, user_id: other, name: 'Luz' }] : contacts);
+    });
+    await backend.signIn({ id: userId });
+    await renderScreen(TrustedContactsPage);
+    await press(await waitFor(() => getButton(tr('web.add_contact'))));
+    await typeInto(document.getElementById('tc-name') as HTMLInputElement, 'Rosa');
+    await typeInto(document.getElementById('tc-phone') as HTMLInputElement, '55512345');
+    await press(getButton(tr('web.add')));
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => { await backend.signIn({ id: other }); });
+    const cards = () => [...document.querySelectorAll('main ul[aria-label]')].map((list) => list.getAttribute('aria-label'));
+    await waitFor(() => expect(cards()).toEqual(['Luz']));
+    await act(async () => { release!(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(cards()).toEqual(['Luz']);
+    expect(screenText()).not.toContain(tr('web:account.contact_added'));
+    expect(screenText()).not.toContain(tr('web.add_contact_error'));
+    // What the one before was writing is gone too.
+    expect(document.getElementById('tc-name')).toBeNull();
+  });
+
   it('says what they get after the list, with nobody added too', async () => {
     const backend = installFakeSupabase();
     backend.onPath('/rest/v1/trusted_contacts', (req) => restRowsResponse(req, []));

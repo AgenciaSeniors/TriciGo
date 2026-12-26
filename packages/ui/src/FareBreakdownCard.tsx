@@ -139,9 +139,8 @@ export function FareBreakdownCard({
             size={16}
             color={surgeType === 'weather' ? '#3b82f6' : '#f97316'}
           />
-          <Text variant="bodySmall" className={`ml-2 font-medium ${
-            surgeType === 'weather' ? 'text-blue-600' : 'text-orange-600'
-          }`}>
+          {/* The box stays pale in both themes, so its ink does not follow them. */}
+          <Text variant="bodySmall" className="ml-2 font-medium" style={{ color: surgeType === 'weather' ? colors.info.dark : colors.warning.dark }}>
             {surgeType === 'weather'
               ? (weatherSurgeLabel ?? 'Weather fare')
               : (surgeLabel ?? 'Dynamic pricing')

@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { View, Pressable, Platform, ScrollView, KeyboardAvoidingView, Modal } from 'react-native';
+import { View, Pressable, ScrollView, Modal } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
@@ -13,7 +14,7 @@ import { Card } from '@tricigo/ui/Card';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, isRateLimitError, isSmsPausedError, referralService } from '@tricigo/api';
 import type { InviteCodeResult } from '@tricigo/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -23,11 +24,18 @@ import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { Switch } from '@tricigo/ui/Switch';
 
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
+
+/**
+ * "Aplicar código" comes up under the invitation code with its first letter: 77 points with the
+ * usual letter. The keyboard is already open by then, and it stayed under it (TG-479).
+ */
+const UNDER_THE_CODE = 90;
 
 function useSteps() {
   const { t } = useTranslation('driver');
@@ -84,7 +92,7 @@ function SelectField({
         />
       </Pressable>
       {error && (
-        <Text variant="caption" color="error" className="mt-1">
+        <Text variant="caption" color="error" style={{ color: colors.error.onDark }} className="mt-1">
           {error}
         </Text>
       )}
@@ -264,6 +272,7 @@ export default function PersonalInfoScreen() {
   // Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { gap: UNDER_THE_CODE });
 
   // Phone OTP verification (OAuth signups type the phone by hand — it must be
   // verified before the application accepts it; OTP logins already verified it).
@@ -470,17 +479,15 @@ export default function PersonalInfoScreen() {
 
   return (
     <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
-      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
-          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
-          measures from its parent and misses the stack header, which left fields under the keyboard. */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? undefined : 'height'}
-        className="flex-1"
-      >
+      {/* The ScrollView below handles the keyboard: on iOS by itself, in window coordinates, and on
+          Android with useAndroidKeyboardRoom. KeyboardAvoidingView measures from its parent and misses
+          the stack header, and with edge to edge it left fields under the keyboard (TG-479). */}
+      <View className="flex-1">
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom + keyboardRoom }}
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -823,7 +830,7 @@ export default function PersonalInfoScreen() {
                     <Text variant="caption" color="secondary" className="mt-1" style={{ color: midnightEmber.map.text.secondary }}>
                       {tc('profile.invite_code_hint', { defaultValue: '¿Te lo dio un amigo o lo viste en redes? Escríbelo aquí.' })}
                     </Text>
-                    <View className="mt-3">
+                    <View className="mt-3" onLayout={revealField}>
                       <Input
                         label=""
                         placeholder={tc('profile.invite_code_placeholder', { defaultValue: 'Ej.: TRICI123' })}
@@ -870,7 +877,7 @@ export default function PersonalInfoScreen() {
           </View>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
 
       {/* ─── Phone OTP verification (OAuth signups) ─── */}
       <Modal
@@ -879,14 +886,20 @@ export default function PersonalInfoScreen() {
         animationType="fade"
         onRequestClose={() => setOtpVisible(false)}
       >
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            justifyContent: 'center',
-            paddingHorizontal: 24,
-          }}
-        >
+        {/* TG-479: nothing moved this window, so on Android «Cambiar número» stayed under the keyboard.
+            It centers in what the keyboard leaves free, and scrolls when it does not fit there. */}
+        <KeyboardAwareView style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 24,
+              paddingTop: 24,
+              // The keyboard is told without the navigation bar, and this window goes down behind it.
+              paddingBottom: 24 + insets.bottom,
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
           <View
             style={{
               backgroundColor: midnightEmber.map.bg.surface,
@@ -937,7 +950,7 @@ export default function PersonalInfoScreen() {
             />
 
             {otpError ? (
-              <Text variant="bodySmall" color="error" className="mb-2">{otpError}</Text>
+              <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-2">{otpError}</Text>
             ) : null}
 
             <Button
@@ -977,7 +990,8 @@ export default function PersonalInfoScreen() {
               fullWidth
             />
           </View>
-        </View>
+          </ScrollView>
+        </KeyboardAwareView>
       </Modal>
     </Screen>
   );

@@ -30,6 +30,7 @@
     "./fleet/useFleetScreen": "./src/fleet/useFleetScreen.ts",
     "./gift/GiftLoadError": "./src/gift/GiftLoadError.tsx",
     "./gift/useGiftWallet": "./src/gift/useGiftWallet.ts",
+    "./AccountUnread": "./src/AccountUnread.tsx",
     "./HistoryFilters": "./src/HistoryFilters.tsx",
     "./IconButton": "./src/IconButton.tsx",
     "./Input": "./src/Input.tsx",
@@ -43,6 +44,7 @@
     "./ScreenHeader": "./src/ScreenHeader.tsx",
     "./ProfileScreenHeader": "./src/ProfileScreenHeader.tsx",
     "./PhoneCountrySwitch": "./src/PhoneCountrySwitch.tsx",
+    "./LoginHeader": "./src/LoginHeader.tsx",
     "./ServiceTypeCard": "./src/ServiceTypeCard.tsx",
     "./StatusBadge": "./src/StatusBadge.tsx",
     "./StatusStepper": "./src/StatusStepper.tsx",
@@ -72,6 +74,7 @@
     "./WalletMigrationBanner": "./src/WalletMigrationBanner.tsx",
     "./SubmitPoiSheet": "./src/SubmitPoiSheet.tsx",
     "./useSubmitPoi": "./src/useSubmitPoi.ts",
+    "./useAndroidKeyboardRoom": "./src/useAndroidKeyboardRoom.ts",
     "./SourceAttribution": "./src/SourceAttribution.tsx"
   },
   "dependencies": {
