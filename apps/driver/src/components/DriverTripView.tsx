@@ -35,7 +35,8 @@ import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
-  formatCUP,
+  driverRideAmount,
+  driverRideUnit,
   formatTRC,
   formatDistance,
   triggerHaptic,
@@ -103,8 +104,10 @@ import { RouteInfoCard } from './trip/RouteInfoCard';
 import { RiderPreferencesChips } from './trip/RiderPreferencesChips';
 import { DeliveryDetailsCard } from './trip/DeliveryDetailsCard';
 import { RiderInfoCard } from './trip/RiderInfoCard';
+import { ridePassengers } from '@/utils/ridePassengers';
 import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
+import { TripOffShift } from './trip/TripOffShift';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
@@ -429,6 +432,7 @@ export function DriverTripView() {
 
   // ── Cargo / delivery state ──
   const isDeliveryRide = activeTrip?.ride_mode === 'cargo';
+  const passengers = activeTrip ? ridePassengers(activeTrip) : null;
   // TG-172: the read of the saved proof is pending, failed or ready, and belongs
   // to one ride. Until it is ready for the ride on screen, a missing photo or
   // code is unknown, not absent: asking for it again re-uploaded a photo or spent
@@ -1318,6 +1322,8 @@ export function DriverTripView() {
         />
       )}
 
+      <TripOffShift />
+
       {/* Round 5: stepper moved to TOP of the sheet so the driver
           glances down once and sees: where they are in the flow → who/
           what is next → CTA. Was buried after the action button + a
@@ -1445,7 +1451,7 @@ export function DriverTripView() {
                   waitStartsAt: a scheduled ride reached early counts from its hour (00740). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} />
+                  <WaitTimer startsAt={waitStartsAt(activeTrip)} rules={waitRules} paymentMethod={activeTrip.payment_method} />
                 </View>
               ) : null}
             </>
@@ -1490,6 +1496,16 @@ export function DriverTripView() {
           onCall={handleCallPassenger}
         />
       ) : null}
+
+      {/* TG-478: how many people to pick up, when it is more than one. */}
+      {passengers !== null && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12, paddingHorizontal: 4 }}>
+          <Ionicons name="people" size={16} color={midnightEmber.map.text.primary} />
+          <Text variant="bodySmall" style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}>
+            {t('home.passenger_count', { count: passengers })}
+          </Text>
+        </View>
+      )}
 
       {/* «Ya terminé el viaje»: at the destination on an earlier step, or during the ride with
           a stop pending, or once the finish came back with an answer to see; while the passenger
@@ -1685,7 +1701,7 @@ export function DriverTripView() {
             paddingHorizontal: 8,
           }}
           accessible
-          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${formatCUP(expected.keepsCup)}`}
+          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, expected.keepsCup)}`}
         >
           <Text
             variant="bodySmall"
@@ -1698,9 +1714,10 @@ export function DriverTripView() {
               variant="h4"
               style={{ color: midnightEmber.accent[500] }}
             >
-              {formatCUP(expected.keepsCup)}
+              {driverRideAmount(activeTrip, expected.keepsCup)}
             </Text>
-            {activeTrip.estimated_fare_trc != null && (
+            {/* The same number again on a ride that is already in TriciCoin. */}
+            {activeTrip.estimated_fare_trc != null && driverRideUnit(activeTrip) === 'CUP' && (
               <Text
                 variant="caption"
                 style={{ color: midnightEmber.map.text.secondary }}
@@ -1806,6 +1823,7 @@ export function DriverTripView() {
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
         fareCup={expected.fareCup}
+        paymentMethod={activeTrip.payment_method}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

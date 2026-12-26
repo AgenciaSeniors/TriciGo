@@ -29,6 +29,8 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
+import { colors, cubanDark } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
@@ -71,6 +73,8 @@ let failing: Set<string>;
 let held: Map<string, Promise<void>>;
 /** platform_config.shared_ride_discount_per_seat_pct, or 'fail' for a read that fails. */
 let sharePct: number | 'fail';
+/** platform_config.shared_ride_seats (00861), or null before the migration. */
+let shareSeats: number | null;
 
 function hold(slug: string): () => Promise<void> {
   let release!: () => void;
@@ -87,6 +91,7 @@ beforeEach(async () => {
   held = new Map();
   failing = new Set();
   sharePct = 7;
+  shareSeats = 4;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -100,10 +105,11 @@ beforeEach(async () => {
     if (failing.has(slug)) return json({ code: 'XX000', message: 'boom' }, { status: 400 });
     const min = MIN_FARE[slug];
     return restRowsResponse(req, min
-      ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: min, max_passengers: slug === 'triciclo_basico' ? 4 : null }]
+      ? [{ id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: min, max_passengers: slug === 'triciclo_basico' ? 6 : null }]
       : []);
   });
   backend.onPath('/rest/v1/platform_config', (req) => {
+    if (req.path.includes('shared_ride_seats')) return shareSeats === null ? emptyRestResponse(req) : restRowsResponse(req, [{ value: shareSeats }]);
     if (!req.path.includes('shared_ride_discount_per_seat_pct')) return emptyRestResponse(req);
     if (sharePct === 'fail') return json({ code: 'XX000', message: 'boom' }, { status: 400 });
     return restRowsResponse(req, [{ value: sharePct }]);
@@ -160,7 +166,7 @@ describe('what each vehicle is', () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
-    expect(screenText()).toContain('Hasta 3 personas');
+    expect(screenText()).toContain('Hasta 6 personas');
     expect(screenText()).not.toContain('Económico');
     expect(screenText()).not.toMatch(/CUP por km/);
   }, 30000);
@@ -174,6 +180,22 @@ describe('what each vehicle is', () => {
     await waitFor(() => expect(getButton('TriciCoin').textContent).toMatch(/Saldo: 5,000/));
   }, 30000);
 });
+
+// TG-101: the box stayed pale in dark, with its texts in the light ink of the theme.
+it.each([['light', colors.neutral[50]], ['dark', cubanDark.bg.elev2]] as const)('the box of a mixed payment is a surface of the theme (%s)', async (scheme, surface) => {
+  const before = themeStore.getState().mode;
+  try {
+    themeStore.getState().setMode(scheme);
+    await chooseHotelNacional();
+    await press(getButton('Mixto'));
+    const box = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="mixed-payment"]')!);
+    const expected = document.createElement('div');
+    expected.style.backgroundColor = surface;
+    expect(getComputedStyle(box).backgroundColor).toBe(expected.style.backgroundColor);
+  } finally {
+    themeStore.getState().setMode(before);
+  }
+}, 30000);
 
 describe('the vehicle selected before a tap', () => {
   it('with no history, the cheapest one', async () => {
@@ -202,6 +224,18 @@ describe('the vehicle selected before a tap', () => {
     await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
     expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
     getButton(/^Solicitar viaje Auto/);
+  }, 30000);
+
+  it('sharing is choosing the Triciclo: saying that one person less goes does not change it for the Moto', async () => {
+    useRideStore.getState().setPassengerCount(2);
+    await chooseHotelNacional();
+    await waitFor(() => getButton(/^Solicitar viaje Triciclo/));
+    await press(shareSwitch());
+    const seats = getByText('¿Cuántos van contigo?').parentElement!;
+    await press(Array.from(seats.querySelectorAll('*')).find((el) => !el.children.length && el.textContent === '−')!.closest('[tabindex]')!);
+    await sleep(0);
+    expect(useRideStore.getState().draft).toMatchObject({ passengerCount: 1, shareRide: true, serviceType: 'triciclo_basico' });
+    getButton(/^Solicitar viaje Triciclo/);
   }, 30000);
 
   it('while the other prices are on their way the button prices nothing: the selection may still move', async () => {
@@ -300,6 +334,118 @@ describe('the vehicle selected before a tap', () => {
     await press(await waitFor(() => getButton('Solicitar viaje Auto · 1,450 CUP')));
     await waitFor(() => getByText('Buscando conductor cercano…'));
     await waitFor(async () => expect(await AsyncStorage.getItem(LAST_SERVICE)).toBe('auto_standard'));
+  }, 30000);
+});
+
+describe('how many people travel (TG-478)', () => {
+  const people = (n: number) => act(async () => { useRideStore.getState().setPassengerCount(n); });
+  const rideBody = () => requests('/rest/v1/rides').find((r) => r.method === 'POST')!.body as Record<string, unknown>;
+
+  it('the number the rider picks goes to the server', async () => {
+    useRideStore.getState().setPassengerCount(3);
+    await chooseHotelNacional();
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP')));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    expect(rideBody()).toMatchObject({ passenger_count: 3, shared_ride: false, shared_ride_seats_occupied: null });
+  }, 30000);
+
+  it('sharing the trip, it is the number of seats the rider takes', async () => {
+    useRideStore.getState().setPassengerCount(2);
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await press(shareSwitch());
+    await press(await waitFor(() => getButton(/^Solicitar viaje Triciclo/)));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    expect(rideBody()).toMatchObject({ passenger_count: 2, shared_ride: true, shared_ride_seats_occupied: 2 });
+  }, 30000);
+
+  it('a Moto the rider tapped does not take three: the button is off and says why, until another vehicle or fewer people', async () => {
+    await chooseHotelNacional();
+    await press(card('Moto'));
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    await people(3);
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(document.querySelector('[data-testid="fare-problem"]')?.textContent).toBe('En moto cabe 1 persona. Elige otro vehículo.');
+    const off = getButton('No caben todos');
+    expect(isDisabled(off)).toBe(true);
+    await press(off);
+    await sleep(50);
+    expect(requests('/rest/v1/rides').filter((r) => r.method === 'POST')).toHaveLength(0);
+
+    await people(1);
+    getButton('Solicitar viaje Moto · 580 CUP');
+    expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull();
+    await people(3);
+    await press(card('Auto'));
+    await waitFor(() => getButton('Solicitar viaje Auto · 1,450 CUP'));
+    expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull();
+  }, 30000);
+
+  it.each([
+    { lng: 'es', auto: 'En auto caben 4 personas. Elige otro vehículo.' },
+    { lng: 'en', auto: 'A car takes 4 people. Choose another vehicle.' },
+    { lng: 'pt', auto: 'No carro cabem 4 pessoas. Escolha outro veículo.' },
+  ])('five people do not fit in a car the rider tapped, four do ($lng)', async ({ lng, auto }) => {
+    await chooseHotelNacional();
+    await press(card('Auto'));
+    await act(async () => { await i18n.changeLanguage(lng); });
+    const problem = () => document.querySelector('[data-testid="fare-problem"]')?.textContent;
+    await people(4);
+    expect(problem()).toBeUndefined();
+    await people(5);
+    expect(problem()).toBe(auto);
+  }, 30000);
+
+  it.each([4, 6])('%i people travel in a Triciclo, and the number goes to the server', async (n) => {
+    await chooseHotelNacional();
+    await press(card('Triciclo'));
+    await people(n);
+    expect(document.querySelector('[data-testid="fare-problem"]')).toBeNull();
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP')));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    expect(rideBody()).toMatchObject({ service_type: 'triciclo_basico', passenger_count: n, shared_ride: false });
+  }, 30000);
+
+  it('six people and nothing tapped: the Triciclo is chosen for them, and the counter stops there', async () => {
+    useRideStore.getState().setPassengerCount(5);
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    // The counter's buttons have no role: the row of "Pasajeros".
+    const plus = Array.from(getByText('Pasajeros').parentElement!.querySelectorAll<HTMLElement>('[tabindex]')).at(-1)!;
+    await press(plus);
+    expect(useRideStore.getState().draft.passengerCount).toBe(6);
+    await press(plus);
+    expect(useRideStore.getState().draft.passengerCount).toBe(6);
+    getButton('Solicitar viaje Triciclo · 1,250 CUP');
+  }, 30000);
+
+  it('more people than a shared trip takes: it is not offered, and one turned on goes off without lowering the count', async () => {
+    useRideStore.getState().setPassengerCount(3);
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await press(shareSwitch());
+    // 7 % of 1,250 for the one free seat of 4.
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,163 CUP'));
+    // The count grows with another vehicle on screen.
+    await press(card('Auto'));
+    await people(5);
+    await press(card('Triciclo'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    expect(shareSwitch()).toBeNull();
+    expect(useRideStore.getState().draft).toMatchObject({ passengerCount: 5, shareRide: false });
+    await people(3);
+    expect(shareSwitch()).not.toBeNull();
+    getButton('Solicitar viaje Triciclo · 1,250 CUP');
+  }, 30000);
+
+  it.each([4, null])('the shared discount counts 4 seats, not the 6 people of the Triciclo (setting: %s)', async (seats) => {
+    shareSeats = seats;
+    await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    await press(shareSwitch());
+    // 3 free seats: 21 %, 262 CUP.
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 988 CUP'));
   }, 30000);
 });
 
@@ -458,8 +604,11 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
     useRideStore.getState().setFlowStep('searching');
 
     await renderScreen(HomeScreen);
-    await press(await waitFor(() => getButton('Cambiar a Moto')));
-    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(1));
+    const change = await waitFor(() => getButton('Cambiar a Moto'));
+    // The map of the search reads them too (TG-8).
+    const read = requests('/rest/v1/rpc/get_ride_waypoints_with_coords').length;
+    await press(change);
+    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(read + 1));
     await sleep(100);
     expect(requests('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
     expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', activeRide: { id: moto.id } });

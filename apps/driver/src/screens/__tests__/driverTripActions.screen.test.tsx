@@ -321,6 +321,17 @@ describe('accept with no connection (TG-96 point 1)', () => {
     expect(useDriverRideStore.getState().offerFailure).toEqual({ driverId: DRIVER_ID, message: tr('common.ride_already_accepted', { ns: 'driver' }) });
   });
 
+  it('says why when his vehicle no longer fits the ride, refused by a trigger (TG-478)', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => json(
+      { code: 'P0001', message: 'En el vehículo elegido no caben…', details: 'vehicle_cannot_carry', hint: null }, { status: 400 }));
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    expect(toastTexts()).toContain(tr('common.vehicle_cannot_carry', { ns: 'driver' }));
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(screenStatus()).toBeNull();
+  });
+
   it('shows the trip when the dropped accept had landed on the server', async () => {
     backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
     serverRide = rideRow({ status: 'accepted' });

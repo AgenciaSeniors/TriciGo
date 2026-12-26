@@ -47,20 +47,20 @@ export function trustedContactRideStartedHtml(data: TrustedContactRideStartedDat
       ${greeting(data.contact_name, ',')}
     </p>
     <p style="margin: 0 0 20px;">
-      <strong style="color: ${COLORS.ink};">${escapeHtml(rider)}</strong> inició un viaje con TriciGo
+      <strong style="color: ${COLORS.ink};">${escapeHtml(rider)}</strong> pidió un viaje con TriciGo
       y te sumó como contacto de confianza para que puedas acompañar el recorrido.
     </p>
     ${trackingCard}
     <p style="margin: 0; font-family: ${FONT_STACK}; font-size: 13px; color: ${COLORS.muted}; line-height: 1.5;">
-      Por seguridad, el enlace de seguimiento deja de funcionar cuando el viaje termina.
+      Por seguridad, el enlace deja de mostrar el viaje cuando termina.
     </p>
   `;
 
   return wrapHtml({
-    preheader: `${rider} inició un viaje — síguelo en vivo`,
+    preheader: `${rider} pidió un viaje — síguelo en vivo`,
     hero: {
       title: 'Viaje en curso 🚗',
-      subtitle: `${rider} está viajando con TriciGo`,
+      subtitle: `${rider} te comparte su viaje con TriciGo`,
     },
     body,
     cta: url ? { label: 'Ver viaje en vivo', href: url } : undefined,

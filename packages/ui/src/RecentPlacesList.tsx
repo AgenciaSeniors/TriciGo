@@ -31,11 +31,12 @@ export function RecentPlacesList({
   emptyLabel,
 }: RecentPlacesListProps) {
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
+  const detailColor = mode === 'dark' ? tokens.ink.secondary : tokens.ink.subtle;
 
   if (places.length === 0) {
     if (!emptyLabel) return null;
     return (
-      <RNText style={[styles.empty, { color: tokens.ink.subtle }]}>
+      <RNText style={[styles.empty, { color: detailColor }]}>
         {emptyLabel}
       </RNText>
     );
@@ -60,7 +61,7 @@ export function RecentPlacesList({
           ]}
         >
           {({ pressed }) => (
-            <View style={[styles.row, { opacity: pressed ? 0.6 : 1 }]}>
+            <View style={[styles.row, pressed && { backgroundColor: tokens.bg.elev2 }]}>
               <View
                 style={[
                   styles.dot,
@@ -74,11 +75,11 @@ export function RecentPlacesList({
                 >
                   {p.name}
                 </RNText>
-                <RNText style={[styles.when, { color: tokens.ink.subtle }]}>
+                <RNText style={[styles.when, { color: detailColor }]}>
                   {p.when}
                 </RNText>
               </View>
-              <RNText style={[styles.arrow, { color: tokens.ink.subtle }]}>›</RNText>
+              <RNText style={[styles.arrow, { color: detailColor }]}>›</RNText>
             </View>
           )}
         </Pressable>

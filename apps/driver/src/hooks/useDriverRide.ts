@@ -2,13 +2,15 @@ import { clearPendingRideClose, getPendingRideCloses, loadPendingRideCloses, rea
 import { getDriverOnlineStatus, recheckConnectivity, subscribeConnectivity } from '@/lib/connectivity';
 import { serverNowMs } from '@tricigo/api/serverClock';
 import { useEffect, useRef, useCallback } from 'react';
+import { useLastRideStore } from '@/stores/lastRide.store';
+import { reliableRideNet } from '@/utils/lastRideEarning';
 import { Alert, AppState } from 'react-native';
 import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
 import { rideService, driverService, locationService, presenceService, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
-import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
+import { driverRideAmount, formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime, hasArrivalRequestColumns, type ArrivalTarget } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
@@ -519,7 +521,7 @@ export function useDriverRideInit() {
       toldChargeIds.add(earlier.rideId);
       if (!row || !isChargedTo(row, owner.driverId)) return;
       const cash = row.payment_method === 'cash' ? row.final_fare_cup : row.payment_method === 'mixed' ? row.cash_amount_cup : null;
-      const amount = formatCUP(cash ?? row.final_fare_cup ?? 0);
+      const amount = cash != null ? formatCUP(cash) : driverRideAmount(row, row.final_fare_cup ?? 0);
       triggerHaptic('warning');
       Toast.show({
         type: 'info',
@@ -1221,6 +1223,12 @@ export function useDriverRideActions() {
           }),
           type: 'info',
         },
+        // 00861: his vehicle changed as he accepted. Saved a moment earlier, the offer is just gone.
+        vehicle_cannot_carry: {
+          title: i18next.t('driver:common.vehicle_cannot_carry'),
+          subtitle: i18next.t('driver:common.vehicle_cannot_carry_sub'),
+          type: 'info',
+        },
       };
       const entry = errorMessages[rawMsg];
       // TG-96 point 1: no answer is not a "no". The accept may have landed with its answer lost:
@@ -1573,6 +1581,8 @@ export function useDriverRideActions() {
             final_fare_cup: result.final_fare_cup, payment_method: result.payment_method ?? activeTrip.payment_method,
             cash_amount_cup: result.cash_amount_cup ?? undefined, wallet_amount_cup: result.wallet_amount_cup ?? undefined,
             wait_time_charge_cup: result.wait_time_charge_cup ?? undefined, wait_time_minutes: result.wait_time_minutes ?? undefined,
+            // TG-110 B1: the commission the server snapshotted, for the summary and the home.
+            commission_amount: Number.isFinite(result.commission_amount) ? result.commission_amount : undefined,
           }),
           version: typeof result.ride_version === 'number' ? result.ride_version : undefined,
           actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? result.preparedDistanceM,
@@ -1859,7 +1869,32 @@ export function useDriverRideActions() {
     activeChannelIdRef.current = null;
     // The only thing that ends a charged trip for the app (TG-76).
     const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
-    if (driverId && activeTrip) void forgetOpenTrip(driverId, activeTrip.id);
+    // TG-110 m3 B1: the ride's owner is its driver_id, not the profile on screen now. A ride of the
+    // previous account still on screen after a change of account is forgotten from that account's
+    // open trips and never feeds the current one's "+2.210 CUP" (nor its late snapshot read).
+    const owner = activeTrip?.driver_id ?? driverId;
+    if (owner && activeTrip) void forgetOpenTrip(owner, activeTrip.id);
+    if (driverId && activeTrip && activeTrip.driver_id === driverId) {
+      // The home's "+2.210 CUP" (TG-110): only a figure the server stands behind.
+      const netCup = reliableRideNet(activeTrip);
+      useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup });
+      // TG-110 B1: a close confirmed by reading the ride (lost answer, offline replay, support) has no
+      // commission on the row, and no row has the subsidy of a promotion (TG-36). The server recorded
+      // both (the read of the summary, getDriverFareMoney): ask once, and only fill this ride's figure
+      // if it is still the last one closed, by this owner, and he is still on screen.
+      if (netCup === null && reliableRideNet({ ...activeTrip, commission_amount: 0, promo_subsidy_cup: 0 }) !== null) {
+        const closed = activeTrip as typeof activeTrip & { commission_amount?: number | null };
+        void Promise.resolve().then(() => rideService.getDriverFareMoney(closed.id)).then((money) => {
+          const figure = reliableRideNet({
+            ...closed, commission_amount: money.commissionCup ?? closed.commission_amount, promo_subsidy_cup: money.subsidyCup,
+          });
+          const last = useLastRideStore.getState().last;
+          if (figure === null || last?.rideId !== closed.id || last.driverId !== driverId) return;
+          if (useDriverStore.getState().profile?.id !== driverId) return;
+          useLastRideStore.getState().fillNet(driverId, closed.id, figure);
+        }).catch((err) => console.warn('[DriverRide] Could not read what the last ride left:', err));
+      }
+    }
     setActiveTrip(null);
   }, [driverId]);
 

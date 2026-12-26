@@ -134,6 +134,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
 
   // ── Shared ride (Compartir viaje) ──
   shared_ride_discount_per_seat_pct: { type: 'number', helpKey: 'platform_config.shared_ride_discount_per_seat_pct_help' },
+  // 00861: the seats of the discount, apart from the people a triciclo takes (max_passengers).
+  shared_ride_seats: { type: 'number', helpKey: 'platform_config.shared_ride_seats_help' },
 
   // ── Loyalty tiers (min completed trips per level; rider + driver combined) ──
   tier_plata_min_trips: { type: 'number', helpKey: 'platform_config.tier_plata_min_trips_help' },

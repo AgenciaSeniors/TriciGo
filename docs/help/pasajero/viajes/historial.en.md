@@ -17,12 +17,12 @@
 
 1. In the app, open **My rides**. Tap **Filters** and choose **Service type** or **Payment method**. You can combine them.
 2. To find a delivery, choose **Delivery**. To see only bicycle deliveries, choose **Bicycle**.
-3. Tap a ride to see its details. If you cannot find it, use **Clear filters** and then **Load more** at the bottom of the list.
+3. Tap a ride to see its details. If you cannot find it, use **Clear filters** and then **Load more** at the bottom of the list. If the next ones do not load, the ones you already see stay: tap **Retry** below them.
 4. Once you see the rides you need, tap the download icon beside the title (**Export CSV**) and choose where to save or share the file.
 
 ## On the website
 
-Sign in and select **Rides** in the menu. Under **+ More filters**, open **Service**. You can also set the dates. If you need older rides, select **Load more rides** before exporting.
+Sign in and select **Rides** in the menu. Under **More filters**, open **Service**. You can also set the dates. If you need older rides, select **Load more rides** before exporting.
 
 Besides the filters in the app, you will see **Triciclo Premium** and **Triciclo Cargo**. Both look for passenger rides. Seeing a vehicle in your history does not mean you can request it today.
 
