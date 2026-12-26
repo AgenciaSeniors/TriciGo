@@ -30,9 +30,12 @@
 // ============================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { digitsSignature } from './digits-auth.ts';
+import { scrubDigitsText } from './digits-scrub.ts';
 
 // The signer lives in digits-auth.ts, which the balance reader (digits-balance.ts) shares.
 export { digitsSignature };
+// Shared with process-digits-dlr, which cannot import this file (only _shared/sms.ts sends).
+export { scrubDigitsText };
 
 export const DIGITS_API_URL = 'https://api.totp.digits-cloud.com';
 
@@ -54,22 +57,6 @@ export interface DigitsMessage {
 /** Both keys are set. */
 export function digitsConfigured(): boolean {
   return !!Deno.env.get('DIGITS_PUBLIC_KEY') && !!Deno.env.get('DIGITS_SECRET_KEY');
-}
-
-/**
- * An error text from Digits, without the phone number or the code: they are replaced where they
- * appear (with or without + and 53), and then any run of 6 or more digits, spaces, dots, dashes
- * or brackets that starts and ends with a digit ("482915", "+53-6355-5012", "(+53) 63555012").
- */
-export function scrubDigitsText(text: unknown, secrets: readonly string[]): string | null {
-  if (typeof text !== 'string') return null;
-  let out = text;
-  const literals = secrets
-    .flatMap((s) => [s, s.replace(/^\+/, ''), s.replace(/^\+53/, '')])
-    .filter((s) => s.length >= 4)
-    .sort((a, b) => b.length - a.length);
-  for (const literal of literals) out = out.split(literal).join('[number]');
-  return out.replace(/\+?\d[\d\s().-]{4,}\d/g, '[number]');
 }
 
 /**
@@ -96,7 +83,9 @@ export async function sendSmsViaDigits(
 
   // A fresh reference per send, never derived from the phone: it is echoed in Digits' webhook
   // and shown in its portal. Within 60 s Digits answers the same reference + code as a retry.
-  const reference = `tg-${crypto.randomUUID()}`;
+  // `tgn-` says that this send leaves no sms_deliveries row (a guest ride): process-digits-dlr lets
+  // its receipt go, and asks for the receipt of any other send again until the row is there.
+  const reference = `${opts.tracker ? 'tg' : 'tgn'}-${crypto.randomUUID()}`;
   const isCode = typeof message.code === 'string' && message.code.length > 0;
   const template = Deno.env.get('DIGITS_OTP_TEMPLATE');
   const path = isCode ? '/api/Otp/Send' : '/api/Message/Send';

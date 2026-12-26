@@ -8,7 +8,9 @@
 --   A. apply_digits_sms_receipt(message id, status, date, receipt): one transaction that locks the
 --      row, decides and writes. Digits may send receipts twice or out of order, and says which one
 --      counts: the one with the latest date. With the same date, or with none, the scale of 00810
---      decides, so a repeated receipt changes nothing.
+--      decides, so a repeated receipt changes nothing. Their dates carry seven decimals and a
+--      timestamptz keeps six, so the date is compared as text: UTC with nine decimals, always the
+--      same length. The webhook writes it so; one in any other shape counts as no date.
 --   B. check_sms_delivery_rate (00566) counts un_delivered in a row, whoever sent them. Its e-mail
 --      said D7 in every case: now it names the provider of those failures.
 --
@@ -19,8 +21,9 @@
 --     the watchdog sees a route that refuses everything; raw_dlr says which of the two.
 --   0 pending and 5 expired are never reported. Any other number changes nothing ('ignored').
 --
--- A message with no row is answered 'no_row' and nothing is created: the acceptance text of a guest
--- ride leaves no row on purpose (its phone is not kept), and Digits has no tag to tell it by.
+-- A message with no row is answered 'no_row' and nothing is created. The webhook knows by the reference
+-- of the send whether its row is still to come, and then asks Digits for the receipt again; the
+-- acceptance text of a guest ride never leaves a row (its phone is not kept).
 --
 -- ORDER: this first, then process-digits-dlr, then the address and the secret in their portal. In any
 -- other order receipts are refused with a 5xx and nothing breaks.
@@ -41,7 +44,7 @@ $guard$;
 
 -- ── A. One receipt ────────────────────────────────────────────────────────────────────
 -- SECURITY INVOKER on purpose, as apply_d7_sms_receipt: only the service role calls it.
-CREATE OR REPLACE FUNCTION public.apply_digits_sms_receipt(p_message_id text, p_status integer, p_date timestamptz, p_receipt jsonb)
+CREATE OR REPLACE FUNCTION public.apply_digits_sms_receipt(p_message_id text, p_status integer, p_date text, p_receipt jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_catalog'
@@ -51,7 +54,8 @@ DECLARE
                                    WHEN 3 THEN 'un_delivered' WHEN 6 THEN 'un_delivered' END;
   v_status   text;
   v_provider text;
-  v_last     timestamptz;
+  v_date     text COLLATE "C" := substring(p_date FROM '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z$');
+  v_last     text COLLATE "C";
   v_higher   boolean;
 BEGIN
   IF v_new IS NULL THEN
@@ -59,7 +63,7 @@ BEGIN
   END IF;
 
   -- From here to the commit no other receipt of this message can decide with what this one changes.
-  SELECT d.status, d.provider, (d.raw_dlr #>> '{receipt,date}')::timestamptz INTO v_status, v_provider, v_last
+  SELECT d.status, d.provider, d.raw_dlr #>> '{receipt,date}' INTO v_status, v_provider, v_last
     FROM public.sms_deliveries d
    WHERE d.request_id = p_message_id
      FOR UPDATE;
@@ -71,15 +75,15 @@ BEGIN
   END IF;
 
   v_higher := public._d7_receipt_rank(v_new) > COALESCE(public._d7_receipt_rank(v_status), 0);
-  IF p_date > v_last OR (v_last IS NULL AND (p_date IS NOT NULL OR v_higher))
-     OR ((p_date IS NULL OR p_date = v_last) AND v_higher) THEN
+  IF v_date > v_last OR (v_last IS NULL AND (v_date IS NOT NULL OR v_higher))
+     OR ((v_date IS NULL OR v_date = v_last) AND v_higher) THEN
     UPDATE public.sms_deliveries d
        SET status        = v_new,
            delivered_at  = CASE WHEN v_new = 'delivered' THEN COALESCE(d.delivered_at, now()) END,
            last_event_at = GREATEST(d.last_event_at, now()),
            -- What the send recorded stays, and the date of the receipt is the one it was compared with.
            raw_dlr       = COALESCE(d.raw_dlr, '{}'::jsonb)
-                           || jsonb_build_object('receipt', p_receipt || jsonb_build_object('date', COALESCE(p_date, v_last)))
+                           || jsonb_build_object('receipt', p_receipt || jsonb_build_object('date', COALESCE(v_date, v_last)))
      WHERE d.request_id = p_message_id;
     RETURN jsonb_build_object('outcome', CASE WHEN v_new = v_status THEN 'kept' ELSE 'advanced' END, 'status', v_new);
   END IF;
@@ -89,11 +93,11 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.apply_digits_sms_receipt(text, integer, timestamptz, jsonb) IS
+COMMENT ON FUNCTION public.apply_digits_sms_receipt(text, integer, text, jsonb) IS
   '00869: stores one delivery receipt of Digits Cloud with the row locked. The latest date wins; with the same date, the scale of 00810. Answers {outcome, status}: advanced, kept, ignored (a status with no meaning here), no_row or other_provider. Called by process-digits-dlr with the service role.';
 
-REVOKE ALL ON FUNCTION public.apply_digits_sms_receipt(text, integer, timestamptz, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.apply_digits_sms_receipt(text, integer, timestamptz, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.apply_digits_sms_receipt(text, integer, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_digits_sms_receipt(text, integer, text, jsonb) TO service_role;
 
 -- ── B. The e-mail of a route that does not deliver names who sends ─────────────────────
 DO $patch$
@@ -128,7 +132,7 @@ $patch$;
 -- ── Checks: the migration fails if something is not as it says ────────────────────────
 DO $assert$
 DECLARE
-  c_fn      constant text := 'public.apply_digits_sms_receipt(text,integer,timestamptz,jsonb)';
+  c_fn      constant text := 'public.apply_digits_sms_receipt(text,integer,text,jsonb)';
   v_answers text[];
 BEGIN
   IF has_function_privilege('anon', c_fn, 'EXECUTE') OR has_function_privilege('authenticated', c_fn, 'EXECUTE') THEN
@@ -153,9 +157,9 @@ BEGIN
   BEGIN
     PERFORM set_config('role', 'service_role', true);
     INSERT INTO public.sms_deliveries (request_id, recipient, provider, status) VALUES ('00869-selftest', '', 'digits', 'sent');
-    SELECT array_agg(public.apply_digits_sms_receipt(s.id, s.st, s.at::timestamptz, '{}') ->> 'outcome' ORDER BY s.n) INTO v_answers
-      FROM (VALUES (1, '00869-selftest', 2, '2026-12-26T19:00:02Z'), (2, '00869-selftest', 1, '2026-12-26T19:00:01Z'),
-                   (3, '00869-selftest', 5, '2026-12-26T19:00:03Z'), (4, '00869-nobody', 2, '2026-12-26T19:00:02Z')) AS s(n, id, st, at);
+    SELECT array_agg(public.apply_digits_sms_receipt(s.id, s.st, s.at, '{}') ->> 'outcome' ORDER BY s.n) INTO v_answers
+      FROM (VALUES (1, '00869-selftest', 2, '2026-12-26T19:00:02.123456200Z'), (2, '00869-selftest', 1, '2026-12-26T19:00:02.123456100Z'),
+                   (3, '00869-selftest', 5, '2026-12-26T19:00:03.000000000Z'), (4, '00869-nobody', 2, '2026-12-26T19:00:02.000000000Z')) AS s(n, id, st, at);
     RAISE EXCEPTION USING ERRCODE = 'P0869', MESSAGE = '00869: self-test done';
   EXCEPTION WHEN SQLSTATE 'P0869' THEN
     IF v_answers IS DISTINCT FROM ARRAY['advanced', 'kept', 'ignored', 'no_row'] THEN

@@ -53,10 +53,10 @@ if [ "$MIG" != none ]; then
   # R: two receipts of one message at once. A stores the newest and keeps its transaction open; B, older,
   # has to wait for it (seen in pg_stat_activity, no fixed sleeps) and then leaves the row as it is.
   db -c "SELECT rehearsal.sent('race', '+5355530001'); CREATE TABLE rehearsal.go (n int)" >/dev/null || exit 2
-  PGAPPNAME=race_a db -c "BEGIN" -c "SELECT public.apply_digits_sms_receipt('race', 2, '2026-12-26T19:00:02Z', '{}')" \
+  PGAPPNAME=race_a db -c "BEGIN" -c "SELECT public.apply_digits_sms_receipt('race', 2, '2026-12-26T19:00:02.000000000Z', '{}')" \
     -c "DO \$\$ BEGIN FOR i IN 1..400 LOOP EXIT WHEN EXISTS (SELECT 1 FROM rehearsal.go); PERFORM pg_sleep(0.05); END LOOP; END \$\$" -c "COMMIT" > "$OUT/a" 2>&1 & a=$!
   for i in $(seq 1 200); do [ "$(one "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_a' AND wait_event = 'PgSleep')")" = t ] && break; sleep 0.05; done
-  PGAPPNAME=race_b db -c "SELECT public.apply_digits_sms_receipt('race', 6, '2026-12-26T19:00:01Z', '{}')" > "$OUT/b" 2>&1 & b=$!
+  PGAPPNAME=race_b db -c "SELECT public.apply_digits_sms_receipt('race', 6, '2026-12-26T19:00:01.000000000Z', '{}')" > "$OUT/b" 2>&1 & b=$!
   waited=f
   for i in $(seq 1 200); do
     waited=$(one "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'race_b' AND wait_event_type = 'Lock')")

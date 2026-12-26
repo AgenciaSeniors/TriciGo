@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from '../_shared/service-key.ts';
 import { digitsSignature } from '../_shared/digits-auth.ts';
+import { scrubDigitsText } from '../_shared/digits-scrub.ts';
 
 // ============================================================
 // process-digits-dlr: the delivery receipts of Digits Cloud (TG-152).
@@ -19,7 +20,10 @@ import { digitsSignature } from '../_shared/digits-auth.ts';
 //
 // Digits wants a 2xx within 10 seconds. It tries again, 1, 2 and 4
 // seconds later, with no answer, a 408, a 429 or a 5xx; any other 4xx
-// is final. So a receipt that could not be stored gets a 500.
+// is final. So a receipt that could not be stored gets a 500, and one
+// whose send has not written its row yet gets a 503: with the waits here
+// that gives the row some 15 seconds. The reference says which sends
+// never leave a row (_shared/digits.ts).
 //
 // The body carries the phone: nothing here logs it or stores it again.
 // ============================================================
@@ -35,14 +39,19 @@ function sameText(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Their date as a UTC timestamp for Postgres, or null. One without an offset is UTC too. */
+/**
+ * Their date in UTC with nine decimals, or null: as text, a later one is a greater one. They send
+ * seven, and a timestamptz keeps six. One without an offset is UTC too.
+ */
 function utcDate(value: unknown): string | null {
-  const m = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$/.exec(value);
-  if (!m || Number.isNaN(Date.parse(`${m[1]!.slice(0, 19)}${m[2] ?? 'Z'}`))) return null;
-  return `${m[1]}${m[2] ?? 'Z'}`;
+  const m = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9})\d*)?(Z|[+-]\d{2}:\d{2})?$/.exec(value);
+  const at = m ? Date.parse(`${m[1]}${m[3] ?? 'Z'}`) : Number.NaN;
+  if (!m || Number.isNaN(at)) return null;
+  return `${new Date(at).toISOString().slice(0, 19)}.${(m[2] ?? '').padEnd(9, '0')}Z`;
 }
 
-const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null);
+/** Our references: `tg-` for a send that writes its row, `tgn-` for one that never does. */
+const OUR_REFERENCE = /^(tgn?)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 Deno.serve(async (req) => {
@@ -80,6 +89,11 @@ Deno.serve(async (req) => {
   // Only the shape of their ids goes to the logs: anything else could carry a phone.
   const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(messageId) ? messageId : '[other id]';
 
+  // Their free texts can quote the phone: it goes out before anything is stored.
+  const phone = typeof payload?.phone === 'string' ? payload.phone : '';
+  const text = (value: unknown, max: number) => scrubDigitsText(value, [phone])?.slice(0, max) ?? null;
+  const ours = typeof payload?.reference === 'string' ? OUR_REFERENCE.exec(payload.reference) : null;
+
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, getServiceKey());
   const store = () => supabase.rpc('apply_digits_sms_receipt', {
     p_message_id: messageId,
@@ -89,7 +103,7 @@ Deno.serve(async (req) => {
       status,
       statusText: text(payload?.statusText, 60),
       reason: text(payload?.reason, 300),
-      reference: text(payload?.reference, 60),
+      reference: ours ? ours[0] : text(payload?.reference, 60),
       segments: number(payload?.segments),
       price: number(payload?.price),
     },
@@ -104,6 +118,10 @@ Deno.serve(async (req) => {
     if (error || !data?.outcome) {
       console.error(`[process-digits-dlr] ${id} not stored:`, error?.code ?? 'no_outcome');
       return new Response('DB error', { status: 500 });
+    }
+    if (data.outcome === 'no_row' && ours?.[1] === 'tg') {
+      console.warn(`[process-digits-dlr] ${id} status=${status}: its send has no row yet, asked for it again`);
+      return new Response('Not recorded yet', { status: 503 });
     }
     console.log(`[process-digits-dlr] ${id} status=${status} -> ${data.outcome}${data.status ? ` (${data.status})` : ''}`);
     return new Response('OK', { status: 200 });

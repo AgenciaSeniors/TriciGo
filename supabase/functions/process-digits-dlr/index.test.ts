@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sendSmsViaDigits } from '../_shared/digits.ts';
 
 // Runs the real process-digits-dlr handler (TG-152, 00869). Replaced: supabase-js with a client that
 // records the calls to apply_digits_sms_receipt, and Deno. What the function decides with each receipt
@@ -7,12 +8,15 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 const db = vi.hoisted(() => ({
   calls: [] as Array<Record<string, unknown>>,
   answers: [] as Array<{ data: unknown; error: null | { code: string; message: string } } | 'throws'>,
+  /** Set by a test that keeps its own rows. */
+  apply: null as null | ((id: string) => { data: unknown; error: null }),
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn !== 'apply_digits_sms_receipt') throw new Error(`unexpected ${fn}`);
       db.calls.push(args);
+      if (db.apply) return db.apply(args.p_message_id as string);
       const answer = db.answers.shift() ?? { data: { outcome: 'advanced', status: 'delivered' }, error: null };
       if (answer === 'throws') throw new TypeError('the client broke');
       return answer;
@@ -46,7 +50,7 @@ beforeEach(() => {
     SUPABASE_URL: 'https://example.supabase.co', DIGITS_WEBHOOK_SECRET: SECRET,
     SUPABASE_SECRET_KEYS: JSON.stringify({ default: 'sb_secret_TESTtestTESTtestTESTtest01' }),
   });
-  db.calls = []; db.answers = []; logs.length = 0;
+  db.calls = []; db.answers = []; db.apply = null; logs.length = 0;
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => { logs.push(a.join(' ')); });
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); expect(logs.join('\n')).not.toMatch(/55512345/); });
@@ -57,7 +61,7 @@ describe('process-digits-dlr', () => {
     const res = await post(JSON.stringify(receipt()).replace('+53', '\\u002B53'));
     expect(res.status).toBe(200);
     expect(db.calls).toEqual([{
-      p_message_id: ID, p_status: 2, p_date: '2026-12-26T19:00:02.1234567Z',
+      p_message_id: ID, p_status: 2, p_date: '2026-12-26T19:00:02.123456700Z',
       p_receipt: { status: 2, statusText: 'Delivered', reason: null, reference: 'tg-1', segments: 1, price: 0.01 },
     }]);
   });
@@ -68,7 +72,7 @@ describe('process-digits-dlr', () => {
     expect(example).toHaveLength(232);
     const theirs = '+2cU69DEwNonQFy1F1hBY8FhJyxMnxgTxQFEWxRkxqk=';
     expect((await post(example, theirs)).status).toBe(200);
-    expect(db.calls[0]).toMatchObject({ p_message_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6', p_status: 2, p_date: '2026-11-14T10:05:03.4815162Z' });
+    expect(db.calls[0]).toMatchObject({ p_message_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6', p_status: 2, p_date: '2026-11-14T10:05:03.481516200Z' });
     expect((await post(example.replace('0.065', '0.066'), theirs)).status).toBe(401);
   });
 
@@ -113,16 +117,16 @@ describe('process-digits-dlr', () => {
   });
 
   it.each([
-    ['2026-12-26T19:00:02', '2026-12-26T19:00:02Z'], ['2026-12-26T15:00:02-04:00', '2026-12-26T15:00:02-04:00'],
+    ['2026-12-26T19:00:02', '2026-12-26T19:00:02.000000000Z'], ['2026-12-26T15:00:02.5-04:00', '2026-12-26T19:00:02.500000000Z'],
     ['26/12/2026', null], ['2026-13-40T19:00:02Z', null], [undefined, null],
   ])('reads the date %s as %s', async (date, want) => {
     expect((await post(JSON.stringify(receipt({ date })))).status).toBe(200);
     expect(db.calls[0]!.p_date).toBe(want);
   });
 
-  it('looks again when the receipt came before the row of the send, and then lets it go', async () => {
+  const noRow = { data: { outcome: 'no_row' }, error: null };
+  it('looks again when the receipt came before the row of the send, and lets go one that is not ours', async () => {
     vi.useFakeTimers();
-    const noRow = { data: { outcome: 'no_row' }, error: null };
     db.answers = [noRow, { data: { outcome: 'advanced', status: 'delivered' }, error: null }];
     const first = post(JSON.stringify(receipt()));
     await vi.waitFor(() => expect(db.calls).toHaveLength(1));
@@ -136,6 +140,54 @@ describe('process-digits-dlr', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect((await guest).status).toBe(200);
     expect(db.calls).toHaveLength(4);
+  });
+
+  // The two real ends: the sender writes its row late, and Digits calls 1, 2 and 4 seconds after each 5xx.
+  it.each([
+    ['a returned text whose row took 2.6 s', 6, 2_600, true, [503, 200], 'un_delivered'],
+    ['a delivered text whose row took 11 s', 2, 11_000, true, [503, 503, 503, 200], 'delivered'],
+    ['the text of a guest ride, which leaves no row', 2, 0, false, [200], undefined],
+  ] as const)('%s', async (_name, status, delay, tracked, want, stored) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // setImmediate stays: signing is real work
+    Object.assign(env, { DIGITS_PUBLIC_KEY: 'public', DIGITS_SECRET_KEY: 'c3'.repeat(16) });
+    const rows = new Map<string, string>();
+    let reference = '';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      reference = JSON.parse(String(init!.body)).reference;
+      return new Response(JSON.stringify({ success: true, data: { id: ID } }), { status: 200 });
+    });
+    const tracker = { from: () => ({ insert: (row: { request_id: string; status: string }) => new Promise((resolve) => {
+      setTimeout(() => { rows.set(row.request_id, row.status); resolve({ error: null }); }, delay);
+    }) }) };
+    const sending = sendSmsViaDigits({ phone: PHONE, body: 'x' }, tracked ? { tracker: tracker as never } : {});
+    await vi.waitFor(() => expect(reference).not.toBe(''));
+    db.apply = (id) => {
+      if (!rows.has(id)) return noRow;
+      rows.set(id, status === 6 ? 'un_delivered' : 'delivered');
+      return { data: { outcome: 'advanced', status: rows.get(id) }, error: null };
+    };
+    const got: number[] = [];
+    for (const pause of [0, 1_000, 2_000, 4_000]) {
+      await vi.advanceTimersByTimeAsync(pause);
+      let answered = 0;
+      void post(JSON.stringify(receipt({ reference, status }))).then((res) => { answered = res.status; });
+      while (!answered) {
+        await vi.advanceTimersByTimeAsync(50);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      got.push(answered);
+      if (answered === 200) break;
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    await sending;
+    expect(got).toEqual(want);
+    expect(rows.get(ID)).toBe(stored);
+  });
+
+  it.each([PHONE, '55512345', '+53 555 12345', '(+53) 5551-2345'])('keeps the phone written as %s out of what it stores', async (written) => {
+    await post(JSON.stringify(receipt({ statusText: `To ${written}`, reason: `Invalid recipient ${written}`, reference: written })));
+    expect(JSON.stringify(db.calls).replace(/\D/g, '')).not.toContain('55512345');
+    expect(db.calls[0]!.p_receipt).toMatchObject({ reason: expect.stringMatching(/^Invalid recipient \(?\[number\]$/) });
   });
 
   it.each([

@@ -5690,11 +5690,11 @@ FROM sms_digits_login_codes ORDER BY created_at DESC LIMIT 10;
 ```
 
 - **El acuse de entrega: `process-digits-dlr` y `apply_digits_sms_receipt` (00869, TG-152).** Digits avisa cada cambio de estado con un POST firmado (`X-Signature`: Base64 del HMAC-SHA256 del cuerpo crudo, con `DIGITS_WEBHOOK_SECRET` usado como texto, sin decodificar).
-  - **Vale el aviso con la `date` más nueva**, llegue cuando llegue; con la misma fecha, la escala de la 00810. Estados: 1 `sent` (no toda ruta confirma: puede quedarse ahí), 2 y 4 `delivered`, 3 (rechazado, cobrado) y 6 (devuelto, sin cobrar) `un_delivered`. Cuál de los dos fue está en `raw_dlr.receipt.status`.
-  - **Un mensaje sin fila no crea ninguna:** el aviso de un viaje de invitado no se guarda a propósito, y Digits no tiene una etiqueta que lo distinga. El teléfono del aviso no se guarda ni se loguea.
+  - **Vale el aviso con la `date` más nueva**, llegue cuando llegue. Trae siete decimales y un `timestamptz` guarda seis: se compara como texto, en UTC y con nueve; con la misma fecha, la escala de la 00810. Estados: 1 `sent` (no toda ruta confirma: puede quedarse ahí), 2 y 4 `delivered`, 3 (rechazado, cobrado) y 6 (devuelto, sin cobrar) `un_delivered`. Cuál de los dos fue está en `raw_dlr.receipt.status`.
+  - **Un mensaje sin fila no crea ninguna, y lo que se contesta lo dice la referencia del envío.** `tg-…`: su fila está por llegar, así que un 503 le pide a Digits el aviso otra vez (unos 15 segundos en total). `tgn-…`: el envío no deja fila (un viaje de invitado), y el aviso se deja ir. Todo envío nuevo por `_shared/digits.ts` sigue esa regla. El teléfono no se guarda ni se loguea, tampoco si viene citado en el motivo.
   - Digits repite el aviso solo ante un 408, 429, 5xx o sin respuesta en 10 s; otro 4xx es definitivo.
   - `check_sms_delivery_rate` cuenta también estos fallos, y su correo nombra al proveedor. Cuerpo tras 00869: `1bb588d9…`; una migración que lo redefina parte de ahí.
-  - **Orden:** 00869, la función (`verify_jwt = false`) y después la dirección y el secreto en el portal (Más → Integración). Ensayo: `supabase/tests/00869/run.sh`.
+  - **Orden:** 00869, `send-sms`, `send-sms-otp` y `send-bulk-sms` (llevan la referencia nueva), esta función (`verify_jwt = false`) y después la dirección y el secreto en el portal (Más → Integración). Ensayo: `supabase/tests/00869/run.sh`.
 - **Pendiente:**
   - Prender el aviso de crédito bajo en el portal de Digits, como respaldo de `check-digits-balance`.
   - `POST /api/Message/SendTemplate` manda avisos con plantilla revisada. Con el texto libre habilitado no hace falta, salvo que Digits lo vuelva a apagar.
