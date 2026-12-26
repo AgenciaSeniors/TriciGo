@@ -12,11 +12,18 @@ let pending: Array<(answer: Answer) => void>;
 let queries: string[];
 let clock: number;
 let configRate: number | null = null;
+/** What the row in force at a date answers, and the date that was asked. */
+let inForce: Answer;
+let askedAt: string[];
 
 function from(table: string) {
   const builder = {
     select: () => builder,
     eq: () => builder,
+    lte: (column: string, at: string) => { askedAt.push(`${table}.${column} <= ${at}`); return builder; },
+    order: (column: string, { ascending }: { ascending: boolean }) => { askedAt.push(`${column} ${ascending ? 'asc' : 'desc'}`); return builder; },
+    limit: () => builder,
+    maybeSingle: async () => inForce,
     single: (): Promise<Answer> => {
       queries.push(table);
       if (table !== 'exchange_rates') {
@@ -49,6 +56,8 @@ beforeEach(() => {
   pending = [];
   configRate = null;
   queries = [];
+  askedAt = [];
+  inForce = { data: null, error: null };
   clock = 1_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
   rpc.mockClear();
@@ -111,6 +120,29 @@ describe('exchangeRateService.isRateFromElToque (TG-489)', () => {
     answer(0, 970, 'eltoque_api');
     await older;
     expect(exchangeRateService.isRateFromElToque()).toBe(false);
+  });
+});
+
+// A ride keeps the number and not where it came from: the row in force when it was made says it.
+describe('exchangeRateService.wasRateFromElToque (TG-489)', () => {
+  const at = '2026-12-20T15:00:00Z';
+
+  it.each([
+    ['elTOQUE, by its API', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
+    ['elTOQUE, as text', { usd_cup_rate: '520.00', source: 'eltoque_scraping' }, true],
+    ['typed by an admin', { usd_cup_rate: 520, source: 'manual' }, false],
+    ['no source', { usd_cup_rate: 520 }, false],
+    ['elTOQUE, with another number', { usd_cup_rate: 521, source: 'eltoque_api' }, false],
+    ['none', null, false],
+  ])('the row in force is of %s', async (_whose, row, expected) => {
+    inForce = { data: row, error: null };
+    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(expected);
+    expect(askedAt).toEqual([`exchange_rates.created_at <= ${at}`, 'created_at desc']);
+  });
+
+  it('is not theirs when it cannot be read', async () => {
+    inForce = { data: null, error: { code: '08006', message: 'network down' } };
+    await expect(exchangeRateService.wasRateFromElToque(520, at)).resolves.toBe(false);
   });
 });
 

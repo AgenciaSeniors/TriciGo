@@ -627,6 +627,15 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     },
   );
 
+  it.each([[500, false], [null, true]])('a wallet in dollars valued at the rate of its migration, %s, names elTOQUE: %s', async (migration, named) => {
+    serve('eltoque_api');
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 1000, migration_rate: migration }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(migration ? '5,000 CUP' : '9,800 CUP'));
+    await settle();
+    expect(queryAllByText(SOURCE)).toHaveLength(named ? 1 : 0);
+  });
+
   it('in the recharge sheet, under what the amount gives', async () => {
     serve('eltoque_api', 0);
     await renderScreen(WalletScreen);

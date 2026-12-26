@@ -954,6 +954,17 @@ describe('TG-489: the rate says it is from elTOQUE', { timeout: 30_000 }, () => 
     expect(text.slice(text.indexOf(before), text.indexOf(SOURCE))).not.toContain('≈ +$1.00');
   });
 
+  it('not over movements that take the rate of the day the wallet moved to dollars', async () => {
+    serveRate('eltoque_api');
+    wallet.balance = 0;
+    wallet.extra = { migration_rate: 500 };
+    wallet.rows = [gift('in', 'Para Ana', 1000)];
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ +$2.00'));
+    await flush();
+    expect(screenText()).not.toContain(SOURCE);
+  });
+
   it.each([['typed by an admin', 'manual', 970], ['with no dollars on the page', 'eltoque_api', 0]])(
     'not for a rate %s', async (_why, source, balance) => {
       serveRate(source);

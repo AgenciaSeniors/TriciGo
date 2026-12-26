@@ -87,6 +87,26 @@ export const exchangeRateService = {
     return cachedRateFromElToque;
   },
 
+  /**
+   * Whether a rate kept with a ride is elTOQUE's. The ride keeps the number and not its source, so it
+   * is the row in force when the ride was made that says it (00774 copies it from there). False when
+   * that row has another number, was typed by an admin or cannot be read: never named by guessing.
+   */
+  async wasRateFromElToque(rate: number, at: string): Promise<boolean> {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('exchange_rates')
+        .select('usd_cup_rate, source')
+        .lte('created_at', at)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return !error && !!data && Number(data.usd_cup_rate) === Number(rate) && isElToqueSource(data.source);
+    } catch {
+      return false;
+    }
+  },
+
   /** Uncached server freshness check for lasting price writes. Never uses the display cache. */
   async getFreshUsdCupRate(): Promise<number | null> {
     try {

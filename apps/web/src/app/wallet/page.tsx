@@ -358,10 +358,12 @@ function WalletView({ userId }: { userId: string }) {
   const monthRides = month?.ride_count ?? 0;
   const monthValue = month?.total_fare_cup ?? null;
   // The first dollars of the page: the source of the rate goes under them, once (TG-489). A balance of 0
-  // shows none, and then they are the ones of the month or of the movements.
+  // shows none, and then they are the ones of the month or of the movements. The movements of a wallet
+  // that moved to dollars take the rate of that day, and nobody kept where it came from.
   const rateSourceAt = !isUsableUsdCupRate(exchangeRate) || !exchangeRateService.isRateFromElToque() ? null
     : balanceUsdLine ? 'balance'
     : monthRides > 0 && monthValue != null ? 'month'
+    : isUsableUsdCupRate(balance?.migrationRate) ? null
     : 'movements';
 
   const movementsFailed = (

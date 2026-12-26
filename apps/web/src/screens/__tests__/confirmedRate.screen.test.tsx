@@ -1,6 +1,6 @@
 import { act, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getByText, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getByText, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
@@ -75,6 +75,32 @@ describe('TG-167 web wallet optional conversions', () => {
   });
 });
 
+// TG-489: elTOQUE's terms ask to be named where its rate is shown, and naming them for another would be false.
+describe('TG-489: the rate of a ride', () => {
+  const made = '2026-12-20T15:00:00+00:00';
+  it.each([
+    ['of elTOQUE', { usd_cup_rate: 520, source: 'eltoque_api' }, true],
+    ['typed by an admin', { usd_cup_rate: 520, source: 'manual' }, false],
+    ['nobody knows whose', { usd_cup_rate: 520 }, false],
+    ['that is not the one in force that day', { usd_cup_rate: 970, source: 'eltoque_api' }, false],
+  ])('%s', async (_whose, row, named) => {
+    const asked: string[] = [];
+    backend.onPath('/rest/v1/exchange_rates', (req) => {
+      const past = new URL(req.path, 'https://example.invalid').searchParams.get('created_at');
+      if (!past) return restRowsResponse(req, [{ usd_cup_rate: 970, source: 'eltoque_api', is_current: true }]);
+      asked.push(past);
+      return restRowsResponse(req, [row]);
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, created_at: made, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(asked).toEqual([`lte.${made}`]));
+    await flush();
+    expect(screenText()).toContain('1 USD = 520 CUP');
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+});
+
 describe('TG-167 web historical conversions', () => {
   it.each([null, 0, -970, 520])('uses only the ride rate %s and keeps the original total', async (rate) => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
@@ -84,10 +110,7 @@ describe('TG-167 web historical conversions', () => {
     if (rate === 520) {
       expect(screenText()).toContain('~$2.00');
       expect(screenText()).toContain('1 USD = 520 CUP');
-      // TG-489: elTOQUE's terms ask to be named where its rate is shown.
-      expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
     } else {
-      expect(screenText()).not.toContain('elTOQUE');
       expect(screenText()).not.toContain('~$');
       expect(screenText()).not.toContain('1 USD =');
       expect(screenText()).not.toMatch(/TriciCoin\s*·\s*$/);

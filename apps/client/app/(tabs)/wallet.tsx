@@ -1468,6 +1468,8 @@ function NativeWalletScreen() {
   // hand-rolled premium hero shows the same figures (no display regression).
   const heroRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
   const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
+  // The rate of the day a wallet moved to dollars: nobody kept where it came from (TG-489).
+  const heroAtTodaysRate = !heroUsdMode || heroRate === exchangeRate;
   const heroPrimary = balanceKind === 'unknown'
     ? '—'
     : heroUsdMode
@@ -1640,7 +1642,7 @@ function NativeWalletScreen() {
                         </View>
                       )}
                       {/* elTOQUE's terms ask to be named: once in the page, under the dollars (TG-489). */}
-                      {balanceKind !== 'unknown' && heroSubtitle && exchangeRateService.isRateFromElToque() && (
+                      {balanceKind !== 'unknown' && heroSubtitle && heroAtTodaysRate && exchangeRateService.isRateFromElToque() && (
                         <Text style={{ fontSize: 12, color: tokens.ink.secondary, marginTop: 4, marginLeft: 14 }}>
                           {t('wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
                         </Text>
