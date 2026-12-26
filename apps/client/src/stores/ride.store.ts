@@ -39,12 +39,8 @@ interface LocationDraft {
    *  edificio azul, tocar el timbre". Travels with the endpoint (a swap
    *  moves it with its address) and is cleared by a fresh selection. */
   notes?: string;
-  /** TG-355: the app wrote this point from a GPS reading, "Usar mi ubicación" included, or a ride was
-   *  already asked for with it (withPickupSpent). Absent when the rider chose it (search, pin, drag,
-   *  saved or recent place, or this same point confirmed on the map). */
-  automatic?: true;
-  /** The ids of the rides it was asked for with: the answer can get lost, and the ride show up later. */
-  requests?: string[];
+  /** The booking in which the rider chose or confirmed this point. Travels with it when swapped. */
+  chosenFor?: number;
 }
 
 interface WaypointDraft {
@@ -84,6 +80,7 @@ const defaultDelivery: DeliveryDraft = {
 };
 
 interface RideRequestDraft {
+  bookingId: number;
   guest: GuestRideContact | null;
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
@@ -108,7 +105,9 @@ interface RideRequestDraft {
   walletRatio: number;
 }
 
+let bookingSeq = 0;
 const defaultDraft: RideRequestDraft = {
+  bookingId: ++bookingSeq,
   guest: null,
   pickup: null,
   dropoff: null,
@@ -136,7 +135,7 @@ function toDefaultPaymentMethod(method: string | null | undefined): PaymentMetho
 
 /** A fresh draft, paid the way the rider chose in Settings. */
 function freshDraft(defaultPaymentMethod: PaymentMethod): RideRequestDraft {
-  return { ...defaultDraft, paymentMethod: defaultPaymentMethod };
+  return { ...defaultDraft, bookingId: ++bookingSeq, paymentMethod: defaultPaymentMethod };
 }
 
 /** The vehicle whose price the booking shows and charges: a delivery has its vehicle's. */
@@ -360,7 +359,7 @@ interface RideState {
   bookingStep: 'selecting' | null;
   motoReplacement: { id: number; guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
   /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
-  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints'], automaticPickup?: boolean) => void;
+  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints'], chosenPickup?: boolean) => void;
   finishMotoReplacement: () => void;
   setGuestContact: (guest: GuestRideContact | null) => void;
   replaceActiveRides: (rides: Record<string, Ride>) => void;
@@ -431,8 +430,8 @@ interface RideState {
   /** A pickup the rider chose. One the app writes from a GPS reading goes through setAutomaticPickup. */
   setPickup: (address: string, location: GeoPoint, notes?: string | null) => void;
   setAutomaticPickup: (address: string, location: GeoPoint) => void;
-  /** A request goes out with the pickup of the draft, for the ride of this id. */
-  notePickupRequest: (rideId: string) => void;
+  spendBooking: (bookingId?: number) => number;
+  restoreBooking: (spentId: number, originalId: number) => void;
   noteLatestPosition: (reading: PositionReading | null) => void;
   /** Its age cannot be told any more (latestPosition.ts). */
   forgetLatestPosition: () => void;
@@ -528,23 +527,12 @@ interface RideState {
 type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
   | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'promoEntry' | 'promoResult'>;
 
-/**
- * A pickup the rider chose or confirmed is good for one ride (TG-355). Once that ride exists, what stays of it in
- * the draft is a point of minutes ago, like one the app wrote: the next "Solicitar" asks about it. However the
- * ride ends, and whether the rider was there to see it. A booking on hold (`bookingStep`, or the one "Cambiar a
- * Moto" left for later) keeps its own, unless one of these rides was asked for with it.
- */
-function withPickupSpent(s: RideState, rideIds: string[], onScreen: boolean): Pick<RideState, 'draft' | 'motoReplacement'> {
-  const spend = <B extends Pick<RideState, 'draft'>>(booking: B, leftover: boolean): B => {
-    const { pickup } = booking.draft;
-    if (!pickup || pickup.automatic || !(leftover || pickup.requests?.some((id) => rideIds.includes(id)))) return booking;
-    return { ...booking, draft: { ...booking.draft, pickup: { ...pickup, automatic: true } } };
-  };
+function updateBooking(s: RideState, bookingId: number, change: (draft: RideRequestDraft) => RideRequestDraft): Partial<RideState> {
+  const update = (draft: RideRequestDraft) => draft.bookingId === bookingId ? change(draft) : draft;
   const paused = s.motoReplacement?.pausedBooking;
-  const pausedBooking = paused && spend(paused, false);
   return {
-    draft: spend(s, onScreen && !s.bookingStep).draft,
-    motoReplacement: pausedBooking === paused ? s.motoReplacement : { ...s.motoReplacement!, pausedBooking: pausedBooking! },
+    draft: update(s.draft),
+    ...(paused && { motoReplacement: { ...s.motoReplacement!, pausedBooking: { ...paused, draft: update(paused.draft) } } }),
   };
 }
 
@@ -631,8 +619,9 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
 
-  startMotoReplacement: (ride, stops = [], automaticPickup = false) => {
+  startMotoReplacement: (ride, stops = [], chosenPickup = false) => {
     const s = get();
+    const draft = freshDraft(ride.payment_method);
     const guestRequired = ride.requester_rides_along === false;
     // A second fallback while this form is paused still owes the rider their original booking.
     const pausedBooking = s.motoReplacement ? s.motoReplacement.pausedBooking : s.bookingStep && {
@@ -652,12 +641,11 @@ export const useRideStore = create<RideState>((set, get) => {
       flowStep: 'selecting',
       bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
       draft: {
-        ...freshDraft(ride.payment_method),
+        ...draft,
         ridePreferences: s.draft.ridePreferences,
         pickup: ride.pickup_location ? {
           address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
-          // Where the phone was minutes ago: "Solicitar" asks about it (TG-355).
-          ...(automaticPickup && { automatic: true as const }),
+          ...(chosenPickup && { chosenFor: draft.bookingId }),
         } : null,
         dropoff: ride.dropoff_location ? {
           address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
@@ -694,9 +682,7 @@ export const useRideStore = create<RideState>((set, get) => {
     };
   }),
 
-  replaceActiveRides: (activeRidesById) => set((s) => ({
-    activeRidesById, ...withPickupSpent(s, Object.keys(activeRidesById), false),
-  })),
+  replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
 
   // A rating already given or closed stays closed: a read that started before it closed (the restart
   // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
@@ -787,18 +773,23 @@ export const useRideStore = create<RideState>((set, get) => {
       }
       // Bug (verificado 2026-06-04, ride 6b61d130): a price from a previous
       // location was persisted by confirmRide. See withTrip.
-      return withTrip(s, { ...s.draft, pickup: { address, location, ...(notes ? { notes } : {}) } });
+      return withTrip(s, { ...s.draft, pickup: { address, location, chosenFor: s.draft.bookingId, ...(notes ? { notes } : {}) } });
     }),
 
   setAutomaticPickup: (address, location) =>
-    set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location, automatic: true } }))),
+    set((s) => (s.activeRide ? s : withTrip(s, { ...s.draft, pickup: { address, location } }))),
 
-  notePickupRequest: (rideId) =>
-    set((s) => {
-      const { pickup } = s.draft;
-      if (!pickup || pickup.requests?.includes(rideId)) return s;
-      return { draft: { ...s.draft, pickup: { ...pickup, requests: [...pickup.requests ?? [], rideId] } } };
-    }),
+  spendBooking: (originalId = get().draft.bookingId) => {
+    const bookingId = ++bookingSeq;
+    set((s) => updateBooking(s, originalId, (draft) => ({ ...draft, bookingId })));
+    return bookingId;
+  },
+  restoreBooking: (spentId, originalId) => set((s) => updateBooking(s, spentId, (draft) => {
+    const restoreChoice = (point: LocationDraft | null) => point?.chosenFor === spentId ? { ...point, chosenFor: originalId } : point;
+    return {
+      ...draft, bookingId: originalId, pickup: restoreChoice(draft.pickup), dropoff: restoreChoice(draft.dropoff),
+    };
+  })),
 
   noteLatestPosition: (reading) =>
     set((s) => ({ latestPosition: newerReading(s.latestPosition, reading) })),
@@ -816,7 +807,7 @@ export const useRideStore = create<RideState>((set, get) => {
       // Bug (verificado 2026-06-04): see setPickup. Root cause of
       // estimated_fare_cup (e.g. 2200, far destination) not matching
       // estimated_distance_m (near destination).
-      return withTrip(s, { ...s.draft, dropoff: { address, location, ...(notes ? { notes } : {}) } });
+      return withTrip(s, { ...s.draft, dropoff: { address, location, chosenFor: s.draft.bookingId, ...(notes ? { notes } : {}) } });
     }),
 
   setPickupNotes: (notes) =>
@@ -887,10 +878,6 @@ export const useRideStore = create<RideState>((set, get) => {
     if (queued && activeRide && isOlderRide(activeRide, queued)) activeRide = queued;
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
     if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
-    if (activeRide) {
-      const { id } = activeRide;
-      set((s) => withPickupSpent(s, [id], true));
-    }
     set((s) => ({
       activeRide,
       ...(activeRide && afterCompletedRide(s, activeRide)),

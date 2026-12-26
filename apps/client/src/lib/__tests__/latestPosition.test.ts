@@ -258,8 +258,8 @@ describe('a position measured before the question', () => {
 // Codex, ninth review: the phone had one of an hour ago, and its hour went back one before the app opened.
 // Dated now, seen for the first time: nothing but another measurement, after it, says where the rider is.
 describe('on iOS, what the phone had stored when it was asked', () => {
-  const pickup = { location: CAPITOLIO, automatic: true as const };
-  const asks = () => pickupNeedsConfirmation(pickup, noted().at(-1) ?? null, performance.now());
+  const pickup = { location: CAPITOLIO };
+  const asks = () => pickupNeedsConfirmation(pickup, noted().at(-1) ?? null, performance.now(), 1);
   /** Dated `ms` after now, on the clock of the phone. */
   const dated = (ms: number) => fix(-ms);
   const measure = () => newFix({ accuracy: Accuracy.High });

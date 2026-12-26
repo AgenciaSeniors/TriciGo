@@ -59,22 +59,30 @@ describe('isRecentReading', () => {
 });
 
 describe('pickupNeedsConfirmation', () => {
-  const automatic = { location: CAPITOLIO, automatic: true as const };
+  const bookingId = 1;
+  const unchosen = { location: CAPITOLIO };
+  const asks = (pickup: Parameters<typeof pickupNeedsConfirmation>[0], latest: PositionReading | null) =>
+    pickupNeedsConfirmation(pickup, latest, NOW, bookingId);
 
   it('never asks about a pickup the rider chose', () => {
-    expect(pickupNeedsConfirmation({ location: CAPITOLIO }, null, NOW)).toBe(false);
-    expect(pickupNeedsConfirmation({ location: CAPITOLIO }, at(NOW, north(5_000)), NOW)).toBe(false);
-    expect(pickupNeedsConfirmation(null, null, NOW)).toBe(false);
+    expect(asks({ location: CAPITOLIO, chosenFor: bookingId }, null)).toBe(false);
+    expect(asks({ location: CAPITOLIO, chosenFor: bookingId }, at(NOW, north(5_000)))).toBe(false);
+    expect(asks(null, null)).toBe(false);
+  });
+
+  it('asks without proof of a choice in this booking, including a choice in an earlier one', () => {
+    expect(asks(unchosen, null)).toBe(true);
+    expect(asks({ ...unchosen, chosenFor: 2 }, null)).toBe(true);
   });
 
   it('asks when nothing recent says where the phone is', () => {
-    expect(pickupNeedsConfirmation(automatic, null, NOW)).toBe(true);
-    expect(pickupNeedsConfirmation(automatic, at(NOW - LAST_MS), NOW)).toBe(false);
-    expect(pickupNeedsConfirmation(automatic, at(NOW - LAST_MS - 1), NOW)).toBe(true);
+    expect(asks(unchosen, null)).toBe(true);
+    expect(asks(unchosen, at(NOW - LAST_MS))).toBe(false);
+    expect(asks(unchosen, at(NOW - LAST_MS - 1))).toBe(true);
   });
 
   it('asks when the phone is somewhere else', () => {
-    expect(pickupNeedsConfirmation(automatic, at(NOW, north(PICKUP_NEAR_M - 2)), NOW)).toBe(false);
-    expect(pickupNeedsConfirmation(automatic, at(NOW, north(PICKUP_NEAR_M + 2)), NOW)).toBe(true);
+    expect(asks(unchosen, at(NOW, north(PICKUP_NEAR_M - 2)))).toBe(false);
+    expect(asks(unchosen, at(NOW, north(PICKUP_NEAR_M + 2)))).toBe(true);
   });
 });

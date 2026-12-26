@@ -203,14 +203,6 @@ export function ConfirmLocationScreen({
     streetsAtRef.current = null;
     setHasSettled(false);
   }, [load]);
-  // "Reintentar" builds the map again, and it opens where it opened the first time, wherever the pin was left.
-  const { attempt } = map;
-  const firstPointRef = useRef(given);
-  useEffect(() => {
-    if (attempt === 0) return;
-    placedRef.current = firstPointRef.current !== null;
-    centerRef.current = firstPointRef.current ?? centerRef.current;
-  }, [attempt]);
   const rest = useMapRest();
   const reducedMotion = useReducedMotion();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -606,8 +598,8 @@ export function ConfirmLocationScreen({
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       {/* Map */}
       <MapboxGL.MapView
-        // "Reintentar" builds the map again.
-        key={`map-${map.attempt}`}
+        // Native events go to the current callback: a new load needs its own native view.
+        key={`map-${load}`}
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={map.styleURL}
@@ -687,7 +679,7 @@ export function ConfirmLocationScreen({
           ref={cameraRef}
           key={`cam-${opening[0].toFixed(4)},${opening[1].toFixed(4)}`}
           defaultSettings={{
-            centerCoordinate: opening,
+            centerCoordinate: placedRef.current ? [centerRef.current.longitude, centerRef.current.latitude] : opening,
             zoomLevel: pickerZoomFor(!!seeded),
           }}
         />

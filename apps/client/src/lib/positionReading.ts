@@ -13,9 +13,9 @@
  */
 import { haversineDistance, type GeoPoint } from '@tricigo/utils';
 
-/** Up to this age a position says where the rider is now. Eduardo's to confirm. */
+/** Up to this age a position says where the rider is now. */
 export const POSITION_RECENT_MS = 2 * 60_000;
-/** Up to this distance the rider is still at the pickup: about a block and a half. Eduardo's to confirm. */
+/** Up to this distance the rider is still at the pickup: about a block and a half. */
 export const PICKUP_NEAR_M = 150;
 /**
  * How long before the question the phone can have measured its answer. Android: 3 s at most, with the
@@ -61,14 +61,14 @@ export function isRecentReading(reading: PositionReading | null, now: number): r
 }
 
 /**
- * Whether the rider has to confirm this pickup on the map before it is requested: the app wrote it
- * and nothing recent says the rider is still there. A pickup the rider chose is never asked about.
+ * A choice counts only in its booking. Otherwise a recent position must say the rider is still there.
  */
 export function pickupNeedsConfirmation(
-  pickup: { location: GeoPoint; automatic?: true } | null,
+  pickup: { location: GeoPoint; chosenFor?: number } | null,
   latest: PositionReading | null,
   now: number,
+  bookingId: number,
 ): boolean {
-  if (!pickup?.automatic) return false;
+  if (!pickup || (pickup.chosenFor !== undefined && pickup.chosenFor === bookingId)) return false;
   return !isRecentReading(latest, now) || haversineDistance(pickup.location, latest) > PICKUP_NEAR_M;
 }

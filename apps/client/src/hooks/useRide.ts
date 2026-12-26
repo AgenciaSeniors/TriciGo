@@ -532,8 +532,8 @@ export function useRideActions() {
     }
     if (pendingRequestIdRef.current !== null) return; // Request already in flight
 
-    const { draft: { pickup: offered }, latestPosition } = useRideStore.getState();
-    if (opts?.confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, performance.now())) {
+    const { draft: { pickup: offered, bookingId }, latestPosition } = useRideStore.getState();
+    if (opts?.confirmPickup && offered && pickupNeedsConfirmation(offered, latestPosition, performance.now(), bookingId)) {
       opts.confirmPickup(offered);
       return;
     }
@@ -853,6 +853,7 @@ export function useRideActions() {
       if (bookingChanged()) return;
 
       let keptEarlierBooking = false;
+      let spentBookingId: number | null = null;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: effectiveServiceType,
@@ -947,11 +948,16 @@ export function useRideActions() {
         expectedCustomerId: dual || guestRequired ? user?.id : undefined,
         // createRide still awaits GoTrue before its INSERT (cross-review round 2, B2).
         stillConfirmed: () => !bookingChanged(),
-        // Its answer can get lost, and the ride show up later: the pickup was for it (TG-355).
-        onSend: (rideId) => useRideStore.getState().notePickupRequest(rideId),
+        onSend: (rideId) => {
+          if (spentBookingId !== null) return;
+          if (d.pickup?.chosenFor !== undefined && d.pickup.chosenFor === d.bookingId) noteChosenPickupRide(rideId);
+          spentBookingId = useRideStore.getState().spendBooking(d.bookingId);
+        },
+        onRejected: () => {
+          if (spentBookingId !== null) useRideStore.getState().restoreBooking(spentBookingId, d.bookingId);
+        },
         onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
-      if (!d.pickup.automatic) noteChosenPickupRide(ride.id);
       // The code went with this ride: in the next booking it waits for a tap.
       useRideStore.getState().setPromoAutoCheck(promoEntry.id, false);
 
@@ -992,8 +998,7 @@ export function useRideActions() {
       }
 
       const store = useRideStore.getState();
-      // The submitted form is done before its ride is on screen: what stays in the draft is of that ride
-      // (withPickupSpent). A replacement may still have a separate booking to resume.
+      // A replacement may still have a separate booking to resume.
       if (motoReplacement && motoReplacement.id === store.motoReplacement?.id) {
         store.finishMotoReplacement();
       } else if (!motoReplacement && (dual || store.trackingRideSlots)) {

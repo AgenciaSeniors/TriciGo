@@ -74,7 +74,7 @@ export function usePickupFromGps(): void {
         const current = store.draft.pickup;
         if (!current) return;
         // A point the rider chose is not the phone's position for the next booking.
-        if (current.automatic) store.setPrefetchedPickup({ address, location: current.location });
+        if (current.chosenFor !== store.draft.bookingId) store.setPrefetchedPickup({ address, location: current.location });
         store.setEndpointAddress('pickup', address);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

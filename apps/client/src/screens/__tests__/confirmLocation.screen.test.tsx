@@ -679,6 +679,34 @@ describe('an old pickup of which only the municipality is known', () => {
 });
 
 describe('without a map', () => {
+  it.each(['light', 'dark'] as const)('B2: a late native style event cannot finish the next load, starting in %s', async (resolvedScheme) => {
+    await act(async () => { themeStore.setState({ resolvedScheme }); });
+    const onConfirm = vi.fn();
+    await open({ confirmHint: 'old_pickup', onConfirm });
+    const oldFinish = mapStandIn.finish!;
+    mapStandIn.center = [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude];
+    await moveCamera({ zoom: 17, center: mapStandIn.center });
+    await act(async () => { themeStore.setState({ resolvedScheme: resolvedScheme === 'light' ? 'dark' : 'light' }); });
+    expect(mapStandIn.loads).toBe(2);
+    expect(mapStandIn.cameras.at(-1)?.defaultSettings).toMatchObject({
+      centerCoordinate: [HOTEL_NACIONAL.longitude, HOTEL_NACIONAL.latitude],
+    });
+    await act(async () => { oldFinish(); });
+    await wait(1_000);
+    expect(document.querySelector('[data-testid="map-veil"]')).not.toBeNull();
+    expect(isDisabled(confirmButton())).toBe(true);
+    await act(async () => { confirmButton().click(); });
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await finishStyle();
+    await act(async () => { void (mapStandIn.mapProps.onMapIdle as () => void)(); });
+    await wait(1_000);
+    await press(confirmButton());
+    await wait(4_000);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0]![1]).toEqual(HOTEL_NACIONAL);
+  });
+
   it('says so, does not leave a pin over the message, and asks again', async () => {
     await open();
     await wait(11_000);

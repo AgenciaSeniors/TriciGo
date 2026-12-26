@@ -36,6 +36,7 @@ const server = {
   secondCopy: new Map<string, Row>(),
   /** Requests the server answers with this error, saving nothing. */
   refuseWith: new Map<string, Row>(),
+  refusalStatus: 400,
   /** Requests the network refuses before the server saves anything. */
   refuse: new Set<string>(),
   requests: [] as string[],
@@ -130,7 +131,7 @@ const fakeSupabase = {
                 if (table === 'rides') {
                   server.beforeAnswer?.(request);
                   if (server.refuse.has(request)) return LOST;
-                  if (server.refuseWith.has(request)) return { data: null, error: server.refuseWith.get(request), status: 400 };
+                  if (server.refuseWith.has(request)) return { data: null, error: server.refuseWith.get(request), status: server.refusalStatus };
                   const candidate = row as Row;
                   if (!server.hasNotesColumn && ('pickup_notes' in candidate || 'dropoff_notes' in candidate)) {
                     return { data: null, error: { code: 'PGRST204', message: "Could not find the 'pickup_notes' column of 'rides' in the schema cache" } };
@@ -253,6 +254,7 @@ beforeEach(() => {
   server.loseAnswerOf.clear();
   server.secondCopy.clear();
   server.refuseWith.clear();
+  server.refusalStatus = 400;
   server.refuse.clear();
   server.requests = [];
   server.hasAtomicFunction = true;
@@ -262,6 +264,79 @@ beforeEach(() => {
   server.beforeAnswer = null;
   server.signupPromo = null;
   resetRideProjectionSchemaCache();
+});
+
+describe('the booking choice is returned only after a definitive rejection (TG-355)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const params = { ...base, ride_mode: 'passenger' as const };
+
+  it.each<[string, number]>([['P0001', 400], ['XX000', 500]])('tells the caller when a write was refused (%s) and no earlier copy exists', async (code, status) => {
+    const onSend = vi.fn();
+    const onRejected = vi.fn();
+    server.refusalStatus = status;
+    server.refuseWith.set('insert:rides', { code, message: 'city_not_active' });
+    await expect(rideService.createRide(params, { onSend, onRejected })).rejects.toThrow('city_not_active');
+    expect(onSend).toHaveBeenCalled();
+    expect(onRejected).toHaveBeenCalledTimes(1);
+    expect(server.rides.size).toBe(0);
+  });
+
+  it.each([false, true])('a lost answer never returns the choice, saved on the server: %s', async (saved) => {
+    const onRejected = vi.fn();
+    (saved ? server.loseAnswerOf : server.refuse).add('insert:rides');
+    await expect(rideService.createRide(params, { onRejected })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(server.rides.size).toBe(saved ? 1 : 0);
+  });
+
+  it('a refusal of the second copy that recovers its ride never returns the choice', async () => {
+    const onRejected = vi.fn();
+    server.secondCopy.set('insert:rides', { code: 'P0001', message: 'ride_rate_limited' });
+    const ride = await rideService.createRide(params, { onRejected });
+    expect(server.rides.has(ride.id)).toBe(true);
+    expect(onRejected).not.toHaveBeenCalled();
+  });
+
+  it('a refusal whose earlier copy cannot be read is still uncertain', async () => {
+    const onRejected = vi.fn();
+    server.refuseWith.set('insert:rides', { code: 'P0001', message: 'ride_rate_limited' });
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(params, { onRejected })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(onRejected).not.toHaveBeenCalled();
+  });
+
+  it('a recovered request still tells the caller which booking consumed its choice', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(params, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    const id = [...server.rides.keys()][0]!;
+    server.loseAnswerOf.clear();
+    const onSend = vi.fn();
+    const ride = await rideService.createRide(params, { recoverResponse: true, onSend });
+    expect(ride.id).toBe(id);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith(id);
+    expect(server.rides.size).toBe(1);
+  });
+
+  it('recovering a different earlier pickup never credits it with the new pickup choice', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(params, { recoverResponse: true })).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    server.loseAnswerOf.clear();
+    const onSend = vi.fn();
+    await expect(rideService.createRide({ ...params, pickup_latitude: 23.14 }, { recoverResponse: true, onSend }))
+      .rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(server.rides.size).toBe(1);
+  });
+
+  it.each<[string, number]>([['57014', 400], ['PGRST003', 503], ['', 503], ['', 500]])('unavailability (%s, HTTP %s) does not return the choice', async (code, status) => {
+    const onRejected = vi.fn();
+    server.refusalStatus = status;
+    server.refuseWith.set('insert:rides', { code, message: 'unavailable' });
+    await expect(rideService.createRide(params, { onRejected })).rejects.toThrow();
+    expect(onRejected).not.toHaveBeenCalled();
+  });
 });
 
 describe('createRide for a delivery when an answer is lost (TG-117)', () => {

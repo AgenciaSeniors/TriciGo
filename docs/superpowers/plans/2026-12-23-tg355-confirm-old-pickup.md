@@ -17,16 +17,15 @@ state: the tap either requests the ride or opens the map, and ends there.
 
 ## How it works
 
-1. **The pickup knows who wrote it.** `draft.pickup.automatic` is set only by `setAutomaticPickup`,
-   which the GPS paths use, "Usar mi ubicación" of the search included: it says "where I am", and
-   that stops being true when the rider walks away. `setPickup` (search, pin, drag, saved place, or the same point confirmed on
-   the map) writes a pickup without it. The mark travels with the point through `swapPickupDropoff`,
-   and stays when only the street or the note changes, or when a Moto Deportiva ride is booked again as
-   a normal one.
+1. **A choice proves its booking.** Every draft has its own `bookingId`, which travels with it when
+   paused and resumed. `setPickup` and `setDropoff` write `chosenFor: bookingId` on the selected point.
+   A choice counts only when the two ids match. A point without that proof, including one read from a
+   ride or written by GPS (also "Usar mi ubicación"), needs a recent nearby position or confirmation.
+   Swapping the endpoints carries the proof with each point; changing a street or note preserves it.
 2. **Later readings live apart**, in `latestPosition`. They never write the pickup. The newer one is
    the one asked for later, in whatever order they arrive (`newerReading`).
-3. **The tap decides, synchronously** (`pickupNeedsConfirmation`, at the top of `confirmRide`). An
-   automatic pickup goes ahead only if the latest position is surely at most 2 minutes old and at most
+3. **The tap decides, synchronously** (`pickupNeedsConfirmation`, at the top of `confirmRide`). A pickup
+   without a choice for this booking goes ahead only if the latest position is surely at most 2 minutes old and at most
    150 m away. A position that can be off by more than those 150 m says nothing and is not noted, so whoever
    gives the app only an approximate location is asked every time. Otherwise `ConfirmLocationScreen` opens on the pickup.
 4. **Confirming** writes a pickup chosen by the rider and goes back to the booking. The fare is asked
@@ -36,7 +35,17 @@ state: the tap either requests the ride or opens the map, and ends there.
    open. It never asks for the permission. A rider who taps before the phone answers the question of the
    booking is asked, if the home had been open for more than two minutes.
 
-The mark is a yes or no and not a time: every position the app asks for is also noted in
+A choice is not a timestamp. In `onSend`, before the ride write, the draft takes a new `bookingId`:
+choices at both endpoints are spent together, even if the response is lost and the points are swapped
+before the ride reappears. Repeated `onSend` calls for schema fallbacks consume it only once.
+A recovered write of the same confirmation also calls `onSend`, so another confirmation cannot survive that ride;
+the caller consumes only the draft that was submitted, also while paused, never a different one opened
+while it awaited recovery. Recovering a different earlier pickup never gives it the current pickup's proof.
+The API client's `onRejected` callback restores the previous id only after a definitive rejection;
+an uncertain response never restores it. Restoration finds the same draft even while it is paused,
+and never replaces the id of another booking. Choices made while the rejected request was pending
+also remain chosen after restoration. There is no endpoint request list or cleanup when a ride
+appears, closes, is canceled or is rated. Every position the app asks for is still noted separately in
 `latestPosition`, which keeps the moment of the question.
 
 ## Clocks
@@ -116,15 +125,13 @@ without a map.
    screen can change meanwhile: `isOnScreen` looks again right before sending, for every use of the picker. An address
    is kept with the point it is of (Codex, seventh review). The camera has to be at rest on it too: one on its way
    somewhere else can pass over the same point (Codex, eighth review).
-7. **A pickup is chosen for one ride.** Once that ride exists, what stays of it in the form counts as written by
-   the app, and the next booking asks about it again (Codex, eighth and tenth reviews). It is spent when the
-   request works, not when the ride ends: there are many ways for a ride to end (`withPickupSpent`, in the
-   store). When the answer to the request got lost, it is spent when the ride shows up, by the id it was sent
-   with. A booking on hold keeps its own, and "Cambiar a Moto" knows by the ride whether its pickup was chosen
-   (`chosenPickupRides.ts`).
+7. **A pickup is chosen for one booking.** Its `chosenFor` must match the draft's `bookingId`.
+   `onSend` consumes both endpoint choices before the request, rather than looking for a ride later.
+   A paused draft keeps that id. "Cambiar a Moto" proves a pickup chosen for the replaced ride using
+   `chosenPickupRides.ts`, recorded with the ride id in `onSend`, before any response can get lost.
 8. **A municipality is not an address.** Without a street or a place, «Confirmar» waits for the streets of the map.
 6. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. A pickup the rider chose is
-   noted on the phone when the ride is asked for (`chosenPickupRides.ts`): canceling the ride empties the store, and the
+   noted on the phone before the ride write (`chosenPickupRides.ts`): canceling the ride empties the store, and the
    booking on screen can be another one. Without that note, also when the phone does not answer, it asks.
 4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
    the previous price was lost each time it was built again. The promo result now carries the fare it
@@ -203,3 +210,53 @@ that is still moving is in `confirmLocation.screen.test.tsx`. The rules are also
 
 `scheduleRideStaleDraft.screen.test.tsx` moved the automatic pickup 330 m and left the phone behind,
 which is now a reason to ask. Its phone moves too.
+
+## Eleventh review: positive proof of a choice (2026-12-26)
+
+- **B1:** lose the response, swap endpoints before the ride is recovered, close that ride, resume,
+  swap again and choose another destination. The second tap opens the pickup map and there is one POST.
+  The screen regression uses the real store and request flow. Spending the booking in `onSend` makes
+  recovery and closure irrelevant to the choice, whichever endpoint holds it then.
+- **B2:** change the theme during the first map load and invoke the old `mapStandIn.finish` function.
+  It delivers the native event to the current callback when the native map stays mounted. The picker
+  now uses `key={map.load}` (with a map prefix) and starts each new view at the last known pin center.
+  Both theme directions leave the veil and button waiting for the new view's own event.
+- **B3:** request Moto Deportiva, lose its response, recover the ride by the sent id and switch to Moto.
+  A typed pickup goes without the question; a GPS pickup with no recent position opens the map.
+  The ride-id note is written before the POST, so losing its response cannot lose the proof.
+
+The existing screen assertions that read `automatic` now check whether the point's `chosenFor`
+matches its draft. The store tests that spent a choice by showing a ride now spend it before the write;
+showing, closing and pausing rides still exercise the same product behavior. The fallback fixture now
+returns the caller's ride id, as the real server does. No existing behavioral expectation was weakened.
+
+## Verification commands for the reviewer
+
+From `apps/client`:
+
+```text
+node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/oldPickup.screen.test.tsx
+node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/confirmLocation.screen.test.tsx
+node ../../node_modules/vitest/vitest.mjs run src/stores/__tests__/pickupOrigin.test.ts
+node ../../node_modules/vitest/vitest.mjs run src/lib/__tests__/positionReading.test.ts src/lib/__tests__/latestPosition.test.ts
+```
+
+From `packages/api`:
+
+```text
+node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/createRideLostAnswer.test.ts
+```
+
+From the worktree root:
+
+```text
+node node_modules/typescript/bin/tsc --noEmit -p apps/client
+node node_modules/typescript/bin/tsc --noEmit -p packages/api
+git diff --check
+```
+
+Local validation: Vitest could not load its config, with `[plugin externalize-deps] Error: spawn EPERM`.
+It was not retried. Runtime regressions and red/green mutation checks remain for the orchestra.
+Both package type checks and `git diff --check` passed; they do not replace those runtime checks.
+The cross-plan/cross-review runner is also left to the orchestra: it requires paths and processes
+outside this worktree, which this task forbids. No review verdict is claimed here.

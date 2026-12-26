@@ -2707,7 +2707,7 @@ function IdleView({ topEdgeFree, activePromos, lastRide }: {
           return;
         }
         // Try cached position first, fall back to fresh GPS. The cached one can be hours old: the
-        // pickup it writes is marked automatic, and "Solicitar" asks about it (TG-355).
+        // pickup it writes has no rider's choice, and "Solicitar" asks about it (TG-355).
         let pos = await lastKnownFix();
         if (!pos) {
           pos = await newFix({ accuracy: Location.Accuracy.Balanced });
@@ -4500,10 +4500,10 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
   // Auto-populate pickup from pre-fetched location (if empty or has only coordinates)
   useEffect(() => {
     if (!prefetchedPickup) return;
-    const currentPickup = useRideStore.getState().draft.pickup;
+    const { pickup: currentPickup, bookingId } = useRideStore.getState().draft;
     // TG-355: only the address of that same point is brought. Another point stays, also when its
     // address is only a coordinate: the rider chose it, or it is where they are now.
-    if (!currentPickup || (currentPickup.automatic && coordsEqual(currentPickup.location, prefetchedPickup.location)
+    if (!currentPickup || (currentPickup.chosenFor !== bookingId && coordsEqual(currentPickup.location, prefetchedPickup.location)
       && currentPickup.address.match(/^-?\d+\.\d+/) && prefetchedPickup.address !== currentPickup.address)) {
       setAutomaticPickup(prefetchedPickup.address, prefetchedPickup.location);
     }
@@ -6051,7 +6051,7 @@ function SearchingView() {
     } catch {
       return;
     }
-    const automaticPickup = !(await hadChosenPickup(ride.id));
+    const chosenPickup = await hadChosenPickup(ride.id);
     const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
     if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
@@ -6059,7 +6059,7 @@ function SearchingView() {
     if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
     state.startMotoReplacement(ride, [...stops]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((stop) => ({ address: stop.address, location: stop.location })), automaticPickup);
+      .map((stop) => ({ address: stop.address, location: stop.location })), chosenPickup);
   }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land

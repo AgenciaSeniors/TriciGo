@@ -138,6 +138,7 @@ beforeEach(async () => {
 const inserts = (): FakeRequest[] => backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
 const draft = () => useRideStore.getState().draft;
 const pickup = () => draft().pickup;
+const pickupChosen = () => pickup()?.chosenFor === draft().bookingId;
 const sleep = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const mapsOpen = () => document.querySelectorAll('[data-testid="picker-pin"]').length;
 const mapIsOpen = () => mapsOpen() > 0;
@@ -265,6 +266,33 @@ describe('"Solicitar" with a pickup the app wrote', { timeout: 30_000 }, () => {
     await typePickup();
     await request();
     await expectRequested({ latitude: 23.1390, longitude: -82.36 });
+  });
+
+  it.each(['search', 'map'] as const)('a definitive rejection keeps the pickup chosen through %s for the retry', async (choice) => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    if (choice === 'search') await typePickup();
+    else {
+      await request();
+      await expectQuestion();
+      await confirmOnMap();
+    }
+    const bookingId = draft().bookingId;
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+      ? json({ code: 'P0001', message: 'city_not_active' }, { status: 400 })
+      : emptyRestResponse(req));
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false));
+    expect(draft().bookingId).toBe(bookingId);
+    expect(pickupChosen()).toBe(true);
+
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+      ? json({ ...(req.body as object), id: RIDE_ID, created_at: new Date().toISOString() }, { status: 201 })
+      : emptyRestResponse(req));
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    expect(mapIsOpen()).toBe(false);
   });
 
   it('"Usar mi ubicación" is where the phone was: still there it is not asked about, somewhere else it is', async () => {
@@ -469,13 +497,13 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     await act(async () => { confirmButton().click(); });
     await sleep(50);
     expect(mapIsOpen()).toBe(true);
-    expect(pickup()?.automatic).toBe(true);
+    expect(pickupChosen()).toBe(false);
 
     await act(async () => { for (const end of fades) end(); });
     timing.mockRestore();
     await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
     await press(confirmButton());
-    await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+    await waitFor(() => expect(pickupChosen()).toBe(true));
   });
 
   it('with no street on the map and no address yet, there is nothing to judge by: it waits for one of the two', async () => {
@@ -516,7 +544,7 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     await act(async () => { confirmButton().click(); });
     await sleep(50);
     expect(mapIsOpen()).toBe(true);
-    expect(pickup()?.automatic).toBe(true);
+    expect(pickupChosen()).toBe(false);
     // The streets come: now the rider sees where the pin is, and that there is no street near.
     await act(async () => { (mapStandIn.mapProps.onMapIdle as () => void)(); });
     await waitFor(() => expect(isDisabled(getButton('Confirmar de todos modos'))).toBe(false), 15_000);
@@ -535,7 +563,8 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
     });
     const nothingConfirmed = () => {
       expect(mapIsOpen()).toBe(true);
-      expect(pickup()).toMatchObject({ automatic: true, location: CAPITOLIO });
+      expect(pickup()).toMatchObject({ location: CAPITOLIO });
+      expect(pickupChosen()).toBe(false);
     };
     beforeEach(async () => {
       await ask();
@@ -569,7 +598,7 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
         await waitFor(() => expect(screenText()).toContain('Calle 42'));
         await press(confirmButton());
         await waitFor(() => expect(pickup()?.location).toEqual(there));
-        expect(pickup()?.automatic).toBeUndefined();
+        expect(pickupChosen()).toBe(true);
       });
 
     it('nor when it goes there after the tap', async () => {
@@ -620,7 +649,7 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
       await act(async () => { confirmButton().click(); });
       await sleep(50);
       expect(mapIsOpen()).toBe(true);
-      expect(pickup()?.automatic).toBe(true);
+      expect(pickupChosen()).toBe(false);
       await idle();
       expect(isDisabled(confirmButton())).toBe(false);
     });
@@ -635,11 +664,11 @@ describe('the question cannot be answered blind', { timeout: 30_000 }, () => {
       expect(veil(), 'the map is still covered').not.toBeNull();
       expect(isDisabled(confirmButton())).toBe(true);
       await act(async () => { confirmButton().click(); });
-      expect(pickup()?.automatic).toBe(true);
+      expect(pickupChosen()).toBe(false);
       await waitFor(() => expect(veil()).toBeNull());
       await waitFor(() => expect(isDisabled(confirmButton())).toBe(false));
       await press(confirmButton());
-      await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+      await waitFor(() => expect(pickupChosen()).toBe(true));
     });
   });
 
@@ -689,12 +718,14 @@ describe('"Cambiar a Moto" after minutes without a driver', { timeout: 30_000 },
   });
   /** A ride asked for with the phone still there, that has been searching for 200 seconds. Then the phone answers nothing. */
   async function searchingFor(choosePickup?: () => Promise<void>) {
-    backend.onPath('/rest/v1/rides', (req) => (req.method === 'POST'
-      ? json({
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      rideId = (req.body as { id: string }).id;
+      return json({
         ...(req.body as object), id: rideId, customer_id: RIDER.id, status: 'searching', driver_id: null, service_type: 'moto_deportiva', requester_rides_along: true,
         pickup_location: pickup()!.location, dropoff_location: draft().dropoff!.location, created_at: new Date(Date.now() - 200_000).toISOString(),
-      }, { status: 201 })
-      : emptyRestResponse(req)));
+      }, { status: 201 });
+    });
     phone.last = fix(CAPITOLIO, HOUR);
     phone.now = async () => fix(CAPITOLIO);
     await book();
@@ -714,6 +745,53 @@ describe('"Cambiar a Moto" after minutes without a driver', { timeout: 30_000 },
     await waitFor(() => expect(isDisabled(getButton(MOTO))).toBe(false), 10_000);
     await press(getButton(MOTO));
   };
+
+  it.each([['written', true], ['from the app', false]])('B3: a lost Moto Deportiva answer preserves whether the pickup was %s', async (_origin, chosen) => {
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    phone.last = fix(CAPITOLIO, HOUR);
+    phone.now = async () => fix(CAPITOLIO);
+    await book();
+    if (chosen) await typePickup();
+    const at = pickup()!.location;
+    const to = draft().dropoff!.location;
+    await act(async () => { useRideStore.getState().setServiceType('moto_deportiva'); });
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      throw new TypeError('Network request failed');
+    });
+    await request(/^Solicitar viaje Moto Deportiva/);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false));
+    const sent = inserts()[0]!.body as { id: string; service_type: string };
+    expect(sent.service_type).toBe('moto_deportiva');
+    rideId = sent.id;
+    const saved = { ...sent, customer_id: RIDER.id, status: 'searching', driver_id: null, requester_rides_along: true,
+      pickup_location: at, pickup_address: pickup()!.address, dropoff_location: to, dropoff_address: draft().dropoff!.address,
+      created_at: new Date(Date.now() - 200_000).toISOString(), scheduled_at: null, payment_method: 'cash', estimated_fare_cup: 1250 };
+    phone.last = null;
+    phone.now = never;
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+      ? json({ ...(req.body as object), created_at: new Date().toISOString() }, { status: 201 })
+      : emptyRestResponse(req));
+    await act(async () => {
+      const s = useRideStore.getState();
+      s.forgetLatestPosition();
+      s.replaceActiveRides({ [rideId]: saved as never });
+      s.selectRide(rideId);
+    });
+    await changeToMoto();
+    if (chosen) {
+      await waitFor(() => expect(inserts()).toHaveLength(2));
+      expect(mapIsOpen()).toBe(false);
+      expect((inserts()[1]!.body as { pickup_latitude: number; pickup_longitude: number })).toMatchObject({
+        pickup_latitude: at.latitude, pickup_longitude: at.longitude,
+      });
+    } else {
+      await waitFor(() => expect(screenText()).toContain(QUESTION));
+      expect(mapIsOpen()).toBe(true);
+      expect(inserts()).toHaveLength(1);
+    }
+  });
 
   describe.each([['one ride at a time', false], ['a ride for someone else too', true]])('%s', (_, trackingRideSlots) => {
     beforeEach(() => { useRideStore.setState({ trackingRideSlots }); });
@@ -1178,6 +1256,39 @@ describe('with several rides, a pickup confirmed on the map is good for one', { 
     expect(inserts()).toHaveLength(1);
   });
 
+  it('B1: swapping both before recovery and after closing a lost request never reuses its choice', async () => {
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      throw new TypeError('Network request failed');
+    });
+    phone.last = fix(CAPITOLIO, HOUR);
+    await book();
+    await request();
+    await expectQuestion();
+    await confirmOnMap();
+    await request();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false));
+    const sent = inserts()[0]!.body as { id: string };
+    const saved = { ...sent, status: 'searching', pickup_location: CAPITOLIO,
+      dropoff_location: draft().dropoff!.location, created_at: new Date().toISOString() };
+    await act(async () => {
+      const s = useRideStore.getState();
+      s.swapPickupDropoff();
+      s.replaceActiveRides({ [sent.id]: saved as never });
+      s.selectRide(sent.id);
+      s.dismissRide(sent.id);
+      s.resumeBooking();
+      s.swapPickupDropoff();
+      s.setDropoff('Miramar', MIRAMAR);
+      s.forgetLatestPosition();
+    });
+    await request(/^Solicitar viaje/);
+    await waitFor(() => expect(screenText()).toContain(QUESTION));
+    expect(openedAt()).toEqual([CAPITOLIO.longitude, CAPITOLIO.latitude]);
+    expect(inserts()).toHaveLength(1);
+  });
+
   it('a booking on hold keeps the one the rider chose for it', async () => {
     await confirmedRide();
     phone.last = fix(CAPITOLIO, HOUR);
@@ -1263,7 +1374,7 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await request();
     await expectQuestion();
     await confirmOnMap();
-    await waitFor(() => expect(pickup()?.automatic).toBeUndefined());
+    await waitFor(() => expect(pickupChosen()).toBe(true));
     await request();
     await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(RIDE_ID));
     phone.last = null;
@@ -1544,7 +1655,7 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     await act(async () => { locate(fix(CAPITOLIO)); });
     await waitFor(() => getButton(REQUEST));
     // The app wrote it: like any other, it is asked about when it gets old.
-    expect(pickup()?.automatic).toBe(true);
+    expect(pickupChosen()).toBe(false);
     await request();
     await expectRequested();
   });

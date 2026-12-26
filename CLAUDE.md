@@ -1786,6 +1786,23 @@ for pr in $(gh pr list --state open --json number --jq '.[].number'); do gh pr v
 - **Ensayo de la migración en Postgres local** (patrón de la sección de `audit_log`): el texto de `pg_get_functiondef` termina en `$function$` **sin punto y coma** — al pegarlo en un andamio hay que cerrarlo con `;` o el statement siguiente se lo traga (costó una vuelta). El md5 del cuerpo parcheado se calcula en Python con el mismo `replace` y se compara con `md5(prosrc)` local: igualdad = el `DO $patch$` hizo exactamente lo previsto.
 - **`packages/api/src/__tests__/ride.integration.test.ts` mockea `@tricigo/utils` entero**: cualquier util nuevo que use `ride.service.ts` hay que agregarlo a ese `vi.mock` o la suite falla con "No 'X' export is defined on the mock".
 
+#### Confirming an old pickup (TG-355, 2026-12-26)
+
+A draft owns a unique `bookingId`; a point chosen or confirmed by the rider carries `chosenFor` for
+that booking. Only matching ids exempt a pickup from the question. Otherwise "Solicitar" opens the
+map on that exact point unless `latestPosition` proves the rider is within 150 m and its position
+is at most two minutes old. Nothing moves the pickup by itself. The clock rules above still apply.
+
+`onSend` renews the draft's id before writing the ride (or recovering the same confirmation), spending both endpoint choices together,
+and records a chosen pickup in `chosenPickupRides.ts` with the ride id for "Cambiar a Moto".
+Only the API client's definitive `onRejected` restores the old id; a lost response leaves it spent.
+The id travels with a paused draft, and `chosenFor` travels with a swapped point. Recovery, cancellation,
+closure and rating do not change either endpoint's proof. There is no negative origin mark or list
+of requests on the point. The picker remounts its MapView for every `map.load`, preserving the last
+known center: Mapbox delivers late native style events to its current callback if the view is reused.
+Regressions B1/B3: `oldPickup.screen.test.tsx`; B2: `confirmLocation.screen.test.tsx` (old stand-in
+`finish`, both theme directions). Design: `docs/superpowers/plans/2026-12-23-tg355-confirm-old-pickup.md`.
+
 #### Direcciones limpias: lo que trae Google y lo guardado (TG-105, 2026-12-10)
 
 Google devolvía como dirección un código Plus ("4JG2+X45, La Habana, Cuba"), el número antes de la calle ("402 Cuba", que se lee como el país), códigos postales y el país al final, y eso llegaba a la búsqueda, a Recientes, a Mis viajes y a la tarjeta del conductor.
