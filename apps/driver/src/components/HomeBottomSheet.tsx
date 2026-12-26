@@ -40,6 +40,7 @@ import { Motion, useMotionLevel } from '@tricigo/ui/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
+import { isLargeText } from '@tricigo/ui/largeText';
 import { SheetTopReporter } from './SheetTopReporter';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -1111,6 +1112,10 @@ function SheetStateAction({
   t,
   palette,
 }: SheetContentProps) {
+  // Two buttons side by side cut "Desconectar" with the largest text of an iPhone.
+  const actionRow = isLargeText(useWindowDimensions().fontScale)
+    ? { row: styles.actionsLargeText, button: styles.footerActionLargeText }
+    : { row: styles.actionsInARow, button: styles.footerAction };
   const reachable = useOnlineStatus();
   const GLOW_CTA = {
     shadowColor: '#FF4D00',
@@ -1182,13 +1187,13 @@ function SheetStateAction({
   // row (48 pt) instead of two (104 pt), so the day's numbers stay in view above them.
   if (isOnBreak && summaryVariant === 'compact') {
     return (
-      <View style={{ flexDirection: 'row', gap: 10 }}>
+      <View style={actionRow.row}>
         <Pressable
           onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
           disabled={togglingBreak}
           accessibilityRole="button"
           accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-          style={[styles.footerAction, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
+          style={[actionRow.button, { backgroundColor: colors.brand.orange, borderRadius: 16 }, togglingBreak && styles.disabled]}
         >
           <Ionicons name="play" size={16} color={ON_ORANGE} />
           <RNText numberOfLines={1} style={{ color: ON_ORANGE, fontFamily: 'Inter_800ExtraBold', fontSize: 14, marginLeft: 6 }}>
@@ -1202,7 +1207,7 @@ function SheetStateAction({
           disabled={toggling}
           accessibilityRole="button"
           accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
-          style={[styles.footerAction, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
+          style={[actionRow.button, { backgroundColor: palette.bg.elev2, borderRadius: 16 }, toggling && styles.disabled]}
         >
           <Ionicons name="power" size={16} color={STATE_DANGER} />
           <RNText numberOfLines={1} style={{ fontSize: 14, fontWeight: '600', color: palette.ink.primary, marginLeft: 6 }}>
@@ -1287,12 +1292,12 @@ function SheetStateAction({
   }
 
   return (
-    <View style={{ flexDirection: 'row', gap: 10 }}>
+    <View style={actionRow.row}>
       <Pressable
         onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
         disabled={togglingBreak}
         style={[
-          styles.footerAction,
+          actionRow.button,
           {
             borderWidth: 1,
             borderColor: palette.line,
@@ -1320,7 +1325,7 @@ function SheetStateAction({
         onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
         disabled={toggling}
         style={[
-          styles.footerAction,
+          actionRow.button,
           {
             backgroundColor: palette.bg.elev2,
             borderRadius: 16,
@@ -1785,6 +1790,7 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingTop: 4,
   },
+  actionsInARow: { flexDirection: 'row', gap: 10 },
   footerAction: {
     flex: 1,
     flexDirection: 'row',
@@ -1792,6 +1798,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: 48,
     minHeight: 48,
+  },
+  // Side by side while the words of both fit, and one under the other when they do not.
+  actionsLargeText: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  footerActionLargeText: {
+    flexGrow: 1,
+    minWidth: '45%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   disabled: {
     opacity: 0.5,

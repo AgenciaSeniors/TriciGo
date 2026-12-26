@@ -1003,9 +1003,10 @@ export const rideService = {
         quoteWaitCap(supabase),
       ]);
 
-    if (configResult.error) throw configResult.error;
+    // PGRST116: no row. The service has no active price, which is not a failure that passes (TG-100).
+    if (configResult.error && configResult.error.code !== 'PGRST116') throw configResult.error;
     const svcConfig = configResult.data as ServiceTypeConfig | null;
-    if (!svcConfig) throw new Error(`Service type config not found for ${params.service_type}`);
+    if (!svcConfig) throw new AppError(`Service type config not found for ${params.service_type}`, 'SERVICE_NOT_PRICED', 404);
     const pricingRules = rulesResult.data;
 
     // Find matching time-based rule (using pure function)

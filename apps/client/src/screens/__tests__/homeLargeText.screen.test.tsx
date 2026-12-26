@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { BalanceHeroCard } from '@tricigo/ui';
+import { BalanceHeroCard, servicesPerRow } from '@tricigo/ui';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -112,4 +112,27 @@ it.each([[1, '25%'], [1.15, '25%'], [1.2, '50%'], [2, '50%']])('with text at %s 
   await renderScreen(AddressSearchInput, { onSelect: vi.fn(), autoExpand: true });
   const tile = await waitFor(() => getButton('Hospitales'));
   expect(tile.style.width || getComputedStyle(tile).width).toBe(width);
+}, 30_000);
+
+// TG-480: on a phone 360 dp wide the last service read «Mensaj…», also with normal text.
+it.each([
+  ['five on a phone', 5, 360, 1, 5],
+  ['five on a phone 320 dp wide', 5, 320, 1, 3],
+  ['five with larger text', 5, 412, 1.2, 3],
+  ['six, with Moto Deportiva', 6, 412, 1, 3],
+])('%s go in lines of the right size', (_, count, width, scale, perRow) => {
+  expect(servicesPerRow(count, width, scale)).toBe(perRow);
+});
+
+it.each([[1, '0px'], [2, '30%']])('with text at %s each service starts from %s of the row, and the name can shrink a little', async (scale, basis) => {
+  fontScale(scale);
+  await openHome();
+  const button = getButton('Mensajería');
+  const cell = getComputedStyle(button.parentElement!);
+  expect(cell.flexBasis).toBe(basis);
+  expect(cell.flexGrow).toBe('1');
+  // At 360 dp a fifth of the row leaves the name 55 of its 62 points: 0.89 of its size, over the 0.85 it may lose.
+  const row = getComputedStyle(button.parentElement!.parentElement!);
+  const inner = (360 - 2 * 20 - 4 * px(row.columnGap || row.gap)) / 5 - 2 * px(getComputedStyle(button).paddingLeft) - 2;
+  expect(inner / 62).toBeGreaterThanOrEqual(0.85);
 }, 30_000);

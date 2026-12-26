@@ -87,6 +87,14 @@ export function isRideTooFarError(err: unknown): boolean {
 }
 
 /**
+ * TG-100: getLocalFareEstimate found no active price configuration for the service: it cannot be
+ * requested now, whatever it cost a moment ago. Not a passing failure (network, server).
+ */
+export function isServiceNotPricedError(err: unknown): boolean {
+  return err instanceof AppError && err.code === 'SERVICE_NOT_PRICED';
+}
+
+/**
  * For an error of saving a ride or a stop: the server says that the company does not pay it (its
  * cap, its budget, its balance, a rider who is no longer its employee; 00625, 00834). The message
  * is the server's Spanish sentence for the rider. createRide's own check before sending has other

@@ -189,6 +189,16 @@ describe('the rider paints its dark surfaces with the brand navy (TG-101)', () =
     expect([...names].filter((name) => !compiled.has(name))).toEqual([]);
   });
 
+  // The violets and near blacks that the driver's sign-up cards still had: a dark surface is the brand's navy.
+  // Screen draws the driver's pages: its test, darkNavy.test.ts, comes with #2173.
+  it('has no loose dark in the shared components', () => {
+    const loose = files.filter((path) => path.includes(join('packages', 'ui')) && !path.endsWith('Screen.tsx')).flatMap((path) =>
+      (readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '')
+        .match(/#(?:0d0d1a|1a1a2e|252540|141418|181818|171717|1a1a1a|111111)\b/gi) ?? [])
+        .map((hex) => `${relative(REPO, path).replace(/\\/g, '/')} ${hex}`));
+    expect(loose).toEqual([]);
+  });
+
   it('has no stale entry in the list', () => {
     expect(ALLOWED.filter((entry) => !found.some((hit) => hit.file === entry.file && hit.text === entry.match))).toEqual([]);
   });

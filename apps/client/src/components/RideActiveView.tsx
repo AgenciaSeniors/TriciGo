@@ -1445,7 +1445,7 @@ export function RideActiveView() {
       {tripShared && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 8, gap: 12 }}>
           <Text style={{
-            color: isDark ? '#9CA3AF' : '#6B7280',
+            color: isDark ? '#9CA3AF' : colors.neutral[600],
             fontSize: 12,
           }}>
             <Ionicons name="link-outline" size={12} /> {t('ride.trip_shared')}

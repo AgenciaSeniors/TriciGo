@@ -94,7 +94,7 @@ export type { DisplayHeadingProps } from './DisplayHeading';
 export { isLargeText, LARGE_TEXT_SCALE } from './largeText';
 export { BalanceHeroCard } from './BalanceHeroCard';
 export type { BalanceHeroCardProps } from './BalanceHeroCard';
-export { ServiceIconButton } from './ServiceIconButton';
+export { ServiceIconButton, servicesPerRow } from './ServiceIconButton';
 export type { ServiceIconButtonProps } from './ServiceIconButton';
 export { RecentPlacesList } from './RecentPlacesList';
 export type { RecentPlacesListProps, RecentPlace } from './RecentPlacesList';

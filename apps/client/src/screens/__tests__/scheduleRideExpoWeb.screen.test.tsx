@@ -174,3 +174,17 @@ it('a ride for later, then the switch off: the hour is never booked as a ride fo
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
   expect(posted()).toHaveLength(0);
 }, 60000);
+
+// TG-100 (cross-review pr1578-tg100-sync-c2, B1): a value that changed and came back is not the one confirmed.
+it('"Programar viaje" switched on and off again while the price is asked: the rider confirms again', async () => {
+  const checkbox = await routeAndCheckbox();
+  const request = await waitFor(() => getButton(/^Solicitar Triciclo · 1,250 CUP/), 15000);
+  const price = holdNextPrice();
+  await press(request);
+  await waitFor(() => expect(price.asked()).toBe(true), 15000);
+  await press(checkbox);
+  await press(checkbox);
+  await act(async () => { price.release(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(posted()).toHaveLength(0);
+}, 60000);
