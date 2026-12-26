@@ -133,11 +133,11 @@ describe('driver Earnings tab', () => {
     const row = ratingButton.parentElement!;
     expect(metricsButton.parentElement).toBe(row);
 
-    // A Card is a <section>; it is the only child of each Pressable.
+    // The Card is the only child of each Pressable.
     expect(row.style.flexDirection).toBe('row');
     for (const button of [ratingButton, metricsButton]) {
       const card = button.firstElementChild as HTMLElement;
-      expect(card.tagName).toBe('SECTION');
+      expect(button.childElementCount).toBe(1);
       expect(card.style.flexGrow).toBe('1');
       expect(['0%', '0px', '0']).not.toContain(card.style.flexBasis);
     }

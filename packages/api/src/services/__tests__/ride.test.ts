@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideTooFarError } from '../../errors';
+import { AppError, isRideRefusedByCompany, isRideTooFarError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -3940,6 +3940,22 @@ describe('addWaypointToActiveRide — the server decides about stops (00655)', (
     expect(err).toBeInstanceOf(AppError);
     expect((err as AppError).message).toBe('Ya no puedes cambiar las paradas de este viaje.');
     expect((err as AppError).code).toBe('WAYPOINT_LOCKED');
+  });
+
+  it("a stop the company does not pay is refused with the server's sentence (00834)", async () => {
+    const message = 'No se puede agregar la parada. Con ella, el viaje cuesta 3500 CUP y la empresa paga hasta 3000 CUP por viaje.';
+    rejectInsertWith({ code: 'P0001', message, details: 'corporate_over_ride_cap' });
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(isRideRefusedByCompany(err)).toBe(true);
+    expect(err).toMatchObject({ code: 'CORPORATE_OVER_RIDE_CAP', message, statusCode: 400 });
+  });
+
+  it('another refusal of the server is not taken for the company\'s', async () => {
+    const error = { code: 'P0001', message: 'Esta parada no es de uno de tus viajes.', details: 'waypoint_not_your_ride' };
+    rejectInsertWith(error);
+    const err = await rideService.addWaypointToActiveRide('r-1', 'Stop', 23.14, -82.37, ends).catch((e: unknown) => e);
+    expect(err).toEqual(error);
+    expect(isRideRefusedByCompany(err)).toBe(false);
   });
 });
 

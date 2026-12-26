@@ -33,7 +33,10 @@ export type ServerCancellationReason =
   | 'search_timeout'
   | 'auto_canceled_no_drivers_after_5min'
   /** admin_cancel_ride (00485) when the admin typed no reason. */
-  | 'admin_cancel';
+  | 'admin_cancel'
+  /** 00855: the person left the company that paid the ride, or the company was
+   *  suspended, and the ride had no driver yet (TG-492). */
+  | 'company_no_longer_pays';
 
 /** Codes an app sends to cancel_ride. */
 export type AppCancellationReason =
@@ -88,6 +91,7 @@ export const CANCELLATION_REASON_TEXT: Record<KnownCancellationReason, string> =
   search_timeout: 'Ningún conductor tomó el viaje',
   auto_canceled_no_drivers_after_5min: 'Ningún conductor tomó el viaje',
   admin_cancel: 'Cancelado por el equipo de TriciGo',
+  company_no_longer_pays: 'La empresa dejó de pagar el viaje',
   rider_canceled: 'Cancelado por el pasajero',
   moto_deportiva_fallback: 'Se cambió a Moto',
   delivery_details_failed: 'No se pudieron guardar los datos del envío',

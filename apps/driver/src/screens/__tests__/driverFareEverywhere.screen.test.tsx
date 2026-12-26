@@ -12,7 +12,7 @@ import { useColorScheme } from 'nativewind';
 import * as Print from 'expo-print';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
-import { DRIVER_FARE_WORDS, FARE_WORDS, generateReceiptHTML, sayDriverFare } from '@tricigo/utils';
+import { DRIVER_FARE_WORDS, FARE_WORDS, driverRideUnit, generateReceiptHTML, sayDriverFare } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -304,7 +304,7 @@ describe('the offer says what the driver will charge', () => {
     await renderScreen(IncomingRideCard, { ride: offer(c), onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null });
     await waitFor(() => expect(total()).toBe(`Tarifa total: ${fare}`));
     if (covered) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: covered }));
-    else expect(screenText()).not.toContain('Lo paga TriciGo');
+    else expect(screenText()).not.toContain('paga TriciGo');
   });
 });
 

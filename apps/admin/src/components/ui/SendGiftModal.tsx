@@ -193,6 +193,12 @@ export function SendGiftModal({ open, loading, onConfirm, onCancel }: SendGiftMo
           disabled={loading}
           className={`resize-none py-2 ${field}`}
         />
+        {/* The person reads it in the history of their wallet (00820). */}
+        <span className="text-xs text-ink-subtle">
+          {t('gifts.note_hint', {
+            defaultValue: 'La persona lee este texto con su regalo: no escribas datos de otras personas ni notas internas.',
+          })}
+        </span>
       </label>
 
       {/* What is sent, as it is sent: the amount is rounded to a whole CUP. */}

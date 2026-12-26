@@ -1,26 +1,24 @@
-// A tip whose answer was lost (TG-18). `add_tip` adds to the tip the ride already has, so sending it
-// again can charge it twice, and a ride that shows no tip yet proves nothing: the first one may still be
-// on its way. So this browser remembers, for all its tabs:
+// What a browser keeps of the tips it sent, for all its tabs (giveTip.ts):
 //
 //   nothing   no tip went out from here, or the server refused it: it can be sent
 //   'sent'    one went out and nobody knows how it ended
 //   'done'    the ride has it: a tab that read the ride before that does not send another
 //
 // A browser that cannot keep the mark (its storage is full, or off) sends no tip: another tab would not know
-// of the first one (rememberTipSent). Neither does one that cannot take the turn below.
+// of the first one (rememberSent). Neither does one that cannot take the turn below. With 00818 both can:
+// the server takes one tip per ride.
 //
 // Two tabs can read the mark at the same instant, before either writes it. So a tab has the turn of the
-// ride from the moment it looks until it knows how its tip ended (sendInTurn).
+// ride from the moment it looks until it knows how its tip ended (inTurn).
 
-import { CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE, webLocks } from '@tricigo/api';
-
-type TipState = 'sent' | 'done';
+import { CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE, webLocks } from '../services/corporate-request-key';
+import type { TipKeeper, TipMark, TipTurn } from './giveTip';
 
 const key = (rideId: string) => `tricigo_tip:${rideId}`;
 /** The tips that this page knows the ride has, where the browser did not keep it. */
 const doneHere = new Set<string>();
 
-function read(rideId: string): TipState | null {
+function read(rideId: string): TipMark {
   try {
     const kept = window.localStorage.getItem(key(rideId));
     if (kept === 'sent' || kept === 'done') return kept;
@@ -35,7 +33,7 @@ function read(rideId: string): TipState | null {
  * false: the browser did not keep it, so the tip must not go out. If its answer were lost, another tab, or
  * this page after closing it, would send a second one.
  */
-export function rememberTipSent(rideId: string): boolean {
+function rememberSent(rideId: string): boolean {
   try {
     window.localStorage.setItem(key(rideId), 'sent');
     return true;
@@ -45,28 +43,20 @@ export function rememberTipSent(rideId: string): boolean {
 }
 
 /** The ride has a tip. */
-export function rememberTipDone(rideId: string): void {
+function rememberDone(rideId: string): void {
   try { window.localStorage.setItem(key(rideId), 'done'); } catch { doneHere.add(rideId); }
 }
 
 /** The server refused it. */
-export function forgetTipSent(rideId: string): void {
+function forget(rideId: string): void {
   try { window.localStorage.removeItem(key(rideId)); } catch { /* it keeps nothing */ }
 }
-
-/** A tip of this ride went out from this browser and nobody knows how it ended. */
-export const isTipUnanswered = (rideId: string): boolean => read(rideId) === 'sent';
-
-export const isTipDone = (rideId: string): boolean => read(rideId) === 'done';
 
 /** Longer than what a browser takes to show one tab what another one wrote. */
 const TURN_MS = 300;
 
-/** Whose turn it is, asked right before the tip goes out. `unknown`: the browser cannot keep it. */
-export type Turn = 'mine' | 'other' | 'unknown';
-
 /** Without the browser's lock (before 2022): the last tab to write has the turn, and keeps it until another writes. */
-async function turnByWriting(rideId: string): Promise<() => Turn> {
+async function turnByWriting(rideId: string): Promise<() => TipTurn> {
   const name = `${key(rideId)}:turn`;
   const mine = `${Date.now()}-${Math.random()}`;
   // Not a yes: this takes more room than the mark of the tip, so with the storage almost full two tabs
@@ -86,8 +76,8 @@ async function turnByWriting(rideId: string): Promise<() => Turn> {
  * false: the browser has the lock and refused it (SecurityError in a page it does not trust), so `send` did
  * not run and no tip went out. Writing the turn instead would not do: the other tabs wait for the lock.
  */
-export async function sendInTurn(rideId: string, send: (turn: () => Turn) => Promise<void>): Promise<boolean> {
-  const started: { sending?: Promise<void>; turn: Turn } = { turn: 'mine' };
+async function inTurn(rideId: string, send: (turn: () => TipTurn) => Promise<void>): Promise<boolean> {
+  const started: { sending?: Promise<void>; turn: TipTurn } = { turn: 'mine' };
   try {
     await webLocks().run(key(rideId), () => (started.sending = send(() => started.turn)));
     return true;
@@ -100,10 +90,13 @@ export async function sendInTurn(rideId: string, send: (turn: () => Turn) => Pro
       return true;
     }
     if ((err as { code?: unknown } | null)?.code !== CORPORATE_REQUEST_KEY_LOCK_UNAVAILABLE) {
-      console.error('[tipAttempt] the browser refused the turn:', err);
+      console.error('[browserTipKeeper] the browser refused the turn:', err);
       return false;
     }
   }
   await send(await turnByWriting(rideId));
   return true;
 }
+
+/** Its reads and writes are immediate, so a page knows what to draw from the start. */
+export const browserTipKeeper = { read, rememberSent, rememberDone, forget, inTurn } satisfies TipKeeper;
