@@ -43,6 +43,8 @@ const server = {
   hasNotesColumn: true,
   /** Runs before the server answers a request (the rider edits the draft meanwhile). */
   beforeAnswer: null as ((request: string) => void) | null,
+  /** The promotion of the rider's sign-up code: the server puts it on a ride that carries none (00665). */
+  signupPromo: null as string | null,
 };
 
 const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
@@ -54,7 +56,7 @@ function answer(request: string, data: Row | Row[]) {
 }
 
 function insertRide(row: Row): Row {
-  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
+  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0, promo_code_id: row.promo_code_id ?? server.signupPromo };
   server.rides.set(ride.id as string, ride);
   return ride;
 }
@@ -258,6 +260,7 @@ beforeEach(() => {
   server.hasRedispatchColumn = true;
   server.hasNotesColumn = true;
   server.beforeAnswer = null;
+  server.signupPromo = null;
   resetRideProjectionSchemaCache();
 });
 
@@ -674,6 +677,127 @@ describe('a scheduled ride when the answer is lost (TG-90 B3)', () => {
     expect(ride.estimated_fare_cup).toBe(2500);
   });
 
+  // TG-84, round c5 B1: the sheet decides by itself whether the home's code goes. It stops going when a
+  // partner place gives more, and it is refused as used once the ride whose answer was lost is saved.
+  // As part of what identifies the confirmation, either booked a second ride for the same hour.
+  const PROMO_A = '44444444-4444-4444-8444-444444444444';
+  const PROMO_B = '77777777-7777-4777-8777-777777777777';
+
+  it.each([
+    ['goes and then does not', PROMO_A, undefined],
+    ['did not go and then does', undefined, PROMO_A],
+    ['is another one', PROMO_A, PROMO_B],
+  ])('the promotion %s: one ride, the committed one, and the caller knows', async (_, first, second) => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: first })).rejects.toThrow();
+    const [committed] = scheduledRides();
+    server.loseAnswerOf.clear();
+
+    const kept = vi.fn();
+    const retried = await svc.createRide({ ...REFRESHED, promo_code_id: second }, { onEarlierBookingKept: kept });
+    expect(retried.id).toBe(committed!.id);
+    expect(scheduledRides()).toHaveLength(1);
+    expect(scheduledRides()[0]!.promo_code_id ?? undefined).toBe(first);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it('the first request lands while the retry is on its way: the retry meets its own id, one ride, and the caller knows', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+    const [committed] = scheduledRides();
+    server.loseAnswerOf.clear();
+    // Not there yet when the retry reads it.
+    server.rides.delete(committed!.id as string);
+    server.beforeAnswer = (request) => { if (request === 'insert:rides') server.rides.set(committed!.id as string, committed!); };
+
+    const kept = vi.fn();
+    const retried = await svc.createRide({ ...SCHEDULED, promo_code_id: undefined }, { onEarlierBookingKept: kept });
+    expect(retried.id).toBe(committed!.id);
+    expect(scheduledRides()).toHaveLength(1);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex, b6f181807, B2: the retry gets "Failed to fetch" too, so nothing says which of the two was saved.
+  describe('the answer to the retry is lost too', () => {
+    /** The first request is sent with A and nobody knows what became of it. */
+    async function firstWithA() {
+      server.loseAnswerOf.add('insert:rides');
+      server.loseAnswerOf.add('read:rides');
+      await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+      const [committed] = scheduledRides();
+      server.loseAnswerOf.clear();
+      server.rides.clear();
+      return committed!;
+    }
+
+    it.each([['another promotion', PROMO_B], ['none', undefined]])('the first one was saved and the retry carried %s: the caller knows', async (_, second) => {
+      const committed = await firstWithA();
+      // It lands while the retry, which never gets through, is on its way.
+      server.refuse.add('insert:rides');
+      server.beforeAnswer = () => { server.rides.set(committed.id as string, committed); };
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: second }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id).toBe(PROMO_A);
+      expect(scheduledRides()).toHaveLength(1);
+      expect(kept).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['another promotion', PROMO_B], ['none', undefined]])('the retry itself was saved, with %s: nothing to tell', async (_, second) => {
+      await firstWithA();
+      server.loseAnswerOf.add('insert:rides');
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: second }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id ?? undefined).toBe(second);
+      expect(kept).not.toHaveBeenCalled();
+    });
+
+    it('and the third request finds the first one: it is told, though the second carried the same as the third', async () => {
+      const committed = await firstWithA();
+      server.refuse.add('insert:rides');
+      await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_B })).rejects.toThrow();
+      server.rides.set(committed.id as string, committed);
+      const kept = vi.fn();
+      const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_B }, { onEarlierBookingKept: kept });
+      expect(ride.promo_code_id).toBe(PROMO_A);
+      expect(kept).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('the retry is answered and the server puts the sign-up promotion back on it: it is not the first one', async () => {
+    server.signupPromo = PROMO_A;
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+    server.refuse.clear();
+    const kept = vi.fn();
+    const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: undefined }, { onEarlierBookingKept: kept });
+    expect(ride.promo_code_id).toBe(PROMO_A);
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it('the same promotion on the retry: nothing to tell', async () => {
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+    server.loseAnswerOf.clear();
+    const kept = vi.fn();
+    await svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A }, { onEarlierBookingKept: kept });
+    expect(scheduledRides()).toHaveLength(1);
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it('nothing was saved the first time: the retry books with the promotion of now', async () => {
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_A })).rejects.toThrow();
+    server.refuse.clear();
+    const kept = vi.fn();
+    const ride = await svc.createRide({ ...SCHEDULED, promo_code_id: PROMO_B }, { onEarlierBookingKept: kept });
+    expect(scheduledRides()).toHaveLength(1);
+    expect(ride.promo_code_id).toBe(PROMO_B);
+    expect(kept).not.toHaveBeenCalled();
+  });
+
   it('other addresses at the same time, after a lost answer, are another ride', async () => {
     server.loseAnswerOf.add('insert:rides');
     server.loseAnswerOf.add('read:rides');
@@ -922,6 +1046,18 @@ describe('a booking that reaches the server twice (TG-499)', () => {
     server.secondCopy.clear();
     server.loseAnswerOf.clear();
     const ride = await svc.createRide(NOW, { recoverResponse: true });
+    expect(server.rides.size).toBe(1);
+    expect(ride.id).toBe([...server.rides.keys()][0]);
+  });
+
+  it('a scheduled ride refused for too many in a row, that cannot be read back, is not booked twice', async () => {
+    const later = { ...NOW, scheduled_at: '2027-01-10T15:00:00.000Z' };
+    server.secondCopy.set('insert:rides', { code: 'P0001', message: 'ride_rate_limited', details: '' });
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(later)).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    server.secondCopy.clear();
+    server.loseAnswerOf.clear();
+    const ride = await svc.createRide(later);
     expect(server.rides.size).toBe(1);
     expect(ride.id).toBe([...server.rides.keys()][0]);
   });

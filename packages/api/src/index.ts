@@ -102,8 +102,10 @@ export type {
 export { supportContactService } from './services/support-contact.service';
 export { supportShiftService } from './services/support-shift.service';
 export type { SupportShiftStatus, SupportShiftChange } from './services/support-shift.service';
+export { parcelService, parcelRefusal, PARCEL_NOTE_MIN, PARCEL_NOTE_MAX } from './services/parcel.service';
+export type { DriverParcel, ParcelReason, ParcelRefusal, ParcelState } from './services/parcel.service';
 export { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from './services/delivery.service';
-export type { DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
+export type { DeliveryBusiness, DeliveryDetails, OfferPackage, PublicDeliveryView, ValidateOtpResult, CreateDeliveryParams } from './services/delivery.service';
 export { nearbyService } from './services/nearby.service';
 export { exchangeRateService, isElToqueSource, type ConfirmedRate } from './services/exchange-rate.service';
 export { presenceService } from './services/presence.service';

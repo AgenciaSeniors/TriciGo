@@ -564,11 +564,15 @@ export default function RechargeScreen() {
                       borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
                       borderRadius: 16,
                       minHeight: 60,
+                      paddingHorizontal: 8,
                       transform: [{ scale: pressed ? 0.97 : 1 }],
                     }}
                   >
                     <Text
                       variant="metric"
+                      // One line: at 200 % text «100 USD» broke in two against the border.
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                       style={{ color: isSelected ? colors.brand.orange : '#fff' }}
                     >
                       {presetLabel}
