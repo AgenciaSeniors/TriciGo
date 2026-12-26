@@ -591,7 +591,7 @@ export default function LiveMapPage() {
               </thead>
               <tbody>
                 {filteredRides.map((ride) => (
-                  <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken">
+                  <tr key={ride.id} className="border-b border-line hover:bg-surface-sunken/60">
                     <td className="px-4 py-2">
                       <StatusBadge domain="ride" status={ride.status} />
                     </td>
