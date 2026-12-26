@@ -3,6 +3,7 @@ import { View, Pressable } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
+import { IconTile, type IconTone } from './IconTile';
 import { colors, stateOpacity } from '@tricigo/theme';
 
 export interface MenuRowProps {
@@ -13,8 +14,11 @@ export interface MenuRowProps {
   /** Optional right-side value text */
   value?: string;
   onPress?: () => void;
-  /** Show a colored icon background for visual hierarchy */
-  iconBg?: 'primary' | 'success' | 'warning' | 'error' | 'info' | 'neutral';
+  /**
+   * Draw the icon in the shared box (IconTile): `success`, `warning` and `error`
+   * keep their colour, any other tone is the brand orange (TG-104, D26).
+   */
+  iconBg?: IconTone;
   /** Show a right chevron (default: true) */
   showChevron?: boolean;
   /** Right-side custom element instead of chevron/value */
@@ -29,24 +33,6 @@ export interface MenuRowProps {
   forceDark?: boolean;
   className?: string;
 }
-
-const iconBgColors = {
-  primary: { light: 'rgba(255, 77, 0, 0.10)', dark: 'rgba(255, 77, 0, 0.15)' },
-  success: { light: 'rgba(16, 185, 129, 0.10)', dark: 'rgba(16, 185, 129, 0.15)' },
-  warning: { light: 'rgba(245, 158, 11, 0.10)', dark: 'rgba(245, 158, 11, 0.15)' },
-  error: { light: 'rgba(239, 68, 68, 0.10)', dark: 'rgba(239, 68, 68, 0.15)' },
-  info: { light: 'rgba(59, 130, 246, 0.10)', dark: 'rgba(59, 130, 246, 0.15)' },
-  neutral: { light: 'rgba(115, 115, 115, 0.10)', dark: 'rgba(115, 115, 115, 0.15)' },
-};
-
-const iconFgColors = {
-  primary: colors.primary[500],
-  success: colors.success.DEFAULT,
-  warning: colors.warning.DEFAULT,
-  error: colors.error.DEFAULT,
-  info: colors.info.DEFAULT,
-  neutral: colors.neutral[500],
-};
 
 export function MenuRow({
   icon,
@@ -68,9 +54,7 @@ export function MenuRow({
 
   const iconColor = destructive
     ? colors.error.DEFAULT
-    : iconBg
-      ? iconFgColors[iconBg]
-      : isDark ? colors.neutral[400] : colors.neutral[600];
+    : isDark ? colors.neutral[400] : colors.neutral[600];
 
   return (
     <Pressable
@@ -85,20 +69,9 @@ export function MenuRow({
       accessibilityHint={subtitle || undefined}
       accessibilityValue={!right && value ? { text: value } : undefined}
     >
-      {/* Icon with optional colored background */}
+      {/* Icon: the brand box (TG-104) when the row asks for one */}
       {iconBg ? (
-        <View
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            backgroundColor: iconBgColors[iconBg][isDark ? 'dark' : 'light'],
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Ionicons name={icon} size={20} color={iconColor} />
-        </View>
+        <IconTile icon={icon} tone={iconBg} destructive={destructive} forceDark={forceDark} />
       ) : (
         <View style={{ width: 24, alignItems: 'center' }}>
           <Ionicons name={icon} size={22} color={iconColor} />

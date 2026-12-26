@@ -10,7 +10,7 @@
 
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View, useColorScheme } from 'react-native';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { cubanDark, cubanLight, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { fleetService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import {
@@ -161,7 +161,7 @@ export function AddFleetDriverForm({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: insets.bottom }}
         >
-          <View className="px-4 pt-4 pb-8">
+          <View className="pb-8" style={{ paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER }}>
             <ProfileScreenHeader
               title={t('fleet.add_driver', { defaultValue: 'Agregar conductor' })}
               onBack={onBack}

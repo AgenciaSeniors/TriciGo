@@ -12,7 +12,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { NotificationIcon } from '@tricigo/ui/NotificationIcon';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
-import { colors, spacing } from '@tricigo/theme';
+import { colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -27,9 +27,6 @@ import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
-/** The side margin of the page and the space above its header (TG-104, D26). The rows run edge to edge; what they say does not. */
-const GUTTER = spacing[5];
-const HEADER_TOP = 14;
 const MIN_TOUCH = 44;
 
 function timeAgo(dateStr: string): string {
@@ -287,7 +284,7 @@ export default function NotificationsScreen() {
       <Pressable
         onPress={() => handleTap(item)}
         className={`flex-row py-3 border-b border-neutral-100 dark:border-cuban-dark-border ${!item.read ? 'bg-orange-50/50 dark:bg-orange-950/30' : ''}`}
-        style={{ paddingHorizontal: GUTTER }}
+        style={{ paddingHorizontal: SCREEN_GUTTER }}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}: ${body}`}
         // The orange dot, for whoever does not see it. Empty and not undefined: without the
@@ -322,7 +319,8 @@ export default function NotificationsScreen() {
 
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ paddingHorizontal: GUTTER, paddingTop: HEADER_TOP }}>
+      {/* The rows run edge to edge; the header, the filters and what each row says keep the page's margin (TG-104, D26). */}
+      <View style={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP }}>
         <ScreenHeader title={t('notifications.title')} onBack={() => router.back()} />
       </View>
 
@@ -337,7 +335,7 @@ export default function NotificationsScreen() {
           alignItems: 'center',
           justifyContent: 'space-between',
           columnGap: 8,
-          paddingHorizontal: GUTTER,
+          paddingHorizontal: SCREEN_GUTTER,
           marginTop: -8,
         }}
       >
@@ -387,7 +385,7 @@ export default function NotificationsScreen() {
       </View>
 
       {isLoading && filtered.length === 0 ? (
-        <View className="pt-2" style={{ paddingHorizontal: GUTTER }}>
+        <View className="pt-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonListItem key={i} />
           ))}
@@ -433,7 +431,7 @@ export default function NotificationsScreen() {
                offer the same retry as the full error state. */
             <View
               className="flex-row items-center mb-2 pl-3 rounded-xl bg-red-50 dark:bg-red-950/40"
-              style={{ marginHorizontal: GUTTER }}
+              style={{ marginHorizontal: SCREEN_GUTTER }}
               accessibilityRole="alert"
             >
               <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">

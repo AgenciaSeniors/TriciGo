@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { headerTop, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import RidePreferencesScreen from '../../../app/profile/ride-preferences';
 
 const appearance = vi.hoisted(() => ({ scheme: 'light' }));
 vi.mock('react-native', async (original) => ({
-  ...await original<object>(), useColorScheme: () => appearance.scheme,
+  ...(await import('@tricigo/screen-test/brand-layout')).recordClassNames(await original<Record<string, unknown>>()),
+  useColorScheme: () => appearance.scheme,
 }));
 const USER = '11111111-1111-4111-8111-111111111111';
 let backend: ReturnType<typeof installFakeSupabase>;
@@ -66,4 +71,27 @@ it('repairs conflicting stored preferences without a migration', async () => {
   await renderScreen(RidePreferencesScreen);
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ quiet_mode: true, conversation_ok: false }), 2000);
   expect((document.querySelector('[role="switch"][aria-label="Conversación bienvenida"]') as HTMLInputElement)?.checked).toBe(false);
+});
+
+it('lines the header and the body up on the 20 pt gutter (TG-104)', async () => {
+  await renderScreen(RidePreferencesScreen);
+  await waitFor(() => getButton('Fresco'), 2000);
+  const intro = getByText(tr('preferences.desc', { ns: 'common' }));
+  expect(sideMargin(getButton('Volver'))).toBe(20);
+  expect(sideMargin(intro)).toBe(20);
+});
+
+describe.each([0, 47, 59])('ride preferences header with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area, loading and loaded', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    let release: () => void = () => {};
+    backend.onPath('/rest/v1/customer_profiles', (req) => new Promise<Response>((resolve) => {
+      release = () => resolve(restRowsResponse(req, [{ id: 'cp1', user_id: USER, ride_preferences: prefs }]));
+    }));
+    await renderScreen(RidePreferencesScreen);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    release();
+    await waitFor(() => getButton('Fresco'), 2000);
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+  });
 });

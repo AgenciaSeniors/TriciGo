@@ -49,7 +49,7 @@ import { beginBalanceRead, loadLastBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -134,8 +134,8 @@ const tricoinStack = require('../../assets/coins/tricoin-stack.png');
 
 const NO_MOVEMENTS: WalletMovement[] = [];
 
-/** The margin of `Screen padded` (px-4) on a phone, where NativeWind counts 14 points to the rem. */
-const GUTTER = 14;
+/** The margin of `Screen padded`: it goes inside the list, so nothing cuts the shadow of a card (P30). */
+const GUTTER = SCREEN_GUTTER;
 
 /** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
 const ON_ORANGE = colors.brand.black;
