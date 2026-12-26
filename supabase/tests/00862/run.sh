@@ -74,10 +74,12 @@ if [ "$MIG" = none ]; then fresh; else
   # Below zero already when the migration arrives. H1 and H2 owe it. H4 and H5 do not: the dollar rose, and a recharge
   # returned whole took more pesos than it had given (H4 has dollars left). H6 and H7 had spent part of it and then got a
   # bonus, which paid for the rest: before 00860 the refund left that bonus behind the wallet, and the night gave it back.
+  # H8 is the other way round: the dollar fell, and its balance shows 400 that are not there.
   # Nothing in the wallet tells them apart, so the migration stops until somebody who looked at their movements says what
   # each one really has.
-  db -c "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'), stub.open('H3', 'customer_cash'), stub.open('H4'), stub.open('H5'), stub.open('H6'), stub.open('H7');
+  db -c "SELECT stub.open('H1'), stub.open('H2', 'corporate_cash'), stub.open('H3', 'customer_cash'), stub.open('H4'), stub.open('H5'), stub.open('H6'), stub.open('H7'), stub.open('H8'), stub.open('H8 friend');
          SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['H6','H7']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['H6','H7']) w; SELECT stub.move('H6', 10100, 'promo_credit'), stub.move('H7', 20000, 'promo_credit');
+         SELECT stub.recharge('H8', 'H8 r', 50); SELECT stub.move('H8', -10000); SELECT stub.move('H8', 9900, 'promo_credit'); SELECT stub.rate(990); SELECT stub.returned('H8 r'); SELECT stub.rate(1000);
          SELECT stub.returned('H7 r'); SELECT stub.rate(1010); SELECT stub.returned('H6 r'); SELECT stub.rate(1000);
          SELECT stub.recharge('H4', 'H4 r', 50), stub.recharge('H4', 'H4 r2', 2), stub.recharge('H5', 'H5 r', 50); SELECT stub.rate(1100); SELECT stub.returned('H4 r'); SELECT stub.rate(1010); SELECT stub.returned('H5 r'); SELECT stub.rate(1000);
          SELECT stub.recharge('H1', 'H1 r', 50), stub.recharge('H2', 'H2 r', 50), stub.recharge('H3', 'H3 r', 50);
@@ -85,7 +87,7 @@ if [ "$MIG" = none ]; then fresh; else
   apply "$M860" >/dev/null || { echo "FAIL 00860 does not run"; exit 1; }
   says() { db -1 -c "SET SESSION AUTHORIZATION postgres" -c "SELECT set_config('app.m00862_worth', (SELECT jsonb_object_agg((stub.wallet(w)).id, n) FROM (VALUES $1) v(w, n))::text, false)" -f "$2" 2>&1; }
   # One missing; more debt than the balance shows; more than there is behind the wallet; and nothing about H7, above zero.
-  H="('H2', -2000), ('H4', 2000), ('H5', 0), ('H6', 0)"
+  H="('H2', -2000), ('H4', 2000), ('H5', 0), ('H6', 0), ('H8', 0)"
   for wrong in "$H, ('H7', 10000)" "$H, ('H1', -45001), ('H7', 10000)" "$H, ('H1', -45000), ('H7', 20001)" "$H, ('H1', -45000)"; do
     err=$(says "$wrong" "$MIG") && { echo "FAIL H0 it ran with $wrong"; FAILED=1; }
     case "$err" in *"nothing says what it really has"*) ;; *) echo "FAIL H0 $wrong stopped for another reason: $err"; FAILED=1;; esac
@@ -97,8 +99,11 @@ if [ "$MIG" = none ]; then fresh; else
   apply "$TMP/crlf.sql" >/dev/null || { echo "FAIL migration (CRLF)"; exit 1; }
   check "H1 what each one owes" "$(value "SELECT string_agg(debt_cup || ' ' || balance || ' ' || unbacked_cup || ' ' || round(anchor_usd_cents), ', ' ORDER BY balance) FROM public.wallet_accounts WHERE user_id IN (stub.id('H1'), stub.id('H2'), stub.id('H3'), stub.id('H4'), stub.id('H5'), stub.id('H6'), stub.id('H7'))")" \
     "45000 -45000 0 0, 0 -3000 0 200, 2000 -2000 0 0, 0 -500 0 0, 0 -400 0 0, 0 10000 10000 0, 0 50000 0 5000"
+  # H8 gives away what its balance shows before the first night: nobody keeps it.
+  db -c "SELECT stub.gift('H8', 'H8 friend', stub.balance('H8'))" >/dev/null || exit 2
   value "SELECT stub.night()" >/dev/null
   check "H2 and the night leaves the debts, and only them" "$(value "SELECT string_agg(stub.balance(w) || '', ' ' ORDER BY w) FROM unnest(ARRAY['H1','H2','H3','H4','H5','H6','H7']) w")" "-45000 -2000 50000 2000 0 0 10000"
+  check "H3 what a balance showed and was not there" "$(value "SELECT stub.balance('H8') || ' ' || stub.balance('H8 friend')")" "0 0"
 
   # Two sessions over one wallet that owes 50,000. The first one keeps the wallet locked until the second one waits
   # for it, and the second one starts when it is locked, so nothing depends on timing. Prints what is left.

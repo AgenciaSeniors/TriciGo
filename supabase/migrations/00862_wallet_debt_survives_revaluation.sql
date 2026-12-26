@@ -281,8 +281,8 @@ $function$;
 -- ── The functions that move the dollars of a wallet ──────────
 -- * A gift, and an administrator who takes it back: the dollars with their decimals.
 -- * A recharge writes down how much of it paid a debt.
--- * The refund of 00860 writes down what a driver or a company owes afterwards, and what the recharge had paid of a debt
---   is that debt again, in the same pesos.
+-- * The refund of 00860 starts from what a driver or a company already owes, and what the recharge had paid of a debt is
+--   that debt again, in the same pesos. The trigger writes down what is owed afterwards.
 DO $patches$
 DECLARE r record; v_md5 text; v_def text; v_old text;
 BEGIN
@@ -298,7 +298,7 @@ $p$ ELSE '{}'::jsonb END  -- 00860
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00862
 $p$]),
-    ('public.process_recharge_refund(uuid,jsonb)', '9ff49e996c7933e06366bc7f75d4c490', '7c735191530ba93b3826053da2ac39d2', ARRAY[
+    ('public.process_recharge_refund(uuid,jsonb)', '9ff49e996c7933e06366bc7f75d4c490', 'ded2d4c395f6f0913d510aaea4688715', ARRAY[
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup INTO v_bal_before, v_anchor, v_unbacked
 $p$,
 $p$  SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_bal_before, v_anchor, v_unbacked, v_below  -- 00862
@@ -313,10 +313,6 @@ $p$  v_covered := COALESCE(v_intent.recovers_cup, 0);
   IF v_account_type <> 'customer_cash' THEN  -- 00862: what this recharge paid of a debt
     v_covered := COALESCE((SELECT (metadata ->> 'debt_paid_cup')::integer FROM ledger_transactions WHERE id = v_intent.transaction_id), 0);
   END IF;
-$p$,
-$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked WHERE id = v_account_id;
-$p$,
-$p$  UPDATE wallet_accounts SET anchor_usd_cents = v_anchor, unbacked_cup = v_unbacked, debt_cup = v_below WHERE id = v_account_id;  -- 00862
 $p$])) v(fn, before, after, pairs)
   LOOP
     SELECT md5(prosrc), pg_get_functiondef(oid) INTO v_md5, v_def FROM pg_proc WHERE oid = to_regprocedure(r.fn);

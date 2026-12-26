@@ -159,6 +159,14 @@ SELECT stub.night();
 SELECT pg_temp.has('V6 and the night does not move it', 'V6', -50000);
 SELECT pg_temp.has('V7 nor this one', 'V7', -54200);
 SELECT stub.rate(1000); SELECT stub.night();
+-- The same with a debt of one peso, which is not a rounding: returned at the rate it was paid (V8, V9) or another one.
+SELECT stub.open(w, k) FROM (VALUES ('V8', 'tricicoin'), ('V9', 'corporate_cash'), ('V10', 'tricicoin'), ('V11', 'corporate_cash')) v(w, k);
+SELECT stub.move(w, -1), stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['V8','V9','V10','V11']) w;
+SELECT stub.returned(w || ' r') FROM unnest(ARRAY['V8','V9']) w; SELECT stub.rate(1037); SELECT stub.returned(w || ' r') FROM unnest(ARRAY['V10','V11']) w;
+SELECT pg_temp.is(w || ' a debt of one peso', (SELECT x.balance || ' ' || (to_jsonb(x) ->> 'debt_cup') FROM stub.wallet(w) x), '-1 1') FROM unnest(ARRAY['V8','V9','V10','V11']) w;
+SELECT stub.night();
+SELECT pg_temp.has(w || ' and the night does not forgive it', w, -1) FROM unnest(ARRAY['V8','V9','V10','V11']) w;
+SELECT stub.rate(1000); SELECT stub.night();
 
 -- S: an entry whose balance_after is older than the debt. complete_ride_and_pay reads the driver's balance without a
 -- lock and then waits for the wallets of the riders; a refund can land in between.
@@ -244,6 +252,23 @@ SELECT pg_temp.has('N2 and it can owe too', 'N1', -1000);
 SELECT stub.open('G1', 'customer_cash'); SELECT stub.move('G1', 109, 'recharge'); SELECT stub.move('G1', -105, 'transfer_out', -11, 0);
 SELECT stub.night();
 SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
+
+-- A gift cannot carry more dollars than there are behind the wallet. Between two nights the balance shows the rate of the
+-- last one: when the dollar fell since then, giving it all made money (what the other person got stayed, and the wallet
+-- it came from was already empty). G6 needs no refund. G7 and G8 are two recharges, the second one returned.
+SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['G6','G7','G6 friend','G7 friend','G8 friend','G9','G9 friend']) w; SELECT stub.open('G8');
+SELECT stub.recharge(w, w || ' r', 50) FROM unnest(ARRAY['G6','G7','G8','G9']) w;
+SELECT stub.rate(1010); SELECT stub.recharge(w, w || ' r2', 50) FROM unnest(ARRAY['G7','G8']) w; SELECT stub.returned(w || ' r2') FROM unnest(ARRAY['G7','G8']) w;
+SELECT stub.night(); SELECT stub.rate(1000);
+SELECT stub.gift('G6', 'G6 friend', 50500), stub.gift('G7', 'G7 friend', 50250), stub.gift('G8', 'G8 friend', 50250), stub.gift('G9', 'G9 friend', 30000);
+SELECT stub.night();
+SELECT pg_temp.is(w || ' a gift after the dollar fell makes no money', stub.balance(w) + stub.balance(w || ' friend'), 50000) FROM unnest(ARRAY['G6','G7','G8','G9']) w;
+SELECT pg_temp.is('G9 who gives a part pays the difference', stub.balance('G9 friend'), 30000);
+-- Taking a gift back is the same movement the other way round.
+SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
+SELECT stub.ungift(t.id) FROM public.wallet_transfers t WHERE t.from_user_id = stub.id('G6') AND t.kind = 'gift';
+SELECT stub.night();
+SELECT pg_temp.is('G10 nor does taking it back', stub.balance('G6') + stub.balance('G6 friend'), 50000);
 
 -- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
 CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e
