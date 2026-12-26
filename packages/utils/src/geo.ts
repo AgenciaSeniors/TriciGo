@@ -2557,6 +2557,12 @@ export function joinStructured(s: StructuredAddress): string {
  */
 const reverseGeocodeCache = new Map<string, { result: StructuredAddress | null; ts: number }>();
 const REVERSE_GEOCODE_CACHE_TTL = 24 * 60 * 60 * 1000;
+/**
+ * "No address" is a cut of the signal more often than a place without one. Kept for a day, every
+ * retry of a picker read it here and nobody asked again (TG-8); this long, two screens in a row
+ * do not wait for it twice.
+ */
+const NO_ADDRESS_CACHE_TTL = 10_000;
 const REVERSE_GEOCODE_CACHE_MAX = 1000;
 
 /**
@@ -2606,7 +2612,7 @@ export async function reverseGeocodeStructured(
 
   const cacheKey = quantizeCell(lat, lng);
   const cached = reverseGeocodeCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < REVERSE_GEOCODE_CACHE_TTL) {
+  if (cached && Math.abs(Date.now() - cached.ts) < (cached.result ? REVERSE_GEOCODE_CACHE_TTL : NO_ADDRESS_CACHE_TTL)) {
     return cached.result;
   }
   const cacheAndReturn = (result: StructuredAddress | null): StructuredAddress | null => {

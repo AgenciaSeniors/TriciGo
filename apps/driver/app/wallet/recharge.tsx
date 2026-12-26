@@ -10,6 +10,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Button } from '@tricigo/ui/Button';
 import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
@@ -64,6 +65,9 @@ const RECHARGE_CONTENT = (bottomInset: number) => ({
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
@@ -465,10 +469,13 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
+        ref={scrollRef}
+        contentContainerStyle={RECHARGE_CONTENT(insets.bottom + keyboardRoom)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        onFocus={revealField}
       >
+        <View ref={contentRef} collapsable={false}>
         {/* Header */}
         <ScreenHeader
           title={t('wallet.recharge', { defaultValue: 'Recargar' })}
@@ -643,6 +650,7 @@ export default function RechargeScreen() {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}
         </Text>
+        </View>
       </ScrollView>
     </Screen>
   );

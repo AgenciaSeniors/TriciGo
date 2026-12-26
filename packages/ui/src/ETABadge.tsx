@@ -21,6 +21,12 @@ export interface ETABadgeProps {
   className?: string;
 }
 
+/**
+ * Another animation, not `setValue(1)`: the phone says a moment later where the one that was cut had
+ * got to, and React Native writes it over what was set meanwhile. The badge stayed dim.
+ */
+const goBack = (value: Animated.Value) => { Motion.timing(value, { toValue: 1, duration: 120, useNativeDriver: true }).start(); };
+
 export function ETABadge({
   label,
   isCalculating = false,
@@ -56,7 +62,7 @@ export function ETABadge({
       animation.start();
       return () => animation.stop();
     } else {
-      pulseAnim.setValue(1);
+      goBack(pulseAnim);
     }
   }, [urgent, still, pulseAnim]);
 
@@ -71,7 +77,7 @@ export function ETABadge({
       anim.start();
       return () => anim.stop();
     } else {
-      calcOpacity.setValue(1);
+      goBack(calcOpacity);
     }
   }, [isCalculating, still, calcOpacity]);
 
@@ -98,8 +104,10 @@ export function ETABadge({
       accessibilityRole="timer"
       accessibilityLabel={label}
       accessibilityLiveRegion="polite"
-      style={{ transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
-      className={`flex-row items-center rounded-full px-4 py-2.5 ${bgClass} ${className ?? ''}`}
+      // With letters at 200 % the label is wider than the phone: it goes on to a second line
+      // instead of losing both ends (TG-8). The corners are a pill's on one line.
+      style={{ maxWidth: '100%', transform: [{ scale: pulseAnim }], opacity: calcOpacity }}
+      className={`flex-row items-center rounded-3xl px-4 py-2.5 ${bgClass} ${className ?? ''}`}
     >
       <Ionicons
         name={isCalculating ? 'hourglass-outline' : 'time-outline'}
@@ -110,6 +118,7 @@ export function ETABadge({
         variant="body"
         color={textColorProp}
         className="ml-2 font-semibold"
+        style={{ flexShrink: 1 }}
       >
         {label}
       </Text>

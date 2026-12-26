@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, FlatList, Alert, Share } from 'react-native';
+import { View, FlatList, Keyboard, Alert, Share } from 'react-native';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
@@ -126,6 +126,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
 
   const handleApplyCode = async () => {
     if (!userId || !inputCode.trim()) return;
+    Keyboard.dismiss();
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
@@ -187,6 +188,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         />
 
         <FlatList
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}

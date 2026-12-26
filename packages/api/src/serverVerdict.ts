@@ -1,4 +1,4 @@
-import { AppError } from '@tricigo/api';
+import { AppError } from './errors';
 
 /**
  * Whether the error is the server saying that it did not do it. An error of the database undoes all of

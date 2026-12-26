@@ -374,7 +374,12 @@ function CardAction({
       style={{ flexDirection: 'row', alignItems: 'center', opacity: disabled ? 0.4 : 1 }}
     >
       <Ionicons name={icon} size={16} color={tint} />
-      <Text style={{ color: tint, fontSize: 13, fontWeight: '600', marginLeft: 4 }}>{label}</Text>
+      <Text
+        color={danger ? 'error' : undefined}
+        style={[{ fontSize: 13, fontWeight: '600', marginLeft: 4 }, !danger && { color: palette.ink.secondary }]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }

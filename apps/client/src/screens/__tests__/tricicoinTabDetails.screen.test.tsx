@@ -53,6 +53,8 @@ beforeEach(() => {
     id: ACCOUNT_ID, user_id: RIDER.id, account_type: 'customer_cash', balance: 19614, held_balance: 0,
     balance_usd_cents: 2001, migration_rate: 980, migration_bonus_pct: 0, anchor_usd_cents: 2001,
   }]));
+  // The dollars of a row are the ones of today's rate (TG-102), not of the rate stamped in the wallet.
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
   backend.onPath('/rest/v1/rpc/get_my_wallet_movements', () => json([
     movement({ payment_intent_id: PAID }), movement({ transaction_id: 'fx', kind: 'fx', txn_type: 'fx_revaluation', net_amount: 14, leg_amounts: [14] }),
   ]));
@@ -66,6 +68,7 @@ const wallet = async () => {
   await renderScreen(WalletScreen);
   await waitFor(() => getByText('Este mes'));
   await waitFor(() => getByText('Valor en USD sin cambios'));
+  await waitFor(() => getByText(/^≈ \+/));
 };
 
 describe('the TriciCoin tab at 360 points', { timeout: 30_000 }, () => {
