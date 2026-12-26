@@ -123,7 +123,7 @@ describe('Facturación: a read that fails', { timeout: 30_000 }, () => {
   it('the state of the company goes under its name when both do not fit', async () => {
     await renderScreen(CorporateProfileScreen);
     await waitFor(() => expect(queryAllButtons(BILLING())).toHaveLength(1), 10_000);
-    const state = [...document.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent === r('status_approved'))!;
+    const state = Array.from(document.querySelectorAll('*')).find((e) => e.children.length === 0 && e.textContent === r('status_approved'))!;
     let row = state.parentElement!;
     while (!row.textContent!.includes('Empresa Uno')) row = row.parentElement!;
     expect(getComputedStyle(row).flexWrap).toBe('wrap');
