@@ -13,7 +13,7 @@ const READS = /\b(getCurrentPositionAsync|getLastKnownPositionAsync|watchPositio
 const READERS: Record<string, string> = {
   'src/lib/latestPosition.ts': 'the place',
   'src/hooks/usePickupFromGps.ts': 'it waits for a first position (watch), and tells with noteNewFix',
-  'src/hooks/useRiderLocationSharing.ts': 'a ride that already has its driver: there is no pickup to ask about',
+  'src/hooks/useRiderLocationSharing.ts': 'it follows the rider for the driver of a ride, and tells with noteUnaskedFix',
 };
 
 function sources(dir: string): string[] {

@@ -11,6 +11,7 @@ import { useCallback } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { useFocusEffect } from 'expo-router';
+import { haversineDistance } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import {
   isRecentReading, MEASURED_BEFORE_MS, positionReading, POSITION_RECENT_MS, POSITION_REFRESH_MS, type PositionReading,
@@ -143,6 +144,21 @@ export function noteNewFix(fix: Location.LocationObject | null, question: Positi
  */
 export function isDatedLongAgo(fix: Location.LocationObject, askedOn: number): boolean {
   return Platform.OS !== 'android' && fix.timestamp < askedOn - POSITION_RECENT_MS;
+}
+
+/** Closer than this, it is the same place: the position shared with a driver arrives every 50 m. */
+const MOVED_M = 50;
+
+/**
+ * One that arrives without asking: a ride in search shares its rider's position while they book another one.
+ * Nobody knows how old it is, so it does not say where the rider is. Away from the one the app knows, that one
+ * is not sure either: it goes, and the phone is asked again.
+ */
+export function noteUnaskedFix({ coords }: Pick<Location.LocationObject, 'coords'>): void {
+  const { latestPosition, forgetLatestPosition } = useRideStore.getState();
+  if (!latestPosition || haversineDistance(latestPosition, coords) <= Math.max(MOVED_M, coords.accuracy ?? 0)) return;
+  forgetLatestPosition();
+  void refreshLatestPosition();
 }
 
 /** Where the phone was in the last two minutes, if the app knows. */

@@ -47,6 +47,9 @@ that was saved, and a late refusal belonged to another request. There is no endp
 appears, closes, is canceled or is rated. Every position the app asks for is still noted separately in
 `latestPosition`, which keeps the moment of the question.
 
+The position shared with the driver of another ride arrives without a question, so its age is unknown: it never
+says where the rider is, but away from the known one it drops it and asks the phone again (`noteUnaskedFix`).
+
 ## Clocks
 
 No date says how old a position is. The hour of a phone changes, by hand or by the network, and a

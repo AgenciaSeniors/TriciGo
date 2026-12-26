@@ -1127,12 +1127,16 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
   });
 
   // TG-106: another vehicle's fare waits for a tap, also while the map's own check is on its way.
-  it('another vehicle chosen while the code is checked after the map waits for a tap', async () => {
+  it.each([
+    ['another vehicle, with another fare', 2500, () => useRideStore.getState().setServiceType('moto_standard')],
+    ['another vehicle, with the same fare', 1250, () => useRideStore.getState().setServiceType('moto_standard')],
+    ['another way to pay', 1250, () => useRideStore.getState().setPaymentMethod('tricicoin')],
+  ])('%s, chosen while the code is checked after the map: the code waits for a tap', async (_, motoFare, change) => {
     backend.onPath('/rest/v1/service_type_configs', (req) => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
       return restRowsResponse(req, slug ? [{
         id: slug, slug, is_active: true, base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1,
-        min_fare_cup: slug === 'moto_standard' ? 2500 : 1250, max_passengers: 4,
+        min_fare_cup: slug === 'moto_standard' ? motoFare : 1250, max_passengers: 4,
       }] : []);
     });
     phone.last = fix(CAPITOLIO, HOUR);
@@ -1154,7 +1158,7 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await waitFor(() => expect(mapIsOpen()).toBe(true));
     await closeMap();
     await waitFor(() => expect(checks).toBe(1));
-    await act(async () => { useRideStore.getState().setServiceType('moto_standard'); });
+    await act(async () => { change(); });
     await act(async () => { answer(); });
     await sleep(300);
     expect(checks).toBe(1);

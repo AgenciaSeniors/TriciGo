@@ -6,8 +6,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEY = '@tricigo/chosen_pickup_rides';
-/** A rider has two rides at a time at most. */
-const KEPT = 6;
+/** Refused requests count too, and one of the first can still be searching. They are only ids. */
+const KEPT = 50;
 /** A storage that does not answer must not hold "Cambiar a Moto". */
 const PATIENCE_MS = 2_000;
 

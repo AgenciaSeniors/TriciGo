@@ -126,7 +126,8 @@ vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 // The passenger's live position is a realtime channel; the map shows it, this sheet does not.
 vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
 // The map's polylines fetch routes of their own; the map test here looks at its stops.
-vi.mock('@/hooks/useLiveDriverRoute', () => ({ useLiveDriverRoute: () => null }));
+const mapAsks = vi.hoisted(() => ({ live: false }));
+vi.mock('@/hooks/useLiveDriverRoute', () => ({ useLiveDriverRoute: (_d: unknown, _t: unknown, enabled: boolean) => { mapAsks.live = enabled; return null; } }));
 vi.mock('@/hooks/useRoutePolyline', () => ({ useRoutePolyline: () => null }));
 
 const advanceStatus = vi.fn();
@@ -382,6 +383,12 @@ function serveRider(contact: { fails: boolean }) {
 function MapStops() {
   const { waypointStatuses } = useActiveTripMapData();
   return createElement(Text, { testID: 'map-stops' }, waypointStatuses.join(',') || 'none');
+}
+
+let mapLine: GeoPoint[] | null = null;
+function MapLine() {
+  mapLine = useActiveTripMapData().routeCoordinates;
+  return null;
 }
 
 function mapStops(): string {
@@ -1817,5 +1824,29 @@ describe('what the trip should leave the driver', () => {
       return el!;
     }, WAIT_MS);
     expect(box.textContent!.includes('~2,125 TriciCoin')).toBe(equivalent);
+  });
+});
+
+// Codex on #2076: the map drew a route of its own, so it could go through the tunnel while the voice went round.
+// Its own keeps up behind, as without TG-89: tripMapRequests.screen.test.tsx counts what it asks for.
+describe('the line of the map (TG-89)', () => {
+  it("is the navigation's while it guides, also after it is worked out again", async () => {
+    await renderScreen(MapLine);
+    await setRide('driver_en_route');
+    await moveDriverTo(westOf(PICKUP, 1200));
+    expect(mapAsks.live).toBe(true);
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(navBanner()).toBeTruthy(), WAIT_MS);
+    expect(mapLine?.[0]?.longitude).toBeCloseTo(westOf(PICKUP, 1200).longitude, 6);
+    expect(mapLine?.at(-1)?.longitude).toBeCloseTo(PICKUP.longitude, 6);
+    expect(mapAsks.live).toBe(true);
+
+    const off = northOf(westOf(PICKUP, 900), 120);
+    await moveDriverTo(off);
+    await waitFor(() => expect(mapLine?.[0]?.latitude).toBeCloseTo(off.latitude, 6), WAIT_MS);
+
+    await press(getButton(tr('nav.stop', D)));
+    expect(mapLine).toBeNull();
+    expect(mapAsks.live).toBe(true);
   });
 });

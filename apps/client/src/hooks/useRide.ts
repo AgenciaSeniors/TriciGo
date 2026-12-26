@@ -431,6 +431,9 @@ export function useRideActions() {
         // (the 60 s refresh, the map, another hour). A rejection holds at any fare.
         if (result.valid) await selectedFareLanded(isMine);
         if (!isMine()) return;
+        // Another vehicle or way to pay, chosen during the check the closed map asked for: the code waits for a
+        // tap, also when the fare is the same one.
+        if (auto && promoEntry.beforeMap > 0 && !useRideStore.getState().promoEntry.beforeMap) return;
         const fareNow = promoFareOf(useRideStore.getState());
         if (!result.valid || fareNow === fareCup) break;
         // Accepted for a price that is gone. A code the sheet checks by itself is checked again

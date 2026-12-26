@@ -17,12 +17,12 @@ vi.mock('expo-location', () => ({
   getCurrentPositionAsync: phone.current,
   getLastKnownPositionAsync: phone.lastKnown,
 }));
-const store = vi.hoisted(() => ({ latestPosition: null as null | { askedAt: number }, noteLatestPosition: vi.fn(), forgetLatestPosition: vi.fn() }));
+const store = vi.hoisted(() => ({ latestPosition: null as null | { askedAt: number; latitude?: number; longitude?: number }, noteLatestPosition: vi.fn(), forgetLatestPosition: vi.fn() }));
 vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => store } }));
 
 import { Accuracy } from 'expo-location';
 import { pickupNeedsConfirmation, POSITION_RECENT_MS } from '../positionReading';
-import { askNow, lastKnownFix, newFix, noteNewFix, recentPosition, refreshLatestPosition } from '../latestPosition';
+import { askNow, lastKnownFix, newFix, noteNewFix, noteUnaskedFix, recentPosition, refreshLatestPosition } from '../latestPosition';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOUR = 3_600_000;
@@ -369,5 +369,36 @@ describe('on iOS, what the phone had stored when it was asked', () => {
     await measure();
     expect(phone.lastKnown).not.toHaveBeenCalled();
     expect(asks()).toBe(false);
+  });
+});
+
+// Codex, 13th review: with a guest's booking open, the position shared for the rider's own ride said they had
+// walked 222 m, and "Solicitar" went on with the pickup of before.
+describe('a position that arrives without asking, from the ride being shared', () => {
+  const at = (metres: number, accuracy = 20) => ({ coords: { latitude: CAPITOLIO.latitude + metres / 111_195, longitude: CAPITOLIO.longitude, accuracy } }) as never;
+  beforeEach(() => { store.latestPosition = { ...CAPITOLIO, askedAt: performance.now() }; });
+
+  it('away from the one the app knows, that one goes and the phone is asked again', async () => {
+    phone.current.mockResolvedValue(fix());
+    noteUnaskedFix(at(222));
+    expect(store.forgetLatestPosition).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(store.noteLatestPosition).toHaveBeenCalledTimes(1));
+    expect(phone.current).toHaveBeenCalledWith(expect.objectContaining({ accuracy: Accuracy.High }));
+  });
+
+  it.each([
+    ['at the same place', 30, 20],
+    ['not farther than it can be off', 222, 400],
+  ])('%s, nothing changes', (_, metres, accuracy) => {
+    noteUnaskedFix(at(metres, accuracy));
+    expect(store.forgetLatestPosition).not.toHaveBeenCalled();
+    expect(phone.current).not.toHaveBeenCalled();
+  });
+
+  it('never says by itself where the rider is', () => {
+    store.latestPosition = null;
+    noteUnaskedFix(at(0));
+    expect(store.noteLatestPosition).not.toHaveBeenCalled();
+    expect(phone.current).not.toHaveBeenCalled();
   });
 });
