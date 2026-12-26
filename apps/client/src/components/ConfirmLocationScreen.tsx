@@ -85,6 +85,8 @@ const MAP_PATIENCE_MS = 3_000;
 /** And how long the map has to say where it is, once asked. */
 const MAP_ANSWER_MS = 1_500;
 
+/** The pin did not move: less than this is the rounding of the map. */
+const STILL_M = 2;
 /** Closer than this, two points are the same place: what is seen and written of one is of the other. */
 const SAME_PLACE_M = 20;
 const isSamePlace = (a: GeoPoint | null, b: GeoPoint) => !!a && haversineDistance(a, b) < SAME_PLACE_M;
@@ -165,8 +167,8 @@ export function ConfirmLocationScreen({
   const touchesRef = useRef(0);
   /** Where the pin was when the map last stopped: stopping somewhere else is felt. */
   const stoppedAtRef = useRef<GeoPoint>(centerRef.current);
-  /** The point `display` is the address of. */
-  const displayOfRef = useRef<GeoPoint | null>(null);
+  /** The last address that was written, with the point it is of: one is never read without the other. */
+  const writtenRef = useRef<{ of: GeoPoint; display: ReturnType<typeof toDisplay> } | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
   // Confirm button is decoupled from geocoding — see handleConfirm.
   const [confirming, setConfirming] = useState(false);
@@ -175,15 +177,16 @@ export function ConfirmLocationScreen({
   const map = useMapStyle();
   /** What the map says is of one load of it: an answer or an event of the one before says nothing of what is on screen. */
   const { load } = map;
-  const shownRef = useRef({ load, ready: false });
-  shownRef.current = { load, ready: map.ready };
+  const [unveiledLoad, setUnveiledLoad] = useState<number | null>(null);
+  const seen = unveiledLoad === load;
+  const shownRef = useRef({ load, ready: false, seen: false });
+  shownRef.current = { load, ready: map.ready, seen };
   /** The view did not change since: neither the load of the map nor where the camera is. */
   const viewNow = useCallback(() => {
     const seenLoad = shownRef.current.load;
     const move = cameraMoveRef.current;
     return () => seenLoad === shownRef.current.load && move === cameraMoveRef.current;
   }, []);
-  const [unveiledLoad, setUnveiledLoad] = useState<number | null>(null);
   /** The map said it was idle where the pin is now: whatever streets it has are drawn. */
   const [hasSettled, setHasSettled] = useState(false);
   /** Where that was, and the point whose address or place is known. "Confirmar" of an old pickup needs one of the two there. */
@@ -193,6 +196,14 @@ export function ConfirmLocationScreen({
     streetsAtRef.current = null;
     setHasSettled(false);
   }, [load]);
+  // "Reintentar" builds the map again, and it opens where it opened the first time, wherever the pin was left.
+  const { attempt } = map;
+  const firstPointRef = useRef(given);
+  useEffect(() => {
+    if (attempt === 0) return;
+    placedRef.current = firstPointRef.current !== null;
+    centerRef.current = firstPointRef.current ?? centerRef.current;
+  }, [attempt]);
   const rest = useMapRest();
   const reducedMotion = useReducedMotion();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -308,8 +319,9 @@ export function ConfirmLocationScreen({
         {
           const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
-          displayOfRef.current = { latitude: lat, longitude: lng };
-          knownAtRef.current = isReference(d) ? displayOfRef.current : null;
+          const of = { latitude: lat, longitude: lng };
+          writtenRef.current = { of, display: d };
+          knownAtRef.current = isReference(d) ? of : null;
           setDisplay(d);
           setSource(result?.source ?? null);
         }
@@ -335,6 +347,7 @@ export function ConfirmLocationScreen({
    */
   const askCenter = useCallback(async (): Promise<GeoPoint | null> => {
     const sameView = viewNow();
+    const askedLoad = shownRef.current.load;
     try {
       const point = mapPoint(await Promise.race([
         mapRef.current?.getCenter?.(),
@@ -345,7 +358,7 @@ export function ConfirmLocationScreen({
         placedRef.current = true;
       }
     } catch { /* the last one it said */ }
-    return placedRef.current ? centerRef.current : null;
+    return placedRef.current && shownRef.current.load === askedLoad ? centerRef.current : null;
   }, [viewNow]);
 
   /**
@@ -415,7 +428,6 @@ export function ConfirmLocationScreen({
   // "Solicitar" opened this on a point the app wrote, with "Confirmar" where the finger was tapping
   // (TG-355). It is not an answer until there is something to judge by: the map uncovered, with its
   // streets or, when they do not come, with the address or the place written above.
-  const seen = unveiledLoad === load;
   const canJudge = confirmHint !== 'old_pickup' || (seen && (hasSettled || isReference(display)));
   const canConfirm = map.ready && canJudge;
   // The answer came and it is no address, on a map without streets: until they come, the other way is said.
@@ -437,6 +449,18 @@ export function ConfirmLocationScreen({
     if (resting && center) return center;
     if (mountedRef.current) Toast.show({ type: 'info', text1: t(resting ? 'ride.map_no_answer' : 'ride.map_still_moving') });
     return null;
+  };
+
+  /**
+   * What is sent is what is on screen when it is sent: the map of the tap, drawn, with the pin still on that
+   * point and, for an old pickup, something to judge it by. The waits of a confirmation give all of it time to
+   * change, so it is looked at again right before sending (Codex, seventh review).
+   */
+  const isOnScreen = (center: GeoPoint) => {
+    const shown = shownRef.current;
+    if (shown.load !== load || !shown.ready || !placedRef.current || haversineDistance(centerRef.current, center) > STILL_M) return false;
+    return confirmHint !== 'old_pickup'
+      || (shown.seen && (isSamePlace(streetsAtRef.current, center) || isSamePlace(knownAtRef.current, center)));
   };
 
   // The confirm button used to be gated on `disabled={isGeocoding ||
@@ -461,11 +485,17 @@ export function ConfirmLocationScreen({
     try {
       const center = await askRestingCenter();
       if (!center || !mountedRef.current) return;
-      // The map can have gone on after the tap: it has to stop where there is something to judge by.
-      if (confirmHint === 'old_pickup' && !isSamePlace(streetsAtRef.current, center) && !isSamePlace(knownAtRef.current, center)) {
-        Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
-        return;
-      }
+      const isStillThere = () => {
+        const there = isOnScreen(center);
+        if (!there) Toast.show({ type: 'info', text1: t('ride.map_still_moving') });
+        return there;
+      };
+      const send = (address: string) => {
+        if (!isStillThere()) return;
+        onConfirm(address, center);
+        confirmed = true;
+      };
+      if (!isStillThere()) return;
       // 00537 pin confirmation: confirming without moving the pin keeps the
       // address the user PICKED in search ("Calle 3ra e/ 4 y 2, Vedado") —
       // richer than the reverse geocode of the exact same coordinate. Moving
@@ -475,17 +505,12 @@ export function ConfirmLocationScreen({
         initialLocation &&
         haversineDistance(center, initialLocation) < 20
       ) {
-        onConfirm(initialAddress, center);
-        confirmed = true;
+        send(initialAddress);
         return;
       }
-      // Seed from what is already on screen (joined back to one string) if it is the address of
-      // this point, then
-      // prefer a fresh string geocode. reverseGeocode shares the structured cache,
+      // A fresh string geocode is preferred. reverseGeocode shares the structured cache,
       // so when the bar already resolved this spot it's an instant cache hit.
-      let finalAddress = display && displayOfRef.current && haversineDistance(center, displayOfRef.current) < 20
-        ? [display.line1, display.unresolved ? undefined : display.line2].filter(Boolean).join(', ') || null
-        : null;
+      let finalAddress: string | null = null;
       try {
         const fresh = await Promise.race([
           reverseGeocode(center.latitude, center.longitude),
@@ -495,6 +520,12 @@ export function ConfirmLocationScreen({
       } catch { /* keep current display / fallback */ }
       // User may have tapped back while the geocode was in flight.
       if (!mountedRef.current) return;
+      // Without it, what is written on screen (joined back to one string) if it is the address of this point.
+      const written = writtenRef.current;
+      if (!finalAddress && written && isSamePlace(written.of, center)) {
+        const { line1, line2, unresolved } = written.display;
+        finalAddress = [line1, unresolved ? undefined : line2].filter(Boolean).join(', ') || null;
+      }
       // Incident cd09ba9f: on slow networks the geocode misses the 3 s cap and
       // the old fallback ('Ubicación seleccionada en el mapa') reached the
       // driver's offer card, which is useless for deciding. The label must
@@ -509,8 +540,7 @@ export function ConfirmLocationScreen({
           ? `Cerca de ${preset.label}`
           : `${center.latitude.toFixed(5)}, ${center.longitude.toFixed(5)}`;
       }
-      onConfirm(finalAddress, center);
-      confirmed = true;
+      send(finalAddress);
     } finally {
       // A point is confirmed once: the screen is closing, and a second tap would add the stop
       // again. If it could not be saved, the rider can try again.

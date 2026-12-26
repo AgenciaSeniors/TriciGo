@@ -730,20 +730,49 @@ describe('"Cambiar a Moto" after minutes without a driver', { timeout: 30_000 },
     });
   });
 
-  it('also when the app was closed and opened again meanwhile', async () => {
-    await AsyncStorage.setItem('@tricigo/automatic_pickup_rides', JSON.stringify([rideId]));
-    useRideStore.setState({
-      activeRide: {
-        id: rideId, customer_id: RIDER.id, status: 'searching', driver_id: null, service_type: 'moto_deportiva', payment_method: 'cash',
-        requester_rides_along: true, created_at: new Date(Date.now() - 200_000).toISOString(), scheduled_at: null, estimated_fare_cup: 1250,
-        pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: { latitude: 23.1375, longitude: -82.3964 }, dropoff_address: 'Hotel Nacional',
-      } as never,
-      flowStep: 'searching',
+  // Codex, seventh review: only a pickup that is known to be the rider's goes without the question.
+  describe('the app was closed and opened again meanwhile', () => {
+    const NOTES = '@tricigo/chosen_pickup_rides';
+    async function reopen() {
+      useRideStore.setState({
+        activeRide: {
+          id: rideId, customer_id: RIDER.id, status: 'searching', driver_id: null, service_type: 'moto_deportiva', payment_method: 'cash',
+          requester_rides_along: true, created_at: new Date(Date.now() - 200_000).toISOString(), scheduled_at: null, estimated_fare_cup: 1250,
+          pickup_location: CAPITOLIO, pickup_address: 'Prado', dropoff_location: { latitude: 23.1375, longitude: -82.3964 }, dropoff_address: 'Hotel Nacional',
+        } as never,
+        flowStep: 'searching',
+      });
+      await renderScreen(HomeScreen);
+      await changeToMoto();
+    }
+    const notes = (answer: (ids: string) => Promise<string | null>) => {
+      const read = AsyncStorage.getItem.bind(AsyncStorage);
+      const spy = vi.spyOn(AsyncStorage, 'getItem').mockImplementation((key: string) => (key === NOTES ? answer(JSON.stringify([rideId])) : read(key)));
+      return () => spy.mockRestore();
+    };
+
+    it('the pickup the rider chose goes', async () => {
+      await AsyncStorage.setItem(NOTES, JSON.stringify([rideId]));
+      await reopen();
+      await waitFor(() => expect(inserts()).toHaveLength(1), 10_000);
+      expect(screenText()).not.toContain(QUESTION);
     });
-    await renderScreen(HomeScreen);
-    await changeToMoto();
-    await waitFor(() => expect(screenText()).toContain(QUESTION), 10_000);
-    expect(inserts()).toHaveLength(0);
+
+    it.each<[string, (ids: string) => Promise<string | null>]>([
+      ['there is no note of it', async () => null],
+      ['the phone takes its time', (ids) => new Promise((resolve) => { setTimeout(() => resolve(ids), 2_100); })],
+      ['the phone cannot read', () => Promise.reject(new Error('disk'))],
+      ['the phone never answers', () => never()],
+    ])('%s: it asks', async (_why, answer) => {
+      const restore = notes(answer);
+      try {
+        await reopen();
+        await waitFor(() => expect(screenText()).toContain(QUESTION), 10_000);
+        expect(inserts()).toHaveLength(0);
+      } finally {
+        restore();
+      }
+    });
   });
 });
 

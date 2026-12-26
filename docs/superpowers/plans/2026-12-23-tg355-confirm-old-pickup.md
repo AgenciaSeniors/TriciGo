@@ -108,9 +108,12 @@ without a map.
    (Codex, fifth review).
    Each load of the map has its own number (`MapStyle.load`), also when a theme comes back: an answer or an event of
    the map before says nothing of the one on screen (Codex, sixth review).
-5. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. Who wrote the ride's pickup
-   is noted on the phone when it is asked for (`automaticPickupRides.ts`): canceling the ride empties the store, and
-   the booking on screen can be another one.
+5. **What is sent is what is on screen when it is sent.** A confirmation waits for the map and for the address, and the
+   screen can change meanwhile: `isOnScreen` looks again right before sending, for every use of the picker. An address
+   is kept with the point it is of (Codex, seventh review).
+6. **"Cambiar a Moto"** makes a new booking of a ride that has been searching for minutes. A pickup the rider chose is
+   noted on the phone when the ride is asked for (`chosenPickupRides.ts`): canceling the ride empties the store, and the
+   booking on screen can be another one. Without that note, also when the phone does not answer, it asks.
 4. **Opening the map again could leave the discount of another fare.** What the sheet remembered of
    the previous price was lost each time it was built again. The promo result now carries the fare it
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the

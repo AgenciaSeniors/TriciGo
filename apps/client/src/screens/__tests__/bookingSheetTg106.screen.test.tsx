@@ -52,6 +52,7 @@ const RIDER = {
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const LAST_SERVICE = `@tricigo/last_service:${RIDER.id}`;
+const CHOSEN_PICKUPS = '@tricigo/chosen_pickup_rides';
 
 // Flat prices: the fare is the minimum, so each vehicle has its own number.
 const MIN_FARE: Record<string, number> = {
@@ -300,6 +301,7 @@ describe('the vehicle selected before a tap', () => {
 
   it('"Cambiar a Moto" after the app was opened again gives the Moto, not the last vehicle used', async () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'auto_standard');
+    await AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([RIDE_ID]));
     // Opened again while searching: the draft is the default one, the ride comes from the server.
     useRideStore.setState({
       activeRide: {
@@ -465,6 +467,9 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
       ...overrides,
     } as Ride;
   }
+
+  // The rider chose where these rides start: "Solicitar" has nothing to ask about it (TG-355).
+  beforeEach(() => AsyncStorage.setItem(CHOSEN_PICKUPS, JSON.stringify([searchingMoto().id])));
 
   it.each([false, true])('replaces a restored guest ride with guest booking flag %s (B1)', async (enabled) => {
     useRideStore.setState({ guestRidesEnabled: enabled, trackingRideSlots: true });
