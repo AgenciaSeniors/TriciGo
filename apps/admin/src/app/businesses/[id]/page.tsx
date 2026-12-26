@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { corporateService, fleetService, onboardingService, walletService } from '@tricigo/api';
-import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
+import { formatTriciCoin, getErrorMessage, type CompanyOpenRides } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { useAdminUser } from '@/lib/useAdminUser';
@@ -73,6 +73,26 @@ function BusinessDetail({ id }: { id: string }) {
 
   const closeReject = () => { setShowRejectModal(false); setRejectReason(''); };
   const closeSuspend = () => { setShowSuspendModal(false); setSuspendReason(''); };
+
+  // What suspending it does to its rides, read when the window opens (00855). Null: the server has no rule for them yet.
+  const [openRides, setOpenRides] = useState<CompanyOpenRides | 'loading' | 'failed' | null>(null);
+  useEffect(() => {
+    if (!showSuspendModal || !id) return;
+    let left = false;
+    setOpenRides('loading');
+    corporateService.getOpenRides(id).then(
+      (rides) => { if (!left) setOpenRides(rides); },
+      () => { if (!left) setOpenRides('failed'); },
+    );
+    return () => { left = true; };
+  }, [showSuspendModal, id]);
+  const suspendRides = openRides === 'loading' ? t('businesses.suspend_rides_loading')
+    : openRides === 'failed' ? t('businesses.suspend_rides_failed')
+    : openRides ? [
+      ...(openRides.to_cancel > 0 ? [t('businesses.suspend_cancels', { count: openRides.to_cancel })] : []),
+      ...(openRides.to_pay > 0 ? [t('businesses.suspend_pays', { count: openRides.to_pay })] : []),
+    ].join('\n') || t('businesses.suspend_no_rides')
+    : undefined;
 
   async function fetchData() {
     if (!id) return;
@@ -501,6 +521,7 @@ function BusinessDetail({ id }: { id: string }) {
       <AdminDialog
         open={showSuspendModal && !outdated && account.status === 'approved'}
         title={t('businesses.suspend')}
+        description={suspendRides}
         onClose={closeSuspend}
         busy={actionLoading}
         actions={

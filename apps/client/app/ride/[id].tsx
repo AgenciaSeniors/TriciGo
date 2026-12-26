@@ -19,7 +19,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, rideAmountFormatter, rideAmountsInTriciCoin, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -346,6 +346,9 @@ function RideDetail() {
   const fmtAmount = rideAmountFormatter(ride);
   const paymentLabel = ride.payment_method === 'corporate' ? t('payment.corporate_account') : t(`payment.${ride.payment_method}`, { defaultValue: 'TropiPay' });
   const isCompleted = ride.status === 'completed';
+  // Where the push of a ride its company stopped paying leads (TG-492). The other reasons are not shown here:
+  // what an admin types when canceling may be an internal note (TG-95).
+  const cancelReason = ride.cancellation_reason === 'company_no_longer_pays' ? cancellationReasonText(ride.cancellation_reason, t, ride) : null;
   const canReportLostItem = lostRead.state === 'loaded' && !lostRead.item;
   const duration = rideDetailDuration(ride);
 
@@ -657,6 +660,9 @@ function RideDetail() {
               <Text variant="caption" color="secondary">{t('ride.timestamp_canceled')}</Text>
               <Text variant="caption">{formatTimestamp(ride.canceled_at, 'absolute')}</Text>
             </View>
+          )}
+          {cancelReason && (
+            <Text variant="caption" color="secondary">{t('ride.cancel_reason_line', { reason: cancelReason })}</Text>
           )}
         </Card>
 

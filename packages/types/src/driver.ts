@@ -36,7 +36,8 @@ export interface DriverProfile {
   suspended_at: string | null;
   suspended_reason: string | null;
   match_score: number;
-  acceptance_rate: number;
+  /** Percentage (0-100) of the offers he answered or let expire; null with fewer than 5 (00853). */
+  acceptance_rate: number | null;
   total_rides_offered: number;
   is_financially_eligible: boolean;
   negative_balance_since: string | null;
@@ -106,7 +107,7 @@ export interface DriverMatchResult {
   distance_m: number;
   match_score: number;
   rating_avg: number;
-  acceptance_rate: number;
+  acceptance_rate: number | null;
   composite_score: number;
 }
 
@@ -219,6 +220,16 @@ export interface DriverPerformanceTrendDay {
   canceled_count: number;
   accepted_count: number;
   avg_response_time_s: number | null;
+}
+
+/**
+ * One day (in Cuba) of the offers a driver answered or let expire, returned by the RPC
+ * `get_driver_acceptance_trend` (00853). The rides another driver took are not in it.
+ */
+export interface DriverAcceptanceTrendDay {
+  day: string;
+  accepted_count: number;
+  counted_count: number;
 }
 
 /**

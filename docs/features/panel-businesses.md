@@ -14,6 +14,12 @@ and 20 rides, plus the balance and fleet membership. The employee count
 is the length of that result. The commission field accepts 0 through 15
 percent. An empty value restores the general rate.
 
+Suspending an approved company cancels its rides without a driver and
+tells whoever asked for them; it still pays the rides that have one
+(00855, TG-492). The window shows both numbers, from
+`corporateService.getOpenRides`. A count that failed says so and does not
+stop the suspension: the database applies the rule on its own.
+
 For a pending request that is not a fleet, `BusinessRequestDetails` shows
 what the applicant wrote in the form (00796). It needs corporate.clients,
 so the operator does not see it. Requests sent before 00796 have no details.
