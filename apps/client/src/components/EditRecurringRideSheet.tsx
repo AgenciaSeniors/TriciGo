@@ -103,7 +103,7 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
 
       {/* Route (read-only) */}
       {ride && (
-        <View className="mb-4 bg-neutral-50 dark:bg-neutral-800 rounded-xl p-3">
+        <View className="mb-4 bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-xl p-3">
           <View className="flex-row items-center mb-1">
             <View className="w-2.5 h-2.5 rounded-full bg-primary-500 mr-2" />
             <Text variant="bodySmall" numberOfLines={1} className="flex-1">{shownAddress(ride.pickup_address)}</Text>
@@ -130,7 +130,7 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
             >
               <View
                 className={`w-9 h-9 rounded-full items-center justify-center ${
-                  isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-neutral-800'
+                  isActive ? 'bg-primary-500' : 'bg-neutral-100 dark:bg-cuban-dark-elev1'
                 }`}
               >
                 <Text className={`text-sm font-semibold ${isActive ? 'text-white' : 'text-neutral-600 dark:text-neutral-400'}`}>
@@ -147,7 +147,7 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
       {Platform.OS === 'android' && !showTimePicker && (
         <Pressable
           onPress={() => setShowTimePicker(true)}
-          className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-4 py-3 flex-row items-center mb-4"
+          className="bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-xl px-4 py-3 flex-row items-center mb-4"
         >
           <Ionicons name="time-outline" size={18} color={colors.neutral[500]} />
           <Text variant="body" className="ml-2">

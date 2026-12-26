@@ -35,7 +35,7 @@ import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
 import { themeStore } from '@/stores/theme.store';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { painted, textElement } from './renderedContrast';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -270,6 +270,22 @@ describe('the chosen Moto Deportiva stops being available', () => {
     await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
   }, 30000);
 });
+
+// TG-101: the box stayed pale in dark, with its texts in the light ink of the theme.
+it.each([['light', colors.neutral[50]], ['dark', cubanDark.bg.elev2]] as const)('the box of a mixed payment is a surface of the theme (%s)', async (scheme, surface) => {
+  const before = themeStore.getState().mode;
+  try {
+    themeStore.getState().setMode(scheme);
+    await chooseHotelNacional();
+    await press(getButton('Mixto'));
+    const box = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="mixed-payment"]')!);
+    const expected = document.createElement('div');
+    expected.style.backgroundColor = surface;
+    expect(getComputedStyle(box).backgroundColor).toBe(expected.style.backgroundColor);
+  } finally {
+    themeStore.getState().setMode(before);
+  }
+}, 30000);
 
 describe('the vehicle selected before a tap', () => {
   it('with no history, the cheapest one', async () => {
