@@ -240,7 +240,12 @@ SELECT pg_temp.is('N1 a bonus gives no anchor', (stub.wallet('N1')).anchor_usd_c
 SELECT stub.move('N1', -6000); SELECT stub.night();
 SELECT pg_temp.has('N2 and it can owe too', 'N1', -1000);
 
--- G: the real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
+-- G: gifts of before were written in whole cents of a dollar, so one could take a cent more than there was. What the balance shows stays.
+SELECT stub.open('G1', 'customer_cash'); SELECT stub.move('G1', 109, 'recharge'); SELECT stub.move('G1', -105, 'transfer_out', -11, 0);
+SELECT stub.night();
+SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
+
+-- The real gift, and an administrator who takes it back. The two wallets always add up to the same, and the night gives nothing.
 CREATE FUNCTION pg_temp.two(p_a text, p_b text) RETURNS text LANGUAGE sql AS $$ SELECT stub.balance(p_a) || ' ' || stub.balance(p_b) || ' ' || (SELECT count(*) FROM public.ledger_entries e
   JOIN public.ledger_transactions t ON t.id = e.transaction_id WHERE t.type = 'fx_revaluation' AND e.account_id IN ((stub.wallet(p_a)).id, (stub.wallet(p_b)).id)) $$;
 CREATE TEMP TABLE gift (k text, id uuid);
