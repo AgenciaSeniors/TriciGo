@@ -39,6 +39,7 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
 });
 
 import { RideMapView } from '@/components/RideMapView';
+import { MAP_PIN_IMAGES } from '@/components/map/mapPins';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
@@ -59,6 +60,9 @@ function imagesAskedFor(): string[] {
     return (shape?.features ?? [shape]).map((feature) => feature?.properties?.icon ?? 'no icon');
   });
 }
+
+/** Without the pins and the dot of the rider, which are pictures of the same map. */
+const vehiclesAskedFor = () => imagesAskedFor().filter((image) => !(image in MAP_PIN_IMAGES));
 
 const registered = () =>
   JSON.parse(document.querySelector<HTMLElement>('[data-images]')?.dataset.images ?? '[]') as string[];
@@ -85,13 +89,13 @@ describe('the images the rider map names', () => {
   it('the vehicles nearby: each one with its own, all registered', async () => {
     await renderMap({ nearbyVehicles: MAP_VEHICLES.map(near) });
     // They come in with their animation, a frame after the map.
-    await waitFor(() => expect(imagesAskedFor()).toEqual(MAP_VEHICLES.map(vehicleMarkerImage)));
+    await waitFor(() => expect(vehiclesAskedFor()).toEqual(MAP_VEHICLES.map(vehicleMarkerImage)));
     expect(registered()).toEqual(expect.arrayContaining(imagesAskedFor()));
   });
 
   it('a nearby vehicle of a type this version does not know is still drawn', async () => {
     await renderMap({ nearbyVehicles: [near('camion', 1)] });
-    await waitFor(() => expect(imagesAskedFor()).toHaveLength(1));
+    await waitFor(() => expect(vehiclesAskedFor()).toHaveLength(1));
     expect(registered()).toEqual(expect.arrayContaining(imagesAskedFor()));
   });
 
@@ -115,9 +119,8 @@ describe('the images the rider map names', () => {
         vehicleType,
       } as never);
       await act(async () => mapbox.finishStyle?.());
-      const asked = imagesAskedFor();
-      expect(asked.length, String(vehicleType)).toBe(vehicleType === 'moto_deportiva' ? 2 : 1);
-      expect(registered(), String(vehicleType)).toEqual(expect.arrayContaining(asked));
+      expect(vehiclesAskedFor().length, String(vehicleType)).toBe(vehicleType === 'moto_deportiva' ? 2 : 1);
+      expect(registered(), String(vehicleType)).toEqual(expect.arrayContaining(imagesAskedFor()));
       await screen.unmount();
     }
   });
@@ -127,7 +130,7 @@ describe('the images the rider map names', () => {
       driverId: 'p1', name: 'Piloto', avatarUrl: null, vehicleType: 'moto', rating: 4.9, location: COPPELIA, joinedAt: 0,
     };
     await renderMap({ vehicleType: 'moto_deportiva', searchingDrivers: [pilot], acceptedDriverId: null });
-    expect(imagesAskedFor()).toHaveLength(2);
+    expect(vehiclesAskedFor()).toHaveLength(2);
     expect(registered()).toEqual(expect.arrayContaining(imagesAskedFor()));
   });
 });

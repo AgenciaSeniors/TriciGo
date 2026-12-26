@@ -1,7 +1,7 @@
 ---
 {
   "title": "Pedir uma conta de empresa e viajar por conta dela",
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "audience": "pasajero",
   "features": [
     "corporate"
@@ -33,5 +33,10 @@ Se o formulário continuar aberto, tente de novo com os mesmos dados quando a co
 A empresa paga com um saldo recarregado antes. Se você administra a conta, abra **Corporativo** no app, procure **Faturamento**, digite o valor e toque em **Recarregar**. O pagamento é com cartão e não funciona a partir de Cuba. Sem saldo suficiente, não é possível pedir a viagem por conta da empresa.
 
 Para que outra pessoa viaje por conta da empresa, use **Funcionários** → **Adicionar funcionário**. Essa pessoa já deve ter uma conta do TriciGo com o telefone confirmado.
+
+Para remover alguém, toque no ✕ ao lado do nome. Antes de confirmar, você verá quantas viagens a pessoa tem por conta da empresa:
+
+- As que ainda não têm motorista, também as agendadas, são canceladas. Avisamos que ela pode pedi-las de novo e pagar por conta própria.
+- As que já têm motorista continuam, e a empresa paga.
 
 Para pedir uma viagem por conta da empresa, use [o site](https://tricigo.com/book). Quando aparecer o preço, procure **Cobrar de** e toque no nome da empresa. No app essa opção ainda não existe.

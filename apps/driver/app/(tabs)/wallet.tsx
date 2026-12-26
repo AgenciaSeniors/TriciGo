@@ -30,6 +30,7 @@ import {
   useColorScheme,
   useWindowDimensions,
 } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -40,13 +41,14 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, movementNote, movementNoteLines, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
 import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -74,7 +76,7 @@ function WalletView({ userId }: { userId?: string }) {
   // horizontal inset on each side, split in two). The Pressables use a PLAIN
   // object style for width — a function-style array (`({pressed}) => [...]`)
   // silently drops layout props (width/flex) in this RN. See CLAUDE.md.
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const quickActionHalf = (windowWidth - 32) / 2;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
@@ -282,11 +284,14 @@ function WalletView({ userId }: { userId?: string }) {
         `${t('wallet.csv_balance')} (${TRICICOIN_NAME})`,
       ];
       // Keep the existing five columns. The movement reader does not disclose
-      // free text or per-leg balances. Never substitute the current balance.
-      const csv = [header, ...rows.map(row => [
-        new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
-        driverTxLabel(movementView(row)), '', row.net_amount, '',
-      ])].map(line => line.map(csvCell).join(',')).join('\n');
+      // per-leg balances. Never substitute the current balance.
+      const csv = [header, ...rows.map(row => {
+        const label = driverTxLabel(movementView(row));
+        return [
+          new Date(row.created_at).toLocaleString(locale, { timeZone: cubaTimeZone(row.created_at) }),
+          label, movementNote(row, label) ?? '', row.net_amount, '',
+        ];
+      })].map(line => line.map(csvCell).join(',')).join('\n');
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
         Alert.alert(
@@ -315,7 +320,8 @@ function WalletView({ userId }: { userId?: string }) {
   // Label from the shared classifier kind (fixes "Transferencia enviada" on a
   // received gift, and tips that leaked through as "Ajuste"). Icons come from
   // the shared walletTxnIcon(view) helper.
-  const driverTxLabel = (view: { kind: string; isCredit: boolean }): string => {
+  const driverTxLabel = (view: { kind: string; isCredit: boolean; giftReversal: boolean }): string => {
+    if (view.giftReversal) return t('common:wallet.txn_gift_reversal', { defaultValue: 'Regalo revertido' });
     switch (view.kind) {
       case 'recharge': return t('earnings.tx_recharge', { defaultValue: 'Recarga' });
       case 'ride':
@@ -357,8 +363,14 @@ function WalletView({ userId }: { userId?: string }) {
     const date = formatWalletMovementDate(item.created_at);
     const details = ride ? walletRidePresentation(ride, date, t) : undefined;
     const title = details ? `${txLabel} · ${details.label}` : txLabel;
+    const note = movementNote(item, txLabel);
     const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
     const Row = ride ? Pressable : View;
+    const lastLine = (!details || details.cashLabel) && (
+      <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: note ? 0 : 2, ...(note && MOVEMENT_ROW_WHOLE_LINE) }}>
+        {details?.cashLabel ?? date}
+      </Text>
+    );
 
     return (
       <Row
@@ -372,7 +384,7 @@ function WalletView({ userId }: { userId?: string }) {
           ...CARD_SHADOW,
         }}
         accessible
-        accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
+        accessibilityLabel={details || note ? [title, note, details?.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
           <View
@@ -388,19 +400,23 @@ function WalletView({ userId }: { userId?: string }) {
           >
             <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
-              {title}
+          <View style={MOVEMENT_ROW}>
+            <View style={MOVEMENT_ROW_WORDS}>
+              <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
+                {title}
+              </Text>
+              {!note && lastLine}
+            </View>
+            <Text color="error" style={[{ ...MOVEMENT_ROW_AMOUNT, fontWeight: '700', fontSize: 15, ...TABULAR }, isCredit && { color: colors.success.DEFAULT }]}>
+              {amount}
             </Text>
-            {(!details || details.cashLabel) && (
-              <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                {details?.cashLabel ?? date}
+            {note && (
+              <Text numberOfLines={movementNoteLines(fontScale)} style={{ ...MOVEMENT_ROW_WHOLE_LINE, color: palette.ink.secondary, fontSize: 13 }}>
+                {note}
               </Text>
             )}
+            {note && lastLine}
           </View>
-          <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-            {amount}
-          </Text>
         </View>
         {canDownload && receipt && (
           <Pressable
@@ -457,10 +473,10 @@ function WalletView({ userId }: { userId?: string }) {
   ]).current;
   useEffect(() => {
     if (!loading) {
-      Animated.stagger(
+      Motion.stagger(
         80,
         fadeAnim.map((a) =>
-          Animated.timing(a, {
+          Motion.timing(a, {
             toValue: 1,
             duration: 380,
             useNativeDriver: true,

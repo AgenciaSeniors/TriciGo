@@ -13,7 +13,7 @@
 // estimate), against a fake backend over HTTP. Only the Mapbox map is left out.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -29,7 +29,10 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import { contrast, toHex } from '../../__tests__/contrast';
+import { setThemeMode } from '@/stores/theme.store';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { contrast, over, parseColour } from './colour';
+import { blend, toHex } from '../../__tests__/contrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -122,6 +125,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rides', (req) => (isLastRideQuery(req) ? restRowsResponse(req, [LAST_RIDE]) : emptyRestResponse(req)));
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // Seen before: the first time, the hint about moving a pin is in the place of the distance (TG-8).
+  await AsyncStorage.setItem('@tricigo/drag_hint_seen', '1');
   // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
   await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
@@ -249,5 +254,54 @@ describe('a trip too short to price says so (TG-83)', () => {
     });
     expect(getButton(tr('ride.too_close_cta', { ns: 'rider' }))).toBeTruthy();
     expect(screenText()).not.toContain(price);
+  }, 30000);
+});
+
+// TG-100 (plan #1956): the small grey lines of the return card and of the
+// partner card, and the partner discount on the orange pill, read at 4.5:1 or
+// more in both themes. The partner card fades to 0.92 while pressed: that is
+// measured too, as the group drawn over the home paper.
+describe('home cards: contrast in both themes (TG-100)', () => {
+  const PARTNER = {
+    id: 'demo', name: 'Demo', discount_percent: 12, distance_m: 640,
+    ...CAPITOLIO, tagline: 'Test offer', municipality: 'Centro', category: 'restaurant', photo_url: null,
+  };
+
+  afterEach(() => {
+    setThemeMode('system');
+  });
+
+  /** The text's drawn colour and the first opaque background behind it. */
+  function measured(label: string) {
+    const el = getByText(label);
+    let bg = '';
+    for (let node: HTMLElement | null = el; node && !bg; node = node.parentElement) {
+      const c = getComputedStyle(node).backgroundColor;
+      if (c && parseColour(c)[3] === 1) bg = c;
+    }
+    if (!bg) throw new Error(`no background behind «${label}»`);
+    return { ink: over(getComputedStyle(el).color, bg), bg };
+  }
+
+  it.each(['light', 'dark'] as const)('%s theme', async (mode) => {
+    setThemeMode(mode);
+    const tokens = mode === 'dark' ? cubanDark : cubanLight;
+    backend.onPath('/rest/v1/rpc/get_nearby_partner_places', () => json([PARTNER]));
+    setFakeLocation(AT_THE_CORNER.latitude, AT_THE_CORNER.longitude);
+    await openHome();
+    const back = await waitFor(() => getButton('Volver a El Capitolio, Prado'));
+    await waitFor(() => getByText('Test offer'));
+
+    for (const label of ['¿Volver a', 'Test offer', 'CENTRO · 0.6 KM', '-12% EN TU VIAJE']) {
+      const { ink, bg } = measured(label);
+      expect(contrast(ink, bg), `${mode} «${label}» ${ink} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      if (label !== '¿Volver a') {
+        const pressed = (c: string) => blend(toHex(c), 0.92, tokens.bg.paper);
+        expect(contrast(pressed(ink), pressed(bg)), `${mode} pressed «${label}»`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // The button keeps its name and still books the way back.
+    expect(back.getAttribute('aria-label')).toBe('Volver a El Capitolio, Prado');
   }, 30000);
 });

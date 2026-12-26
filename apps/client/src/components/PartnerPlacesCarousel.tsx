@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Pressable, Image, ScrollView, useWindowDimensions } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
+import { colors, cubanDark } from '@tricigo/theme';
 import { partnerPlaceService } from '@tricigo/api';
 import type { PartnerPlace } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
@@ -48,6 +49,10 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
 
   if (places.length === 0) return null;
 
+  // TG-100: ink.subtle is 4.29:1 on the dark raised card; secondary reads at 10:1.
+  // The light card keeps subtle (5.5:1). The heading on paper is unchanged.
+  const metaInk = tokens.bg.paper === cubanDark.bg.paper ? tokens.ink.secondary : tokens.ink.subtle;
+
   return (
     <View style={{ marginTop: 24 }}>
       <Text style={{
@@ -63,6 +68,8 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
           deceleration is the combination that actually pages these cards. */}
       <ScrollView
         horizontal
+        // Without it, the first tap on a card in the search only closed the keyboard.
+        keyboardShouldPersistTaps="handled"
         snapToInterval={cardWidth + 10}
         snapToAlignment="start"
         decelerationRate="fast"
@@ -109,7 +116,8 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   }}>
                     <Text style={{
                       fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 9,
-                      letterSpacing: 1.2, color: '#fff',
+                      // TG-100: black on Go Orange is 5.68:1; white was 3.33:1.
+                      letterSpacing: 1.2, color: colors.brand.black,
                     }}>
                       {t('home.partner_discount_badge', {
                         pct: Math.round(p.discount_percent),
@@ -124,7 +132,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   </Text>
                   {!!p.tagline && (
                     <Text numberOfLines={2} style={{
-                      fontFamily: 'Inter', fontSize: 12, color: tokens.ink.subtle,
+                      fontFamily: 'Inter', fontSize: 12, color: metaInk,
                       lineHeight: 16, marginTop: 3,
                     }}>
                       {p.tagline}
@@ -132,7 +140,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
                   )}
                   <Text style={{
                     fontFamily: 'JetBrainsMono_400Regular', fontSize: 10,
-                    color: tokens.ink.subtle, letterSpacing: 0.5, marginTop: 7,
+                    color: metaInk, letterSpacing: 0.5, marginTop: 7,
                   }}>
                     {(p.municipality ?? '').toUpperCase()}
                     {p.municipality ? ' · ' : ''}

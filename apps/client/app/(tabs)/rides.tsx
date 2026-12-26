@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, readErrorKey, triggerSelection, logger, formatTimestamp, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatUSD, cupToUsd, formatTime, generateHistoryCSV, getRelativeDay, triggerSelection, logger, formatTimestamp, rideAmountFormatter, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById, readErrorKey } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -35,6 +35,7 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
+import { useConfirmedUsdCupRateWithRefresh } from '@/hooks/useConfirmedUsdCupRate';
 
 import { Platform, useColorScheme } from 'react-native';
 
@@ -331,15 +332,14 @@ function WebRidesScreen() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    // BUG-293: pick the correct currency based on payment
-                    // method. Previously fell back to TRC fields and showed
-                    // "0 TRC" for cash rides where only *_fare_cup is set.
-                    const rShowTrc = ride.payment_method === 'tricicoin';
                     // TG-123: the status decides what was charged (with the tip).
                     const rCharge = rideCharge(ride);
+                    // TG-102: the CUP number in the ride's unit, as on every other screen of the
+                    // ride: TriciCoin when it was paid with TriciCoin (1 TriciCoin = 1 CUP).
+                    const rFmt = rideAmountFormatter(ride);
                     const fareLabel = rCharge.kind === 'not_charged'
                       ? t('common:ride_charge.not_charged')
-                      : rShowTrc ? formatTRC(rCharge.cup) : formatCUP(rCharge.cup);
+                      : rFmt(rCharge.cup);
                     const serviceType = ride.service_type ?? '';
                     const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
@@ -443,7 +443,7 @@ function WebRidesScreen() {
                             </span>
                             {(ride.tip_amount ?? 0) > 0 && (
                               <span style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', marginTop: 2 }}>
-                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rShowTrc ? formatTRC(ride.tip_amount ?? 0) : formatCUP(ride.tip_amount ?? 0)}
+                                {t('rider:ride.tip_included', { defaultValue: 'Propina incluida' })} +{rFmt(ride.tip_amount ?? 0)}
                               </span>
                             )}
                           </div>
@@ -494,6 +494,10 @@ function NativeRidesScreen() {
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
   const userId = useAuthStore((s) => s.user?.id);
+  // TG-102: one rate per screen. Every row's dollar figure uses this one read of
+  // today's rate, not each ride's stored rate; with no rate read, no dollars.
+  // R1-03: "Reintentar" and pull to refresh read it again with the rides.
+  const [usdCupRate, refreshUsdCupRate] = useConfirmedUsdCupRateWithRefresh();
 
   // Dynamic card shadow (mirrors driver trips.tsx): stronger in dark, soft in light.
   // One object per theme, so renderItem below is not rebuilt on every render.
@@ -716,24 +720,20 @@ function NativeRidesScreen() {
     setRefreshing(true);
     quietReloadRef.current = true;
     setReloadTick((n) => n + 1);
-  }, [userId]);
+    refreshUsdCupRate();
+  }, [userId, refreshUsdCupRate]);
 
   const renderItem = useCallback(({ item, index }: { item: Ride; index: number }) => {
-    // BUG-293: pick the right currency based on payment_method.
-    // Previously formatted all rides as TRC, even cash ones whose only
-    // populated field is estimated_fare_cup.
-    const showTrc = item.payment_method === 'tricicoin';
     // TG-123: the status decides what was charged (with the tip), as in the detail.
     const charge = rideCharge(item);
     const iCup = charge.cup;
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    const fareLabel = showTrc && !isCanceled ? formatTRC(iCup) : formatCUP(iCup);
-    // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Desde
-    // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
-    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico.
-    const rate = item.exchange_rate_usd_cup;
-    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup, rate) : null;
+    // TG-102: the CUP number in the ride's unit, as on every other screen of the ride. Never
+    // final_fare_trc: rides completed before 00379 hold USD cents there (466 for 4,568 CUP).
+    const iFmt = rideAmountFormatter(item);
+    const fareLabel = iFmt(iCup);
+    const fareUsd = isUsableUsdCupRate(usdCupRate) ? cupToUsd(iCup, usdCupRate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
@@ -863,7 +863,7 @@ function NativeRidesScreen() {
               </Text>}
               {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
-                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
+                  {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{iFmt(item.tip_amount ?? 0)}
                 </Text>
               )}
             </View>
@@ -891,7 +891,7 @@ function NativeRidesScreen() {
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled, usdCupRate]);
 
   return (
     <Screen bg="cuban" padded edges={screenEdges}>
@@ -1026,6 +1026,7 @@ function NativeRidesScreen() {
               // The scheduled rides are read with page 0: a page change brings
               // them back, but at page 0 nothing would re-read them.
               if (page === 0) void fetchScheduledRides();
+              refreshUsdCupRate();
             }}
             retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
           />
@@ -1078,11 +1079,10 @@ function NativeRidesScreen() {
             }
             ListFooterComponent={
               moreError && !loading ? (
-                <EmptyState
-                  compact
-                  icon="cloud-offline-outline"
-                  title={t(moreError)}
-                  action={{ label: t('common:retry', { defaultValue: 'Reintentar' }), onPress: retryMore }}
+                <ErrorState
+                  title={t('rides_history.error_title')}
+                  description={t(moreError)}
+                  onRetry={retryMore}
                 />
               ) : hasMore ? (
                 <Button

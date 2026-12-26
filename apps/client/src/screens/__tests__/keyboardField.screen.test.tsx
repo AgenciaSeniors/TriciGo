@@ -75,7 +75,9 @@ function layOut({ scrolled, top, height, inThisScreen = true }: { scrolled: numb
   }
   list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP, 402, 778);
   (list as { scrollTo: unknown }).scrollTo = scrollTo;
-  content.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 402, 1200);
+  for (const view of [content, list.firstElementChild as unknown as Measured]) {
+    view.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 402, 1200);
+  }
   field().measureLayout = (relativeTo: unknown, ok: (...n: number[]) => void, fail?: () => void) => {
     if (inThisScreen && relativeTo === content) ok(14, top, 374, height);
     else fail?.();
