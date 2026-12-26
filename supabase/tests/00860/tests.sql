@@ -159,6 +159,7 @@ BEGIN
 END $$;
 SELECT pg_temp.eq('T4 10 dollars spent and the dollar goes down: owed the same before and after the night', before || ' | ' || after, '0 9900 | 0 9900') FROM pg_temp.returned_before_and_after('990');
 SELECT pg_temp.eq('T5 and when it goes up', before || ' | ' || after, '0 10100 | 0 10100') FROM pg_temp.returned_before_and_after('1010');
+SELECT pg_temp.eq('T7 and when it goes down so much that the balance says more than the refund: nothing stays in it', before || ' | ' || after, '0 7000 | 0 7000') FROM pg_temp.returned_before_and_after('700');
 
 -- 500 dollars in, 500,000 spent when the dollar was at 1050: the balance is 0 and 23.81 dollars are still behind it.
 -- The 20 of the first recharge go back to the card, and only the rest comes back at night.
