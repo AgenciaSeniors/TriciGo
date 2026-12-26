@@ -365,6 +365,17 @@ $many$;
 SELECT pg_temp.is('X0 many of them ended below zero', (SELECT count(*) >= 5 FROM public.wallet_accounts WHERE balance < 0 AND user_id IN (SELECT stub.id('X' || g) FROM generate_series(0, 44) g)), true);
 SELECT pg_temp.is('X1 with the rate still, the night moves no wallet', stub.night(), 0);
 
+-- N: a business of the pilot (00845) never owes: its balance has a CHECK. Its reserves (00847) write the wallet first and the
+-- entry after, the other way round of the rest, so one of all it has, after the dollar fell, looked like a debt of the
+-- difference; the night would then try to leave it below zero, and stop for everybody.
+SELECT stub.rate(1000); SELECT stub.business('N1'); SELECT stub.business_credit('N1', 50000);
+SELECT stub.rate(1010); SELECT stub.night(); SELECT pg_temp.is('N1 a business follows the dollar', stub.business_has('N1'), '50500 0 5000');
+SELECT stub.rate(1000); CREATE TEMP TABLE reserve_n AS SELECT stub.reserve('N1', 50500) AS cents;
+SELECT pg_temp.is('N1 a reserve of all it has leaves no debt', stub.business_has('N1'), '0 0 0');
+DO $n$ BEGIN PERFORM stub.night(); EXCEPTION WHEN check_violation THEN PERFORM pg_temp.is('N2 the night stops for everybody', true, false); END $n$;
+SELECT stub.release('N1', 50500, cents) FROM reserve_n; SELECT pg_temp.is('N3 given back whole', stub.business_has('N1'), '50500 0 5000');
+SELECT stub.night(); SELECT pg_temp.is('N4 and the night leaves what its dollars are worth', stub.business_has('N1'), '50000 0 5000');
+
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w
   WHERE balance <> COALESCE((SELECT sum(amount) FROM public.ledger_entries WHERE account_id = w.id), 0)), 0::bigint);

@@ -20,6 +20,7 @@
 --     never more than there are: the balance shows the rate of the last night, so if the dollar fell since then, a gift
 --     of all of it made money. For the same reason it pays of a debt only what it brings.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
+-- The account of a business of the pilot (00845) stops at zero too, so it never owes.
 -- A rider's wallet stops at zero (CHECK wallet_accounts_customer_balance_non_negative), so it never owes here: what
 -- a refund could not take from it is recorded in payment_intents (00639).
 --
@@ -37,8 +38,11 @@ DO $guard$
 DECLARE r record; v_md5 text;
 BEGIN
   IF to_regprocedure('public._recover_recharge_shortfall(uuid)') IS NULL THEN RAISE EXCEPTION '00862: 00860 goes first'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'corporate_account_id' AND NOT attisdropped) THEN
+    RAISE EXCEPTION '00862: 00845 goes first';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', 'c34f2dbfa23e3310a6f05e58a57ca9f4'),
+    ('public.tg_ledger_maintain_usd_anchor()', '8456580fb85a99fbe8c523ed396ab37d', 'e6eedc4e8df460fbe418baabf1173f65'),
     ('public.revalue_anchored_wallets()',      'f93f5b317b3ed8de5a1d5cd0e6e9e38c', '3e64936230d1929f6af1fb54e3485c52')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -100,6 +104,7 @@ CREATE OR REPLACE FUNCTION public.tg_ledger_maintain_usd_anchor()
 AS $function$
 DECLARE
   v_type     public.wallet_account_type;
+  v_business boolean;
   v_txn_type public.ledger_entry_type;
   v_rate     numeric;
   v_meta     jsonb;
@@ -116,7 +121,7 @@ DECLARE
   v_balance  integer;
   v_ref      text;
 BEGIN
-  SELECT account_type INTO v_type FROM public.wallet_accounts WHERE id = NEW.account_id;
+  SELECT account_type, corporate_account_id IS NOT NULL INTO v_type, v_business FROM public.wallet_accounts WHERE id = NEW.account_id;
   IF v_type IS NULL OR v_type NOT IN ('customer_cash', 'corporate_cash', 'tricicoin') THEN
     RETURN NEW;
   END IF;
@@ -179,9 +184,10 @@ BEGIN
       -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
       v_cup := ROUND(v_left) - v_unbacked;
     END IF;
-    IF v_type <> 'customer_cash' AND v_left < 0 THEN
+    -- A business of the pilot never owes: its balance stops at zero (00845).
+    IF v_type <> 'customer_cash' AND NOT v_business AND v_left < 0 THEN
       -- The balance that this leaves. Whoever takes money writes the entry first and then the wallet; only
-      -- admin_adjust_wallet ('admin_action') does it the other way round. It is not worked out from balance_after:
+      -- admin_adjust_wallet ('admin_action'), and the reserves of a business, do it the other way round. It is not worked out from balance_after:
       -- complete_ride_and_pay reads the one it adds to without a lock, and another movement can land in between, even one
       -- that makes the two numbers match by chance.
       IF v_ref IS DISTINCT FROM 'admin_action' THEN
@@ -363,7 +369,7 @@ RESET lock_timeout;
 DO $check$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', 'c34f2dbfa23e3310a6f05e58a57ca9f4'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
+  FOR r IN SELECT * FROM (VALUES ('public.tg_ledger_maintain_usd_anchor()', 'e6eedc4e8df460fbe418baabf1173f65'), ('public.revalue_anchored_wallets()', '3e64936230d1929f6af1fb54e3485c52')) v(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.fn::regprocedure AND prosecdef AND md5(replace(prosrc, chr(13), '')) = r.want) THEN
       RAISE EXCEPTION '00862: % is not the body of this file', r.fn;

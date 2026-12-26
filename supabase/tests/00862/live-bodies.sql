@@ -907,3 +907,35 @@ BEGIN
   RETURN v_new_transfer_id;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public._business_hold_move(
+  p_type public.ledger_entry_type, p_reference_type text, p_ride_id uuid, p_description text,
+  p_available uuid, p_reserved uuid, p_to_reserved integer, p_anchor_usd_cents numeric, p_unbacked_cup integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tx       uuid;
+  v_leaving  integer;
+  v_arriving integer;
+BEGIN
+  INSERT INTO public.ledger_transactions
+    (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by)
+  -- Once per ride is what the row of business_holds says, not this key. And no author: a person can
+  -- read the ledger rows they made, and this one is the money of the business.
+  VALUES (p_reference_type || ':' || gen_random_uuid(), p_type, 'posted', p_reference_type, p_ride_id, p_description,
+          -- The exact dollars, instead of what these CUP buy today.
+          jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('account_id', p_available,
+            'anchor_usd_cents_delta', p_anchor_usd_cents, 'unbacked_cup_delta', p_unbacked_cup))),
+          NULL)
+  RETURNING id INTO v_tx;
+  UPDATE public.wallet_accounts SET balance = balance - p_to_reserved, updated_at = now()
+   WHERE id = p_available RETURNING balance INTO v_leaving;
+  UPDATE public.wallet_accounts SET balance = balance + p_to_reserved, updated_at = now()
+   WHERE id = p_reserved RETURNING balance INTO v_arriving;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+  VALUES (v_tx, p_available, -p_to_reserved, v_leaving), (v_tx, p_reserved, p_to_reserved, v_arriving);
+END;
+$function$;

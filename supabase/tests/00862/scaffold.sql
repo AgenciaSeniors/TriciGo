@@ -23,7 +23,7 @@ $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 
 CREATE TYPE public.ledger_entry_type AS ENUM ('recharge','ride_payment','ride_hold','ride_hold_release','commission','transfer_in','transfer_out','promo_credit','redemption','adjustment','insurance_premium','refund','quota_deduction','quota_recharge','fx_revaluation');
 CREATE TYPE public.ledger_transaction_status AS ENUM ('pending','posted','archived','reversed');
-CREATE TYPE public.wallet_account_type AS ENUM ('customer_cash','driver_cash','driver_hold','platform_revenue','platform_promotions','corporate_cash','driver_quota','tricicoin','platform_fx_reserve');
+CREATE TYPE public.wallet_account_type AS ENUM ('customer_cash','driver_cash','driver_hold','platform_revenue','platform_promotions','corporate_cash','driver_quota','tricicoin','platform_fx_reserve','business_hold');
 
 CREATE TABLE public.users (id uuid PRIMARY KEY, role text NOT NULL DEFAULT 'customer', full_name text, is_active boolean NOT NULL DEFAULT true);
 CREATE TABLE public.admin_actions (id bigint GENERATED ALWAYS AS IDENTITY, admin_id uuid, action text, target_type text, target_id text, reason text);
@@ -43,7 +43,9 @@ CREATE TABLE public.wallet_accounts (
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   anchor_usd_cents numeric,
   unbacked_cup integer NOT NULL DEFAULT 0,
+  corporate_account_id uuid,
   UNIQUE (user_id, account_type),
+  CONSTRAINT wallet_accounts_business_not_negative CHECK (corporate_account_id IS NULL OR balance >= 0),
   CONSTRAINT chk_anchor_usd_cents_nonneg CHECK (((anchor_usd_cents IS NULL) OR (anchor_usd_cents >= (0)::numeric))),
   CONSTRAINT chk_unbacked_cup_nonneg CHECK ((unbacked_cup >= 0)),
   CONSTRAINT wallet_accounts_customer_balance_non_negative CHECK (((account_type <> 'customer_cash'::wallet_account_type) OR (balance >= 0)))
@@ -127,6 +129,30 @@ BEGIN
 END $$;
 CREATE FUNCTION stub.wallet(p_who text) RETURNS public.wallet_accounts LANGUAGE sql AS $$ SELECT * FROM public.wallet_accounts WHERE user_id = stub.id(p_who) $$;
 CREATE FUNCTION stub.balance(p_who text) RETURNS integer LANGUAGE sql AS $$ SELECT balance FROM public.wallet_accounts WHERE user_id = stub.id(p_who) $$;
+-- A business of the pilot: one wallet for what it has and one for what is reserved, with no user (00845). Its credit, and a
+-- reserve through the real function with the dollars _business_hold_open and _business_hold_release (00847) give it.
+CREATE FUNCTION stub.business(p_who text) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.wallet_accounts (id, corporate_account_id, account_type, anchor_usd_cents)
+  VALUES (stub.id(p_who || ' has'), stub.id(p_who), 'corporate_cash', 0), (stub.id(p_who || ' reserved'), stub.id(p_who), 'business_hold', NULL) $$;
+CREATE FUNCTION stub.business_credit(p_who text, p_amount integer) RETURNS void LANGUAGE sql AS $$
+  UPDATE public.wallet_accounts SET balance = balance + p_amount WHERE id = stub.id(p_who || ' has');
+  WITH t AS (INSERT INTO public.ledger_transactions (idempotency_key, type, status, reference_type, metadata)
+    VALUES (gen_random_uuid()::text, 'recharge', 'posted', 'business_credit', jsonb_build_object('anchor_directives', jsonb_build_array(
+      jsonb_build_object('account_id', stub.id(p_who || ' has'), 'anchor_usd_cents_delta', p_amount / public.get_current_exchange_rate() * 100)))) RETURNING id)
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+    SELECT t.id, w.id, p_amount, w.balance + p_amount FROM t, public.wallet_accounts w WHERE w.id = stub.id(p_who || ' has') $$;
+CREATE FUNCTION stub.reserve(p_who text, p_amount integer) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE w public.wallet_accounts; v_unbacked integer; v_anchor numeric;
+BEGIN
+  SELECT * INTO w FROM public.wallet_accounts WHERE id = stub.id(p_who || ' has');
+  v_unbacked := LEAST(w.unbacked_cup, p_amount); v_anchor := LEAST(w.anchor_usd_cents, (p_amount - v_unbacked) / public.get_current_exchange_rate() * 100);
+  PERFORM public._business_hold_move('transfer_out', 'business_hold', gen_random_uuid(), 'Reserva', w.id, stub.id(p_who || ' reserved'), p_amount, -v_anchor, -v_unbacked);
+  RETURN v_anchor;
+END $$;
+CREATE FUNCTION stub.release(p_who text, p_amount integer, p_anchor numeric) RETURNS void LANGUAGE sql AS $$
+  SELECT public._business_hold_move('transfer_in', 'business_hold_release', gen_random_uuid(), 'Devolución', stub.id(p_who || ' has'), stub.id(p_who || ' reserved'), -p_amount, p_anchor, 0) $$;
+CREATE FUNCTION stub.business_has(p_who text) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' ', w.balance, to_jsonb(w) ->> 'debt_cup', round(w.anchor_usd_cents)) FROM public.wallet_accounts w WHERE id = stub.id(p_who || ' has') $$;
 -- One movement: the wallet is locked and the entry carries the balance it leaves, as in most functions of production.
 CREATE FUNCTION stub.move(p_who text, p_amount integer, p_type text DEFAULT 'commission', p_usd_cents numeric DEFAULT NULL, p_unbacked integer DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$
@@ -184,7 +210,7 @@ BEGIN
     ('tg_ledger_maintain_usd_anchor', '8456580fb85a99fbe8c523ed396ab37d'), ('_alert_recharge_refund_shortfall', '03ef5e2fe4d8d2d563ef762d86dfdaa2'),
     ('revalue_anchored_wallets', 'f93f5b317b3ed8de5a1d5cd0e6e9e38c'), ('admin_adjust_wallet', '7cb352514d16b3c341197f5c1f165f19'),
     ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0'), ('_wallet_movement_kind', 'fde67ea42fda08b51276f085a39e3f65'), ('_wallet_movement_group', '8f8e89492b08ce0087080b8267e7360e'),
-    ('_gift_wallet_type', 'fc1d4ab1b1ad238af448e32c4064c22d'), ('send_gift', '48ee28b29ab142c705e61e30d6c4575c'), ('admin_reverse_gift', '87c784a97d0f98d6f08844fba76cb323')) v(fn, md5)
+    ('_gift_wallet_type', 'fc1d4ab1b1ad238af448e32c4064c22d'), ('send_gift', '48ee28b29ab142c705e61e30d6c4575c'), ('admin_reverse_gift', '87c784a97d0f98d6f08844fba76cb323'), ('_business_hold_move', '8ba2aab66409a2cfca45a47f3c676c43')) v(fn, md5)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn) IS DISTINCT FROM r.md5 THEN RAISE EXCEPTION '% is not the production body', r.fn; END IF;
   END LOOP;
