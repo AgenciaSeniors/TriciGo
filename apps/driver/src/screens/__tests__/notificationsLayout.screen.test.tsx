@@ -69,8 +69,14 @@ describe.each([0, 47, 59])('driver inbox layout with a %i pt top inset (TG-104)'
     const action = getButton('Marcar todo leído');
     const line = getButton('Volver').parentElement!;
     expect(line.contains(action)).toBe(false);
-    expect(getByText('Todas').parentElement!.parentElement!.contains(action)).toBe(true);
-    expect(action.style.marginLeft).toBe('auto');
+    // Beside the filters, and below them when it does not fit (at 200 % text on a 320 dp phone they
+    // take the whole line): nothing is squeezed letter by letter. Its target is 44 pt high.
+    const filters = getByText('Todas').parentElement!.parentElement!;
+    const row = filters.parentElement!;
+    expect(filters.contains(getByText('No leídas')) && !filters.contains(action)).toBe(true);
+    expect(action.parentElement).toBe(row);
+    expect([row.style.flexWrap, row.style.justifyContent, row.style.paddingRight]).toEqual(['wrap', 'space-between', `${SCREEN_GUTTER}px`]);
+    expect([action.style.minHeight, action.style.flexShrink]).toEqual(['44px', '']);
     const more = Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
       .find((el) => el.textContent?.startsWith('Hay 2 notificaciones sin leer'));
     expect(more, screenText()).toBeTruthy();

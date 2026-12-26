@@ -105,6 +105,25 @@ describe.each(['es', 'en', 'pt'])('a ticket that is not there for this account, 
   });
 });
 
+// The header gives the subject two lines, and it can have 100 characters (cross review of TG-104, round 4).
+it('lets the whole subject be read, however long, with the reply at hand', async () => {
+  const subject = 'Necesito revisar el cobro del viaje del martes porque pagué dos veces en efectivo';
+  const whole = () => Array.from(document.querySelectorAll<HTMLElement>('[dir="auto"]'))
+    .filter((el) => el.textContent === subject && !el.style.webkitLineClamp && getComputedStyle(el).webkitLineClamp !== '2').length;
+  ticket = { ...ticket, subject };
+  messagesReply = (req) => restRowsResponse(req, []);
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText(t('profile.ticket_no_messages')));
+  expect(whole()).toBe(1);
+  expect(reply()).toBeTruthy();
+});
+
+it('does not say a short subject twice', async () => {
+  await renderScreen(TicketDetailScreen);
+  await waitFor(() => getByText(ANSWER.message));
+  expect(screenText().split('PRUEBA QA')).toHaveLength(2);
+});
+
 it('does not hand what one account was writing to the next one', async () => {
   await renderScreen(TicketDetailScreen);
   await waitFor(() => getByText(ANSWER.message));

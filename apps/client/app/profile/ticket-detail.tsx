@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { ErrorState } from '@tricigo/ui/ErrorState';
-import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { HEADER_TITLE_FITS, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { Input } from '@tricigo/ui/Input';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
@@ -239,6 +239,7 @@ export default function TicketDetailScreen() {
                 flatListRef.current?.scrollToEnd({ animated: false });
               }
             }}
+            ListHeaderComponent={ticket.subject.length > HEADER_TITLE_FITS ? <Text variant="body" className="font-semibold mb-4">{ticket.subject}</Text> : null}
             ListEmptyComponent={
               <View className="flex-1 items-center justify-center">
                 <Text variant="bodySmall" color="tertiary" className="text-center">

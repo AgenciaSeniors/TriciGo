@@ -855,11 +855,13 @@ function NativeTripsScreen() {
               }
               ListFooterComponent={
                 moreError && !loadingMore ? (
-                  <ErrorState
-                    title={t('trips_history.error_title')}
-                    description={t(moreError)}
-                    onRetry={loadMore}
-                  />
+                  <View style={{ paddingHorizontal: SCREEN_GUTTER }}>
+                    <ErrorState
+                      title={t('trips_history.error_title')}
+                      description={t(moreError)}
+                      onRetry={loadMore}
+                    />
+                  </View>
                 ) : hasMore && trips.length > 0 ? (
                   <View style={{ paddingHorizontal: SCREEN_GUTTER, marginTop: 8, marginBottom: 24 }}>
                     <Button

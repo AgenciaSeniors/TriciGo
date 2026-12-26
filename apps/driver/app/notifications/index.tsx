@@ -81,8 +81,12 @@ function SkeletonNotification() {
 // The page is fixed light (Screen bg="lightPrimary"), so the header is `onLight`:
 // with the dark theme saved its title was 1.09:1 on it (TG-104).
 const HEADER_BOX = { paddingTop: SCREEN_HEADER_TOP, paddingHorizontal: SCREEN_GUTTER } as const;
-// "Mark all read" ends on the right gutter and wraps before it pushes a filter.
-const MARK_ALL = { marginLeft: 'auto', flexShrink: 1, paddingVertical: 8 } as const;
+// "Mark all read" ends on the right gutter. When it does not fit beside the filters (200 % text on a small phone)
+// it goes below them whole, as in the rider app: with less space than a word it broke letter by letter.
+const FILTERS = {
+  flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, paddingHorizontal: SCREEN_GUTTER,
+} as const;
+const MARK_ALL = { minHeight: 44, justifyContent: 'center' } as const;
 
 // Only the latest read of the shared inbox can release its loading indicator.
 let loadingRead: ReturnType<typeof startInboxRequest> | null = null;
@@ -394,7 +398,8 @@ export default function NotificationsScreen() {
 
       {/* Filter tabs, with "mark all read" at the end of the row: beside the title it did
           not fit at 320 dp and broke the title in the middle of its only word (TG-104). */}
-      <View className="flex-row items-center pb-3 gap-2" style={{ paddingHorizontal: SCREEN_GUTTER }}>
+      <View className="pb-3" style={FILTERS}>
+        <View className="flex-row items-center gap-2">
         {(['all', 'unread'] as const).map((f) => {
           const isActive = filter === f;
           return (
@@ -427,6 +432,7 @@ export default function NotificationsScreen() {
             </Pressable>
           );
         })}
+        </View>
         {hasUnread && (
           <Pressable onPress={handleMarkAllRead} accessibilityRole="button" hitSlop={8} style={MARK_ALL}>
             <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold text-right">

@@ -850,7 +850,7 @@ function WalletView({ userId }: { userId?: string }) {
           }
           ListFooterComponent={
             historyError ? (
-              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ padding: 16 }}>
+              <Pressable accessibilityRole="button" onPress={handleRefresh} style={{ paddingVertical: 16, paddingHorizontal: SCREEN_GUTTER }}>
                 <Text style={{ color: palette.ink.primary }}>{t('wallet.history_retry')}</Text>
               </Pressable>
             ) : transactions.length > 0 && hasMore ? (

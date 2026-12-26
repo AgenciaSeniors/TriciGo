@@ -4,7 +4,7 @@ import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
-import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { HEADER_TITLE_FITS, ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { colors } from '@tricigo/theme';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
@@ -235,6 +235,8 @@ export default function DriverTicketDetailScreen() {
                 flatListRef.current?.scrollToEnd({ animated: false });
               }
             }}
+            ListHeaderComponent={ready && ticket.subject.length > HEADER_TITLE_FITS
+              ? <Text variant="body" className="font-semibold mb-4" style={{ color: palette.ink.primary }}>{ticket.subject}</Text> : null}
             ListEmptyComponent={
               ready ? (
                 <View className="flex-1 items-center justify-center">

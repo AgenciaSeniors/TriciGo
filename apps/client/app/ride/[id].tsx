@@ -402,18 +402,20 @@ function RideDetail() {
         <ScreenHeader
           title={t('ride.ride_detail', { defaultValue: 'Detalle del viaje' })}
           onBack={() => router.back()}
-          rightAction={
-            <StatusBadge
-              label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : isWaitingForItsTime(ride) || ride.status === 'disputed' ? 'warning' : 'error'}
-            />
-          }
         />
 
         {guest.isGuest && <Text color="secondary">
           {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
         </Text>}
-        <Text variant="bodySmall" color="secondary" className="mb-3">{formatTimestamp(ride.created_at, 'absolute')}</Text>
+        {/* The status goes beside the date and not beside the title: with large text on a small phone it left the title
+            the width of a few letters. */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+          <Text variant="bodySmall" color="secondary">{formatTimestamp(ride.created_at, 'absolute')}</Text>
+          <StatusBadge
+            label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
+            variant={isCompleted ? 'success' : isWaitingForItsTime(ride) || ride.status === 'disputed' ? 'warning' : 'error'}
+          />
+        </View>
 
         {/* Ride ID with copy */}
         <View className="flex-row items-center mb-2">

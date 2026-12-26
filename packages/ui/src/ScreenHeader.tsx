@@ -51,6 +51,9 @@ const backButtonColors = {
 // children function, as CLAUDE.md recommends for Pressable.
 export const HEADER_BACK_SIZE = 44;
 export const HEADER_TITLE_INSET = 52;
+// A title has two lines. On a 320 dp phone with large text they take about 24 characters: a longer text that somebody
+// wrote (the subject of a ticket) also goes whole on the page.
+export const HEADER_TITLE_FITS = 24;
 // Beside the back button a 320 dp phone leaves 228 dp for the title. At the title's usual limit
 // (1.6) the longest words, «Configuración» or «Notificaciones», need up to 264 dp and break in two.
 const NARROW_WINDOW = 360;
