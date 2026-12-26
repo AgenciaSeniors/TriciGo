@@ -60,7 +60,8 @@ if [ "$MIG" != none ]; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 the migration refuses an unknown telemetry body', NULL)" >/dev/null
   fi
   fresh
-  CRLF="$(mktemp)"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  CRLF="$(mktemp)"; trap 'rm -f "$CRLF"' EXIT
   sed 's/$/\r/' "$MIG" > "$CRLF"
   if ! neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 a CRLF copy applies', NULL)" >/dev/null

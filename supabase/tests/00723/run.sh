@@ -81,7 +81,8 @@ if [ "$MIG" != none ]; then
     "fare floor above a band minimum"
   # CRLF copy (a migration pasted from Windows): it must apply and land the same rates.
   if fresh; then
-    crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+    # Removed on every way out, also when the run is interrupted before the rm below.
+    crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
     if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
       db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null
     elif [ "$(ndb -c "SELECT string_agg(per_km_rate_cup::text, ',' ORDER BY service_type) FROM public.pricing_rules WHERE time_window_start = '12:00' AND service_type IN ('triciclo_basico','moto_standard','moto_deportiva')")" != "275,275,295" ]; then

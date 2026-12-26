@@ -46,7 +46,8 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 #   N3 its own check stops a copy without the REVOKE (anon keeps EXECUTE by default privileges);
 #   N4 its own check stops a copy whose trigger function is SECURITY DEFINER, which would do nothing.
 if [ "$MIG" != none ]; then
-  MAIN="$DB"; NEG="${DB}_neg"; TMP="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  MAIN="$DB"; NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP" "$TMP.err"' EXIT
   note() { DB="$MAIN" db -c "INSERT INTO rehearsal._t_fail VALUES (\$n\$$1\$n\$, NULL)" >/dev/null || { echo "could not write rehearsal._t_fail"; exit 2; }; }
   fresh() {
     "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
@@ -89,7 +90,6 @@ if [ "$MIG" != none ]; then
   sed 's/^SECURITY INVOKER$/SECURITY DEFINER/' "$MIG" > "$TMP"
   refuses 'N4 the migration stops a copy whose trigger function is SECURITY DEFINER' "$TMP" 'must be SECURITY INVOKER'
 
-  rm -f "$TMP" "$TMP.err"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
   DB="$MAIN"
 fi

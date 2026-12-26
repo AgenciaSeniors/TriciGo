@@ -84,7 +84,8 @@ if [ "$MIG" != none ]; then
   ndb -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
           GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null \
     || { echo "could not create rehearsal._t_fail in $NDB"; exit 2; }
-  crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   applied=0; apply "$crlf" >/dev/null || applied=$?
   rm -f "$crlf"
   if [ "$applied" -ne 0 ]; then

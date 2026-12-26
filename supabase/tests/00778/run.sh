@@ -60,7 +60,8 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same bodies.
   fresh
   sed 's/$/\r/' "$MIG" > "$tmp"
@@ -99,7 +100,6 @@ if [ "$MIG" != none ]; then
   sed "s/^REVOKE ALL ON FUNCTION public._wallet_movement_group(text) FROM PUBLIC, anon, authenticated, service_role;/&\nGRANT EXECUTE ON FUNCTION public._wallet_movement_group(text) TO authenticated;/" "$MIG" > "$tmp"
   out=$(apply "$tmp" 2>&1) && fails+=$'\n'"N4 a client-runnable helper stops the migration (it applied)"
   case "$out" in *"a client can run"*) ;; *) fails+=$'\n'"N4 a client-runnable helper stops the migration with its own message";; esac
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

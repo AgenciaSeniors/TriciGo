@@ -44,7 +44,8 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$DIR/.crlf-copy.sql"
+  # Written inside this folder: removed on every way out, also when the run is interrupted.
+  NEG="${DB}_neg"; TMP="$DIR/.crlf-copy.sql"; trap 'rm -f "$TMP"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   fresh() {
     "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \

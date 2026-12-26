@@ -91,7 +91,8 @@ if [ "$MIG" != none ]; then
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same bodies.
   fresh
-  tmp="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$tmp"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT; sed 's/$/\r/' "$MIG" > "$tmp"
   if apply "$tmp" >/dev/null 2>&1; then
     got=$(for f in $PATCHED; do body_md5 "$f"; done) || exit 2
     [ "$got" = "$bodies" ] || fails+=$'\n'"N1 a CRLF copy leaves the same bodies"

@@ -77,7 +77,8 @@ if [ "$MIG" != none ]; then
   fi
 
   fresh
-  CRLF="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  CRLF="$(mktemp)"; trap 'rm -f "$CRLF"' EXIT
   sed 's/$/\r/' "$MIG" > "$CRLF"
   if ! grep -qU $'\r' "$CRLF"; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy could not be made', NULL)" >/dev/null
