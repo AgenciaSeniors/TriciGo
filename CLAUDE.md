@@ -1402,14 +1402,14 @@ Las reglas oscuras de `globals.css` y `track.css` están escritas para `[data-th
   - El respaldo de rutas de OSRM no anda en la web: el CSP no permite `router.project-osrm.org`.
   - Un servicio nuevo de la búsqueda de la dirección de un punto (`reverseGeocodeStructured`) va también en `connect-src` del CSP: lo exige `addressLookupCsp.test.ts`.
 
-### Placeholders de carga: 3:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
+### Placeholders de carga: 1,35:1 contra su fondo, y con la forma de la pantalla (TG-115, 2026-12-18)
 
 Las barras de `Skeleton` (`@tricigo/ui/Skeleton`) eran `#E2E8F0` y `#262626` al 40–80 % de opacidad: entre 1,03 y 1,27:1 contra su fondo en todas las pantallas de las dos apps, o sea invisibles (captura `pas/01`, el inicio del pasajero).
-- **El color es `colors.skeleton`** (`packages/theme/src/colors.ts`): `#7A726B` en claro y `#6B7F8F` en oscuro. El pulso va de `SKELETON_OPACITY.max` (1) a `.min` (0,85), y en ese punto todavía llega a 3:1 (la regla para lo que no es texto) contra cada fondo donde se dibuja: las páginas de `Screen`, el papel y las tarjetas cubanas (`elev2` incluido) y las cajas de `SkeletonCard` y `SkeletonBalance`. Lo mide `apps/client/src/screens/__tests__/skeletonContrast.screen.test.tsx`; un fondo nuevo se suma ahí.
-- **No pisar el color con `style={{ backgroundColor }}`.** Así lo hace todavía la lista de notificaciones del conductor (`neutral-200` sobre `#F8FAFC`, ~1,2:1). Bajar `.min` o aclarar el color vuelve a dejar las barras por debajo de 3:1.
+- **El color es `colors.skeleton`** (`packages/theme/src/colors.ts`): `#CFC7B9` en claro y `#33405F` en oscuro. El pulso va de `SKELETON_OPACITY.max` (1) a `.min` (0,85), y en ese punto todavía llega a 1,35:1 contra cada fondo donde se dibuja (no 3:1: un placeholder no es un control): las páginas de `Screen`, el papel y las tarjetas cubanas (`elev2` incluido) y las cajas de `SkeletonCard` y `SkeletonBalance`. Lo mide `apps/client/src/screens/__tests__/skeletonContrast.screen.test.tsx`; un fondo nuevo se suma ahí.
+- **No pisar el color con `style={{ backgroundColor }}`.** Así lo hace todavía la lista de notificaciones del conductor (`neutral-200` sobre `#F8FAFC`, ~1,2:1). Un esqueleto propio usa `colors.skeleton` y `SKELETON_OPACITY`, y empieza en `.max`: con las animaciones apagadas se queda ahí.
 - **`Skeleton` lee el tema de NativeWind salvo que reciba `mode`.** Una pantalla que pinta con los tokens del store de tema (`cubanLight`/`cubanDark`) le pasa `mode`, así la barra y su fondo salen del mismo tema; en las pruebas de pantalla el stub de NativeWind es siempre claro.
 - **El estado de carga tiene la forma de la pantalla que reemplaza.** El del inicio del pasajero (`HomeLoadingState`) dibuja la barra de arriba, la tarjeta del saldo, «¿A dónde vamos hoy?» con su buscador y la fila de servicios, sobre el papel y las tarjetas `elev1` del inicio. Antes dibujaba el diseño viejo de mapa a pantalla completa (un bloque `elev2` y una hoja abajo), un mapa que el inicio ya no tiene. Lo comprueba `homeLoading.screen.test.tsx`.
-- **Sin arreglar:** el esqueleto propio de la búsqueda de direcciones (`SkeletonRows` en `AddressSearchInput.tsx`) en claro (`#e5e5e5`/`#f0f0f0`; en oscuro usa `colors.skeleton.dark` desde TG-101) y la lista de notificaciones del conductor.
+- **Sin arreglar:** la lista de notificaciones del conductor.
 
 ### Superficies oscuras del pasajero: azul marino, nunca un gris (TG-101, 2026-12-24)
 

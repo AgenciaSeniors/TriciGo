@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, midnightEmberScreen } from '@tricigo/theme';
+import { colors, midnightEmberScreen, cubanDark } from '@tricigo/theme';
 import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   otherBubbleDark: {
-    backgroundColor: '#1c1c24',
+    backgroundColor: cubanDark.bg.elev1,
     borderBottomLeftRadius: 4,
   },
   otherBubbleLight: {

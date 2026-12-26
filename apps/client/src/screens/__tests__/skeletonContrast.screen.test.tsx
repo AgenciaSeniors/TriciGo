@@ -11,6 +11,8 @@
 // of both themes is in the list too: a card can sit there.
 // ============================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -77,5 +79,14 @@ describe('Skeleton placeholders', () => {
       expect(contrast(faintest, surface), `${mode} ${name} ${surface}`).toBeGreaterThanOrEqual(SEEN);
       expect(contrast(fill, surface), `${mode} ${name} ${surface}`).toBeLessThan(3);
     }
+  });
+
+  // The address search and the pin's address draw their own: at 40 % of the colour they were 1.2:1 in the dark (TG-101).
+  it.each(['AddressSearchInput', 'ConfirmLocationScreen'])('of %s have the same colour and the same pulse', (name) => {
+    const source = readFileSync(join(__dirname, '..', '..', 'components', `${name}.tsx`), 'utf8');
+    expect(source).toMatch(/colors\.skeleton/);
+    expect(source).toContain('SKELETON_OPACITY.min');
+    // It starts at the strong end: with the animations off it stays there.
+    expect(source).toMatch(/Animated\.Value\(SKELETON_OPACITY\.max\)|outputRange: \[SKELETON_OPACITY\.max, SKELETON_OPACITY\.min\]/);
   });
 });

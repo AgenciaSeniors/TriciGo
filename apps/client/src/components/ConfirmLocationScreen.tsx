@@ -6,6 +6,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button, buttonDisabledColors } from '@tricigo/ui/Button';
+import { SKELETON_OPACITY } from '@tricigo/ui/Skeleton';
 import { useReducedMotion } from '@tricigo/ui/hooks/useReducedMotion';
 import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_PICKUP_SIZE, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, usablePosition } from '@tricigo/utils';
 import { DropoffPin, MAP_PIN_IMAGES, PickupPin, PinLayers, selfPuck } from './map/mapPins';
@@ -182,7 +183,7 @@ export function ConfirmLocationScreen({
 
   const shimmerOpacity = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.4, 1],
+    outputRange: [SKELETON_OPACITY.max, SKELETON_OPACITY.min],
   });
 
   // Pin "lift": rises while the map moves under it and drops when it settles,
@@ -627,7 +628,7 @@ export function ConfirmLocationScreen({
             <Animated.View
               style={{
                 height: 14,
-                backgroundColor: isDark ? colors.skeleton.dark : colors.neutral[200],
+                backgroundColor: isDark ? colors.skeleton.dark : colors.skeleton.light,
                 borderRadius: 4,
                 width: '80%',
                 opacity: shimmerOpacity,
