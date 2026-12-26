@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import {
   formatTRC,
   formatUSDWithCode,
   getErrorMessage,
+  isValidCubanPhone,
   logger,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
@@ -24,7 +25,7 @@ import {
   translateNetopiaError,
 } from '@tricigo/utils';
 import { colors, cubanDark, midnightEmber, SCREEN_HEADER_TOP } from '@tricigo/theme';
-import { paymentService } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -62,6 +63,20 @@ const RECHARGE_CONTENT = (bottomInset: number) => ({
   paddingBottom: bottomInset + 16,
 });
 
+/** A link of the notice about cards. Two of them one over the other: what each one takes of the space between does not touch. */
+function NoticeLink({ text, onPress }: { text: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={onPress}
+      hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
+      style={{ marginTop: 20, alignSelf: 'flex-start' }}
+    >
+      <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}>{text}</Text>
+    </Pressable>
+  );
+}
+
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
@@ -69,6 +84,12 @@ export default function RechargeScreen() {
   const contentRef = useRef<View>(null);
   const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
+  // The payment of a relative goes to the work balance only of an account whose role is driver: the
+  // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
+  // get it as a passenger, so that account is sent to support. So is one whose number that page cannot
+  // find (it only takes Cuban mobiles). The rest is for the server to say when they pay (the page off, its card
+  // provider off, this wallet frozen), so the texts say that a relative can try, and support is always there.
+  const relativesCanTry = user?.role === 'driver' && isValidCubanPhone(user.phone ?? '');
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
@@ -286,12 +307,19 @@ export default function RechargeScreen() {
       }
     } catch (err) {
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog, as in the rider app.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), relativesCanTry
+          ? t('common:wallet.recharge_error_region_driver') : t('common:wallet.recharge_error_region_support'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, t]);
+  }, [user?.id, selectedAmount, relativesCanTry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -621,6 +649,26 @@ export default function RechargeScreen() {
             </View>
           );
         })()}
+
+        {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+            "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
+        <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
+          <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
+            {relativesCanTry ? t('common:wallet.recharge_cuba_notice_driver') : t('common:wallet.recharge_cuba_notice_support')}
+          </Text>
+          {relativesCanTry && (
+            <NoticeLink
+              text={t('common:wallet.recharge_cuba_link')}
+              // Without a browser the address stays in the notice, to open it by hand.
+              onPress={() => {
+                Linking.openURL('https://tricigo.com/recargar').catch(() => {
+                  Toast.show({ type: 'error', text1: t('common:wallet.recharge_page_open_failed'), visibilityTime: 6000 });
+                });
+              }}
+            />
+          )}
+          <NoticeLink text={t('common:wallet.recharge_support_link')} onPress={() => router.push('/profile/help')} />
+        </View>
 
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
         <View
