@@ -99,14 +99,17 @@ if [ "$MIG" != none ]; then
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   F="$(meanwhile "UPDATE public.wallet_accounts SET updated_at = now() WHERE user_id = stub.id('V24')" "SELECT stub.rate(1100); SELECT stub.unlocked('V24', -5000)" "SELECT stub.unlocked('V24', -50000)")"
   check "V24 what a movement that waited leaves owing" "$F$(has V24)" "-5000 0 0 0 0"
-  # A gift, and one taken back, lock their two wallets in the order of the night: somebody who goes in that order does not lock with them.
-  for c in "V25 SELECT_stub.gift(a,b,30000)" "V26 SELECT_stub.ungift(id)"; do set -- $c
-    db -c "SELECT stub.rate(1000); DROP TABLE IF EXISTS stub.two; SELECT stub.open('$1' || i, 'customer_cash'), stub.recharge('$1' || i, '$1 r' || i, 50) FROM generate_series(1, 2) i;
-      CREATE TABLE stub.two AS SELECT x.w AS a, y.w AS b, NULL::uuid AS id FROM unnest(ARRAY['${1}1', '${1}2']) x(w), unnest(ARRAY['${1}1', '${1}2']) y(w) WHERE x.w <> y.w AND (stub.wallet(x.w)).id > (stub.wallet(y.w)).id" >/dev/null || exit 2
-    [ "$1" = V25 ] || db -c "UPDATE stub.two SET a = b, b = a; UPDATE stub.two SET id = stub.gift(a, b, 30000)" >/dev/null || exit 2
-    F="$(meanwhile "SELECT 1 FROM public.wallet_accounts WHERE id = (SELECT LEAST((stub.wallet(a)).id, (stub.wallet(b)).id) FROM stub.two) FOR UPDATE" "SELECT 1 FROM public.wallet_accounts WHERE id = (SELECT GREATEST((stub.wallet(a)).id, (stub.wallet(b)).id) FROM stub.two) FOR UPDATE" "${2/_/ } FROM stub.two")"
-    check "$1 no lock with who goes in the order of the night" "$F$(value "SELECT stub.balance(a) || ' ' || stub.balance(b) FROM stub.two")" "$([ "$1" = V25 ] && echo '20000 80000' || echo '50000 50000')"
-  done
+  # Somebody else moves the same two wallets, one after the other: a tip and a mixed ride begin with the rider, the night with the lower id. A gift and
+  # one taken back never have one of them while they wait for the other, so nobody locks with them, whoever begins and whichever id is lower.
+  n=0; for op in gift ungift; do for first in a b; do for order in "<" ">"; do n=$((n + 1)); p="V25 $n"
+    db -c "SELECT stub.rate(1000); DROP TABLE IF EXISTS stub.two; SELECT stub.open('$p ' || i, 'customer_cash'), stub.recharge('$p ' || i, '$p r' || i, 50) FROM generate_series(1, 2) i;
+      CREATE TABLE stub.two AS SELECT x.w AS a, y.w AS b, NULL::uuid AS id FROM unnest(ARRAY['$p 1', '$p 2']) x(w), unnest(ARRAY['$p 1', '$p 2']) y(w) WHERE x.w <> y.w AND (stub.wallet(x.w)).id $order (stub.wallet(y.w)).id" >/dev/null || exit 2
+    act="SELECT stub.gift(a, b, 30000) FROM stub.two"; want="19800 80200"; [ "$first" = a ] && second=b || { second=a; want="20200 79800"; }
+    [ "$op" = gift ] || { db -c "UPDATE stub.two SET id = stub.gift(a, b, 30000)" >/dev/null || exit 2; act="SELECT stub.ungift(id) FROM stub.two"; [ "$first" = a ] && want="49800 50200" || want="50200 49800"; }
+    F="$(meanwhile "SELECT stub.unlocked($first, -200) FROM stub.two" "SELECT stub.unlocked($second, 200) FROM stub.two" "$act")"
+    check "V25 $op, and somebody who begins with $first (its id $order)" "$F$(value "SELECT stub.balance(a) || ' ' || stub.balance(b) FROM stub.two")" "$want"
+    check "V25 $op, $first, $order: each balance is its movements" "$(value "SELECT count(*) FROM stub.two, unnest(ARRAY[a, b]) w WHERE stub.balance(w) <> (SELECT sum(amount) FROM public.ledger_entries WHERE account_id = (stub.wallet(w)).id)")" 0
+  done; done; done
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2
   check "W3 and the night leaves them so" "$(value "SELECT stub.balance('W1') || ' ' || stub.balance('W2')")" "10000 70000"
 fi

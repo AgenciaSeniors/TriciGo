@@ -23,6 +23,7 @@ let page: Page | null = null;
 vi.mock('react-native-webview', () => ({ WebView: (props: Page) => { page = props; return createElement('div', { 'data-page': props.source.uri }); } }));
 
 import { useAuthStore } from '@/stores/auth.store';
+import { useNetopiaCheckout } from '@/components/NetopiaCheckout';
 import CorporateScreen from '../../../app/profile/corporate';
 import WalletScreen from '../../../app/(tabs)/wallet';
 
@@ -205,6 +206,45 @@ describe('another account signs in with a payment open', { timeout: 30_000 }, ()
     await change();
     await theirs();
     await paysToo();
+  });
+});
+
+describe('the screen that asked for the payment is gone', { timeout: 30_000 }, () => {
+  let checkout!: ReturnType<typeof useNetopiaCheckout>;
+  const Screen = () => {
+    checkout = useNetopiaCheckout();
+    return checkout.checkoutElement;
+  };
+  const opens = async () => {
+    const screen = await renderScreen(Screen);
+    const result: { outcome?: string } = {};
+    await act(async () => {
+      void checkout.present({ account: USER, url: PAGE, returnUrlBase: 'https://tricigo.com/app/client/wallet', intentId: INTENT }).then((outcome) => { result.outcome = outcome; });
+    });
+    return { screen, result };
+  };
+
+  it('with the page open, the payment is left and whoever asked is told', async () => {
+    const { screen, result } = await opens();
+    await waitFor(() => expect(pages()).toEqual([PAGE]));
+    await screen.unmount();
+    await flush();
+    expect(result.outcome).toBe('abandoned');
+    expect(proxy.clearProxyOverride).toHaveBeenCalled();
+  });
+
+  it('and in the browser, that is closed too', async () => {
+    config = [{ key: 'netopia_proxy_enabled', value: 'false' }];
+    vi.mocked(WebBrowser.dismissAuthSession).mockClear();
+    let close!: () => void;
+    vi.mocked(WebBrowser.openAuthSessionAsync).mockImplementationOnce(() => new Promise((resolve) => { close = () => resolve({ type: WebBrowser.WebBrowserResultType.CANCEL }); }));
+    const { screen, result } = await opens();
+    await waitFor(() => expect(close).toBeTypeOf('function'));
+    vi.mocked(WebBrowser.dismissAuthSession).mockImplementationOnce(() => close());
+    await screen.unmount();
+    await flush();
+    expect(WebBrowser.dismissAuthSession).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe('abandoned');
   });
 });
 

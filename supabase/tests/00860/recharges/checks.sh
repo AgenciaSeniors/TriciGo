@@ -4,7 +4,8 @@ if [ "$MIG" != none ]; then
 
   # Credited before the migration, when nothing wrote how many dollars a recharge put in, while the exchange rate changed in
   # another session: the time of each transaction is the one when it began, so it does not say which rate the credit read.
-  # That is decided by hand: the file stops, and says for which one.
+  # Not even with one rate near it: a change can have begun long before. That is decided by hand, for each one: the file
+  # stops, and says for which one.
   crossed() { # <who> <rate before> <rate after> <what the credit read> <session that commits first>
     fresh
     db -c "SELECT stub.rate($2), stub.earlier(), stub.wallet('$1', 7000, 7000), stub.recharge('old $1', '$1', 40)" >/dev/null || exit 2
@@ -24,9 +25,10 @@ if [ "$MIG" != none ]; then
         PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT stub.paid('old $1')" >/dev/null 2>"$TMP/credit" & local credit=$!
     fi
     wait "$credit" && wait "$rate" || { echo "FAIL H5 a session failed: $(cat "$TMP/credit" "$TMP/rate")"; FAILED=1; }
+    [ "$5" = rate ] || db -c "UPDATE public.exchange_rates SET created_at = created_at - interval '64 seconds' WHERE usd_cup_rate = $3" >/dev/null || exit 2  # it was open for more than a minute
     check "H5 $1: what the credit read" "$(value "SELECT round(anchor_usd_cents, 4) = round(40000 / $4.0 * 100, 4) FROM public.wallet_accounts WHERE user_id = stub.id('$1')")" t
     err=$(apply "$MIG" 2>&1) && { echo "FAIL H5 $1: it ran without knowing the rate of a credit"; FAILED=1; }
-    case "$err" in *"rate of the recharge"*) ;; *) echo "FAIL H5 $1 stopped for another reason: $err"; FAILED=1;; esac
+    case "$err" in *"dollars of the recharge"*) ;; *) echo "FAIL H5 $1 stopped for another reason: $err"; FAILED=1;; esac
     nothing_behind "H5 $1"
     db -c "UPDATE public.ledger_transactions SET metadata = metadata || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', 40000 / $4.0 * 100))) WHERE type = 'recharge'" >/dev/null || exit 2
     apply "$MIG" >/dev/null || { echo "FAIL H5 $1: written by hand, and it still stops"; FAILED=1; }
@@ -37,6 +39,17 @@ if [ "$MIG" != none ]; then
   crossed rises 1000 1010 1000 credit
   crossed "late falls" 1000 990 990 rate
   crossed "late rises" 1000 1010 1010 rate
+  # The ones of production are written in the file, each with its TriciCoin. With another amount it is not that one.
+  KNOWN=$(grep -m 1 "'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000" "$MIG") || { echo "FAIL H6 the file does not have the recharges of production"; FAILED=1; }
+  for cup in 40000 40001; do
+    fresh; db -c "SELECT stub.wallet('known'), stub.recharge('old known', 'known', 40), stub.paid('old known')" >/dev/null || exit 2
+    id=$(value "SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('old known')")
+    sed "s/'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000/'$id', $cup, 4000/" "$MIG" > "$TMP/known.sql"
+    apply "$TMP/known.sql" >/dev/null 2>&1; ran=$?
+    [ "$cup" = 40000 ] || { [ "$ran" != 0 ] || { echo "FAIL H6 it took another recharge for the one it knows"; FAILED=1; }; continue; }
+    db -c "SELECT stub.returned('old known')" >/dev/null || FAILED=1
+    check "H6 one that the file knows, returned untouched" "$ran $(value "SELECT stub.balance('known') || ' ' || public._recharge_shortfall(stub.id('known'))")" "0 0 0"
+  done
 fi
 
 fresh
@@ -47,7 +60,7 @@ if [ "$MIG" != none ]; then
   db -c "SELECT stub.wallet('before'), stub.recharge('old before', 'before', 40), stub.paid('old before'), stub.wallet('late'), stub.recharge('old late', 'late', 40), stub.paid('old late')" \
      -c "SELECT stub.earlier()" -c "SELECT stub.rate(1010)" -c "SELECT stub.returned('old before')" -c "SELECT stub.earlier()" \
      -c "SELECT stub.wallet('late2'), stub.recharge('old late2', 'late2', 40), stub.paid('old late2'), stub.wallet('late3', 7000, 7000), stub.recharge('old late3', 'late3', 40), stub.paid('old late3')" \
-     -c "SELECT stub.earlier()" -c "SELECT stub.rate(1000)" >/dev/null || exit 2
+     -c "SELECT stub.earlier()" -c "SELECT stub.rate(1000)" -c "SELECT stub.looked_at()" >/dev/null || exit 2
   check "H0 what 00639 wrote" "$(value "SELECT metadata ->> 'refund_shortfall_cup' FROM public.ledger_transactions WHERE reference_id = stub.id('old before') AND type = 'refund'")" 400
   for pass in 1 2; do apply "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }; done
   check "H1 what 00639 wrote is not turned into a debt" "$(value "SELECT public._recharge_shortfall(stub.id('before'))")" 0

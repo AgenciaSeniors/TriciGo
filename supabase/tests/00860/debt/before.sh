@@ -8,7 +8,7 @@ if [ "$MIG" != none ]; then
   fresh
   db -c "SELECT stub.open('L1'), stub.open('L2', 'corporate_cash'), stub.open('L3'), stub.open('L4', 'corporate_cash'), stub.rate(1010), stub.earlier()" \
      -c "SELECT stub.recharge(w, w || ' r', 50, 1000) FROM unnest(ARRAY['L1','L2','L3','L4']) w; SELECT stub.move(w, -10000) FROM unnest(ARRAY['L3','L4']) w" \
-     -c "SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['L5','L6','L7','L8']) w; SELECT stub.move(w, 1000, 'recharge') FROM unnest(ARRAY['L5','L7']) w; SELECT stub.gift('L5', 'L6', 4); SELECT stub.gift('L7', 'L8', 900)" >/dev/null || exit 2
+     -c "SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['L5','L6','L7','L8']) w; SELECT stub.move(w, 1000, 'recharge') FROM unnest(ARRAY['L5','L7']) w; SELECT stub.gift('L5', 'L6', 4); SELECT stub.gift('L7', 'L8', 900)" -c "SELECT stub.looked_at()" >/dev/null || exit 2
   # The first time from a copy with Windows line ends, as the SQL editor gets it from this PC.
   sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
   BODIES="SELECT string_agg(proname || ' ' || md5(prosrc), ', ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
@@ -63,11 +63,15 @@ if [ "$MIG" != none ]; then
       INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
       SELECT t.id, w.id, CASE idempotency_key WHEN 'stale H1' THEN -1500 ELSE 1700 END, CASE idempotency_key WHEN 'stale H1' THEN 0 ELSE 200 END FROM t, w;
     UPDATE public.wallet_accounts SET balance = 200 WHERE user_id = stub.id('H1');"
+  # Two that only follow each other, and not what the wallet had: it was at 0, and one goes from 3,000 to 1,500 and the other one back.
+  stops "two movements of a moment that begin nowhere" "WITH t AS (INSERT INTO public.ledger_transactions (idempotency_key, type, status, reference_type) VALUES ('out H1', 'ride_payment', 'posted', 'ride'), ('in H1', 'adjustment', 'posted', 'ride') RETURNING id, idempotency_key), w AS (SELECT id FROM public.wallet_accounts WHERE user_id = stub.id('H1'))
+      INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
+      SELECT t.id, w.id, CASE idempotency_key WHEN 'out H1' THEN -1500 ELSE 1500 END, CASE idempotency_key WHEN 'out H1' THEN 1500 ELSE 3000 END FROM t, w;"
   stops "a recharge returned untouched" "SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
   # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
   sed "s/c_settled constant uuid\[\] := ARRAY\[/&stub.id('H1 wallet'), /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
   for rate in 950 1050; do
-    fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60)" >/dev/null || exit 2
+    fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60); SELECT stub.looked_at()" >/dev/null || exit 2
     apply "$TMP/settled.sql" >/dev/null || { echo "FAIL H1 the settled wallet still stops it"; FAILED=1; }
     db -c "SELECT stub.night()" >/dev/null; check "H1 settled, and the night leaves it so ($rate)" "$(value "SELECT stub.balance('H1')")" 58500
     db -c "SELECT stub.rate($rate); SELECT stub.returned('H1 r'); SELECT stub.night()" >/dev/null

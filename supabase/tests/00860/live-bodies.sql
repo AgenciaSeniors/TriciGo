@@ -940,6 +940,51 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.ensure_wallet_account(p_user_id uuid, p_type wallet_account_type DEFAULT 'customer_cash'::wallet_account_type)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_id  UUID;
+  v_uid UUID;
+  v_ctx TEXT;
+BEGIN
+  -- 00591: a DIRECT call (PostgREST RPC from a signed-in, non-admin user)
+  -- may only create the caller's own spendable accounts. Internal callers
+  -- (send_gift, complete_ride_and_pay, admin_send_gift, the referral and
+  -- corporate triggers, ...) are PL/pgSQL functions, so for them PG_CONTEXT
+  -- carries at least one more frame below this one; a direct call has
+  -- exactly one frame and therefore no newline. Service-role/cron callers
+  -- have auth.uid() IS NULL and admins are exempt.
+  v_uid := auth.uid();
+  IF v_uid IS NOT NULL THEN
+    GET DIAGNOSTICS v_ctx = PG_CONTEXT;
+    IF position(E'\n' IN v_ctx) = 0 AND NOT is_admin() THEN
+      IF p_user_id IS DISTINCT FROM v_uid
+         OR p_type NOT IN ('customer_cash', 'tricicoin', 'corporate_cash') THEN
+        RAISE EXCEPTION 'forbidden: ensure_wallet_account may only create your own customer_cash, tricicoin or corporate_cash account'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+
+  SELECT id INTO v_id FROM wallet_accounts WHERE user_id = p_user_id AND account_type = p_type;
+  IF v_id IS NULL THEN
+    INSERT INTO wallet_accounts (id, user_id, account_type, balance, held_balance, currency, anchor_usd_cents)
+    VALUES (gen_random_uuid(), p_user_id, p_type, 0, 0, 'TRC',
+            CASE WHEN p_type IN ('customer_cash', 'corporate_cash', 'tricicoin') THEN 0 ELSE NULL END)
+    ON CONFLICT (user_id, account_type) DO NOTHING
+    RETURNING id INTO v_id;
+    IF v_id IS NULL THEN
+      SELECT id INTO v_id FROM wallet_accounts WHERE user_id = p_user_id AND account_type = p_type;
+    END IF;
+  END IF;
+  RETURN v_id;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.get_current_exchange_rate()
  RETURNS numeric
  LANGUAGE plpgsql

@@ -131,10 +131,6 @@ CREATE TABLE public.exchange_rates (id uuid NOT NULL DEFAULT gen_random_uuid() P
   fetched_at timestamptz, is_current boolean DEFAULT false, created_at timestamptz DEFAULT now());
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE((SELECT role IN ('admin', 'super_admin') FROM public.users WHERE id = auth.uid()), false) $$;
 CREATE FUNCTION public.check_rate_limit(p_key text, p_max integer, p_window integer) RETURNS TABLE (allowed boolean) LANGUAGE sql AS $$ SELECT true $$;
--- As the one of production, but for who may call it: it only inserts when there is none, and locks nothing.
-CREATE FUNCTION public.ensure_wallet_account(p_user_id uuid, p_type public.wallet_account_type) RETURNS uuid LANGUAGE sql AS $$
-  INSERT INTO public.wallet_accounts (user_id, account_type) VALUES (p_user_id, p_type) ON CONFLICT (user_id, account_type) DO NOTHING;
-  SELECT id FROM public.wallet_accounts WHERE user_id = p_user_id AND account_type = p_type $$;
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'not-a-key'::text $$;
 CREATE TABLE stub.http_calls (jobname text, body jsonb);
 CREATE FUNCTION public.cron_http_post(p_jobname text, url text, headers jsonb DEFAULT '{}'::jsonb, body jsonb DEFAULT '{}'::jsonb,
@@ -160,6 +156,11 @@ CREATE FUNCTION stub.rate(p numeric, p_hours integer DEFAULT 0) RETURNS void LAN
 CREATE FUNCTION stub.earlier(p interval DEFAULT '1 hour') RETURNS void LANGUAGE sql AS $$
   UPDATE public.exchange_rates SET created_at = created_at - p; UPDATE public.ledger_transactions SET created_at = created_at - p;
   UPDATE public.ledger_entries SET created_at = created_at - p $$;
+-- What somebody writes by hand for the recharges credited before 00860, after looking at each wallet: the dollars that each one put in.
+CREATE FUNCTION stub.looked_at() RETURNS void LANGUAGE sql AS $$
+  UPDATE public.ledger_transactions t SET metadata = t.metadata || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta',
+         pi.amount_cup / (SELECT r.usd_cup_rate FROM public.exchange_rates r WHERE r.created_at < t.created_at ORDER BY r.created_at DESC LIMIT 1) * 100)))
+    FROM public.payment_intents pi WHERE pi.transaction_id = t.id AND t.type = 'recharge' $$;
 SELECT stub.rate(1000), stub.earlier();
 RESET ROLE;
 
@@ -171,7 +172,7 @@ BEGIN
     ('revalue_anchored_wallets', 'f93f5b317b3ed8de5a1d5cd0e6e9e38c'), ('admin_adjust_wallet', '7cb352514d16b3c341197f5c1f165f19'),
     ('log_rpc_attempt', '0a902c34a1148dac5686403a7c941bc0'), ('_wallet_movement_kind', 'fde67ea42fda08b51276f085a39e3f65'), ('_wallet_movement_group', '8f8e89492b08ce0087080b8267e7360e'),
     ('_gift_wallet_type', 'fc1d4ab1b1ad238af448e32c4064c22d'), ('send_gift', '48ee28b29ab142c705e61e30d6c4575c'), ('admin_reverse_gift', '87c784a97d0f98d6f08844fba76cb323'), ('_business_hold_move', '8ba2aab66409a2cfca45a47f3c676c43'),
-    ('get_current_exchange_rate', '7377e83a3477419ad6c3897dca8a2835'), ('get_fresh_exchange_rate', 'd693ecd2ee205bb782a486e2e8e8b9c7'), ('upsert_exchange_rate', 'b3439bec317d45dd7e95f5b454fe9df3')) v(fn, md5)
+    ('ensure_wallet_account', '6f01c44a2ecd5afe0b625347b43c203f'), ('get_current_exchange_rate', '7377e83a3477419ad6c3897dca8a2835'), ('get_fresh_exchange_rate', 'd693ecd2ee205bb782a486e2e8e8b9c7'), ('upsert_exchange_rate', 'b3439bec317d45dd7e95f5b454fe9df3')) v(fn, md5)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn) IS DISTINCT FROM r.md5 THEN RAISE EXCEPTION '% is not the production body', r.fn; END IF;
   END LOOP;

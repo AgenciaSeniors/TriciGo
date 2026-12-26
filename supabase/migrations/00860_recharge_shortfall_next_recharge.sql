@@ -59,7 +59,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a25336cb4230f5cce883d1817a8338b3'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'd1f40cb6b3b113fe0c09780c9da05b67'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '1fb2b20b25bc5711fcc7781a6200740d'),
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '3e660cc9d766b46031e736d44e645761'),
     ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '5ca9e8c42250b3314b8729db2d8de5d2')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
@@ -95,6 +95,28 @@ BEGIN
   IF v_md5 IS DISTINCT FROM p_new THEN
     RAISE EXCEPTION '00860: % patched to md5 %, expected %', p_fn, v_md5, p_new;
   END IF;
+END
+$fn$;
+
+-- The movements of one moment, as from -> to, follow one another from what there was to what was left: each one starts where
+-- another one ends, and all of them can be reached from what there was.
+CREATE FUNCTION pg_temp.m00860_follow(p_found integer, p_left integer, p_from integer[], p_to integer[])
+ RETURNS boolean
+ LANGUAGE plpgsql
+AS $fn$
+DECLARE
+  v_reached integer[];
+  v_more    integer[] := ARRAY[p_found];
+BEGIN
+  IF (SELECT array_agg(x ORDER BY x) FROM unnest(p_from || p_left) x) IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(p_to || p_found) x) THEN
+    RETURN false;
+  END IF;
+  WHILE v_more IS DISTINCT FROM v_reached LOOP
+    v_reached := v_more;
+    SELECT array_agg(DISTINCT x ORDER BY x) INTO v_more
+      FROM (SELECT unnest(v_reached) UNION SELECT m.b FROM unnest(p_from, p_to) AS m(a, b) WHERE m.a = ANY (v_reached)) r(x);
+  END LOOP;
+  RETURN p_from <@ v_reached;
 END
 $fn$;
 
@@ -149,12 +171,11 @@ BEGIN
   -- on 2026-12-26). If there is one by then, nothing in the wallet says what of it is a debt, what is only the dollar, and
   -- what another recharge or the night already paid. That is a decision about somebody's money, so this file stops. Two
   -- transactions at once can write an old balance_after, so the balance is counted back from the one of today, and the
-  -- movements of a moment have to follow one another from what there was to what was left: each one starts where another
-  -- one ends. When they do not, what happened there is not known either.
+  -- movements of a moment have to follow one another from what there was to what was left. When they do not, what happened
+  -- there is not known either.
   SELECT m.id INTO v_wallet FROM (
     SELECT h.id, h.left_it, min(h.balance_after) AS wrote, bool_or(h.idempotency_key LIKE 'recharge\_refund\_%') AS returned,
-           (SELECT array_agg(x ORDER BY x) FROM unnest(array_agg(h.balance_after - h.amount) || h.left_it) x)
-             = (SELECT array_agg(x ORDER BY x) FROM unnest(array_agg(h.balance_after) || h.found_it) x) AS adds_up
+           pg_temp.m00860_follow(h.found_it, h.left_it, array_agg(h.balance_after - h.amount), array_agg(h.balance_after)) AS adds_up
       FROM (
         SELECT b.*, b.left_it - (SUM(b.amount) OVER (PARTITION BY b.id, b.created_at))::integer AS found_it
           FROM (
@@ -180,29 +201,35 @@ COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
 
 -- ── C. The recharges of before ───────────────────────────────
 -- From here on a recharge writes how many dollars it puts behind the wallet, and its refund takes those. The ones credited
--- before did not: they put its TriciCoin at the rate the credit read. exchange_rates keeps all the rates, but its times and
--- the one of the credit are of when each transaction began, not of what it read. So a credit with only one rate within a
--- minute of it is written down, and one with two stops this file: whoever applies it looks at the wallet and writes the
--- dollars. The 5 that there were on 2026-12-26 have only one, the same one of their payment.
+-- before did not: they put its TriciCoin at the rate that the credit read, and nothing says which one that was.
+-- exchange_rates keeps all of them with the time when each change began, not when it could be seen. So each credit is
+-- looked at and written here, and one that is not here stops this file.
 DO $credits$
-DECLARE r record;
+DECLARE v_id uuid;
 BEGIN
-  FOR r IN
-    SELECT pi.id, pi.amount_cup, lt.id AS txn_id,
-           (SELECT array_agg(DISTINCT er.usd_cup_rate) FROM public.exchange_rates er
-             WHERE er.created_at BETWEEN COALESCE((SELECT max(b.created_at) FROM public.exchange_rates b WHERE b.created_at < lt.created_at - interval '1 minute'), '-infinity')
-                                     AND lt.created_at + interval '1 minute') AS rates
-      FROM public.payment_intents pi JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
-     WHERE pi.status = 'completed' AND lt.type = 'recharge' AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL
-  LOOP
-    IF cardinality(r.rates) IS DISTINCT FROM 1 THEN
-      RAISE EXCEPTION '00860: the rate of the recharge % is not certain (%), and it can still be returned', r.id, COALESCE(array_to_string(r.rates, ', '), 'none')
-        USING HINT = 'Look at what its wallet kept, and write it in the metadata of its transaction: {"anchor_directives": [{"anchor_usd_cents_delta": <cents of a dollar>}]}.';
-    END IF;
-    UPDATE public.ledger_transactions
-       SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', r.amount_cup / r.rates[1] * 100)))
-     WHERE id = r.txn_id;
-  END LOOP;
+  UPDATE public.ledger_transactions lt
+     SET metadata = COALESCE(lt.metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', known.usd_cents)))
+    FROM (VALUES
+      -- The 5 there were on 2026-12-26: transaction, TriciCoin, cents of a dollar. In each one, the server had read that rate
+      -- in another transaction when the payment opened, 22 to 119 seconds before; the change that brought it was the last one
+      -- to begin before the payment, or the ones before it brought the same; and the next one began after the credit, by
+      -- almost 3 minutes or more.
+      ('499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000),  -- at 695
+      ('22e5fed4-9ad3-4006-b679-91e4c7f99cc3', 13840, 2000),  -- at 692
+      ('9a18e600-b6bc-4506-b2dc-124e75000739', 13700, 2000),  -- at 685
+      ('5e8f08b0-1ef5-484e-b244-c58bae7c7b1b', 13600, 2000),  -- at 680
+      ('5206b178-7c01-400d-8ff6-1dc80dbc35c9', 64, 10)        -- at 640
+    ) AS known(txn_id, cup, usd_cents)
+    JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
+   WHERE lt.id = known.txn_id::uuid AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL;
+  SELECT pi.id INTO v_id
+    FROM public.payment_intents pi JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
+   WHERE pi.status = 'completed' AND lt.type = 'recharge' AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL
+   ORDER BY pi.created_at LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '00860: the dollars of the recharge % are not written, and it can still be returned', v_id
+      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above.';
+  END IF;
 END
 $credits$;
 
@@ -556,7 +583,32 @@ $function$;
 -- one: when the dollar fell since then, it says more than what is behind it, and a gift of all of it gave away something that
 -- nobody had. So a gift stops at what the wallet is worth now, and what arrives is always worth what it says. One peso
 -- more is allowed: the night leaves that rounding in the balance. Not with nothing behind it: that peso paid a debt.
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '1bcfe95cbb25183e39b6c14b6a2cf7c6', ARRAY[
+--
+-- The two wallets are locked without ever having one of them while waiting for the other. A tip and the payment of a ride
+-- begin with the rider, and the night with the lower id: with any fixed order, a gift and one of them could each have what
+-- the other one needed, and PostgreSQL undid one of the two.
+CREATE OR REPLACE FUNCTION public._lock_two_wallets(p_first uuid, p_second uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  FOR i IN 1 .. 50 LOOP
+    BEGIN
+      PERFORM 1 FROM wallet_accounts WHERE id = p_first FOR UPDATE;
+      PERFORM 1 FROM wallet_accounts WHERE id = p_second FOR UPDATE NOWAIT;
+      RETURN;
+    EXCEPTION WHEN lock_not_available THEN  -- this lets go of the first one
+      IF i = 50 THEN RAISE; END IF;
+      SELECT p_second, p_first INTO p_first, p_second;  -- and now it waits for the one that was taken
+    END;
+  END LOOP;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._lock_two_wallets(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '1f21eb513fc1202e9ae5da72d1676c60', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
@@ -564,13 +616,10 @@ $p$  v_metadata jsonb;
   v_worth integer;  -- 00860
 BEGIN
 $p$,
-$p$  PERFORM ensure_wallet_account(p_to_user_id, v_to_type);
+$p$  PERFORM ensure_wallet_account(p_from_user_id, v_from_type);
+  PERFORM ensure_wallet_account(p_to_user_id, v_to_type);
 $p$,
-$p$  PERFORM ensure_wallet_account(p_to_user_id, v_to_type);
-  -- 00860: the two wallets, in the order of the night: one after the other, a gift and the night could each have what the
-  -- other one needed, and the night stopped for everybody. The rate is read with both of them locked.
-  PERFORM 1 FROM wallet_accounts WHERE (user_id = p_from_user_id AND account_type = v_from_type)
-                                    OR (user_id = p_to_user_id AND account_type = v_to_type) ORDER BY id FOR UPDATE;
+$p$  PERFORM public._lock_two_wallets(ensure_wallet_account(p_from_user_id, v_from_type), ensure_wallet_account(p_to_user_id, v_to_type));  -- 00860
 $p$,
 $p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from_balance, p_amount;
   END IF;
@@ -669,7 +718,7 @@ BEGIN
     PERFORM ensure_wallet_account(v_orig.from_user_id, v_type);
     SELECT id INTO v_sender_account_id FROM wallet_accounts WHERE user_id = v_orig.from_user_id AND account_type = v_type;
   END IF;
-  PERFORM 1 FROM wallet_accounts WHERE id IN (v_recip_account_id, v_sender_account_id) ORDER BY id FOR UPDATE;
+  PERFORM public._lock_two_wallets(v_recip_account_id, v_sender_account_id);
   -- With all of them locked: while this waited, the dollar can have changed and either of the two spent something.
   v_rate := NULLIF(public.get_fresh_exchange_rate(), 0);
   IF v_rate IS NULL THEN
@@ -951,7 +1000,8 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public._recharge_shortfall(uuid)', 'public.get_my_recharge_shortfall()',
                               'public._recover_recharge_shortfall(uuid)', 'public.tg_ledger_maintain_usd_anchor()',
                               'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'public.revalue_anchored_wallets()',
-                              'public.admin_reverse_gift(uuid,uuid)', 'public.process_recharge_refund(uuid,jsonb)']::regprocedure[] LOOP
+                              'public._lock_two_wallets(uuid,uuid)', 'public.admin_reverse_gift(uuid,uuid)',
+                              'public.process_recharge_refund(uuid,jsonb)']::regprocedure[] LOOP
     IF position(chr(13) IN pg_get_functiondef(v_fn)) > 0 THEN
       EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
     END IF;
@@ -973,6 +1023,8 @@ BEGIN
      OR has_function_privilege('service_role', 'public._recover_recharge_shortfall(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._lock_two_wallets(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public._lock_two_wallets(uuid,uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.revalue_anchored_wallets()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.revalue_anchored_wallets()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.process_recharge_payment(uuid,jsonb)', 'EXECUTE')

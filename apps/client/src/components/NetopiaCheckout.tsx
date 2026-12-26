@@ -151,16 +151,6 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
   // account opened its own: it touches nothing of that one.
   const attemptRef = useRef(0);
 
-  // Safety net: if the screen unmounts mid-checkout, drop the process-wide
-  // Android proxy override so it can't leak into other WebViews.
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      WebViewProxy.clearProxyOverride().catch(() => {});
-    };
-  }, []);
-
   const settle = useCallback((o: Outcome) => {
     if (settledRef.current) return;
     settledRef.current = true;
@@ -171,12 +161,9 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
     r?.(o);
   }, []);
 
-  // Another account signed in: the page goes away, whether it was open, in the
-  // browser or still being prepared (present() asks again after each wait).
-  const accountRef = useRef(account);
-  useEffect(() => {
-    if (accountRef.current === account) return;
-    accountRef.current = account;
+  // The page goes away, whether it was open, in the browser or still being
+  // prepared (present() asks again after each wait).
+  const abandon = useCallback(() => {
     prewarmRef.current = null;
     if (browserOpenRef.current !== null) {
       try {
@@ -186,7 +173,26 @@ export function useNetopiaCheckout(formatAmount: (amount: number) => string = fm
       }
     }
     if (resolverRef.current) settle('abandoned');
-  }, [account, settle]);
+  }, [settle]);
+
+  // The screen is gone. Without a payment open, the process-wide Android proxy
+  // override is dropped all the same, so it can't leak into other WebViews.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abandon();
+      WebViewProxy.clearProxyOverride().catch(() => {});
+    };
+  }, [abandon]);
+
+  // Another account signed in.
+  const accountRef = useRef(account);
+  useEffect(() => {
+    if (accountRef.current === account) return;
+    accountRef.current = account;
+    abandon();
+  }, [account, abandon]);
 
   const openBrowser = useCallback(
     async (attempt: number, { account: owner, url, returnUrlBase, intentId }: PresentArgs): Promise<Outcome> => {

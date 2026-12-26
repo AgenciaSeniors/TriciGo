@@ -50,10 +50,9 @@ It goes on top of TG-491 (PR 2157), which changes the same function and the same
    balance, which is revalued once a night: the same spending owes the same before and after the night, whether the
    dollar went up or down. The refund takes the dollars the recharge put in, which its credit writes down. They may not
    be the ones of the card: a recharge asked at 1000 and paid at 1010 brings 40,000 TriciCoin for 40 dollars, which are
-   39.60. That difference is not something the person spent. It stays with TriciGo. For one credited before 00860, the
-   migration writes them down: its TriciCoin at the rate there was at that moment, from `exchange_rates`. When the rate
-   changed within a minute of the credit, nothing says which one it read, and the migration stops until somebody writes
-   it (the 5 credits of 2026-12-26 have only one). The balance shows the rate of the last
+   39.60. That difference is not something the person spent. It stays with TriciGo. For one credited before 00860,
+   nothing says which rate it read: `exchange_rates` keeps when each change began, not when it could be seen. So the 5
+   of 2026-12-26 were looked at one by one and are written in the migration, and one that is not there stops it. The balance shows the rate of the last
    night, so the refund first brings the wallet up to date with the rate of now, as the night does and against the same
    `platform_fx_reserve`, and then takes the dollars at that rate. What stays is, to the peso, what is behind the wallet;
    without anything else in it, 0. It is one more movement in the history, the one of the exchange rate. It is the same
