@@ -107,9 +107,9 @@ export async function quoteRoutes(
  * on the device when the server's (00829) does not come.
  */
 export async function stopsDetourM(points: RoutePoint[], service: string | null | undefined): Promise<number> {
-  const through = bayDetourM(points, service);
-  if (through === 0 || !(await isVehicleRoutesOn())) return 0;
-  return through - bayDetourM([points[0]!, points.at(-1)!], service);
+  // Below zero when the stops go round the bay already: the direct trip has the way round too, and it is not paid twice.
+  const more = bayDetourM(points, service) - bayDetourM([points[0]!, points.at(-1)!], service);
+  return more !== 0 && (await isVehicleRoutesOn()) ? more : 0;
 }
 
 async function avoid<R extends RouteResult>(

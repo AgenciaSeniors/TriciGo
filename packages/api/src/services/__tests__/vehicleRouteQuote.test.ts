@@ -17,6 +17,8 @@ let down: (points: string[]) => boolean = () => false;
 const at = (id: string) => { const p = routePlace(id); return `${p.lng},${p.lat}`; };
 const PLACES = ['la-punta', 'habana-vieja', 'casablanca', 'regla', 'morro', 'guanabo', 'vedado', 'habana-del-este'];
 
+/** Where the ride in progress goes. */
+let rideTo: { lat: number; lng: number } = routePlace('habana-vieja');
 const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   const url = new URL(String(input));
   const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -35,7 +37,7 @@ const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
   if (table === 'get_weather_surge') return reply(1);
   if (table === 'feature_flags') return reply([{ value: switchOn }]);
   if (table === 'rides') {
-    const [from, to] = [routePlace('vedado'), routePlace('habana-vieja')];
+    const [from, to] = [routePlace('vedado'), rideTo];
     return reply([{ service_type: riding, pickup_lat: from.lat, pickup_lng: from.lng, dropoff_lat: to.lat, dropoff_lng: to.lng }]);
   }
   if (table !== 'service_type_configs' && table !== 'pricing_rules') return reply([]);
@@ -173,5 +175,23 @@ describe('a stop across the bay, when the server does not price it', () => {
       expect(more / 572 / 1.3).toBeLessThan(28);
     }
     expect([await surcharge('auto_standard'), await added('auto_standard')]).toEqual([car, carDuring]);
+  });
+
+  // The direct trip has the way round in its price, as on the server (00829): a stop south of the bay is on that way.
+  it('a stop that is on the way round adds nothing', async () => {
+    const south = { lat: 23.1, lng: -82.33 };
+    down = () => true;
+    switchOn = true;
+    resetVehicleRoutes();
+    expect((await rideService.getLocalFareEstimate({
+      service_type: 'triciclo_basico', pickup_lat: from!.lat, pickup_lng: from!.lng, dropoff_lat: morro!.lat, dropoff_lng: morro!.lng, waypoints: [south],
+    })).stops_surcharge_cup).toBe(0);
+    riding = 'triciclo_basico';
+    rideTo = morro!;
+    try {
+      expect((await rideService.estimateWaypointAddition('r-1', south.lat, south.lng)).extraFareCup).toBe(0);
+    } finally {
+      rideTo = to!;
+    }
   });
 });
