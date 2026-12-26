@@ -48,7 +48,7 @@ import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import { readDriverMovements, movementView, type DriverMovement } from '@/utils/driverMovements';
-import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, movementRowWords } from '@/utils/movementRow';
 import type { WalletMovementCursor, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -404,7 +404,7 @@ function WalletView({ userId }: { userId?: string }) {
             <Ionicons name={walletTxnIcon(view) as keyof typeof Ionicons.glyphMap} size={18} color={txColor} />
           </View>
           <View style={MOVEMENT_ROW}>
-            <View style={MOVEMENT_ROW_WORDS}>
+            <View style={movementRowWords(fontScale)}>
               <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
                 {title}
               </Text>
@@ -651,7 +651,8 @@ function WalletView({ userId }: { userId?: string }) {
                       style={{
                         fontSize: 15,
                         fontWeight: '600',
-                        color: palette.accent.warm,
+                        // The orange was 1.9:1 on the card: it stays in the dot.
+                        color: palette.ink.secondary,
                         ...TABULAR,
                       }}
                     >

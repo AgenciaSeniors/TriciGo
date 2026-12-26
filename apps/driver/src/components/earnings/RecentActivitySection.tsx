@@ -23,7 +23,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { formatCUP, movementNote, movementNoteLines, walletTxnIcon } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { movementView, type DriverMovement } from '@/utils/driverMovements';
-import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, MOVEMENT_ROW_WORDS } from '@/utils/movementRow';
+import { MOVEMENT_ROW, MOVEMENT_ROW_AMOUNT, MOVEMENT_ROW_WHOLE_LINE, movementRowWords } from '@/utils/movementRow';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 
@@ -180,7 +180,7 @@ export function RecentActivitySection({
                 >
                   <Ionicons name={iconName} size={16} color={txColor} />
                   <View style={{ ...MOVEMENT_ROW, marginLeft: 8 }}>
-                    <View style={MOVEMENT_ROW_WORDS}>
+                    <View style={movementRowWords(fontScale)}>
                       <Text
                         variant="bodySmall"
                         style={{ color: midnightEmber.screen.text.primary }}
