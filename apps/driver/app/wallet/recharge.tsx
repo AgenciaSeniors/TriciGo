@@ -25,12 +25,13 @@ import {
 } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
-import { walletService, useFeatureFlag } from '@tricigo/api';
+import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { rechargeCreditCup } from '@/lib/rechargeCredit';
 import { useRechargeRate } from '@/hooks/useRechargeRate';
+import { useRelativesPageOn } from '@/hooks/useRelativesPageOn';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 
 // RECARGA V2: presets in USD. Driver-quota uses the same customer
@@ -65,7 +66,7 @@ export default function RechargeScreen() {
   // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
   // get it as a passenger, so that account is sent to support. So is one whose number that page cannot
   // find (it only takes Cuban mobiles), and everybody while the page is off or nothing says it is on.
-  const relativesPageOn = useFeatureFlag('diaspora_recharge_enabled');
+  const relativesPageOn = useRelativesPageOn();
   const relativesCanPay = relativesPageOn && user?.role === 'driver' && isValidCubanPhone(user.phone ?? '');
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.

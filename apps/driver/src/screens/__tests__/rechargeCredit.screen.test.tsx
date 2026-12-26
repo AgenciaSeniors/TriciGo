@@ -11,7 +11,7 @@
 // ============================================================
 
 import { act } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
@@ -258,14 +258,9 @@ describe('driver recharge: from Cuba', () => {
   /** The switch of tricigo.com/recargar, as the server answers it. */
   const relativesPage = (answer: (req: FakeRequest) => ReturnType<typeof json> | Promise<ReturnType<typeof json>>) =>
     backend.onPath('/rest/v1/feature_flags', (req) => (req.path.includes('diaspora_recharge_enabled') ? answer(req) : emptyRestResponse(req)));
-  // useFeatureFlag keeps an answer for 5 minutes: each test starts after the one before.
-  const realNow = Date.now;
-  let later = 0;
+  const reads = () => backend.requests.filter((r) => r.path.includes('diaspora_recharge_enabled')).length;
 
-  beforeEach(async () => {
-    later += 6 * 60_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later);
-    await backend.signIn(DRIVER);
+  beforeEach(() => {
     relativesPage((req) => restRowsResponse(req, [{ value: true }]));
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     // create-netopia-payment-intent for a card paid from Cuba, as it answers.
@@ -324,7 +319,7 @@ describe('driver recharge: from Cuba', () => {
   it.each(['admin', 'super_admin', undefined] as const)('an account with the role %s is sent to support, before and after the refusal', async (role) => {
     useAuthStore.getState().setUser({ ...DRIVER, role } as never);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await waitFor(() => expect(reads()).toBe(1), WAIT);
     await sendsToSupport();
   });
 
@@ -333,7 +328,7 @@ describe('driver recharge: from Cuba', () => {
   it.each(['+12025550123', '+34600000000', '', null, undefined] as const)('with the number %s, which that page cannot find, support', async (phone) => {
     useAuthStore.getState().setUser({ ...DRIVER, phone } as never);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await waitFor(() => expect(reads()).toBe(1), WAIT);
     await sendsToSupport();
   });
 
@@ -352,8 +347,40 @@ describe('driver recharge: from Cuba', () => {
   ] as const)('support when the switch of that page %s', async (_name, answer) => {
     relativesPage(answer);
     await renderScreen(RechargeScreen);
-    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('diaspora_recharge_enabled'))).toBe(true), WAIT);
+    await waitFor(() => expect(reads()).toBe(1), WAIT);
     await sendsToSupport();
+  });
+
+  // Cross-review c7, round 2: the screen stays open while the app is in the background.
+  it.each([
+    ['is off by then', (req: FakeRequest) => restRowsResponse(req, [{ value: false }])],
+    ['cannot be read again', () => json({ message: 'timeout' }, { status: 500 })],
+    ['is still being read again', () => new Promise<ReturnType<typeof json>>(() => {})],
+  ] as const)('back from the background, support when the switch %s', async (_name, answer) => {
+    const back: ((state: string) => void)[] = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, fn: (state: string) => void) => {
+      back.push(fn);
+      return { remove: () => {} };
+    }) as never);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
+    relativesPage(answer);
+    await act(async () => { back.forEach((fn) => fn('active')); });
+    await waitFor(() => expect(reads()).toBe(2), WAIT);
+    await sendsToSupport();
+  });
+
+  it('back from the background with the page still on, a relative can pay', async () => {
+    const back: ((state: string) => void)[] = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, fn: (state: string) => void) => {
+      back.push(fn);
+      return { remove: () => {} };
+    }) as never);
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
+    await act(async () => { back.forEach((fn) => fn('active')); });
+    await waitFor(() => expect(reads()).toBe(2), WAIT);
+    await waitFor(() => expect(screenText()).toContain(NOTICE), WAIT);
   });
 
   it('any other failure still says so in a toast', async () => {

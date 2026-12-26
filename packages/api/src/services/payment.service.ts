@@ -117,6 +117,21 @@ export const paymentService = {
   },
 
   /**
+   * Whether tricigo.com/recargar, where somebody abroad pays the recharge of another person, takes
+   * payments now. Not cached (useFeatureFlag keeps its answer while the screen is open). Throws if
+   * it cannot be read; a missing row is off.
+   */
+  async isRelativesPageOn(): Promise<boolean> {
+    const { data, error } = await getSupabaseClient()
+      .from('feature_flags')
+      .select('value')
+      .eq('key', 'diaspora_recharge_enabled')
+      .maybeSingle();
+    if (error) throw error;
+    return data?.value === true || data?.value === 'true';
+  },
+
+  /**
    * What happened with one wallet recharge, for the page the provider sends the
    * payer back to, which often has no session (get_recharge_result, 00736).
    * Never throws. `null` means it could not be read (offline, unknown id):
