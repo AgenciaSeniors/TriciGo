@@ -1,10 +1,11 @@
 'use client';
 
+
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, serverNowMs } from '@tricigo/api';
-import {
+import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise,
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, SCHEDULED_DETAIL_REFRESH_MS,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
@@ -50,6 +51,7 @@ function FreeCancel({ canceling, onCancel }: { canceling: boolean; onCancel: () 
  */
 export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: () => void }) {
   const { t, i18n } = useTranslation('common');
+  const price = scheduledRidePriceMessage(ride, (cup) => formatRideAmount(ride, cup));
   const [canceling, setCanceling] = useState(false);
   const [failed, setFailed] = useState(false);
   // The server found a driver on it: true even if the read that follows fails. A later read that
@@ -119,6 +121,8 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
               ? t('schedule.live_searching', { defaultValue: 'Ya estamos buscando conductor para tu viaje.' })
               : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
         </p>
+        {price && <p className="part-text">{t(price.key, { ...price })}</p>}
+        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</p>}
         <div className="part-buttons">
           <Link href={`/track/${ride.id}`} className="part-btn part-btn--primary">
             {t('schedule.open_live', { defaultValue: 'Ver viaje' })}
@@ -138,6 +142,8 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </p>
+      {price && <p className="part-text">{t(price.key, { ...price })}</p>}
+        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</p>}
       {unavailable || freeCancel === false ? (
         <p role="alert" className="part-text" style={{ marginTop: '0.625rem' }}>
           {t('schedule.cancel_unavailable', {

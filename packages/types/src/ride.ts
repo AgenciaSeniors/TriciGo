@@ -126,6 +126,10 @@ export interface Ride {
 
   // Scheduling
   scheduled_at: string | null;
+  /** Server-owned payable prices before/after the scheduled re-quote (00868). */
+  scheduled_quoted_fare_cup?: number | null;
+  scheduled_repriced_fare_cup?: number | null;
+  scheduled_price_rose?: boolean | null;
   is_scheduled: boolean;
   /** The search of a scheduled ride is open: the server looks for a driver. */
   scheduled_notified?: boolean | null;

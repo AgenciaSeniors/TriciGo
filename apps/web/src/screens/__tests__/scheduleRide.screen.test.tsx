@@ -8,6 +8,9 @@
 // The browser is in Madrid. Before TG-90 "3:30" there booked 3:30 of Madrid.
 // ============================================================
 
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import type { FareEstimate, Ride } from '@tricigo/types';
+import { ScheduleRideField } from '@/components/ScheduleRideField';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -448,5 +451,30 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
     await act(async () => { window.dispatchEvent(new Event('online')); });
     await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
     expect(screenText()).not.toContain('No cancelamos nada');
+  });
+});
+
+
+describe('scheduled estimate and updated price wording (TG-90)', () => {
+  it.each([
+    [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
+    [{ forecast_source: 'forecast', forecast_pop: 0.4, surge_multiplier: 1, fare_if_rain_cup: 3400 }, 'Si llueve, puede subir hasta 3400 CUP.'],
+    [{ forecast_source: 'none', surge_multiplier: 1 }, 'Todavía no hay pronóstico para ese día'],
+  ] as const)('shows the selected forecast note', async (fields, text) => {
+    const estimate = { is_forecast: true, ...fields } as FareEstimate;
+    await renderScreen(() => <ScheduleRideField scheduled value={scheduleToField(new Date(Date.now()+3*86400000))} onChange={() => undefined}
+      estimate={estimate} formatPrice={cup => `${cup} CUP`} />);
+    expect(screenText()).toContain('Es un precio estimado para esa hora.');
+    expect(screenText()).toContain(text);
+  });
+  it.each([
+    [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
+    [{ status: 'accepted', scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+  ] as const)('the detail carries its payable price', async (fields, text) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
+      payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain(text);
+    if (ride.scheduled_price_rose) expect(screenText()).toContain('Puedes cancelar gratis hasta que empiece el viaje.');
   });
 });

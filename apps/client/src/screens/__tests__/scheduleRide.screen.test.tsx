@@ -9,6 +9,8 @@
 // date dialog are replaced. The phone is in Madrid: its zone must not matter.
 // ============================================================
 
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import type { FareEstimate, Ride } from '@tricigo/types';
 import { act, useReducer } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -134,7 +136,7 @@ describe('rider app, "Programar viaje"', () => {
     expect(screenText()).toContain('Hora de Cuba');
     expect(screenText()).toMatch(/3:30\sa\.\sm\./);
 
-    const book = await waitFor(() => getButton('Programar Triciclo · 2,000 CUP'));
+    const book = await waitFor(() => getButton('Programar Triciclo · aprox. 2,000 CUP'));
     // TG-36: why it costs that, and what waiting would add, before booking.
     expect(fareReasonsOnScreen()).toEqual([
       'Se aplicó la tarifa mínima',
@@ -211,7 +213,7 @@ describe('rider app, "Programar viaje"', () => {
     await waitFor(() => expect(toggle()).not.toBeNull());
     await press(getButton('Mixto'));
     await press(toggle()!);
-    await waitFor(() => getButton(/^Programar Triciclo · /));
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. /));
     const fare = () => getByText('Tarifa estimada');
     expect(getByText('Método de pago').compareDocumentPosition(fare()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sharing()).not.toBeNull();
@@ -234,7 +236,7 @@ describe('rider app, "Programar viaje"', () => {
     expect(screenText().replace(/Saldo: [\d,]+ TriciCoin/g, '')).not.toMatch(/\d (CUP|TriciCoin)/);
 
     await answer();
-    await waitFor(() => getButton(/^Programar Triciclo · 2,000 CUP/));
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. 2,000 CUP/));
     expect(byTestId('fare-box')!.textContent).toContain('2,000 CUP');
     expect(room('fare-box')).not.toContain('143px');
     expect(overPayment()).toEqual(before);
@@ -289,7 +291,7 @@ describe('rider app, "Programar viaje"', () => {
     await waitFor(() => expect(toggle()).not.toBeNull());
     await press(getButton('Mixto'));
     await press(toggle()!);
-    await waitFor(() => getButton(/^Programar Triciclo · /));
+    await waitFor(() => getButton(/^Programar Triciclo · aprox. /));
     let answer!: () => void;
     const slow = new Promise<void>((resolve) => { answer = resolve; });
     backend.onPath('/rest/v1/pricing_rules', async (req) => { await slow; return restRowsResponse(req, [DAWN]); });
@@ -307,7 +309,7 @@ describe('rider app, "Programar viaje"', () => {
 
     await act(async () => answer());
     // 2,000 less 14 % for the two free seats, 60 % of it from the wallet.
-    const book = await waitFor(() => getButton(/^Programar Triciclo · 1,720 CUP/));
+    const book = await waitFor(() => getButton(/^Programar Triciclo · aprox. 1,720 CUP/));
     expect(screenText()).toContain('1,032 CUP billetera + 688 CUP efectivo');
     await press(book);
     await waitFor(() => expect(inserts()).toHaveLength(1));
@@ -328,7 +330,7 @@ describe('rider app, "Programar viaje"', () => {
     await pickWallClock(y, mo, da, hh, mm);
     expect(screenText()).toContain('Programa el viaje con al menos 30 minutos');
 
-    await press(await waitFor(() => getButton(/^Programar Triciclo · [\d,]+ CUP/)));
+    await press(await waitFor(() => getButton(/^Programar Triciclo · aprox. [\d,]+ CUP/)));
     await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text1: 'Revisa la hora del viaje' })));
     expect(inserts()).toHaveLength(0);
   }, 30000);
@@ -715,4 +717,29 @@ describe('rider app, with scheduled_rides_enabled off', () => {
       clock.mockRestore();
     }
   }, 30000);
+});
+
+
+describe('scheduled estimate and updated price wording (TG-90)', () => {
+  it.each([
+    [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
+    [{ forecast_source: 'forecast', forecast_pop: 0.4, surge_multiplier: 1, fare_if_rain_cup: 3400 }, 'Si llueve, puede subir hasta 3400 CUP.'],
+    [{ forecast_source: 'none', surge_multiplier: 1 }, 'Todavía no hay pronóstico para ese día'],
+  ] as const)('shows the selected forecast note', async (fields, text) => {
+    const estimate = { is_forecast: true, ...fields } as FareEstimate;
+    await renderScreen(() => <ScheduleRideRow value={new Date(Date.now()+3*86400000)} onChange={() => undefined}
+      estimate={estimate} formatPrice={cup => `${cup} CUP`} />);
+    expect(screenText()).toContain('Es un precio estimado para esa hora.');
+    expect(screenText()).toContain(text);
+  });
+  it.each([
+    [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
+    [{ status: 'accepted', scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+  ] as const)('the detail carries its payable price', async (fields, text) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
+      payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain(text);
+    if (ride.scheduled_price_rose) expect(screenText()).toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
 });

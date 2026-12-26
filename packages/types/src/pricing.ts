@@ -102,6 +102,14 @@ export type SurgeType = 'none' | 'weather';
 
 /** Fare estimate returned to the client before ride request */
 export interface FareEstimate {
+  /** TG-90: a scheduled quote remains an estimate until the search opens. */
+  is_forecast?: boolean;
+  forecast_source?: 'forecast' | 'none';
+  forecast_pop?: number;
+  forecast_condition?: string;
+  fare_if_clear_cup?: number;
+  /** Possible-rain advisory at 30% to below 50%; not part of the quoted fare. */
+  fare_if_rain_cup?: number;
   service_type: ServiceTypeSlug;
   /** Fare in CUP/TRC whole units (1 TRC = 1 CUP) */
   estimated_fare_cup: number;

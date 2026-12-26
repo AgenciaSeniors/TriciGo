@@ -1,5 +1,5 @@
 import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
-import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { scheduledForecastMessage, isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { AccessibilityInfo, View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar, useWindowDimensions } from 'react-native';
@@ -2241,6 +2241,11 @@ function WebHomeScreen() {
                   style={{ width: '100%', marginTop: 8, padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, boxSizing: 'border-box', background: c.inputBg, color: c.text, colorScheme: isDark ? 'dark' : 'light' }}
                 />
               )}
+              {isScheduled && <p style={{ fontSize: 12, color: c.text }}>
+                {t('common:schedule.price_note', { defaultValue: 'Es un precio estimado para esa hora. Puede cambiar con el clima y la tasa de cambio del momento; te avisamos si cambia.' })}
+                {(() => { const message = scheduledForecastMessage(selectedEstimate, (cup) => formatFare(cup, cup));
+                  return message ? <><br />{t('common:' + message.key, { ...message })}</> : null; })()}
+              </p>}
             </div>}
 
             {showGuestRideForm && <GuestRideForm value={guest} onChange={(contact) =>
@@ -2293,8 +2298,8 @@ function WebHomeScreen() {
               {isRequesting
                 ? t('home.web_requesting', { defaultValue: 'Solicitando...' })
                 : selectedEstimate
-                  ? t('home.web_request_service', {
-                      defaultValue: 'Solicitar {{service}} · {{price}}',
+                  ? t(isScheduled ? 'common:schedule.request_service' : 'home.web_request_service', {
+                      defaultValue: isScheduled ? 'Programar {{service}} · aprox. {{price}}' : 'Solicitar {{service}} · {{price}}',
                       service: (() => {
                         const svc = WEB_SERVICES.find((s) => s.slug === serviceType);
                         return svc ? t(svc.nameKey, { defaultValue: svc.defaultName }) : '';
@@ -4649,7 +4654,7 @@ function SelectingView({ openPicker, homePromoCode }: {
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
-    ? (selectedEstimate ? formatFare(netCup, netTrc) : null)
+    ? (selectedEstimate ? (draft.scheduledAt ? t('common:schedule.approx_price', { price: formatFare(netCup, netTrc), defaultValue: 'aprox. {{price}}' }) : formatFare(netCup, netTrc)) : null)
     : null;
   const ctaLabel =
     ctaState.kind === 'select_locations'
@@ -4670,7 +4675,7 @@ function SelectingView({ openPicker, homePromoCode }: {
       ? t('home.updating_fare', { defaultValue: 'Actualizando tarifa…' })
       : ctaState.kind === 'no_price'
       ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
-      : isDelivery
+      : isDelivery && !draft.scheduledAt
       ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
       : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`;
   // TG-106: why there is no price, above the button that tries again.
@@ -5368,6 +5373,8 @@ function SelectingView({ openPicker, homePromoCode }: {
             {/* TG-90 / TG-395: above what a new price can change. */}
             {scheduledRidesEnabled && (
               <ScheduleRideRow
+                estimate={selectedEstimate}
+                formatPrice={(cup) => formatFare(cup, cup)}
                 value={draft.scheduledAt}
                 onChange={setScheduledAt}
                 // "Listo" came up behind the fixed button: a tap there books (iPhone 17).
