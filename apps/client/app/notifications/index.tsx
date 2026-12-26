@@ -20,6 +20,7 @@ import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { completedRideBody } from '@/utils/completedRideBody';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { riderDisputeRoute } from '@tricigo/utils/disputePush';
 import { walletNotificationRoute } from '@/utils/walletPush';
 import { useNotificationStore } from '@/stores/notification.store';
 import { askAfterReads, refreshHomeBadge } from '@/lib/notificationReads';
@@ -226,6 +227,12 @@ export default function NotificationsScreen() {
     const ticketRoute = supportTicketRoute(data);
     if (ticketRoute) {
       router.push(ticketRoute);
+      return;
+    }
+    // Somebody opened a dispute over the person's ride (00865): open the ride, which shows it.
+    const disputeRoute = riderDisputeRoute(data);
+    if (disputeRoute) {
+      router.push(disputeRoute);
       return;
     }
     // Chat notifications carry ride_id but must open the conversation, not

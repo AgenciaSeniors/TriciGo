@@ -88,6 +88,8 @@ export function describeError(err: unknown): string {
 export function acceptErrorCode(err: unknown): string | null {
   if (err instanceof Error) return text(err.message);
   const record = asRecord(err);
+  // Raised by a trigger of the ride, which has no `error` to answer with (00861).
+  if (record.details === 'vehicle_cannot_carry') return record.details;
   return text(record.code) ?? text(record.message);
 }
 

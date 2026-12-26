@@ -7,10 +7,10 @@
 // - /recargar and /wallet quoted a total for amounts the server refuses.
 // ============================================================
 
-import type { ReactNode } from 'react';
-import { act } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import { act, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -317,6 +317,34 @@ describe('asking NETOPIA before paying again', () => {
 });
 
 describe('/recargar', () => {
+  // TG-489: elTOQUE's terms ask to be named as the source of its rate.
+  it.each([['eltoque_api', true], ['manual', false]])('a rate from %s names elTOQUE: %s', async (source, named) => {
+    openAt('/recargar');
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString(), source }]));
+    await renderScreen(RechargePage);
+    await waitFor(() => expect(screenText()).toContain('600 CUP / USD'));
+    if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('600 CUP / USD');
+    else expect(screenText()).not.toContain('elTOQUE');
+  });
+
+  // React runs the effect twice in development: the first read can answer last, and fail.
+  it('an older read that fails does not take the source away from the rate that is shown', async () => {
+    openAt('/recargar');
+    const answers: Array<(response: Response) => void> = [];
+    let request: Parameters<typeof restRowsResponse>[0];
+    backend.onPath('/rest/v1/exchange_rates', (req) => { request = req; return new Promise<Response>((resolve) => answers.push(resolve)); });
+    // At the root: React repeats the effects only there.
+    await renderScreen(StrictMode as unknown as ComponentType<{ children: ReactNode }>, { children: <RechargePage /> });
+    await waitFor(() => expect(answers.length).toBeGreaterThan(1));
+    await act(async () => { answers.at(-1)!(await restRowsResponse(request, [{ usd_cup_rate: 600, fetched_at: new Date().toISOString(), source: 'eltoque_api' }])); });
+    await waitFor(() => expect(screenText()).toContain('600 CUP / USD'));
+    await act(async () => { answers.slice(0, -1).forEach((answer) => answer(json({ message: 'bad request' }, { status: 400 }))); });
+    await flush();
+    expect(screenText()).toContain('600 CUP / USD');
+    getByText('Tasa informal de elTOQUE');
+  });
+
   const phone = () => getField('Teléfono del usuario a recargar');
   const amount = () => getField('Monto a recargar (USD)');
   async function open() {
