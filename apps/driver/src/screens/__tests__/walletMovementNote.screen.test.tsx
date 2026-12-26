@@ -130,7 +130,8 @@ describe.each(['TriciCoin', 'Ganancias'])('the text stored with a movement (%s)'
     const note = getComputedStyle(getByText(TEAM_NOTE));
     const words = getByText('Ajuste').parentElement!;
     expect(note.width).toBe('100%');
-    expect(getComputedStyle(words).minWidth).toBe('100px');
+    // It grows with the text: "Comisión" at twice its size needs more than 100.
+    expect(getComputedStyle(words).minWidth).toBe('200px');
     // A line fits half as many letters, so the same words take twice the lines.
     expect(note.getPropertyValue('-webkit-line-clamp')).toBe('6');
     expect(getComputedStyle(words.parentElement!).flexWrap).toBe('wrap');
