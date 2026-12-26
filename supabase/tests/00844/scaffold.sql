@@ -1,18 +1,42 @@
--- Scaffold of the 00844 rehearsal: the one of 00840 with that migration applied, plus what the message to
--- the recipient, the public page and the link of a ride read. The nine functions below are production's
--- bodies of 2026-12-25 (run.sh compares their md5). Copied from 00847: the DDL of business_holds, the
--- table that makes a ride a shipment of the pilot. net.http_post writes each SMS in public.sms instead of
--- sending it. accept(), driver_leaves(), complete() and anonymize() are what accept_ride_v2, 00753,
+-- Scaffold of the 00844 rehearsal: the one of 00675 (users and the corporate tables with every live policy,
+-- grant and helper) with 00675 and 00722 applied, plus what the message to the recipient, the public page
+-- and the link of a ride read. The nine functions below are production's bodies of 2026-12-25 (run.sh
+-- compares their md5). Copied from two migrations of the pilot that are in other PRs: business_pilot_accounts
+-- (00840), which 00844 needs, and business_holds (00847), the table that makes a ride a shipment of the
+-- pilot. net.http_post writes each SMS in public.sms instead of sending it. accept(), driver_leaves(), complete() and anonymize() are what accept_ride_v2, 00753,
 -- complete_ride_and_pay and anonymize_old_rides write in the columns of the link, as their owner.
-\ir ../00840/scaffold.sql
+\ir ../00675/scaffold.sql
+SET SESSION AUTHORIZATION tricigo_owner;
+ALTER TABLE public.corporate_accounts ADD COLUMN allowed_service_types text[] NOT NULL DEFAULT '{}'::text[];
+ALTER TABLE public.rides ADD COLUMN service_type text NOT NULL DEFAULT 'moto_standard',
+  ADD COLUMN ride_mode text NOT NULL DEFAULT 'passenger';
+GRANT UPDATE ON public.rides TO authenticated;
+GRANT ALL ON public.rides TO service_role;
+CREATE TABLE public.admin_actions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), admin_id uuid NOT NULL REFERENCES public.users(id),
+  action text NOT NULL, target_type text NOT NULL, target_id text NOT NULL,
+  old_values jsonb, new_values jsonb, reason text, created_at timestamptz NOT NULL DEFAULT now());
+\ir ../../migrations/00675_corporate_employee_write_policies.sql
+\ir ../../migrations/00722_corporate_allowed_ride_kinds.sql
+-- As the project has been since before 2026-10-30: a new table is born open to every client role, so
+-- the REVOKE of the migration is what closes it.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+RESET SESSION AUTHORIZATION;
+
 CREATE SCHEMA extensions;
 CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
 GRANT USAGE ON SCHEMA extensions TO PUBLIC;
 CREATE SCHEMA net AUTHORIZATION tricigo_owner;
 
 SET SESSION AUTHORIZATION tricigo_owner;
-\ir ../../migrations/00840_business_pilot_switch.sql
-RESET lock_timeout;
+CREATE TABLE public.business_pilot_accounts (
+  corporate_account_id uuid PRIMARY KEY REFERENCES public.corporate_accounts(id) ON DELETE CASCADE,
+  enrolled   boolean NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.business_pilot_accounts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.business_pilot_accounts FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.business_pilot_accounts TO service_role;
 
 ALTER TABLE public.users ADD COLUMN is_test boolean NOT NULL DEFAULT false, ADD COLUMN avatar_url text;
 CREATE TABLE public.driver_profiles (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES public.users(id), rating_avg numeric);
@@ -373,9 +397,7 @@ CREATE FUNCTION public.token(p_ride uuid) RETURNS text LANGUAGE sql SECURITY DEF
   $f$ SELECT share_token FROM public.rides WHERE id = p_ride $f$;
 
 -- Company A (Ana's, with Beto and Cora) is in the pilot; B (Dani's) is an ordinary one.
-SELECT set_config('request.jwt.claim.sub', 'e0000000-0000-4000-8000-000000000005', false);
-SELECT public.admin_set_business_pilot('aaaaaaaa-0000-4000-8000-00000000000a', true, 'Piloto de prueba');
-SELECT set_config('request.jwt.claim.sub', '', false);
+INSERT INTO public.business_pilot_accounts (corporate_account_id, enrolled) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', true);
 UPDATE public.users SET full_name = 'Cora Mesa', is_test = false WHERE id = 'c0000000-0000-4000-8000-000000000003';
 UPDATE public.users SET is_test = true WHERE id = 'b0000000-0000-4000-8000-000000000002';
 INSERT INTO public.users (id, full_name) VALUES ('11110000-0000-4000-8000-000000000001', 'Raúl Conductor'), ('11110000-0000-4000-8000-000000000002', 'Otro Conductor');
@@ -383,7 +405,7 @@ INSERT INTO public.driver_profiles (id, user_id, rating_avg) VALUES
   ('d1d1d1d1-0000-4000-8000-000000000001', '11110000-0000-4000-8000-000000000001', 4.8),
   ('d1d1d1d1-0000-4000-8000-000000000002', '11110000-0000-4000-8000-000000000002', 4.7);
 -- 1: a shipment of the pilot, by Cora. 2: a delivery of the same company with no hold. 3: Cora's own delivery.
--- 4: a shipment by Beto, a test account. 5: Cora's own ride. Until S7 the guard of 00840 lets nobody create 1 and 4.
+-- 4: a shipment by Beto, a test account. 5: Cora's own ride. The gate of a company's rides is off for these rows.
 ALTER TABLE public.rides DISABLE TRIGGER trg_rides_validate_corporate;
 INSERT INTO public.rides (id, customer_id, corporate_account_id, payment_method, ride_mode, pickup_address, dropoff_address, estimated_fare_cup, estimated_fare_trc) VALUES
   ('99999999-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-00000000000a', 'corporate', 'cargo', 'Obispo 55', 'Línea 12', 3000, 3000),
