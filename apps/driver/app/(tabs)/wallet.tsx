@@ -1,10 +1,8 @@
 // ============================================================
 // Wallet driver — Cuban Modern premium redesign (post-PR #231)
 //
-// Visual layer: paleta cubanLight/cubanDark (warm cream + navy + gold),
-// LinearGradient hero balance card con orange glow radial, CTA "Recargar
-// wallet" con halo naranja + spring animation, StatCards Cuban-styled,
-// stagger fade-in entrance, transactions con pill "Comprobante" gold.
+// Visual layer: cubanLight/cubanDark palette, a flat balance card,
+// separate actions, and a staggered entrance.
 //
 // Lógica intacta: fetchData (post-00324 RPC fix), Toast on error,
 // pagination, refresh, CSV export, receipt download, useColorScheme.
@@ -26,7 +24,6 @@ import {
   Linking,
   Animated,
   Easing,
-  StyleSheet,
   useColorScheme,
   useWindowDimensions,
 } from 'react-native';
@@ -34,15 +31,14 @@ import { Motion } from '@tricigo/ui/motion';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, movementNote, movementNoteLines, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, isUsableUsdCupRate, useWalletExchangeRate, csvCell, cubaTimeZone, TRICICOIN_NAME, walletTxnIcon, getErrorMessage, movementNote, movementNoteLines } from '@tricigo/utils';
+import { colors, cubanLight, cubanDark, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
@@ -54,6 +50,32 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 
 const PAGE_SIZE = 20;
+
+/** The widest label of the two in the three languages, at the normal text size ("Recarregar"). */
+const QUICK_ACTION_LABEL_WIDTH = 86;
+const QUICK_ACTION_STYLE = {
+  flexGrow: 1,
+  flexShrink: 1,
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderRadius: 20,
+  overflow: 'hidden',
+  minHeight: 96,
+  paddingVertical: 18,
+  paddingHorizontal: 12,
+} as const;
+
+/** The box of a quick action while it is touched, under its content: iOS has no ripple (TG-103). */
+const QUICK_ACTION_PRESSED_FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/**
+ * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
+ * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ * It scales the content, from the Pressable's children function: the button's box stays in a
+ * plain style object, because on iPhone a style function lost the size, border and fill of
+ * other buttons (TG-150; pressableShape.test.ts).
+ */
+const QUICK_ACTION_PRESSED_SCALE = 0.96;
 
 // Tabular-nums style for number alignment (CUP, USD totals)
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
@@ -72,12 +94,11 @@ function WalletView({ userId }: { userId?: string }) {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  // Quick-actions bar: each half gets an explicit px width (window - the 16px
-  // horizontal inset on each side, split in two). The Pressables use a PLAIN
-  // object style for width — a function-style array (`({pressed}) => [...]`)
-  // silently drops layout props (width/flex) in this RN. See CLAUDE.md.
-  const { width: windowWidth, fontScale } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
+  const giftLabelColor = isDark ? darkColors.text.tertiary : palette.ink.subtle;
+  const { fontScale } = useWindowDimensions();
+  // Each action asks for the room its label needs with the text of this phone, and the row wraps: with
+  // large text they go one under the other, with the same width, and no word is broken in two.
+  const quickActionBasis = QUICK_ACTION_LABEL_WIDTH * fontScale + 2 * QUICK_ACTION_STYLE.paddingHorizontal;
 
   // RN-style shadows (cuban*.shadow.hero is CSS string syntax — not portable)
   const HERO_SHADOW = {
@@ -93,15 +114,6 @@ function WalletView({ userId }: { userId?: string }) {
     shadowOpacity: isDark ? 0.4 : 0.06,
     shadowRadius: 8,
     elevation: 2,
-  };
-  // Unified neutral shadow for the Recargar+Regalar segmented bar (half warm /
-  // half cool, so the elevation is neutral, not an orange halo).
-  const QUICK_ACTIONS_SHADOW = {
-    shadowColor: '#1A1414',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: isDark ? 0.4 : 0.16,
-    shadowRadius: 14,
-    elevation: 6,
   };
 
   const [summary, setSummary] = useState<WalletSummary | null>(null);
@@ -593,23 +605,7 @@ function WalletView({ userId }: { userId?: string }) {
               </View>
 
               {/* ── Hero Balance Card ──────────────────────────────── */}
-              <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-                {/* Layer 1: base gradient */}
-                <LinearGradient
-                  colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={StyleSheet.absoluteFillObject}
-                />
-                {/* Layer 2: orange glow accent (top-right corner) */}
-                <LinearGradient
-                  colors={[palette.accent.orangeGlow, 'transparent']}
-                  start={{ x: 1, y: 0 }}
-                  end={{ x: 0.5, y: 0.5 }}
-                  style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-                  pointerEvents="none"
-                />
-                {/* Layer 3: content */}
+              <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
                 <View style={{ padding: 24 }}>
                   <Text
                     style={{
@@ -693,93 +689,88 @@ function WalletView({ userId }: { userId?: string }) {
                 </View>
               </Animated.View>
 
-              {/* ── Quick actions: Recargar + Regalar as ONE continuous 50/50
-                  segmented bar (warm orange half + cool dusk half, flush, no
-                  gap, rounded outer corners). Entrance fade/translate stays on
-                  the outer Animated.View; the inner View clips the two gradients
-                  (overflow:'hidden' can't share a View with a shadow). Half
-                  widths are px via a PLAIN object style — function-style arrays
-                  drop width/flex in this RN (see CLAUDE.md). Gift is closed-loop:
-                  a driver gifts TriciCoin to another active TriciGo user. */}
               <Animated.View
                 style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 12,
                   opacity: fadeAnim[1]!,
                   marginBottom: 24,
                   transform: [{ translateY: sectionTranslateY(1) }],
                 }}
               >
-                <View style={{ borderRadius: 20, ...QUICK_ACTIONS_SHADOW }}>
-                  <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
-                    <Pressable
-                      onPress={() => router.push('/wallet/recharge')}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
-                      style={{ width: quickActionHalf }}
-                      android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                <Pressable
+                  onPress={() => router.push('/wallet/recharge')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wallet.recharge_a11y', { defaultValue: 'Recargar saldo' })}
+                  style={{
+                    ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
+                    backgroundColor: colors.brand.orange,
+                  }}
+                  android_ripple={{ color: palette.line, foreground: true }}
+                >
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        alignItems: 'center',
+                        transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                      }}
                     >
-                      {({ pressed }) => (
-                        <LinearGradient
-                          colors={[colors.brand.orange, palette.accent.warm]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                          style={{
-                            width: '100%',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            paddingVertical: 18,
-                            paddingHorizontal: 12,
-                            minHeight: 96,
-                            opacity: pressed ? 0.9 : 1,
-                          }}
-                        >
-                          <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                          <Text
-                            style={{
-                              color: '#FFFFFF',
-                              fontFamily: 'Inter_700Bold',
-                              fontSize: 15,
-                              marginTop: 8,
-                              letterSpacing: 0.3,
-                              textAlign: 'center',
-                            }}
-                          >
-                            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-                          </Text>
-                        </LinearGradient>
-                      )}
-                    </Pressable>
+                      <Ionicons name="add-circle" size={28} color={colors.brand.black} />
+                      <Text
+                        style={{
+                          color: colors.brand.black,
+                          fontFamily: 'Inter_700Bold',
+                          fontSize: 15,
+                          marginTop: 8,
+                          letterSpacing: 0.3,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {t('wallet.recharge', { defaultValue: 'Recargar' })}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
 
-                    <Pressable
-                      onPress={() => router.push('/wallet/gift')}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                      style={{ width: quickActionHalf }}
-                      android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
-                    >
-                      {({ pressed }) => (
-                        <LinearGradient
-                          colors={[palette.accent.duskDeep, palette.accent.dusk]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
+                <Pressable
+                  onPress={() => router.push('/wallet/gift')}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
+                  style={{
+                    ...QUICK_ACTION_STYLE,
+                    flexBasis: quickActionBasis,
+                    backgroundColor: palette.bg.elev2,
+                  }}
+                  android_ripple={{ color: palette.line, foreground: true }}
+                >
+                  {({ pressed }) => (
+                    <>
+                      {pressed && <View style={{ ...QUICK_ACTION_PRESSED_FILL, backgroundColor: palette.accent.orangeGlow }} />}
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                        }}
+                      >
+                        <Ionicons name="gift" size={28} color={pressed ? palette.ink.primary : giftLabelColor} />
+                        <Text
                           style={{
-                            width: '100%',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            paddingVertical: 18,
-                            paddingHorizontal: 12,
-                            minHeight: 96,
-                            opacity: pressed ? 0.9 : 1,
+                            color: pressed ? palette.ink.primary : giftLabelColor,
+                            fontFamily: 'Inter_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
                           }}
                         >
-                          <Ionicons name="gift" size={28} color="#FFFFFF" />
-                          <Text style={{ color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
-                            {t('wallet.gift', { defaultValue: 'Regalar' })}
-                          </Text>
-                        </LinearGradient>
-                      )}
-                    </Pressable>
-                  </View>
-                </View>
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </Pressable>
               </Animated.View>
 
               {/* ── Stats row ──────────────────────────────────────── */}
