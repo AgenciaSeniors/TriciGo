@@ -9,6 +9,7 @@
 // the delivery code stayed behind the keyboard. The sheet opens in full first.
 //
 // jsdom has no layout: the test says where each view is, with the numbers of that phone.
+// Android makes its own room: screenKeyboardRoom.screen.test.tsx (TG-479).
 // ============================================================
 
 import { act, createElement, forwardRef, useImperativeHandle, type ReactNode } from 'react';
@@ -74,7 +75,9 @@ function layOut({ scrolled, top, height, inThisScreen = true }: { scrolled: numb
   }
   list.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP, 402, 778);
   (list as { scrollTo: unknown }).scrollTo = scrollTo;
-  content.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 402, 1200);
+  for (const view of [content, list.firstElementChild as unknown as Measured]) {
+    view.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 402, 1200);
+  }
   field().measureLayout = (relativeTo: unknown, ok: (...n: number[]) => void, fail?: () => void) => {
     if (inThisScreen && relativeTo === content) ok(14, top, 374, height);
     else fail?.();
@@ -154,14 +157,6 @@ describe('a field of several lines in a Screen that scrolls', () => {
     await keyboardDidShow();
     await happens();
     await act(async () => answer());
-    expect(scrollTo).not.toHaveBeenCalled();
-  });
-
-  it('does nothing on Android, which resizes the window', async () => {
-    (Platform as { OS: string }).OS = 'android';
-    await form();
-    layOut({ scrolled: 148, top: 601, height: 120 });
-    await keyboardDidShow();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });

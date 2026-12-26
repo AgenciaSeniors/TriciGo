@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
+import { Motion } from '@tricigo/ui/motion';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmberScreen } from '@tricigo/theme';
@@ -32,8 +33,8 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
 
     // Spring animation on send
     Animated.sequence([
-      Animated.spring(sendScaleAnim, { toValue: 0.85, useNativeDriver: true, tension: 300, friction: 10 }),
-      Animated.spring(sendScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }),
+      Motion.spring(sendScaleAnim, { toValue: 0.85, useNativeDriver: true, tension: 300, friction: 10 }),
+      Motion.spring(sendScaleAnim, { toValue: 1, useNativeDriver: true, tension: 300, friction: 10 }),
     ]).start();
 
     onSend(trimmed);
@@ -86,11 +87,6 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
 
       {/* Input row */}
       <View style={styles.inputRow}>
-        {/* Mic icon placeholder */}
-        <Pressable style={styles.micBtn} accessibilityLabel={t('chat.audio_message_a11y', { defaultValue: 'Mensaje de audio' })}>
-          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : midnightEmberScreen.text.tertiary} />
-        </Pressable>
-
         <TextInput
           style={[
             styles.textInput,
@@ -140,8 +136,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopColor: '#E2E8F0',
   },
+  // As tall as the replies: with a fixed height large text was cut. Without this the
+  // horizontal list takes half of the chat.
   quickRepliesScroll: {
-    maxHeight: 44,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   quickRepliesContainer: {
     paddingHorizontal: 12,
@@ -150,9 +149,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   quickReplyPill: {
+    // Tapped while driving.
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
   },
   quickReplyPillDark: {
@@ -177,15 +179,9 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     paddingTop: 4,
     gap: 6,
-  },
-  micBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   textInput: {
     flex: 1,

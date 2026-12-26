@@ -145,6 +145,64 @@ async function openDetail() {
   await waitFor(() => expect(backend.requests.some((r) => r.method === 'GET' && r.path.startsWith('/rest/v1/reviews'))).toBe(true));
 }
 
+describe('TG-102: a ride paid with TriciCoin', () => {
+  // TG-102 R1-02: the app names a ride paid with TriciCoin in TriciCoin (booking, active ride,
+  // completion, the driver's summary), so the detail does too, total and breakdown alike. The number
+  // comes from the CUP field (1 TriciCoin = 1 CUP): a legacy ride (before 00379 restored 1:1) holds
+  // USD cents in final_fare_trc (466 = $4.66 at 980), which printed "466 TriciCoin".
+  const PAID = { ...RIDE, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466, exchange_rate_usd_cup: 980 };
+  const total = () => document.querySelector('[data-testid="ride-detail-total"]')?.textContent;
+
+  it('shows the total and its breakdown in TriciCoin, from the CUP field, on a legacy ride', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [PAID]));
+    await openDetail();
+
+    expect(total()).toBe('4,568 TriciCoin');
+    // The breakdown row and the total, and the payment method still named TriciCoin.
+    expect(screenText().match(/4,568 TriciCoin/g)).toHaveLength(2);
+    expect(screenText()).not.toMatch(/466 TriciCoin|4,568 CUP/);
+    expect(screenText()).toContain('Método de pagoTriciCoin');
+  }, 30000);
+
+  it('a current ride (final_fare_trc = final_fare_cup since 00379) shows the same total', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...PAID, final_fare_trc: 4568 }]));
+    await openDetail();
+    expect(total()).toBe('4,568 TriciCoin');
+  }, 30000);
+
+  it('names the discount and the tip in the same unit as the total', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { ...PAID, discount_amount_cup: 300, final_fare_cup: 4268, final_fare_trc: 435, tip_amount: 40 },
+    ]));
+    await openDetail();
+    expect(total()).toBe('4,308 TriciCoin');
+    expect(screenText()).toContain('-300 TriciCoin');
+    expect(screenText()).toContain('+40 TriciCoin');
+    expect(screenText()).not.toMatch(/\d CUP/);
+  }, 30000);
+
+  it.each(['cash', 'mixed'])('a %s ride keeps CUP', async (method) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...PAID, payment_method: method, tip_amount: 40 }]));
+    await openDetail();
+    expect(total()).toBe('4,608 CUP');
+    expect(screenText()).toContain('+40 CUP');
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  }, 30000);
+
+  // R1-04: counting the total in the screen's text also passes when it breaks in two lines. The
+  // total is one text element with its value and unit, limited to one line (the web renderer of
+  // numberOfLines={1}: no wrapping) and allowed to shrink to fit (iOS/Android). jsdom measures no
+  // layout: that the text actually fits a narrow phone with large text is only seen on a device.
+  it('keeps the total and its unit in one text element that cannot wrap', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [PAID]));
+    await openDetail();
+    const el = document.querySelector('[data-testid="ride-detail-total"]') as HTMLElement;
+    expect(el).not.toBeNull();
+    expect(el.textContent).toBe('4,568 TriciCoin');
+    expect(window.getComputedStyle(el).whiteSpace).toBe('nowrap');
+  }, 30000);
+});
+
 describe('detail of a completed ride', () => {
   it('places the text-only block action after rating, help and sharing', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, share_token: 'screen-test-share' }]));
@@ -296,6 +354,23 @@ describe('detail of a completed ride', () => {
     expect(route[route.length - 1]).toEqual(DROPOFF);
     // The drive to the pickup is not part of the trip.
     expect(route.some((p) => p.longitude < -82.6)).toBe(false);
+  }, 30000);
+});
+
+describe('detail of a canceled ride', () => {
+  // The push of a ride its company stopped paying opens this screen (TG-492).
+  it.each([
+    ['company_no_longer_pays', 'Motivo: La empresa dejó de pagar el viaje'],
+    // What an admin types may be an internal note (TG-95): it is not shown here.
+    ['cliente problemático, ver ticket', null],
+    ['rider_canceled', null],
+  ])('canceled with "%s" says %s', async (cancellation_reason, reason) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, status: 'canceled', driver_id: null, payment_method: 'corporate', pickup_at: null, completed_at: null, final_fare_cup: null, final_fare_trc: null, canceled_at: '2026-12-06T14:35:00Z', cancellation_reason }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+    if (reason) await waitFor(() => expect(screenText()).toContain(reason));
+    else expect(screenText()).not.toContain('Motivo');
+    expect(screenText()).not.toContain(cancellation_reason);
   }, 30000);
 });
 

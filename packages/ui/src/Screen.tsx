@@ -8,6 +8,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { cubanDark } from '@tricigo/theme';
 import { useColorScheme } from 'nativewind';
+import { useAndroidKeyboardRoom } from './useAndroidKeyboardRoom';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
 /**
@@ -74,6 +75,7 @@ export function Screen({
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   useRevealFocusedField(scrollRef, contentRef);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef, { listens: scroll });
 
   const content = (
     <View
@@ -125,13 +127,14 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: (scrollOwnsBottom ? insets.bottom : 0) + keyboardRoom }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // iOS only: the line being typed in scrolls above the keyboard, and the
           // end of the form can be reached with it open (TG-150). The rest of the
-          // field: useRevealFocusedField.
+          // field: useRevealFocusedField. Android: keyboardRoom.
           automaticallyAdjustKeyboardInsets
+          onFocus={revealField}
           refreshControl={refreshControl}
         >
           {content}

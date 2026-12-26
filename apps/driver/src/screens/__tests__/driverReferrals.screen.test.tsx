@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { Alert, Share } from 'react-native';
+import { Alert, Keyboard, Share } from 'react-native';
 import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
@@ -111,6 +111,19 @@ describe('driver referrals', () => {
     expect(isDisabled(getButton(label('apply')))).toBe(true);
   });
 
+  it('closes the keyboard with the tap that sends the code', async () => {
+    const backend = await fixture({});
+    backend.onPath('/rest/v1/rpc/apply_referral_code', () => json({ code: 'P0001', message: 'Rejected' }, { status: 400 }));
+    const dismiss = vi.spyOn(Keyboard, 'dismiss');
+    await renderScreen(DriverReferralScreen);
+    const field = getField(label('enter_code'));
+    await typeInto(field, 'NOCODE01');
+    expect(dismiss).not.toHaveBeenCalled();
+    await press(getButton(label('apply')));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect((field as HTMLInputElement).value).toBe('NOCODE01');
+  });
+
   it('shows the applied state instead of offering another welcome bonus', async () => {
     await fixture({ applied: true, welcome: 125 });
     await renderScreen(DriverReferralScreen);
@@ -150,6 +163,28 @@ describe('driver referrals', () => {
       await typeInto(getField(label('enter_code')), 'AMIGO123');
       await press(getButton(label('apply')));
       await waitFor(() => expect(alert).toHaveBeenCalledWith(label('success_title'), label(text)));
+    });
+
+    // The notice waits for the mark (TG-457), and the amounts are read again meanwhile.
+    it.each<[string, Scenario, 'success_message' | 'accepted_neutral_rider']>([
+      ['go away: the bonus was promised with them', { welcome: 125 }, 'success_message'],
+      ['appear: there was none to promise', {}, 'accepted_neutral_rider'],
+    ])('keeps the notice of the moment the code was applied when the amounts %s', async (_name, amounts, text) => {
+      const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const backend = await fixture(amounts);
+      const id = '22222222-2222-4222-8222-222222222222';
+      backend.onPath('/rest/v1/rpc/apply_referral_code', () => json(id));
+      await renderScreen(DriverReferralScreen);
+      backend.onPath('/rest/v1/referrals', req => restRowsResponse(req, [{ id, referee_id: driver.id }]));
+      const after = amounts.welcome ? 0 : 125;
+      backend.onPath('/rest/v1/platform_config', req => {
+        const key = new URLSearchParams(req.path.split('?')[1]).get('key')?.replace(/^eq\./, '');
+        return restRowsResponse(req, key ? [{ key, value: key === 'referral_bonus_cup' ? 720 : key === 'referral_welcome_bonus_cup' ? after : 0 }] : []);
+      });
+      await typeInto(getField(label('enter_code')), 'AMIGO123');
+      await press(getButton(label('apply')));
+      await waitFor(() => expect(alert).toHaveBeenCalled());
+      expect(alert.mock.calls).toEqual([[label('success_title'), label(text)]]);
     });
   });
 });

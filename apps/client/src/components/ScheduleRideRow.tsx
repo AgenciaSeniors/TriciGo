@@ -16,14 +16,16 @@ import { useThemeStore } from '@/stores/theme.store';
 interface Props {
   value: Date | null;
   onChange: (at: Date | null) => void;
+  /** iPhone: the wheel is up, down to this view ("Listo"). Android's dialog takes no place here. */
+  onWheelShown?: (end: View) => void;
 }
 
 /**
  * "Programar viaje" on the booking sheet (TG-86). The picker is the one the app already ships, so
  * this goes out by OTA. It shows Cuba's clock whatever the phone's zone (scheduleToPicker, in
- * SCHEDULE_PICKER_TIME_ZONE; Android's calendar, scheduleDayToCalendar).
+ * SCHEDULE_PICKER_TIME_ZONE; the day, scheduleDayToCalendar).
  */
-export function ScheduleRideRow({ value, onChange }: Props) {
+export function ScheduleRideRow({ value, onChange, onWheelShown }: Props) {
   const { t, i18n } = useTranslation('common');
   const mode = useThemeStore((s) => s.resolvedScheme);
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
@@ -46,8 +48,11 @@ export function ScheduleRideRow({ value, onChange }: Props) {
   // Both stay the same function on every drawing. Android opens its dialog again, on the saved
   // hour, when the picker's `onChange` changes (datetimepicker 8.6.0), and this sheet is drawn
   // again every few seconds: the day just tapped went back by itself (TG-90).
-  // Android's calendar only chooses a day, and its limits need the phone's zone (scheduleDayToCalendar).
-  const calendar = editing === 'date' && Platform.OS !== 'ios';
+  // Choosing a day only chooses the day: the hour stays the saved one (scheduleWithDay). With the hour
+  // in the picker, iOS moved the whole date up to the first minute allowed as soon as that hour had
+  // passed today: 8:00 a. m. became 5:46 p. m., for tomorrow too, and nothing said so (TG-90).
+  // Android's calendar also needs its limits in the phone's zone (scheduleDayToCalendar).
+  const calendar = editing === 'date';
   const latest = useRef({ onChange, value, calendar });
   latest.current = { onChange, value, calendar };
 
@@ -66,9 +71,15 @@ export function ScheduleRideRow({ value, onChange }: Props) {
     if (event.type === 'set' && picked) commit(picked);
   }, [commit]);
 
+  const doneRef = useRef<View>(null);
+  const showWheel = () => { if (doneRef.current) onWheelShown?.(doneRef.current); };
+  /** Where "Listo" ended the last time it said so, in this opening. */
+  const doneEnd = useRef<number | null>(null);
+
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
-      onPress={() => { setTurning(null); setEditing(kind); }}
+      // Already up, the wheel only changes what it turns: nothing below it moves to say so.
+      onPress={() => { if (!editing) doneEnd.current = null; setTurning(null); setEditing(kind); showWheel(); }}
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${text}`}
       style={{
@@ -138,20 +149,35 @@ export function ScheduleRideRow({ value, onChange }: Props) {
             />
           )}
           {editing && Platform.OS === 'ios' && (
-            <Button
-              title={t('done', { defaultValue: 'Listo' })}
-              size="sm"
-              variant="outline"
-              onPress={() => {
-                if (turning) commit(turning);
-                setTurning(null);
-                setEditing(null);
+            // The wheel comes up with no height and says its own a moment later, which moves this view:
+            // measured as it opens, the wheel would not count (datetimepicker 8.6.0, updateMeasurements).
+            // Less than a point is the phone rounding to its pixels: nothing opened.
+            <View
+              ref={doneRef}
+              collapsable={false}
+              onLayout={({ nativeEvent: { layout } }) => {
+                const end = layout.y + layout.height;
+                if (doneEnd.current !== null && Math.abs(end - doneEnd.current) < 1) return;
+                doneEnd.current = end;
+                showWheel();
               }}
-            />
+            >
+              <Button
+                title={t('done', { defaultValue: 'Listo' })}
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  if (turning) commit(turning);
+                  setTurning(null);
+                  setEditing(null);
+                }}
+              />
+            </View>
           )}
           <Text
             variant="caption"
-            style={{ marginTop: 6, color: problem ? colors.error.DEFAULT : tokens.ink.secondary }}
+            color={problem ? 'error' : undefined}
+            style={[{ marginTop: 6 }, !problem && { color: tokens.ink.secondary }]}
             accessibilityLiveRegion="polite"
           >
             {problem

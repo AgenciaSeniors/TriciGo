@@ -44,7 +44,11 @@ export const BOOK_REDIRECT_GUARD_KEY = 'tricigo_book_signed_out_redirect';
 /** How long after a redirect the script stays out of the way. */
 export const BOOK_REDIRECT_GUARD_MS = 30_000;
 
-/** The inline script, for the session key the web's Supabase client uses. */
+/**
+ * The inline script, for the session key the web's Supabase client uses. It reads the link as
+ * /book and bookSignedOutTarget do: an escaped value counts, and "service=" inside another one
+ * does not.
+ */
 export function bookSignedOutRedirectScript(storageKey: string): string {
   return `(function(){try{
 if(/(?:^|[#&])(?:access_token|refresh_token)=/.test(location.hash))return;
@@ -52,8 +56,8 @@ if(localStorage.getItem(${JSON.stringify(storageKey)}))return;
 var g=${JSON.stringify(BOOK_REDIRECT_GUARD_KEY)};
 var last=Number(sessionStorage.getItem(g))||0;
 if(Date.now()-last<${BOOK_REDIRECT_GUARD_MS})return;
+var s=new URLSearchParams(location.search).get('service');
 sessionStorage.setItem(g,String(Date.now()));
-var s=(/[?&]service=([^&]*)/.exec(location.search)||[])[1];
 location.replace(${JSON.stringify(BOOK_SERVICES)}.indexOf(s)<0?${JSON.stringify(BOOK_SIGNED_OUT_TARGET)}:${JSON.stringify(WITH_SERVICE)}+s);
 }catch(e){}})();`;
 }

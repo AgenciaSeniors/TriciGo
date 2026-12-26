@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui';
+import { UnsentNotice } from '@tricigo/ui/UnsentNotice';
 import {
   onQueueChange,
   getPendingMutations,
@@ -63,7 +64,7 @@ export function OfflineBanner() {
 
   const pending = mutations.length;
 
-  if (isOnline && pending === 0 && !isReconnecting) return null;
+  if (isOnline && pending === 0 && !isReconnecting) return <UnsentNotice topInset={insets.top} />;
 
   const progressPct = processing.isProcessing && processing.total > 0
     ? Math.round((processing.currentIndex / processing.total) * 100)
@@ -141,7 +142,7 @@ export function OfflineBanner() {
                 {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
-                <Text variant="caption" className="text-red-800 font-medium">
+                <Text variant="caption" className="font-bold" style={{ color: '#1a1a1a' }}>
                   {m.retries}/3
                 </Text>
               )}
@@ -149,6 +150,7 @@ export function OfflineBanner() {
           ))}
         </View>
       )}
+      <UnsentNotice />
     </View>
   );
 }

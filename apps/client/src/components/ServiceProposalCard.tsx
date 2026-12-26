@@ -7,15 +7,19 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { isProposalGone, rideAssistService, type ServiceProposal } from '@tricigo/api';
-import { formatCUP, formatTRC } from '@tricigo/utils';
+import { formatRideAmount } from '@tricigo/utils';
 
 interface ServiceProposalCardProps {
   proposal: ServiceProposal;
   /** 'tricicoin' shows TRC, anything else CUP, like the rest of SearchingView. */
   paymentMethod: string | null | undefined;
+  /** A divided ride shows CUP, whoever pays with TriciCoin. */
+  isSplit?: boolean;
   sharedRide: boolean;
   /** The card should go: answered, or no longer acceptable. `accepted` says whether the type changed. */
   onDone: (accepted: boolean) => void;
+  /** The card has just come up over another: a tap now was meant for what was there before. */
+  justMoved?: () => boolean;
 }
 
 /**
@@ -37,7 +41,7 @@ function secondsLeft(proposal: ServiceProposal, nowMs: number): number {
  * admin_change_ride_service). Accepting switches it at once and the search goes on with drivers
  * of the new type; rejecting it, or letting it expire, changes nothing.
  */
-export function ServiceProposalCard({ proposal, paymentMethod, sharedRide, onDone }: ServiceProposalCardProps) {
+export function ServiceProposalCard({ proposal, paymentMethod, isSplit, sharedRide, onDone, justMoved }: ServiceProposalCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -51,11 +55,13 @@ export function ServiceProposalCard({ proposal, paymentMethod, sharedRide, onDon
   // Past expiry the server refuses it anyway; the next poll clears it.
   if (left === 0) return null;
 
-  const money = (n: number) => (paymentMethod === 'tricicoin' ? formatTRC(n) : formatCUP(n));
+  // TG-102: the ride's unit (formatRideAmount): TriciCoin for a ride paid with TriciCoin, CUP for the rest.
+  const money = (n: number) => formatRideAmount({ payment_method: paymentMethod, is_split: isSplit }, n);
   const typeName = (slug: string) => t(`service_type.${slug}`, { defaultValue: slug });
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
   const respond = async (accept: boolean) => {
+    if (justMoved?.()) return;
     setBusy(true);
     try {
       await rideAssistService.respondProposal(proposal.id, accept);

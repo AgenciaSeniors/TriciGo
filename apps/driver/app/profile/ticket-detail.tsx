@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { colors } from '@tricigo/theme';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
@@ -259,7 +260,7 @@ export default function DriverTicketDetailScreen() {
               accessibilityLiveRegion="polite"
               accessibilityRole="alert"
             >
-              <Text variant="caption" color="error">
+              <Text variant="caption" color="error" style={{ color: colors.error.dark }}>
                 {t('profile.ticket_send_failed', { defaultValue: 'No se pudo enviar tu mensaje. Revisa la conversación por si ya llegó y toca enviar para intentarlo de nuevo.' })}
               </Text>
             </View>
