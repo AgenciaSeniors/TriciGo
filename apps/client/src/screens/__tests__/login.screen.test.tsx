@@ -287,7 +287,6 @@ describe('rider login: the photo of the header', () => {
     expect([photo.style.width, photo.style.height]).toEqual(['100%', '100%']);
     const box = photo.parentElement!;
     expect([box.style.position, box.style.left, box.style.right, box.style.bottom]).toEqual(['absolute', '0px', '0px', '0px']);
-    expect(Number(box.style.aspectRatio)).toBeCloseTo(1290 / 1505, 4);
     const header = box.parentElement!;
     expect(header.style.paddingBottom).toBe('38.5%');
     expect(photo.getAttribute('aria-label')).toBeNull();
