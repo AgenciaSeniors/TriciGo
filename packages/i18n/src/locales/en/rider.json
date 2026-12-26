@@ -545,7 +545,7 @@
     "extra_fare": "Estimated extra fare",
     "estimating_stop": "Calculating extra cost...",
     "add_stop_failed": "We couldn't add the stop. Please try again.",
-    "stop_company_refused_title": "The company doesn't pay for this stop",
+    "stop_company_refused_title": "The company won't pay",
     "add_stop_invalid_location": "We couldn't locate that address. Try another one.",
     "estimate_stop_failed": "We couldn't calculate the extra cost. You can confirm anyway.",
     "stop_driver_arrived": "Driver at Stop {{n}}",
@@ -1101,6 +1101,7 @@
 
   "tabs": {
     "home": "Home",
+    "rides": "My rides",
     "profile": "Profile"
   },
 
@@ -1152,13 +1153,16 @@
     "add_employee": "Add employee",
     "allowed_hours_label": "Allowed hours (HH:MM)",
     "allowed_services_label": "Allowed services",
+    "balance_load_error": "We couldn't load the balance",
     "billing_balance": "Corporate balance",
     "billing_budget_remaining": "Budget remaining",
-    "billing_no_data": "No billing data",
+    "billing_load_error": "We couldn't load the billing",
+    "billing_last_known": "Last figures we read. We couldn't update them.",
     "billing_recent_rides": "Recent rides",
     "billing_section": "Billing",
     "billing_total_rides": "Rides this month",
     "billing_total_spent": "Total spent",
+    "billing_unlimited": "Unlimited",
     "budget_exceeded_msg": "The available corporate budget doesn't cover this ride.",
     "budget_exceeded_title": "Insufficient budget",
     "download_invoice": "Download PDF invoice",

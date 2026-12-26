@@ -26,7 +26,6 @@ import {
 import { readPage, type PanelPageResult } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
-import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { callOpsRpc } from './_ops-rpc';
 import { postgrestQuote } from './_search';
@@ -252,8 +251,8 @@ export function cubaMonthRange(year: number, month: number): { start: string; ne
   return { start: first(year, month), next: month === 12 ? first(year + 1, 1) : first(year, month + 1) };
 }
 
-/** The month it is now in Cuba. */
-function cubaMonthNow(): [year: number, month: number] {
+/** The month it is now in Cuba: the one getBillingSummary reads. */
+export function cubaMonthNow(): [year: number, month: number] {
   const now = new Date();
   const [year, month] = now.toLocaleDateString('en-CA', { timeZone: cubaTimeZone(now) }).split('-').map(Number);
   return [year!, month!];
@@ -814,7 +813,9 @@ export const corporateService = {
 
     // Get budget
     const account = await this.getAccount(accountId);
-    const budgetRemaining = account && account.monthly_budget_trc > 0
+    // Without the company its budget is unknown, not unlimited (TG-459).
+    if (!account) throw new Error('CORPORATE_ACCOUNT_NOT_FOUND');
+    const budgetRemaining = account.monthly_budget_trc > 0
       ? Math.max(0, account.monthly_budget_trc - totalSpent)
       : -1; // -1 means unlimited
 
@@ -890,24 +891,6 @@ export const corporateService = {
       .eq('is_active', true);
     if (error) return 0;
     return count ?? 0;
-  },
-
-  /**
-   * The available balance of the wallet that funds the company (its
-   * creator's corporate_cash). Only the company's admins may read it: anyone
-   * else, and any failure, gets 0, so a screen opened by a plain employee
-   * still loads.
-   */
-  async getCorporateBalance(accountId: string): Promise<number> {
-    try {
-      return (await readCorporateBalance(accountId)).available;
-    } catch (error) {
-      logger.warn('corporate_balance_unavailable', {
-        accountId,
-        error: String((error as { message?: string } | null)?.message ?? error),
-      });
-      return 0;
-    }
   },
 
   // ─────────────────────────── Client Request Flow (00235) ───────────────────────────

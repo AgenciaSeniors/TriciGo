@@ -10,7 +10,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NetInfo from '@react-native-community/netinfo';
-import { StatusBar } from 'react-native';
+import { Dimensions, StatusBar } from 'react-native';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -193,6 +193,7 @@ describe('the home over the map', () => {
   it.each([
     ['En línea', true, 360, 50], ['En línea', true, 320, 50],
   ] as const)('the logo, "Conductor", the language, the bell and "%s" fit side by side (online: %s, %i points wide)', async (state, online, width, longestLine) => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
     await showHome('light', { online, bell: true });
     const style = (element: Element) => getComputedStyle(element);
     const px = (value: string) => parseFloat(value) || 0;
