@@ -99,9 +99,10 @@ export const exchangeRateService = {
    * Whether the rate kept with a ride is elTOQUE's. The ride keeps the number and not its source, and it
    * takes it when it is made (00774) or, if the rate was too old then, when it is charged
    * (`complete_ride_and_pay`). So it is elTOQUE's when every one of those two rows with that number is.
-   * False when none has it, one was typed by an admin or cannot be read: never named by guessing.
+   * False when none has it or one was typed by an admin, and null when they cannot be read: it can be asked again.
+   * Never named by guessing.
    */
-  async wasRideRateFromElToque(ride: { exchange_rate_usd_cup: number | null; created_at: string; completed_at: string | null }): Promise<boolean> {
+  async wasRideRateFromElToque(ride: { exchange_rate_usd_cup: number | null; created_at: string; completed_at: string | null }): Promise<boolean | null> {
     try {
       const rows = await Promise.all([ride.created_at, ride.completed_at].filter((at) => at !== null).map(async (at) => {
         const { data, error } = await getSupabaseClient()
@@ -117,7 +118,7 @@ export const exchangeRateService = {
       const taken = rows.filter((row) => row && Number(row.usd_cup_rate) === Number(ride.exchange_rate_usd_cup));
       return taken.length > 0 && taken.every((row) => isElToqueSource(row!.source));
     } catch {
-      return false;
+      return null;
     }
   },
 

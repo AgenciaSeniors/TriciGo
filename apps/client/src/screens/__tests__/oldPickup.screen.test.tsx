@@ -19,10 +19,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTes
 import { i18n } from '@tricigo/i18n';
 import { cleanupScreens, getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { finishStyle, mapStandIn, moveCamera, resetMapStandIn } from './mapStandIn';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
-import { useRideStore } from '@/stores/ride.store';
+import { promoResultOf, useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
 import HomeScreen from '../../../app/(tabs)/index';
 
@@ -85,6 +86,7 @@ let backend: FakeSupabase;
 
 beforeEach(async () => {
   resetMapStandIn();
+  useRideStore.setState({ promoValidating: false }); // a test can leave its question without an answer
   map.dragPickup = undefined;
   phone.last = null;
   phone.now = never;
@@ -947,7 +949,6 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await waitFor(() => expect(fare()).toBe(second));
     // Nothing can be requested with the other fare's discount.
     await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje|^Actualizando/))).toBe(true));
-    await waitFor(() => expect(checks).toEqual([second, second]));
     await act(async () => { answer(); });
 
     await waitFor(() => expect(discount()).toBe(Math.floor(second * 0.1)));
@@ -955,6 +956,7 @@ describe('the discount belongs to the fare it was computed for', { timeout: 30_0
     await request(/^Solicitar viaje Triciclo/);
     await waitFor(() => expect(inserts()).toHaveLength(1));
     expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: second, discount_amount_cup: Math.floor(second * 0.1) });
+    expect(checks).toEqual([second]);
   });
 
   // 10 % of 1,250 are 125. On a fare of 500 the screen showed −125 and 375 while the code was checked.
@@ -1069,7 +1071,7 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await waitFor(() => expect(pickup()?.location).toEqual(there));
     await homeSearch();
     await waitFor(() => expect(screenText()).toContain('muy cerca'));
-    expect(useRideStore.getState().promoResult).toBeNull();
+    expect(promoResultOf(useRideStore.getState())).toBeNull();
 
     await press(Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Ajustar en el mapa"]')).at(-1)!);
     await drawMap();
@@ -1202,31 +1204,6 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await act(async () => { hold(); });
   });
 
-  it('checked twice, the last question is the one that counts, whichever answer comes first', async () => {
-    phone.last = fix(CAPITOLIO, HOUR);
-    await book();
-    await applyCode();
-    await request(DISCOUNTED);
-    await expectQuestion();
-    const checks: Array<(body: object) => void> = [];
-    backend.onPath('/rest/v1/rpc/validate_promo_code', () => new Promise<Response>((resolve) => { checks.push((body) => resolve(json(body))); }));
-    await confirmOnMap();
-    await waitFor(() => expect(checks).toHaveLength(1));
-    // The map again, and the price cannot be asked: the one there was stays, and the code is asked about it.
-    backend.onPath('/rest/v1/service_type_configs', () => { throw new TypeError('Network request failed'); });
-    await openMapOfPickup();
-    await waitFor(() => expect(mapIsOpen()).toBe(true));
-    await closeMap();
-    await waitFor(() => expect(checks).toHaveLength(2));
-
-    await act(async () => { checks[1]!({ valid: false, error: 'expired' }); });
-    await waitFor(() => expect(screenText()).toContain('Código expirado'));
-    await act(async () => { checks[0]!({ valid: true, promotion_id: PROMO, code: 'AMIGO10', type: 'percentage', discount_amount: 125 }); });
-    await sleep(50);
-    expect(useRideStore.getState().promoResult?.valid).toBe(false);
-    expect(screenText()).not.toContain('1,125 CUP');
-  });
-
   it('stays when the price fails and "Reintentar" asks for it again', async () => {
     phone.last = fix(CAPITOLIO, HOUR);
     await book();
@@ -1262,26 +1239,29 @@ describe('a code and the booking it was applied to', { timeout: 30_000 }, () => 
     await drawMap();
     await dragTo({ latitude: 23.1200, longitude: -82.3500 });
     await press(confirmButton());
-    await waitFor(() => expect(screenText()).toContain('No pudimos comprobar el código. Vuelve a aplicarlo.'));
+    await waitFor(() => expect(screenText()).toContain(tr('ride.promo_check_failed_line', { ns: 'rider', code: 'AMIGO10' })));
     expect(screenText()).not.toContain('Código inválido');
     await waitFor(() => expect(isDisabled(getButton(/^Solicitar viaje Triciclo/))).toBe(false));
-    expect(useRideStore.getState().promoResult?.valid).toBe(false);
+    expect(document.querySelector('[data-testid="fare-line-discount"]')).toBeNull();
+    expect(useRideStore.getState().promoResult).toBeNull();
   });
 
-  it('with a discount of another fare, asking for the ride sends nothing, whoever asks', async () => {
+  it('while it has to be checked again, asking for the ride sends nothing, whoever asks', async () => {
     // The button is off then. This is the last door, for any other way of getting to it.
     let actions!: ReturnType<typeof useRideActions>;
     const Probe = () => { actions = useRideActions(); return null; };
     phone.last = fix(CAPITOLIO, 1000);
     await book();
     await cleanupScreens();
-    useRideStore.setState({ promoCode: 'AMIGO10', promoResult: { valid: true, discountAmount: 300, fareCup: 3000, promotionId: PROMO } });
+    useRideStore.getState().setPromoCode('AMIGO10');
+    useRideStore.getState().setPromoResult({ valid: true, discountAmount: 300, fareCup: 3000, promotionId: PROMO });
+    useRideStore.getState().keepPromoOverMap();
     await renderScreen(Probe);
     await act(async () => { await actions.confirmRide(); });
     expect(inserts()).toHaveLength(0);
     expect(vi.mocked(Toast.show).mock.calls.map(([toast]) => toast.text1)).toContain('Espera, validando código...');
 
-    useRideStore.setState({ promoResult: { valid: true, discountAmount: 125, fareCup: 1250, promotionId: PROMO } });
+    useRideStore.getState().setPromoResult({ valid: true, discountAmount: 125, fareCup: 1250, promotionId: PROMO });
     await act(async () => { await actions.confirmRide(); });
     await waitFor(() => expect(inserts()).toHaveLength(1));
   });

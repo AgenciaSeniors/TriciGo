@@ -8,7 +8,7 @@ import { useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { BusinessPickup } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { enrichWithCrossStreets, haversineDistance, reverseGeocode, searchOriginInCuba, type LocationPreset } from '@tricigo/utils';
+import { enrichWithCrossStreets, haversineDistance, reverseGeocode, searchOriginInCuba, type GeoPoint, type LocationPreset } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { FormButton, FormMessage } from '@/components/FormField';
 import { MapLoading } from '@/components/MapStatus';
@@ -48,8 +48,8 @@ export function PlaceForm({ id, place, save, errorOf, onCancel }: {
   /** The text of the address was edited and has no point. */
   const [typing, setTyping] = useState(false);
   const [onMap, setOnMap] = useState(false);
-  /** The point came from the map, which draws it itself. */
-  const [tapped, setTapped] = useState(false);
+  /** Where the map was tapped, when the point came from it: its pin there. */
+  const [tapped, setTapped] = useState<GeoPoint | null>(null);
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState<PersonFormError | null>(null);
@@ -72,7 +72,7 @@ export function PlaceForm({ id, place, save, errorOf, onCancel }: {
     const { latitude: lat, longitude: lng } = preset;
     setTyping(false);
     setOnMap(false);
-    setTapped(false);
+    setTapped(null);
     choose({ address: presetLabel(preset), lat, lng }, saysItsBlock(preset)
       ? undefined
       : completeLine(lat, lng).then((line) => line && presetLabel(preset, line)));
@@ -80,7 +80,7 @@ export function PlaceForm({ id, place, save, errorOf, onCancel }: {
 
   const tap = (lat: number, lng: number) => {
     setTyping(false);
-    setTapped(true);
+    setTapped({ latitude: lat, longitude: lng });
     if (point && !typing && haversineDistance({ latitude: point.lat, longitude: point.lng }, { latitude: lat, longitude: lng }) <= SAME_ADDRESS_M) {
       const line = address.current;
       choose({ ...point, lat, lng }, line);
@@ -161,11 +161,12 @@ export function PlaceForm({ id, place, save, errorOf, onCancel }: {
             name={t('business_places.map')}
             locations={pins}
             selectMode={onMap}
+            chosenPoint={point && tapped}
             onMapClick={onMap ? tap : undefined}
           />
           {onMap && <p role="status" className={styles.groupNote}>{t('business_places.map_hint')}</p>}
         </div>
-        <Button wide aria-pressed={onMap} onClick={() => { setOnMap(!onMap); setTapped(false); }}>
+        <Button wide aria-pressed={onMap} onClick={() => { setOnMap(!onMap); setTapped(null); }}>
           <Icon name="pin" size={18} />{t(onMap ? 'business_places.picking' : 'business_places.pick')}
         </Button>
         <TextArea

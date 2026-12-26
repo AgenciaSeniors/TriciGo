@@ -75,11 +75,8 @@ point would not be needed; it takes native code, and a new build.
 - "Centrar en mi ubicación" took the pin to the last position the phone knew, whatever its age. It now
   takes the one the app asked for in the last 2 minutes or a new one, and gives up after 15 s.
   When none comes, it says so: with no word, the point that stayed looked like the answer.
-- The booking form is mounted again when the map closes, and that dropped an applied promo code. The
-  code stays, and is validated again each time. A new booking starts without it, because the code may be
-  spent in the ride before.
-- A code that could not be checked (no connection) said "Código inválido". It says that it could not be
-  checked and asks to apply it again.
+- The booking form is mounted again when the map closes, and that dropped an applied promo code. See
+  "The promo code after the map".
 - Without a map there is no "Confirmar", and "Solicitar" would open the same screen for ever. The text
   there tells the rider to type the pickup in the search, which is never asked about. A build without the
   module of the map says it too.
@@ -118,6 +115,16 @@ without a map.
    the previous price was lost each time it was built again. The promo result now carries the fare it
    was computed for (`fareCup`). With another fare on screen (`isPromoOutdated`) the sheet checks the
    code again, the button waits, and `confirmRide` refuses to send it. This replaces `promoRefresh.ts`.
+
+## The promo code after the map
+
+The numbered lists of the reviews below tell how this was first solved, with its own marks on the result of the
+code. TG-467 (#2149) landed meanwhile with one model for every promo code (`promoEntry`, `promoResultOf`), and this
+branch now follows it. Of its own it keeps one rule, `promoToCheckAgain`: when the map closes over the booking
+(`keepPromoOverMap`), a code that was taking something off is checked again by itself once there is a price. Until the
+answer the whole price is shown with the line of the code waiting, the button waits, and `confirmRide` refuses.
+A code nobody accepted, a refused one, one that could not be checked, and one whose discount another vehicle took
+away (TG-106) wait for a tap, as in TG-467. After a ride is asked for, its code is not checked by itself again.
 
 ## The faults of the second review
 
@@ -177,7 +184,7 @@ here, each with its test:
 confirmation map against a fake backend and a fake phone, over the stand-in map of #2074. The map
 that is still moving is in `confirmLocation.screen.test.tsx`. The rules are also tested alone in
 `positionReading.test.ts`, `latestPosition.test.ts` (what each platform answers), `pickupOrigin.test.ts`,
-`promoOutdated.test.ts` and `userLocation.test.ts`.
+`promoToCheckAgain.test.ts` and `userLocation.test.ts`.
 
 `scheduleRideStaleDraft.screen.test.tsx` moved the automatic pickup 330 m and left the phone behind,
 which is now a reason to ask. Its phone moves too.

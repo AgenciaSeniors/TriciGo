@@ -5,6 +5,7 @@ import { act } from 'react';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import Toast from 'react-native-toast-message';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
@@ -128,5 +129,39 @@ describe("the rider app's web build, a ride for later", () => {
     await press(await waitFor(() => getButton(/^Solicitar .*1,125 CUP/), 5000));
     await waitFor(() => expect(inserts()).toHaveLength(1), 5000);
     expect(inserts()[0]!.body).toMatchObject({ estimated_fare_cup: 1250, discount_amount_cup: 125 });
+  }, 30000);
+
+  // Codex, 0cdf9ebc7, R2: the first request was saved and its answer lost; the rider takes the code off
+  // and asks again. The ride in the list is the first one, with its discount, and nothing said so.
+  it('says that the ride in "Viajes" is the one of the first try', async () => {
+    const saved: Record<string, unknown>[] = [];
+    let lost = true;
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({
+      valid: true, promotion_id: '55555555-5555-4555-8555-555555555555', code: 'DIEZ', type: 'percentage_discount', discount_amount: 125,
+    }));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') saved.push({ ...(req.body as object), status: 'searching', created_at: new Date().toISOString() });
+      if (lost) throw new TypeError('Network request failed');
+      return req.path.includes('id=eq.') ? restRowsResponse(req, saved) : emptyRestResponse(req);
+    });
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/^Origen/), 5000));
+    await press(getButton(/^Destino/));
+    await waitFor(() => expect(checkbox()).toBeTruthy(), 5000);
+    await press(checkbox()!);
+    await typeInto(field(), `${DAY}T10:30`);
+    await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 5000);
+    await typeInto(getField('Ingresa un código'), 'DIEZ');
+    await press(getButton('Aplicar'));
+    await press(await waitFor(() => getButton(/^Solicitar .*1,125 CUP/), 5000));
+    await waitFor(() => expect(saved).toHaveLength(1), 5000);
+    await press(await waitFor(() => getButton('Quitar')));
+    lost = false;
+    await press(await waitFor(() => getButton(/^Solicitar .*1,250 CUP/), 8000));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/(tabs)/rides'), 8000);
+    expect(saved).toHaveLength(1);
+    expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', text2: expect.stringContaining('Ya estaba programado desde tu primer intento'),
+    }));
   }, 30000);
 });
