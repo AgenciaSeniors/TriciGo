@@ -1499,6 +1499,7 @@
     "draft_signed_out": "Sua sessão terminou e ocultamos o que você escreveu. Para recuperar, entre com a mesma conta em outra aba, sem recarregar esta.",
     "storage_failed": "Não conseguimos salvar sua solicitação neste navegador, então não a enviamos. Verifique se o navegador permite salvar dados e tente de novo.",
     "request_changed": "Já recebemos esta solicitação com outros dados. Recarregue a página para ver o status.",
+    "rides_too_many": "Digite um número de até {{max}} viagens por mês.",
     "comment_too_long": "O comentário pode ter até {{max}} caracteres.",
     "storage_corrupt": "Não conseguimos ler a solicitação salva neste navegador, então não enviamos nada para não duplicá-la. Fale com o suporte para revisá-la.",
     "lock_unavailable": "Este navegador não permite enviar a solicitação sem risco de duplicá-la. Atualize-o ou use outro navegador.",

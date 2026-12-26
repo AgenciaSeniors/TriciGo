@@ -20,6 +20,7 @@ import {
   type FleetActionFailure,
   type FleetMemberAction,
 } from '@tricigo/utils/fleet/fleetMemberActions';
+import { stateOpacity } from '@tricigo/theme';
 import { Text } from '../Text';
 import { Card } from '../Card';
 import { StatusBadge } from '../StatusBadge';
@@ -97,7 +98,7 @@ function ActionButton({
             paddingHorizontal: 12,
             justifyContent: 'center',
             alignItems: 'center',
-            opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+            opacity: disabled ? 0.4 : pressed ? stateOpacity.pressedText : 1,
           }}
         >
           <Text variant="label" color={destructive ? 'error' : 'accent'}>

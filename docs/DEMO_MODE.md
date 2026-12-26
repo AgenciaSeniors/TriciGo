@@ -40,6 +40,8 @@ Rebuild el APK tras el cambio (el flag es build-time, no runtime).
 - La **moneda** sigue siendo CUP. Los fares se muestran en CUP aunque
   estés probando en Brasil. Esto es intencional — el propósito es
   validar UX y flujos, no cálculos comerciales.
+- Las **paradas** tienen que estar en Cuba desde la migración 00852: el
+  servidor rechaza un viaje con una parada en otro país.
 - Los **service types** siguen siendo los de Cuba (triciclo, moto,
   auto, mensajería). Un testeo Brasil real requeriría reconfigurar
   `service_type_configs`.
