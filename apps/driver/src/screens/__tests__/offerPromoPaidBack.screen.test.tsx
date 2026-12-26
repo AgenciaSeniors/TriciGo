@@ -19,7 +19,9 @@ const RIDE = {
   offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
 } as unknown as Ride;
 const props = { onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null };
-const fareLabel = () => document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label') ?? '';
+/** One of the card's three figures (TG-109). In cash the fare, after the discount, is what to collect. */
+const figure = (name: 'cash' | 'commission' | 'net') => document.querySelector(`[data-testid="driver-payment-${name}"]`)?.textContent;
+const collects = (amount: string) => `Cobras en efectivo~${amount}`;
 
 beforeEach(() => {
   installFakeSupabase().onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -35,20 +37,25 @@ async function show(ride: Partial<Ride> & Record<string, unknown>) {
 describe('the offer card of a ride with a promo', () => {
   it('says what TriciGo pays under the fare', async () => {
     await show({});
-    expect(fareLabel()).toBe('Tarifa total: 2,000 CUP');
+    expect(figure('cash')).toBe(collects('2,000 CUP'));
+    // The 2,000 less its 15 % (300), and the 500 TriciGo pays less theirs (75).
+    expect(figure('net')).toContain('~2,125 CUP');
     expect(screenText()).toContain(paidByTriciGo('500 CUP'));
   });
 
   it('names TriciCoin on a ride paid with TriciCoin', async () => {
     await show({ payment_method: 'tricicoin' });
-    expect(fareLabel()).toBe('Tarifa total: 2,000 TriciCoin');
+    expect(figure('net')).toContain('~2,125 TriciCoin');
+    expect(figure('commission')).toContain('~300 TriciCoin');
     expect(screenText()).toContain(paidByTriciGo('500 TriciCoin'));
-    expect(screenText()).not.toMatch(/\d CUP/);
+    // Bills are always CUP: "nothing to collect" is the only CUP on the card.
+    expect(figure('cash')).toBe(collects('0 CUP'));
+    expect(screenText().replace(collects('0 CUP'), '')).not.toMatch(/\d CUP/);
   });
 
   it('counts only the promo on a shared ride with a promo', async () => {
     await show({ discount_amount_cup: 800, shared_ride_discount_cup: 300 });
-    expect(fareLabel()).toBe('Tarifa total: 1,700 CUP');
+    expect(figure('cash')).toBe(collects('1,700 CUP'));
     expect(screenText()).toContain(paidByTriciGo('500 CUP'));
   });
 
@@ -60,12 +67,12 @@ describe('the offer card of a ride with a promo', () => {
   it('promises nothing for the shared-ride discount alone', async () => {
     await show({ promo_code_id: null, discount_amount_cup: 300, shared_ride_discount_cup: 300 });
     expect(screenText()).not.toContain('paga TriciGo');
-    expect(fareLabel()).toBe('Tarifa total: 2,200 CUP');
+    expect(figure('cash')).toBe(collects('2,200 CUP'));
   });
 
   it('promises nothing without a discount', async () => {
     await show({ discount_amount_cup: 0 });
     expect(screenText()).not.toContain('paga TriciGo');
-    expect(fareLabel()).toBe('Tarifa total: 2,500 CUP');
+    expect(figure('cash')).toBe(collects('2,500 CUP'));
   });
 });

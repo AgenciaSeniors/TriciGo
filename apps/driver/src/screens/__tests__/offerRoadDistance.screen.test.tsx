@@ -171,7 +171,8 @@ describe('the distance to pickup on the offer card', () => {
     mockRoute.mockResolvedValueOnce(ROUTE);
     await renderScreen(IncomingRideCard, { ...props, ride: offer({ discount_amount_cup: 500, promo_code_id: 'a1000000-0000-0000-0000-000000000001' }) });
 
-    expect(document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label')).toBe('Tarifa total: 2,000 CUP');
+    // In cash the fare is what to collect (TG-109).
+    expect(document.querySelector('[data-testid="driver-payment-cash"]')?.textContent).toBe('Cobras en efectivo~2,000 CUP');
     expect(reportOfferShown).toHaveBeenCalledExactlyOnceWith(RIDE_ID, expect.objectContaining({ net_earnings: 2125 }));
   });
 
