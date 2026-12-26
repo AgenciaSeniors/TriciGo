@@ -2433,7 +2433,14 @@
       "other": "Outro",
       "cash": "Dinheiro",
       "tricicoin": "TriciCoin",
-      "mixed": "Misto"
+      "mixed": "Misto",
+      "erase_hint": "Estes dados são apagados ao aprovar ou rejeitar a solicitação.",
+      "approved": "Aprovada em {{date}}.",
+      "approved_by": "Aprovada em {{date}} por {{name}}.",
+      "rejected": "Rejeitada em {{date}}.",
+      "rejected_by": "Rejeitada em {{date}} por {{name}}.",
+      "erased_form": "Os dados do formulário foram apagados ao resolvê-la. O telefone e o e-mail ficaram como contato da empresa.",
+      "erased_all": "Os dados do formulário, o telefone e o e-mail foram apagados ao resolvê-la. O nome e o NIT da empresa ficam."
     },
     "title": "Empresas aliadas",
     "filter_all": "Todas",
@@ -2471,7 +2478,13 @@
     "commission_reverted": "A comissão voltou à geral",
     "tax_id": "NIT (identificação fiscal): {{id}}",
     "current_commission": "Comissão atual: {{value}}%. A plataforma absorve a diferença de {{diff}} pontos.",
-    "commission_hint": "A comissão geral é 15%. Reduza-a só para acordos especiais: o passageiro paga menos e o motorista recebe o mesmo. Deixe vazio para usar a geral."
+    "commission_hint": "A comissão geral é 15%. Reduza-a só para acordos especiais: o passageiro paga menos e o motorista recebe o mesmo. Deixe vazio para usar a geral.",
+    "contact_erased": "Foi apagado ao resolver a solicitação.",
+    "contact_erased_short": "Apagado",
+    "reject_erases": "Ao rejeitar, os dados do formulário, o telefone e o e-mail da empresa são apagados. O nome e o NIT ficam. Não é possível desfazer.",
+    "reject_may_erase": "Ao rejeitar, os dados do formulário, o telefone e o e-mail da empresa podem ser apagados, sem como recuperá-los.",
+    "contact_none": "Sem telefone nem e-mail.",
+    "outdated": "Esta conta mudou e não conseguimos ler de novo. Os dados de antes já não valem."
   },
   "disputes": {
     "title": "Disputas de viagens",
@@ -4025,6 +4038,7 @@
     "account_not_found": "Não encontramos esta conta.",
     "not_a_fleet": "Esta conta não é uma frota: quem a revisa é um administrador.",
     "account_changed": "A conta mudou enquanto você revisava. Recarregue a página e tente de novo.",
+    "CORPORATE_REQUEST_DECIDED": "Esta solicitação já foi resolvida. A página mostra a decisão.",
     "member_not_found": "Não encontramos este motorista da frota. Recarregue a página.",
     "ONBOARDING_UNAVAILABLE": "Esta ação ainda não está disponível no servidor. Avise a equipe técnica.",
     "invalid_status": "Esse status não existe.",

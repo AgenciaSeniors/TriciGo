@@ -10,7 +10,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
 import { realEmail, formatPhoneForDisplay, vehicleNeedsPlate } from '@tricigo/utils';
 import { platePayload } from '@/lib/vehiclePlate';
@@ -462,7 +462,7 @@ export default function ReviewScreen() {
         </Card>
 
         {error ? (
-          <Text variant="bodySmall" color="error" className="mb-4 text-center">{error}</Text>
+          <Text variant="bodySmall" color="error" style={{ color: colors.error.onDark }} className="mb-4 text-center">{error}</Text>
         ) : null}
 
         <Button
