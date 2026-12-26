@@ -61,6 +61,7 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet, type HomeSheetCover } from '@/components/HomeBottomSheet';
 import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
 import { MapStatusBar } from '@/components/map/MapStatusBar';
+import { OfflineVeil } from '@/components/map/OfflineVeil';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
@@ -1321,6 +1322,7 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
   const demandNoticeShown = isOnline && !simpleMapMode && demandHotspots.length > 0;
   const homeTopCover = Math.max(homeHeaderBottom ?? 0, demandNoticeShown ? homeDemandBottom ?? 0 : 0);
+  const homeCovers = homeMapCovers({ windowHeight: SCREEN_HEIGHT, screenHeight: homeScreenH, sheet: homeSheetCover, top: homeTopCover });
 
   return (
     <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
@@ -1346,15 +1348,12 @@ function NativeDriverHomeScreen() {
           // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
           // default snap ('45%'); +16 lifts it just above the sheet's edge.
           recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
-          ornamentCovers={homeMapCovers({ windowHeight: SCREEN_HEIGHT, screenHeight: homeScreenH, sheet: homeSheetCover, top: homeTopCover })}
+          ornamentCovers={homeCovers}
           onTheme={setMapTheme}
           vehicleType={ownVehicleType}
         />
-        {/* A veil of the map's own land when offline: calmer in both themes. The state itself is
-            said by the sheet and the header. */}
-        {!isOnline && (
-          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: mapLand, opacity: 0.35 }]} pointerEvents="none" />
-        )}
+        {/* The state itself is said by the sheet and the header. */}
+        {!isOnline && <OfflineVeil color={mapLand} covers={homeCovers} />}
       </View>
 
       {/* ── Layer 1.5: the system clock over the map ── */}

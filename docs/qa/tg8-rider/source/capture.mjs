@@ -1,6 +1,6 @@
 // Opens the built screens in Chromium and takes their pictures. Usage:
 //   node capture.mjs <dist> <out folder> [state,state…] [light,dark] [scale]
-// LETTERS=2 is the phone's font size at 200 %.
+// LETTERS=2 is the phone's font size at 200 %. SIZE=390x844 is another phone (360x800).
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ const require = createRequire(join(REPO, 'package.json'));
 const { chromium } = require('playwright');
 
 const [dist, out, states = 'pick,search,accepted,way,arrived,trip,destination,detail', themes = 'light,dark', scale = '1'] = process.argv.slice(2);
+const [width, height] = (process.env.SIZE ?? '360x800').split('x').map(Number);
 const FONT = join(REPO, 'node_modules/@expo-google-fonts');
 const ICONS = join(REPO, 'node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts');
 const FONTS = [
@@ -24,8 +25,6 @@ const PAGE = `<!doctype html><html lang="es"><meta charset="utf-8"><link rel="st
 ${FONTS.map(([family, weight], i) => `@font-face{font-family:'${family}';font-weight:${weight};src:url(/font/${i})}`).join('\n')}
 html,body{margin:0;height:100%;overflow:hidden}
 *{font-family:Inter,sans-serif}
-.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{transform:scale(.7);transform-origin:bottom left}
-.mapboxgl-ctrl-bottom-right{transform-origin:bottom right}
 </style><body><div id="phone"></div><script>globalThis.__env={};globalThis.Buffer={from:(t)=>({toString:()=>btoa(unescape(encodeURIComponent(t))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')})}</script><script src="/mapbox-gl.js"></script><script src="/sheet.js"></script></body></html>`;
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
 const server = createServer((req, res) => {
@@ -54,7 +53,7 @@ async function worker() {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const { state, theme } = job;
     // The phone's theme too: the app follows it unless the person chose another one.
-    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, deviceScaleFactor: Number(scale), reducedMotion: 'reduce', colorScheme: theme });
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(scale), reducedMotion: 'reduce', colorScheme: theme });
     page.on('console', (m) => { if (m.type() === 'error') console.log(`[${state} ${theme}]`, m.text().slice(0, 300)); });
     page.on('pageerror', (e) => console.log(`[${state} ${theme}] page error`, String(e.stack ?? e).slice(0, 600)));
     // The map is the only thing the sheet asks the network for.

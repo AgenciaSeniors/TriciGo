@@ -178,6 +178,23 @@ describe('on the web the sheet reports its panel height (TG8-05)', () => {
   });
 });
 
+const veil = () => [...document.querySelectorAll<HTMLElement>('[data-testid="offline-veil"]')];
+/** Offline, a veil lies over the whole map but the logo and the "i" (up to 124 points across), `b` points from its bottom. */
+function expectVeilAround(mapHeight: number, b: number) {
+  const px = (value: string) => (value === '' ? null : parseFloat(value));
+  const parts = veil().map((part) => {
+    const { top, height, bottom, left } = getComputedStyle(part);
+    const y = px(top)!;
+    return { from: y, to: bottom === '0px' ? mapHeight : y + px(height)!, left: px(left)! };
+  });
+  const logo = { from: mapHeight - b - MAP_ORNAMENT_HEIGHT, to: mapHeight - b };
+  expect(parts.filter((part) => part.from < logo.to && part.to > logo.from && part.left < 124)).toEqual([]);
+  // One band after the other, from the top of the map to its bottom.
+  const bands = parts.sort((one, other) => one.from - other.from);
+  expect([bands[0]!.from, bands.at(-1)!.to]).toEqual([0, mapHeight]);
+  for (const [i, band] of bands.entries()) if (i > 0) expect(band.from).toBe(bands[i - 1]!.to);
+}
+
 describe('the home map keeps the logo above the sheet and under the header (TG8-01, TG8-02)', { timeout: 30_000 }, () => {
   it.each([[0, 24], [24, 44]])('with a %d pt bottom inset and a %d pt top inset, wherever the sheet stops', async (bottomInset) => {
     home.ornamentCovers.length = 0;
@@ -214,7 +231,11 @@ describe('the home map keeps the logo above the sheet and under the header (TG8-
       expect(b).toBeGreaterThanOrEqual(0);
       expect(windowH - b - MAP_ORNAMENT_HEIGHT).toBeGreaterThanOrEqual(82);
       if (Math.round(top) >= 82 + MAP_ORNAMENT_STRIP) expect(b).toBeGreaterThanOrEqual(covers.bottom + MAP_ORNAMENT_MARGIN);
+      expectVeilAround(windowH, b);
     }
+    // Online there is no veil.
+    await act(async () => { useDriverStore.setState({ isOnline: true }); });
+    expect(veil()).toHaveLength(0);
   });
 });
 
