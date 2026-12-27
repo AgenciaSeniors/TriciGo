@@ -299,9 +299,9 @@ function TripDetail() {
           <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
-        <View className="flex-row items-center justify-between mb-4">
-          <Text variant="h3" color="primary">{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
-          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`}>
+        <View className="flex-row items-center justify-between mb-4" style={{ flexWrap: 'wrap', columnGap: 12, rowGap: 8 }}>
+          <Text variant="h3" color="primary" style={{ flexGrow: 1, flexShrink: 1, flexBasis: '55%', maxWidth: '100%' }}>{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
+          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`} style={{ flexShrink: 0, maxWidth: '100%' }}>
             <Text variant="caption" style={{ color: statusPill.ink }}>
               {statusPill.label}
             </Text>

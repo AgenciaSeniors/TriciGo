@@ -388,7 +388,7 @@ export function TripCompleteView({ sheetMeasure, onWebHeight, webScreenHeight, w
           )}
           {mixed && mixed.cashCup > 0 && (
             <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
-              {t('trip.wallet_portion', { amount: formatCUP(mixed.walletCup) })}
+              {t(activeTrip.is_split ? 'trip.wallet_portion_split' : 'trip.wallet_portion', { amount: formatCUP(mixed.walletCup) })}
             </Text>
           )}
         </View>

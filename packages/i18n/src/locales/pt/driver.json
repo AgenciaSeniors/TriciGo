@@ -478,6 +478,7 @@
     "distance_estimated": "{{km}} km estimados",
     "distance_clamped": "Distância ajustada pelo app — GPS inconsistente.",
     "wallet_portion": "{{amount}} do saldo do passageiro",
+    "wallet_portion_split": "{{amount}} do saldo dos passageiros",
     "no_cash_company": "A empresa paga. Não cobre em dinheiro.",
     "no_cash_tricicoin": "Já foi pago com TriciCoin. Não cobre em dinheiro.",
     "downloading_receipt": "Gerando recibo…",

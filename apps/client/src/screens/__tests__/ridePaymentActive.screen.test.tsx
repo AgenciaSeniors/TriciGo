@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Dimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { advance, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -157,6 +157,28 @@ const rt = (key: string, values: Record<string, unknown> = {}) => tr(key, { ns: 
 const cup = (n: number) => formatCUP(n);
 const trc = (n: number) => formatTRC(n);
 const BEFORE_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress'] as const;
+
+it.each(['in_progress', 'arrived_at_destination'])('%s: at 320 dp and 200 percent text keeps CUP with both estimated amounts', async (status) => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 });
+  const splits = [{
+    id: 's1', ride_id: RIDE_ID, user_id: 'u1', share_pct: 50, amount_trc: null,
+    payment_status: 'pending', accepted_at: new Date().toISOString(), created_at: new Date().toISOString(),
+  }];
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, splits));
+  try {
+    await showActive(ride(status, { is_split: true, estimated_fare_cup: 2600, estimated_fare_trc: 2600 }));
+    await waitFor(() => expect(elementWithText(rt('ride.split_estimated_share')).parentElement!.textContent)
+      .toBe(`${rt('ride.split_estimated_share')}~1,300 CUP`));
+    for (const [key, amount] of [['ride.estimated_fare', '~2,600 CUP'], ['ride.split_estimated_share', '~1,300 CUP']] as const) {
+      const label = elementWithText(rt(key));
+      const row = label.parentElement!;
+      expect(row.lastElementChild!.textContent).toBe(amount);
+      expect(row.style.flexWrap).toBe('wrap');
+      expect(label.style.flexBasis).toBe('45%');
+      expect((row.lastElementChild as HTMLElement).style.flexShrink).toBe('0');
+    }
+  } finally { dimensions.mockRestore(); }
+});
 
 describe('a cash ride says the amount and "efectivo" in every state', () => {
   it.each(BEFORE_STATUSES)('%s: "Pago en efectivo: ~1,544 CUP", as an estimate', async (status) => {

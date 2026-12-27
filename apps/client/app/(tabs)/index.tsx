@@ -4830,7 +4830,10 @@ function SelectingView({ openPicker, homePromoCode }: {
       notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
     })
     : null;
-  const noticeInList = fontScale > 1.3 || (sheetLayout?.noticeInList ?? false);
+  // Only passive notices may join the list at large text sizes. Answers to a request
+  // stay beside its button even when the rider has scrolled the list away (TG-8).
+  const scrollPassiveNotices = fontScale > 1.3;
+  const noticeInList = scrollPassiveNotices || (sheetLayout?.noticeInList ?? false);
   // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
   // A notice that went into the list then does not come back with the connection: the list would jump each time.
   if (!walletShort) noticeMoved.current = false;
@@ -5856,6 +5859,21 @@ function SelectingView({ openPicker, homePromoCode }: {
                 )}
               </KeptRoom>
             )}
+            {scrollPassiveNotices && !online && (
+              <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+                {t('ride.request_offline')}
+              </Text>
+            )}
+          </ScrollView>
+          {/* TG-106: the list fades out above the button instead of being cut by it. */}
+          <View pointerEvents="none" style={{ height: 0 }}>
+            <LinearGradient
+              colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
+            />
+          </View>
+          {!noticeInList && walletNotice}
+          <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
           {walletShort && (
             <View
               testID="booking-offline-line"
@@ -5873,7 +5891,7 @@ function SelectingView({ openPicker, homePromoCode }: {
               The wallet notice and the error are not either-or: a short balance read before the tap
               must not hide why the tap failed (no connection). Only the notice's own words are not repeated,
               while it is over this line. */}
-          {!online ? (
+          {!online && !scrollPassiveNotices ? (
             // TG-113: no request without a connection; the button below is off too.
             <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {t('ride.request_offline')}
@@ -5928,16 +5946,6 @@ function SelectingView({ openPicker, homePromoCode }: {
           {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
               where the sign-up code does not apply: «Aplicar» is off there. */}
           {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
-          </ScrollView>
-          {/* TG-106: the list fades out above the button instead of being cut by it. */}
-          <View pointerEvents="none" style={{ height: 0 }}>
-            <LinearGradient
-              colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
-            />
-          </View>
-          {!noticeInList && walletNotice}
-          <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
           {/* The name and price wrap onto separate lines when the text needs room.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}

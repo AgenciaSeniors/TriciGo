@@ -112,6 +112,35 @@ it('scrolls the offline notice and promo code with the cards, keeping room for a
   expect(isDisabled(document.querySelector('[data-testid="booking-request-button"]')!.closest('[role="button"]') as HTMLElement)).toBe(true);
 }, 30_000);
 
+it.each([1, 1.3])('keeps the offline notice in the fixed footer with font scale %s', async (scale) => {
+  online.value = false;
+  await openSheet(scale, 320);
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const offline = getByText(es.ride.request_offline);
+  expect(footer.contains(offline)).toBe(true);
+  expect(list.contains(offline)).toBe(false);
+}, 30_000);
+
+it('keeps the answer to a request beside the button at 200 percent, with the passive balance notice scrolled away', async () => {
+  await openSheet(2, 320);
+  await press(getButton('TriciCoin'));
+  await waitFor(() => getByText(es.ride.wallet_short_msg));
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+  const notice = document.querySelector('[data-testid="booking-sheet-notice"]')!;
+  expect(list.contains(notice)).toBe(true);
+  expect(footer.textContent).not.toContain(es.ride.wallet_short_msg);
+  list.scrollTop = 300;
+
+  await press(await waitFor(() => getButton(/^Solicitar viaje /)));
+  await waitFor(() => expect(useRideStore.getState().error).toBe(es.ride.wallet_short_msg));
+  expect(footer.textContent).toContain(es.ride.wallet_short_msg);
+  expect(footer.contains(document.querySelector('[data-testid="booking-request-button"]'))).toBe(true);
+  expect(list.contains(notice)).toBe(true);
+  expect(list.scrollTop).toBe(300);
+}, 30_000);
+
 /** The row of a vehicle, and the part of it that holds the name. */
 function rowOf(vehicle: string) {
   const name = getByText(vehicle);
