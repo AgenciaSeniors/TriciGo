@@ -292,7 +292,7 @@ BEGIN
 EXCEPTION WHEN SQLSTATE 'P0099' THEN RETURN SQLERRM; END $$;
 SELECT pg_temp.eq(format('T14 a debt of 35,000, then %s dollars that come back at %s, promotion %s', u, r, m), pg_temp.second_return(u, m, r),
   -- The dollars that paid the debt are missing, and are owed at the rate of that day. The rest of the debt is as it was.
-  format('%1$s %1$s 0', (m - 35000 + 1000 * LEAST(u, (35000 - m) / 1000) - r * LEAST(u, (35000 - m) / 1000))::integer))
+  format('%1$s %1$s 0', m - 35000 + (1000 - r::integer) * LEAST(u, GREATEST(35000 - m, 0) / 1000)))
   FROM unnest(ARRAY[20, 35, 60]) u, unnest(ARRAY['1000', '1010', '960']) r, unnest(ARRAY[0, 5000, 50000]) m;
 
 -- One peso that was owed, covered and owed again: it is not a rounding.
