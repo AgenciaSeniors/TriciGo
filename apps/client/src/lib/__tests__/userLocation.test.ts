@@ -20,11 +20,12 @@ vi.mock('expo-location', () => ({
 }));
 
 const mockNote = vi.fn();
-const mockStore = { latestPosition: null as unknown, noteLatestPosition: mockNote };
+const mockStore = { latestPosition: null as unknown, noteLatestPosition: mockNote, forgetLatestPosition: vi.fn() };
+const mockAppState = vi.hoisted(() => [] as Array<(state: string) => void>);
 vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => mockStore } }));
 vi.mock('expo-router', () => ({ useFocusEffect: vi.fn() }));
 const mockPlatform = vi.hoisted(() => ({ OS: 'android' }));
-vi.mock('react-native', () => ({ AppState: { addEventListener: vi.fn() }, Platform: mockPlatform }));
+vi.mock('react-native', () => ({ AppState: { addEventListener: (_: string, listener: (state: string) => void) => { mockAppState.push(listener); } }, Platform: mockPlatform }));
 
 import { readCachedLocation, getFreshPosition, LAST_KNOWN_LOCATION_KEY } from '../userLocation';
 
@@ -38,6 +39,8 @@ const fix = (coords = HAVANA, ahead = 0) => {
 };
 
 beforeEach(() => {
+  // What the phone said in the test before is of another visit.
+  for (const state of ['background', 'active']) mockAppState[0]?.(state);
   vi.clearAllMocks();
   mockStore.latestPosition = null;
   mockPlatform.OS = 'android';
