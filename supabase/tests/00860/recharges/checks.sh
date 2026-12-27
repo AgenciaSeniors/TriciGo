@@ -48,6 +48,8 @@ if [ "$MIG" != none ]; then
              "a list|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,anchor_usd_cents_delta}', '[4000]') WHERE type = 'recharge'" \
              "another amount|$own public.payment_intents SET amount_cup = 30000" "another wallet|$own public.payment_intents SET recharge_type = 'tricicoin'" \
              "another person|SELECT stub.wallet('friend'); $own public.payment_intents SET user_id = stub.id('friend')" "another type|$own public.ledger_transactions SET type = 'quota_recharge' WHERE type = 'recharge'" \
+             "the dollars of another wallet|SELECT stub.wallet('friend'); $own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,account_id}', (SELECT to_jsonb(id) FROM public.wallet_accounts WHERE user_id = stub.id('friend'))) WHERE type = 'recharge'" \
+             "two of them|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,1}', '{\"anchor_usd_cents_delta\": 4000}') WHERE type = 'recharge'" \
              "no dollars|UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": null}]}'" "zero dollars|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,anchor_usd_cents_delta}', '0') WHERE type = 'recharge'"; do
     fresh; db -c "SELECT stub.wallet('odd'), stub.recharge('old odd', 'odd', 40), stub.paid('old odd')" -c "${how#*|}" >/dev/null || exit 2
     err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 ${how%%|*}: it ran with a recharge it knows nothing about"; FAILED=1; }

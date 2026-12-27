@@ -499,13 +499,6 @@ describe('walletUsdBreakdown', () => {
     expect(walletUsdBreakdown({ balanceCup: 4249, usdCupRate: 500, anchorUsdCents: 1, unbackedCup: 0 }).protectedUsd).toBe(0.01);
   });
 
-  it('a wallet that owes and has dollars protects no part of what it shows (TG-498)', () => {
-    // 50 dollars and 30,000 owed: 20,000 are shown, and they lose more than the dollar does.
-    expect(walletUsdBreakdown({ balanceCup: 20000, usdCupRate: 1000, anchorUsdCents: 5000, unbackedCup: 0, debtCup: 30000 }))
-      .toEqual({ equivalentUsd: 20, protectedUsd: null, allProtected: false });
-    expect(walletUsdBreakdown({ balanceCup: 50000, usdCupRate: 1000, anchorUsdCents: 5000, unbackedCup: 0, debtCup: 0 }).allProtected).toBe(true);
-  });
-
   it('everything anchored: says so without a second amount', () => {
     const b = walletUsdBreakdown({ balanceCup: 1446, usdCupRate: 977, anchorUsdCents: 148, unbackedCup: 0 });
     expect(b.allProtected).toBe(true);

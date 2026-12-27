@@ -194,21 +194,9 @@ describe('walletService', () => {
 
       const balance = await walletService.getBalance('u-1', 'tricicoin');
 
-      // debt_cup (00860) is a column that the database may not have yet: asked for by its name, the whole read would fail.
-      expect(select).toHaveBeenCalledWith('*');
+      expect(select).toHaveBeenCalledWith(expect.stringContaining('unbacked_cup'));
       expect(balance.anchorUsdCents).toBe(148);
       expect(balance.unbackedCup).toBe(3925);
-      expect(balance.debtCup).toBe(0);
-    });
-
-    it('returns what a driver owes, and asks nothing of it for a rider, whose wallet never owes', async () => {
-      const row = { balance: 20000, held_balance: 0, anchor_usd_cents: '5000.0000', unbacked_cup: 0, debt_cup: 30000 };
-      const select = vi.fn(() => ({ eq: vi.fn(() => ({ eq: vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: row, error: null }) })) })) }));
-      mockFrom.mockReturnValue({ select, insert: mockInsert } as never);
-
-      expect((await walletService.getBalance('u-1', 'tricicoin')).debtCup).toBe(30000);
-      await walletService.getBalance('u-1', 'customer_cash');
-      expect(select).toHaveBeenLastCalledWith(expect.stringMatching(/unbacked_cup$/));
     });
   });
 

@@ -103,7 +103,6 @@ describe('Wallet Service Integration', () => {
         migrationBonusPct: null,
         anchorUsdCents: null,
         unbackedCup: null,
-        debtCup: 0,
       });
     });
 

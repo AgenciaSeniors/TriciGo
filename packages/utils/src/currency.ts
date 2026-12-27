@@ -266,21 +266,17 @@ export function balanceUsdValue(
  *    rounds to $0.00: "$0.00 con valor protegido" protects nothing (TG-122).
  *  - `allProtected`: the whole balance is anchored (no unbacked part). An unknown unbacked part is
  *    never read as "all of it".
- *
- * A driver's wallet can owe and have dollars (00860): then the balance is what is left of them after
- * a debt in pesos, more dollars than it shows, and it does not keep their value. It protects nothing.
  */
 export function walletUsdBreakdown(input: {
   balanceCup: number;
   usdCupRate: number;
   anchorUsdCents: number | null | undefined;
   unbackedCup: number | null | undefined;
-  debtCup?: number | null;
 }): { equivalentUsd: number; protectedUsd: number | null; allProtected: boolean } {
   const equivalentUsd = trcToUsd(input.balanceCup, input.usdCupRate);
   const anchor = input.anchorUsdCents;
   const protectedUsd =
-    input.balanceCup > 0 && !input.debtCup && anchor != null && Number.isFinite(anchor) && Math.round(anchor) >= 1 ? anchor / 100 : null;
+    input.balanceCup > 0 && anchor != null && Number.isFinite(anchor) && Math.round(anchor) >= 1 ? anchor / 100 : null;
   const allProtected = protectedUsd != null && input.unbackedCup === 0;
   return { equivalentUsd, protectedUsd, allProtected };
 }

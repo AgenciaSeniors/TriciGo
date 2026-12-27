@@ -43,6 +43,11 @@ if [ "$MIG" != none ]; then
   err=$(db -c "SELECT stub.gift('L9', 'L9 friend', 50000)" 2>&1); case "$err" in *"45,000 TriciCoin"*) ;; *) echo "FAIL L9 it gives away what nobody has: $err"; FAILED=1;; esac
   db -c "SELECT stub.ungift(id) FROM stub.gift_10" >/dev/null || FAILED=1
   check "L10 and the one taken back, once more" "$(value "SELECT stub.balance('L10') || ' ' || stub.balance('L10 friend')")" "45000 0"
+  # The night too: somebody can begin to owe while it waits, and it would put them back at zero, and leave the day done.
+  fresh; db -c "SELECT stub.rate(1000), stub.open('L11'), stub.open('L12', 'customer_cash'), stub.recharge('L11', 'L11 r', 3), stub.recharge('L12', 'L12 r', 50), stub.looked_at()" -c "SELECT stub.rate(900)" >/dev/null || exit 2
+  arrives_during "public.revalue_anchored_wallets()" "stub.ungift(stub.gift('L12', 'L11', 1000))"
+  db -c "SELECT stub.move('L11', -5700)" -c "SELECT public.revalue_anchored_wallets()" >/dev/null || FAILED=1
+  check "L11 the night that waited for it is done again" "$(value "SELECT stub.balance('L11') || ' ' || stub.balance('L12')")" "-2700 45000"
 
   # A driver or a company that was below zero before this, or had a recharge returned: nothing in the wallet says what of
   # it is a debt, what is only the dollar, and what another recharge already paid. The migration stops, and leaves nothing

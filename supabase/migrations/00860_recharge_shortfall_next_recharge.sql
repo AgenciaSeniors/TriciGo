@@ -26,7 +26,7 @@
 --   * debt_cup is what the wallet owes, in pesos. It does not change with the dollar.
 --   * A movement that takes more than there is writes the rest there, but not what the dollar fell since the last night:
 --     who spends the balance they see owes nothing for it. A movement never lowers what was owed before.
---   * Whatever comes in pays the debt first. Only the rest is backed, in the same proportion of dollars and pesos.
+--   * Whatever comes in pays the debt first, with the pesos of a promotion and then with dollars. Only the rest is backed.
 --   * A movement that takes dollars the wallet does not have takes the rest from its pesos.
 --   * A bonus taken back above what is left of it stays forgiven, as decided in 00446.
 --   * A gift moves the same dollars out of one wallet and into the other, with their decimals. They were rounded to a
@@ -38,7 +38,9 @@
 --     one of the two wallets owes something by then, it is not taken back: an administrator adjusts the two by hand.
 --   * A recharge that is returned leaves the wallet as if it had not come: the dollars that it left there go, and what it
 --     paid of a debt, or covered of an earlier one, is owed again in the same pesos. A promotion of the balance pays it first.
---   * So a wallet can owe and have dollars at the same time, but only after that.
+--   * Nobody owes and has something at the same time: with both, the dollar moved what they owed. So the dollars that are left
+--     pay at once the debt that came back, and the refund writes which recharges brought them (debt_paid_with): when one of those
+--     is returned too, what it paid is owed again in the same pesos.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- The account of a business of the pilot (00845) stops at zero, so it never owes.
 --
@@ -57,10 +59,10 @@ BEGIN
   END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'd4e1db7a905678a122a650100ec2f6e6'),
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', 'd8f9999b77d66d488f68b38c4a742ee6')) v(fn, before, after)
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '12938d5458f4c3d38d6d3444675cc386')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -155,7 +157,7 @@ DO $column$
 DECLARE
   v_wallet uuid;
   -- The wallets of before that somebody looked at, each one up to the last movement that was looked at: what came after is
-  -- checked as in any other. For another one that stops this file, write it here and, after the ALTER TABLE, what it needs: how much backs it (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
+  -- checked as in any other. For another one that stops this file, write it here and, after the ALTER TABLE, what it needs: how much backs it, or how much it owes, never both (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
   -- and, in each recharge that paid part of a debt, how much (debt_paid_cup in the metadata of its transaction): a refund
   -- takes that part in pesos. The rehearsal does it with one (H1).
   c_settled constant jsonb := jsonb_build_object(
@@ -237,6 +239,7 @@ BEGIN
       WHERE lt.id = pi.transaction_id AND lt.type = 'recharge' AND lt.idempotency_key = 'stripe_recharge_' || pi.id
         AND jsonb_typeof(lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}') = 'number'
         AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' > '0'::jsonb
+        AND lt.metadata #> '{anchor_directives,1}' IS NULL AND COALESCE(lt.metadata #>> '{anchor_directives,0,account_id}', w.id::text) = w.id::text
         AND e.amount = pi.amount_cup
         AND w.user_id = CASE WHEN pi.corporate_account_id IS NULL THEN pi.user_id
                              ELSE (SELECT ca.created_by FROM public.corporate_accounts ca WHERE ca.id = pi.corporate_account_id) END
@@ -399,11 +402,11 @@ $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
   RETURN v_txn_id;
 $p$]);
 
--- A payment, a refund or a gift that began before this file ends waits for it, and goes on with the function of before in its
--- hands: the recharge would not say its dollars, what the refund could not take would be lost, and the gift could give away what
--- nobody has. It is undone here, because the functions of before do not say the rate they used. The provider gets an error and sends
--- its notice again, and the person presses again; those find the functions of this file. The night of before can end: nobody
--- owes yet, and it holds the reserve that a refund needs.
+-- A payment, a refund, a gift or the night that began before this file ends waits for it, and goes on with the function of before in
+-- its hands: the recharge would not say its dollars, what the refund could not take would be lost, the gift could give away what
+-- nobody has, and the night would forgive who began to owe meanwhile. It is undone here, because the functions of before do not
+-- say the rate they used. The provider gets an error and sends its notice again, and the person presses again; those find the functions of
+-- this file. The night runs again the day after, or by hand: SELECT public.revalue_anchored_wallets().
 CREATE OR REPLACE FUNCTION public.tg_ledger_says_its_rate()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -415,7 +418,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.tg_ledger_says_its_rate() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE TRIGGER trg_ledger_says_its_rate BEFORE INSERT ON public.ledger_transactions
-  FOR EACH ROW WHEN (NEW.idempotency_key ~ '^(stripe_recharge_|recharge_refund_|gift:|gift_reversal:)' AND NOT COALESCE(NEW.metadata, '{}'::jsonb) ? 'usd_cup_rate')
+  FOR EACH ROW WHEN (NEW.idempotency_key ~ '^(stripe_recharge_|recharge_refund_|gift:|gift_reversal:|fx_reval)' AND NOT COALESCE(NEW.metadata, '{}'::jsonb) ? 'usd_cup_rate')
   EXECUTE FUNCTION public.tg_ledger_says_its_rate();
 
 -- ── F. The wallet that owes, movement by movement ───────────
@@ -440,9 +443,6 @@ DECLARE
   v_cup      integer := 0;
   v_paid     integer;
   v_left     numeric;
-  v_short    numeric;  -- how far below zero that is
-  v_forgiven numeric;  -- how much of it the dollar explains
-  v_back     numeric;  -- the cents of a dollar that are not taken for it
   v_balance  integer;
   v_ref      text;
   v_rates    jsonb;
@@ -500,16 +500,17 @@ BEGIN
     -- What comes in pays the debt first; only the rest backs the wallet.
     IF v_debt > 0 THEN
       v_paid := LEAST(v_debt, NEW.amount);
-      v_left := (NEW.amount - v_paid) / NEW.amount::numeric;
-      v_usd := v_usd * v_left;
-      v_cup := ROUND(v_cup * v_left);
       v_debt := v_debt - v_paid;
+      -- With the pesos of a promotion first, and with the dollars the rest.
+      v_left := LEAST(v_cup, v_paid);
+      v_usd := v_usd * (1 - (v_paid - v_left) / GREATEST(NEW.amount - v_cup, 1)::numeric);
+      v_cup := v_cup - v_left;
     END IF;
   ELSIF v_rate IS NOT NULL AND (v_dir IS NOT NULL OR v_txn_type <> 'promo_credit') THEN
-    -- What is left behind the wallet after this, at the rate of now. Under what it owes, it is below zero.
+    -- What is left behind the wallet after this, at the rate of now. A wallet that owes has nothing behind it.
     v_left := v_anchor / 100 * v_rate + v_unbacked + NEW.amount;
     -- A business of the pilot never owes: its balance stops at zero (00845).
-    IF v_type <> 'customer_cash' AND NOT v_business AND v_left < v_debt THEN
+    IF v_type <> 'customer_cash' AND NOT v_business AND v_left < 0 THEN
       -- The balance that this leaves. Whoever takes money writes the entry first and then the wallet; only
       -- admin_adjust_wallet ('admin_action'), and the reserves of a business, do it the other way round. It is not worked out from balance_after:
       -- complete_ride_and_pay reads the one it adds to without a lock, and another movement can land in between, even one
@@ -517,19 +518,10 @@ BEGIN
       IF v_ref IS DISTINCT FROM 'admin_action' THEN
         v_balance := v_balance + (SELECT sum(amount) FROM public.ledger_entries WHERE transaction_id = NEW.transaction_id AND account_id = NEW.account_id);
       END IF;
-      -- Who spends the balance they see owes nothing for what the dollar fell since the last night. That is forgiven, up to
-      -- the part of this movement that the balance they saw paid.
-      v_short := v_debt - v_left;
-      v_forgiven := GREATEST(0, LEAST(v_short, v_short + v_balance, -NEW.amount, v_balance - NEW.amount));
-      v_left := v_left + v_forgiven;
-      -- What was owed before stays as it was, in pesos, so what is behind it stays too: as if this had taken that much less from
-      -- the dollars, and from the pesos if it took no more dollars. Who owed nothing is left with nothing.
-      IF v_debt > 0 THEN
-        v_back := GREATEST(0, LEAST(v_forgiven / v_rate * 100, -v_usd));
-        v_usd := v_usd + v_back;
-        v_cup := v_cup + ROUND(v_forgiven - v_back / 100 * v_rate);
-      END IF;
-      v_debt := v_debt + GREATEST(0, -ROUND(v_left));
+      -- Who spends the balance they see owes nothing for what the dollar fell since the last night: no more than what the
+      -- balance shows below zero.
+      v_left := GREATEST(v_left, LEAST(v_balance, 0));
+      v_debt := v_debt - ROUND(v_left);
     END IF;
     IF v_anchor + v_usd < 0 THEN
       -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
@@ -592,7 +584,7 @@ BEGIN
 
   INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by, created_at)
   VALUES (p_key, 'fx_revaluation', 'posted', 'wallet_account', p_account_id, 'Ajuste por tipo de cambio (ancla USD)',
-    jsonb_build_object('rate', p_rate, 'anchor_usd_cents', v_wallet.anchor, 'unbacked_cup', v_wallet.unbacked, 'debt_cup', v_wallet.debt, 'delta_cup', v_delta),
+    jsonb_build_object('rate', p_rate, 'usd_cup_rate', p_rate, 'anchor_usd_cents', v_wallet.anchor, 'unbacked_cup', v_wallet.unbacked, 'debt_cup', v_wallet.debt, 'delta_cup', v_delta),
     '00000000-0000-0000-0000-000000000001', p_at)
   RETURNING id INTO v_txn_id;
   INSERT INTO ledger_entries (transaction_id, account_id, amount, balance_after)
@@ -912,10 +904,15 @@ DECLARE
   v_anchor numeric;
   v_unbacked integer;
   v_debt integer;
-  v_backed numeric;     -- what the balance shows for its dollars: beside a debt, it can be above the largest balance
+  v_backed numeric;     -- what the balance shows for its dollars
   v_missing integer;    -- what the recharge put in and is not behind the wallet any more, in pesos
   v_shortfall integer;
   v_debit_cup integer;
+  v_pay integer;        -- the debt that the dollars that are left pay, and those dollars
+  v_used numeric;
+  v_part integer;
+  v_other record;
+  v_paid_with jsonb := '[]'::jsonb;
   v_metadata jsonb;
 BEGIN
   SELECT * INTO v_intent FROM payment_intents WHERE id = p_payment_intent_id FOR UPDATE;
@@ -984,6 +981,12 @@ BEGIN
   IF v_covered > 0 THEN
     v_usd := v_usd * (1 - v_covered / v_intent.amount_cup::numeric);
   END IF;
+  -- And what it paid of a debt that came back with another recharge: those pesos are owed again, and those dollars are not in it.
+  SELECT v_covered + COALESCE(sum((x.paid ->> 'cup')::integer), 0), GREATEST(v_usd - COALESCE(sum((x.paid ->> 'usd_cents')::numeric), 0), 0)
+    INTO v_covered, v_usd
+    FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id AND t.type = 'refund'
+   CROSS JOIN LATERAL jsonb_array_elements(t.metadata -> 'debt_paid_with') x(paid)
+   WHERE e.account_id = v_account_id AND x.paid ->> 'payment_intent_id' = p_payment_intent_id::text;
 
   v_missing := v_covered + ROUND(GREATEST(v_usd - v_anchor, 0) / 100.0 * v_rate);
   v_shortfall := GREATEST(v_missing - v_unbacked, 0);
@@ -995,6 +998,35 @@ BEGIN
   IF v_account_type <> 'customer_cash' THEN
     v_debt := v_debt + v_shortfall;
     v_shortfall := 0;
+    -- Nobody owes and has dollars: with both, the dollar moved what they owed. The dollars that are left pay the debt now, at the
+    -- rate of now, and each recharge that brought them keeps how much of it it paid. What was earned pays the rest.
+    v_pay := LEAST(v_debt, v_backed);
+    IF v_pay > 0 THEN
+      v_used := v_anchor * v_pay / v_backed;
+      v_anchor := v_anchor - v_used;
+      v_backed := v_backed - v_pay;
+      v_debt := v_debt - v_pay;
+      FOR v_other IN
+        SELECT pi.id, (lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric
+                      * (1 - COALESCE((lt.metadata ->> 'debt_paid_cup')::integer, 0) / pi.amount_cup::numeric)
+                      - COALESCE((SELECT sum((x.paid ->> 'usd_cents')::numeric)
+                                    FROM ledger_entries e2 JOIN ledger_transactions t ON t.id = e2.transaction_id AND t.type = 'refund'
+                                   CROSS JOIN LATERAL jsonb_array_elements(t.metadata -> 'debt_paid_with') x(paid)
+                                   WHERE e2.account_id = v_account_id AND x.paid ->> 'payment_intent_id' = pi.id::text), 0) AS usd_cents
+          FROM payment_intents pi JOIN ledger_transactions lt ON lt.id = pi.transaction_id JOIN ledger_entries e ON e.transaction_id = lt.id
+         WHERE e.account_id = v_account_id AND pi.status = 'completed' AND pi.id <> p_payment_intent_id
+         ORDER BY lt.created_at DESC, pi.id
+      LOOP
+        EXIT WHEN v_pay <= 0;
+        CONTINUE WHEN COALESCE(v_other.usd_cents, 0) <= 0;
+        v_part := CASE WHEN v_other.usd_cents >= v_used THEN v_pay ELSE ROUND(v_pay * v_other.usd_cents / v_used) END;
+        v_other.usd_cents := LEAST(v_other.usd_cents, v_used);
+        v_paid_with := v_paid_with || jsonb_build_object('payment_intent_id', v_other.id, 'cup', v_part, 'usd_cents', v_other.usd_cents);
+        v_pay := v_pay - v_part;
+        v_used := v_used - v_other.usd_cents;
+      END LOOP;
+    END IF;
+    IF v_debt > 0 THEN v_anchor := 0; END IF;  -- less than half a peso
   END IF;
   v_debit_cup := GREATEST(v_balance - v_backed - v_unbacked + v_debt, 0);
 
@@ -1006,6 +1038,7 @@ BEGIN
     'corporate_account_id', v_intent.corporate_account_id,
     'webhook_payload', p_webhook_payload,
     'refund_debited_cup', v_debit_cup,
+    'debt_paid_with', v_paid_with,
     'refund_original_usd_cents', v_usd,
     'refund_rate', v_rate,
     'usd_cup_rate', v_rate,
