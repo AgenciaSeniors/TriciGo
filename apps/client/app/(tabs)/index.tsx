@@ -25,7 +25,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs, isRideTooFarError, isServiceNotPricedError } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs, isRideTooFarError, isServiceNotPricedError, warmVehicleRoutes } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
 import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
@@ -2005,7 +2005,7 @@ function WebHomeScreen() {
                         ? t('home.web_price_unread', { defaultValue: 'No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.' })
                         : t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })}
                       style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
                         background: isSelected ? c.cardSel : c.panel,
@@ -2069,6 +2069,11 @@ function WebHomeScreen() {
                           </>
                         ) : null /* No estimate: the «No disponible» label next to the name says it (TG-100). */}
                       </div>
+                      {isSelected && !motoLocked && hasBothLocations && est?.vehicle_route && (
+                        <div data-testid="vehicle-route-note" style={{ width: '100%', marginTop: 4, fontSize: 12, color: c.textMuted }}>
+                          {vehicleRouteNote(est, t)}
+                        </div>
+                      )}
                     </CardTag>
                   );
                 })}
@@ -2088,13 +2093,6 @@ function WebHomeScreen() {
                 />
               </div>
             )}
-            {/* TG-89: this vehicle may not use all of the car's route. */}
-            {selectedEstimate?.vehicle_route && (
-              <div data-testid="vehicle-route-note" style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
-                {vehicleRouteNote(selectedEstimate, t)}
-              </div>
-            )}
-
             {/* ═══ Delivery form ═══ */}
             {serviceType === 'mensajeria' && (
               <div style={{ marginBottom: 16, padding: 16, borderRadius: 12, border: '2px solid ' + colors.brand.orange, background: isDark ? c.surface : 'linear-gradient(135deg, rgba(255,77,0,0.03), rgba(255,77,0,0.08))' }}>
@@ -5377,8 +5375,9 @@ function SelectingView({ openPicker, homePromoCode }: {
               const deliveryWithoutVehicle = slug === 'mensajeria' && !draft.delivery.deliveryVehicleType;
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
+              const routeNote = isSelected && !motoLocked && !tooClose && est?.vehicle_route ? vehicleRouteNote(est, t) : null;
               return (
-                <PressSink key={slug} disabled={motoLocked} accessible={motoLocked ? false : undefined} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderStyle: motoLocked ? 'dashed' : 'solid', borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: motoLocked ? lockedSurface : isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                <PressSink key={slug} disabled={motoLocked} accessible={motoLocked ? false : undefined} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), ...(routeNote ? { flexWrap: 'wrap' as const } : null), flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderStyle: motoLocked ? 'dashed' : 'solid', borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: motoLocked ? lockedSurface : isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12, opacity: motoLocked ? 0.55 : 1 }} resizeMode="contain" />
                   <View style={{ flex: 1, ...(nameNeedsRoom ? vehicleNameRoom : null) }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
@@ -5428,6 +5427,11 @@ function SelectingView({ openPicker, homePromoCode }: {
                       />
                     ) : null}
                   </KeptRoom>
+                  {routeNote && (
+                    <Text testID="vehicle-route-note" variant="caption" color="secondary" style={{ width: '100%', marginTop: 4 }}>
+                      {routeNote}
+                    </Text>
+                  )}
                 </PressSink>
               );
             })}
@@ -5849,12 +5853,6 @@ function SelectingView({ openPicker, homePromoCode }: {
                         scheduled={!!draft.scheduledAt}
                       />
                     </View>
-                    {/* TG-89: this vehicle may not use all of the car's route. */}
-                    {selectedEstimate.vehicle_route ? (
-                      <Text testID="vehicle-route-note" variant="caption" color="secondary" style={{ marginTop: 4 }}>
-                        {vehicleRouteNote(selectedEstimate, t)}
-                      </Text>
-                    ) : null}
                   </>
                 )}
               </KeptRoom>
@@ -6766,6 +6764,7 @@ function isSameSearch(
 }
 
 export default function HomeScreen() {
+  useFocusEffect(useCallback(() => { warmVehicleRoutes(); }, []));
   const content = Platform.OS === 'web' ? <WebHomeScreen /> : <NativeHomeScreen />;
   return <><RideChoices />{content}</>;
 }

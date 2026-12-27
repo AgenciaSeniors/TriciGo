@@ -32,7 +32,7 @@ import { HomeDashboard } from '@/components/HomeDashboard';
 import { FareLines } from '@/components/FareLines';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { ScheduleRideField } from '@/components/ScheduleRideField';
-import { serverNowMs } from '@tricigo/api';
+import { serverNowMs, warmVehicleRoutes } from '@tricigo/api';
 import { scheduleFromField, scheduleProblem, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { walletCoversFare } from '@tricigo/utils';
 import { MapLoading } from '@/components/MapStatus';
@@ -103,6 +103,7 @@ function routeKey(pickup: LocationPreset | null, dropoff: LocationPreset | null,
 }
 
 export default function BookPage() {
+  useEffect(() => { warmVehicleRoutes(); }, []);
   const router = useRouter();
   const { t } = useTranslation('web');
   const { user, isLoading } = useAuth();
@@ -2027,6 +2028,16 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                         </div>
                       )}
                     </button>
+                    {isSelected && !motoLocked && pickup && dropoff && est?.vehicle_route && (
+                      <p data-testid="vehicle-route-note" style={{ width: '100%', margin: '0 1rem 0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        {est.vehicle_route.status === 'avoided'
+                          ? t('book.route_goes_around', {
+                            place: est.vehicle_route.place,
+                            distance: formatDistance(est.estimated_distance_m),
+                          })
+                          : t('book.route_may_be_longer', { place: est.vehicle_route.place })}
+                      </p>
+                    )}
                     {motoLocked && motoCard.waitlist !== 'none' && (
                       <button
                         type="button"
@@ -2224,17 +2235,6 @@ function Booking({ user }: { user: NonNullable<ReturnType<typeof useAuth>['user'
                   isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) ? `~${formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)}` : null,
                 ].filter(Boolean).join(' · ')}
               </p>
-              {/* TG-89: this vehicle may not use all of the car's route. */}
-              {selectedEstimate.vehicle_route && (
-                <p data-testid="vehicle-route-note" style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {selectedEstimate.vehicle_route.status === 'avoided'
-                    ? t('book.route_goes_around', {
-                      place: selectedEstimate.vehicle_route.place,
-                      distance: formatDistance(selectedEstimate.estimated_distance_m),
-                    })
-                    : t('book.route_may_be_longer', { place: selectedEstimate.vehicle_route.place })}
-                </p>
-              )}
               {/* TG-36: what the price is made of and why, in the words of the receipt (D14, 00725). */}
               <div>
                 <FareLines
