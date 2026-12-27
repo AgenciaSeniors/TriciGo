@@ -64,6 +64,8 @@ export const mapStandIn = {
   mapProps: {} as Record<string, unknown>,
   /** What the map says is in its middle, when it is asked. */
   center: null as null | [number, number],
+  /** A build without the native module of the map. */
+  missing: false,
   /** When set, how the map answers `getCenter` instead of `center` (an answer that takes its time, an error). */
   answerCenter: null as null | (() => Promise<[number, number] | null>),
   puck: null as Record<string, unknown> | null,
@@ -129,6 +131,7 @@ export function resetMapStandIn() {
   mapStandIn.setCamera.length = 0;
   mapStandIn.mapProps = {};
   mapStandIn.center = null;
+  mapStandIn.missing = false;
   mapStandIn.answerCenter = null;
   mapStandIn.puck = null;
   mapStandIn.images = new Set();
@@ -319,7 +322,7 @@ const MapboxGL = new Proxy(parts, { get: (target, key: string) => (key in target
 export function mapboxModule(original: Record<string, unknown>): Record<string, unknown> {
   // A build has the token; the case without one sets it aside itself.
   process.env.EXPO_PUBLIC_MAPBOX_TOKEN ??= 'pk.stand-in';
-  return { ...original, getMapboxGL: () => MapboxGL, ensureMapboxToken: () => undefined };
+  return { ...original, getMapboxGL: () => (mapStandIn.missing ? null : MapboxGL), ensureMapboxToken: () => undefined };
 }
 
 // ── Reading the map ──────────────────────────────────────────

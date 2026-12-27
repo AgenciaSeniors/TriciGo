@@ -98,7 +98,7 @@ describe('sendSmsViaDigits', () => {
     const { url, init, headers, body } = request();
     expect(url).toBe(`${DIGITS_API_URL}/api/Otp/Send`);
     expect(init.method).toBe('POST');
-    expect(body).toEqual({ phone: PHONE, language: 'es', code: '482915', reference: expect.stringMatching(/^tg-[0-9a-f-]{36}$/) });
+    expect(body).toEqual({ phone: PHONE, language: 'es', code: '482915', reference: expect.stringMatching(/^tgn-[0-9a-f-]{36}$/) });
     expect(headers['X-Public-Key']).toBe('pk_test_public');
     expect(headers['X-SecretHash']).toBe(createHmac('sha256', 'sk_test_secret').update(String(init.body), 'utf8').digest('base64'));
     expect(headers['Content-Type']).toBe('application/json');
@@ -126,7 +126,7 @@ describe('sendSmsViaDigits', () => {
     await sendSmsViaDigits({ phone: PHONE, body: 'TriciGo: tu conductor llegó', eventType: 'ride_arrived' });
     const { url, body } = request();
     expect(url).toBe(`${DIGITS_API_URL}/api/Message/Send`);
-    expect(body).toEqual({ phone: PHONE, text: 'TriciGo: tu conductor llegó', reference: expect.stringMatching(/^tg-/) });
+    expect(body).toEqual({ phone: PHONE, text: 'TriciGo: tu conductor llegó', reference: expect.stringMatching(/^tgn-/) });
   });
 
   it('is accepted with HTTP 200, success true and a message id, and records sms_deliveries as provider digits', async () => {
@@ -134,6 +134,8 @@ describe('sendSmsViaDigits', () => {
     const tracker = fakeTracker();
     const res = await sendSmsViaDigits({ phone: PHONE, body: 'x', code: '482915', eventType: 'otp' }, { tracker: tracker as never });
     expect(res).toEqual({ ok: true, status: 200, requestId: 'msg-9', error: undefined });
+    // The receipt of this one is waited for: its row is coming (process-digits-dlr).
+    expect(request().body.reference).toMatch(/^tg-[0-9a-f-]{36}$/);
     expect(tracker.rows).toEqual([
       expect.objectContaining({
         table: 'sms_deliveries',
