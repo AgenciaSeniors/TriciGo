@@ -4,6 +4,7 @@
 // ============================================================
 
 import type mapboxgl from 'mapbox-gl';
+import { fitCorners } from './corners';
 
 const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
   + '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>';
@@ -35,6 +36,10 @@ export class RecenterControl implements mapboxgl.IControl {
   }
 
   show(visible: boolean): void {
+    if (this.el.hidden === !visible) return;
     this.el.hidden = !visible;
+    // It takes room from the zoom and from the "i".
+    const map = this.el.closest<HTMLElement>('.map-canvas');
+    if (map) fitCorners(map);
   }
 }

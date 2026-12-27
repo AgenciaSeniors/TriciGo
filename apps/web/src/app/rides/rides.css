@@ -74,6 +74,23 @@
 }
 
 /* Something could not be read: what happened, the way to try again, and the way out. */
+/* The ride in the list is the one of the first try (TG-84). */
+.rides-kept {
+  margin-bottom: 1rem;
+  padding: 0.75rem min(1rem, 5vw);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 0.75rem;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.rides-kept p {
+  margin: 0.25rem 0 0;
+}
+
 .rides-problem {
   display: flex;
   flex-direction: column;

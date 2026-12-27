@@ -100,8 +100,7 @@ async function save(name: string, emergency = false) {
 }
 /** Taps the bin of a contact and gives back the red button of the question. */
 async function askToDelete(name: string) {
-  const row = stored.filter((c) => c.user_id === A).findIndex((c) => c.name === name);
-  await press(queryAllButtons(tr('delete'))[row]!);
+  await press(getButton(`${tr('delete')}, ${name}`));
   const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2] as AlertButton[];
   const confirm = buttons.find((b) => b.style === 'destructive')!;
   // The answer can be held: the tap ends before the write does.

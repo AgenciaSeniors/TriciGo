@@ -14,7 +14,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
-import { cubanLight, cubanDark } from '@tricigo/theme';
+import { cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
 import { formatTriciCoinName, cubaTimeZone } from '@tricigo/utils';
@@ -152,7 +152,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
             <Text variant="bodySmall" color="primary" numberOfLines={1}>
               {t('profile.referral_item', { id: item.id.substring(0, 8) })}
             </Text>
-            <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+            <Text variant="caption" color="secondary" className="mt-0.5">
               {new Date(item.created_at).toLocaleDateString('es-CU', {
                 day: 'numeric',
                 month: 'short',
@@ -180,8 +180,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
 
   return (
     <View style={{ flex: 1 }}>
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader
           title={t('profile.referral_title')}
           onBack={() => router.back()}
@@ -211,7 +211,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
                   disabled={!myCode}
                 />
                 {invitation && (
-                  <Text variant="caption" color="primary" className="mt-3 text-center opacity-50">
+                  <Text variant="caption" color="secondary" className="mt-3 text-center">
                     {invitation}
                   </Text>
                 )}

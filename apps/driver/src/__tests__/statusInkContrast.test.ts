@@ -102,7 +102,8 @@ function styleColor(attr: ts.JsxAttribute): ts.Expression | undefined {
 function cardBox(attr: (name: string) => ts.JsxAttributeValue | undefined, has: (name: string) => boolean): Pick<Box, 'classes' | 'inline'> {
   const text = (name: string) => { const v = attr(name); return v && ts.isStringLiteral(v) ? v.text : undefined; };
   if (text('theme') === 'light') return { classes: [['bg-white']], inline: null };
-  const forced = parseColor(/elevated: \{ backgroundColor: '(#\w+)'/.exec(CARD)![1]!)!;
+  if (!CARD.includes('elevated: { backgroundColor: cubanDark.bg.elev1,')) throw new Error('Card is painted another way: read it again here');
+  const forced = parseColor(cubanDark.bg.elev1)!;
   if (text('theme') === 'dark' || has('forceDark')) return { classes: [[]], inline: { light: [forced], dark: [forced] } };
   const own = new RegExp(`^  ${text('variant') ?? 'elevated'}: '([^']+)'`, 'm').exec(CARD)![1]!;
   return { classes: [own.split(/\s+/)], inline: null };
@@ -237,7 +238,7 @@ describe('status inks in className (TG-100)', () => {
   it.each([
     ['packages/ui/src/FareBreakdownCard.tsx', ['#92400E', '#1E40AF'], ['#FFF7ED', '#EFF6FF']],
     ['apps/client/app/profile/saved-locations.tsx', ['#065F46'], ['#F0FDF4']],
-    ['apps/driver/src/components/OfflineBanner.tsx', ['#1A1A1A'], ['#CA8A04']],
+    // The driver's offline notice is navy with the theme's inks: driverOfflinePalette.screen.test.tsx measures it drawn.
   ])('the fixed inks of %s read on their box', (file, expected, boxes) => {
     const fixed = texts.filter((ink) => ink.file === file && ink.inline).flatMap((ink) =>
       behind(ink.around, 'dark')!.map((surface) => ({ surface, inks: ink.inline!.dark })));

@@ -29,18 +29,16 @@ import {
   RefreshControl,
   Animated,
   Easing,
-  StyleSheet,
   useColorScheme,
 } from 'react-native';
 import { Motion } from '@tricigo/ui/motion';
 import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -222,10 +220,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
         });
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 32 }}
           // TG-326: a first tap on "Guardar meta" reaches the button with the keyboard open.
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -238,23 +236,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
           }
         >
           {/* ── Hero Earnings Card ─────────────────────────────────── */}
-          <Animated.View style={[sectionStyle(0), { borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
-            {/* Layer 1: base gradient */}
-            <LinearGradient
-              colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
-            />
-            {/* Layer 2: orange glow corner */}
-            <LinearGradient
-              colors={[palette.accent.orangeGlow, 'transparent']}
-              start={{ x: 1, y: 0 }}
-              end={{ x: 0.5, y: 0.5 }}
-              style={{ position: 'absolute', top: 0, right: 0, width: 180, height: 180 }}
-              pointerEvents="none"
-            />
-            {/* Layer 3: content */}
+          <Animated.View style={[sectionStyle(0), { backgroundColor: palette.bg.elev1, borderRadius: 24, overflow: 'hidden', marginBottom: 18, ...HERO_SHADOW }]}>
             <View style={{ padding: 24 }}>
               <Text
                 style={{
@@ -285,10 +267,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
               {!loading && !tripsUnread && (
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
-                    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                      {/* The label wraps: at 360 dp a long one pushed its amount off the card. */}
-                      <Text style={{ color: palette.ink.secondary, flexShrink: 1 }}>{label}</Text>
-                      <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
+                    // The label wraps: at 360 dp a long one pushed its amount off the card. The amount
+                    // never breaks: with large text, when not even that is enough, the whole amount goes
+                    // below (TG-109). A one-word label has no second line to take, so it keeps its width.
+                    <View key={label} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto', color: palette.ink.secondary }}>{label}</Text>
+                      <Text style={{ flexShrink: 0, marginLeft: 'auto', textAlign: 'right', color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}
                 </View>
@@ -311,7 +295,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: palette.accent.warm,
+                      color: palette.accent.warmText,
                       ...TABULAR,
                     }}
                   >

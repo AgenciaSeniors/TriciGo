@@ -73,7 +73,7 @@ describe('rider trusted contacts (TG-13)', () => {
   });
 
   async function askToDelete() {
-    await press(queryAllButtons(tr('delete'))[1]!);
+    await press(getButton(`${tr('delete')}, Contacto 2`));
     const [, message, actions] = vi.mocked(Alert.alert).mock.calls.at(-1)!;
     expect(message).toBe(tr('trusted_contacts.delete_confirm', { name: 'Contacto 2' }));
     return actions!;
@@ -116,12 +116,12 @@ describe('rider trusted contacts (TG-13)', () => {
     expect(cancel).toBeDefined();
     await act(async () => { await cancel?.onPress?.(); });
     expect(writes()).toEqual([]);
-    expect(queryAllButtons(tr('delete'))).toHaveLength(5);
+    expect(queryAllButtons(new RegExp(`^${tr('delete')}, `))).toHaveLength(5);
     const confirm = (await askToDelete()).find(action => action.style === 'destructive');
     await act(async () => { await confirm!.onPress!(); });
     expect(writes()).toEqual([['DELETE', path, 'eq.contact-2', null]]);
     expect(screenText()).not.toContain('Contacto 2');
-    expect(queryAllButtons(tr('delete'))).toHaveLength(4);
+    expect(queryAllButtons(new RegExp(`^${tr('delete')}, `))).toHaveLength(4);
     expect(screenText()).not.toContain(tr('trusted_contacts.max_reached'));
     expect(getButton(add)).toBeDefined();
   });

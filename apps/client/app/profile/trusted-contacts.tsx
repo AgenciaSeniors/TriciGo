@@ -216,7 +216,7 @@ function ContactList({ userId }: { userId?: string }) {
                 onPress={() => handleDelete(contact)}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel={t('delete')}
+                accessibilityLabel={`${t('delete')}, ${contact.name}`}
               >
                 <Ionicons name="trash-outline" size={18} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
               </Pressable>

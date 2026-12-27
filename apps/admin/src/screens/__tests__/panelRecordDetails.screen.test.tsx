@@ -63,17 +63,30 @@ afterEach(async () => {
   if (i18n.language !== 'es') await act(async () => { await i18n.changeLanguage('es'); });
 });
 
+it('keeps navigation and a retry when the submissions RPC fails', async () => {
+  backend.onPath('/rest/v1/rpc/list_poi_submissions', () => json({ message: 'Missing', code: 'PGRST202' }, { status: 404 }));
+  await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
+  // TG-155: the list is a DataTable now, whose error state says «Reintentar» like every panel table.
+  await waitFor(() => expect(screenText()).toContain('No disponible')); expect(screenText()).toContain('Reintentar');
+});
+
+// #1566, on the redesigned page: the status filter is the FilterBar's tabs and the loading state is
+// the DataTable skeleton, which says «Cargando...» to a screen reader.
+const statusTab = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.trim() === label)!;
+
 it('keeps a slow read out of the empty state and formats the submission in Cuba time', async () => {
   const slow = deferred();
   const created = '2026-06-15T02:10:00Z';
   backend.onPath('/rest/v1/rpc/list_poi_submissions', () => slow.promise);
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
-  expect.soft(document.querySelector('[role="status"]')?.textContent).toContain('Cargando');
+  expect.soft(document.querySelector('.admin-card [role="status"]')?.textContent).toContain('Cargando');
   expect(screenText()).not.toContain('No hay sugerencias');
   slow.release(json([{ id: 's', submitted_by: 'u', name: 'Test Park', tricigo_category: 'park',
     lat: 23, lng: -82, status: 'pending', submitter_role: 'driver', created_at: created }]));
   await waitFor(() => expect(screenText()).toContain('Test Park'));
   expect(screenText()).not.toContain('Cargando');
+  expect(document.querySelector('.admin-card [role="status"]')).toBeNull();
   expect(document.querySelector<HTMLTableRowElement>('tbody tr')?.cells[4]?.textContent).toBe(formatAdminDate(created));
 });
 
@@ -86,7 +99,7 @@ it('reports a failed read without claiming an empty queue until retry succeeds',
   await waitFor(() => expect(screenText()).toContain('No disponible'));
   expect(screenText()).not.toContain('No hay sugerencias');
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('No disponible');
-  await press(getButton('Volver a intentar'));
+  await press(getButton('Reintentar'));
   await waitFor(() => expect(screenText()).toContain('No hay sugerencias pendientes'));
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(calls).toBe(2);
@@ -100,27 +113,26 @@ it('explains each empty filter and can show all suggestions without changing any
   });
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
   await waitFor(() => expect(screenText()).toContain('No hay sugerencias pendientes'));
-  const filter = getSelect('Estado de la sugerencia');
-  await selectOption(filter, 'approved');
+  await press(statusTab('Aprobadas'));
   await waitFor(() => expect(screenText()).toContain('No hay sugerencias aprobadas'));
-  await selectOption(filter, 'rejected');
+  await press(statusTab('Rechazadas'));
   await waitFor(() => expect(screenText()).toContain('No hay sugerencias rechazadas'));
   await press(getButton('Ver todas las sugerencias'));
   await waitFor(() => expect(screenText()).toContain('Todavía no hay sugerencias'));
-  expect(filter.value).toBe('all');
+  expect(statusTab('Todas').getAttribute('aria-pressed')).toBe('true');
   expect(screenText()).not.toContain('Ver todas las sugerencias');
   expect(reads).toEqual(['pending', 'approved', 'rejected', 'all'].map(p_status => expect.objectContaining({ p_status })));
   expect(backend.requests.some(req => /approve_poi_submission|reject_poi_submission/.test(req.path))).toBe(false);
 });
 
 it.each([
-  ['en', 'Suggestion status', 'No pending suggestions', 'View all suggestions'],
-  ['pt', 'Status da sugestão', 'Não há sugestões pendentes', 'Ver todas as sugestões'],
-])('localizes the empty queue in %s', async (lang, label, title, action) => {
+  ['en', 'Pending', 'No pending suggestions', 'View all suggestions'],
+  ['pt', 'Pendentes', 'Não há sugestões pendentes', 'Ver todas as sugestões'],
+])('localizes the empty queue in %s', async (lang, tab, title, action) => {
   await i18n.changeLanguage(lang);
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
   await waitFor(() => expect(screenText()).toContain(title));
-  expect(getSelect(label).value).toBe('pending');
+  expect(statusTab(tab).getAttribute('aria-pressed')).toBe('true');
   expect(getButton(action)).toBeTruthy();
 });
 it('offers no new POI navigation to an operator', async () => {
@@ -169,7 +181,7 @@ it('retries the same place filter and clears it only on request', async () => {
   await waitFor(() => expect(screenText()).toContain('Reintentar'));
   expect(screenText()).not.toContain('0 resultados');
   await press(getButton('Reintentar'));
-  await waitFor(() => expect(screenText()).toContain('No hay lugares con estos filtros'));
+  await waitFor(() => expect(screenText()).toContain('Nada coincide con estos filtros'));
   expect(reads[2]).toMatchObject({ p_search: 'Missing' });
   await press(getButton('Limpiar filtros'));
   await waitFor(() => expect(screenText()).toContain('Test Park'));
@@ -223,4 +235,19 @@ it('refreshes the current search when a simulated activation finishes after a fi
   activation.release(json(null));
   await waitFor(() => expect(reads).toHaveLength(4));
   expect(reads[3]).toMatchObject({ p_search: 'New', p_only_active: false });
+});
+
+// #1566 review: Spanish and Portuguese use the «many» plural for a million; without that form
+// i18next shows the key instead of the count.
+it.each([
+  ['es', 'resultados.'],
+  ['pt', 'resultados.'],
+  ['en', 'results.'],
+])('counts a million places in %s', async (lang, word) => {
+  await i18n.changeLanguage(lang);
+  backend.onPath('/rest/v1/rpc/admin_list_pois', () => json([park('Big Park', 1_000_000)]));
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('Big Park'));
+  expect(screenText()).toContain((1_000_000).toLocaleString() + ' ' + word);
+  expect(screenText()).not.toContain('pois.result');
 });

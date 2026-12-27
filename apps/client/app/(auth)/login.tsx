@@ -232,7 +232,6 @@ export default function LoginScreen() {
               value={phone}
               onChangeText={changePhone}
               accessibilityLabel={t('auth.phone_input_label')}
-              autoFocus
             />
             {DEMO_MODE ? null : <PhoneCountrySwitch phone={phone} onSwitch={changePhone} />}
 

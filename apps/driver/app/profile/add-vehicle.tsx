@@ -9,7 +9,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { requiredDocumentTypes } from '@tricigo/utils';
 import type { DocumentType } from '@tricigo/types';
@@ -216,8 +216,8 @@ export default function AddVehicleScreen() {
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
         <View className="pt-4">
           <ProfileScreenHeader
             title={t('vehicles.add', { defaultValue: 'Agregar vehículo' })}
@@ -239,7 +239,7 @@ export default function AddVehicleScreen() {
                 {t('vehicles.add_docs_title', { defaultValue: 'Documentos del vehículo' })}
               </Text>
             </View>
-            <Text variant="caption" color="primary" className="opacity-40 mb-4">
+            <Text variant="caption" color="secondary" className="mb-4">
               {hasLicense === false
                 ? t('vehicles.add_docs_subtitle_id_only', { defaultValue: 'Tu carné ya lo tenemos.' })
                 : t('vehicles.add_docs_subtitle', {
@@ -259,7 +259,7 @@ export default function AddVehicleScreen() {
             ))}
 
             {shownErrors.photos ? (
-              <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{shownErrors.photos}</Text>
+              <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{shownErrors.photos}</Text>
             ) : null}
           </Card>
 

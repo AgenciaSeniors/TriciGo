@@ -12,7 +12,7 @@
 }
 ---
 
-When a rider opens a dispute, the app does not tell you. In **My trips** that trip changes to **Disputed**. Open it and tap **Respond to dispute**.
+When a rider opens a dispute, the app tells you, with the reason. Tap the notice to answer. You can also get there from **My trips**: that trip changes to **Disputed**. Open it and tap **Respond to dispute**.
 
 1. Read the reason, the rider's description and the fare if it appears. If the details do not load, open the screen again before you answer.
 2. In **Your response**, explain what happened. For example, if the route changed, say where and why. This screen accepts only text. Avoid including personal information.

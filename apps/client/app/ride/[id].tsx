@@ -19,7 +19,7 @@ import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
-import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, getErrorMessage, requesterOwnPayment, settledSplitFare, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd, triggerHaptic, logger, formatTimestamp, buildShareUrl, rideFareBreakdown, fareFigure, sayFigure, getErrorMessage, requesterOwnPayment, settledSplitFare, isCompanyChargeUnknown, formatPhoneForDisplay, cancellationReasonText, rideAmountFormatter, rideAmountsInTriciCoin } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -84,7 +84,7 @@ function RideDetail() {
   const [ride, setRide] = useState<RideWithDriver | null>(null);
   const guestEnabled = useGuestRidesEnabled();
   const guest = useRideGuestLabel(ride, userId, guestEnabled);
-  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined, ride?.status);
   const fareRecord = useRideFareRecord(ride);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   // TG-214: a read that failed is not "no report". Only a successful read that
@@ -402,18 +402,20 @@ function RideDetail() {
         <ScreenHeader
           title={t('ride.ride_detail', { defaultValue: 'Detalle del viaje' })}
           onBack={() => router.back()}
-          rightAction={
-            <StatusBadge
-              label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : isWaitingForItsTime(ride) || ride.status === 'disputed' ? 'warning' : 'error'}
-            />
-          }
         />
 
         {guest.isGuest && <Text color="secondary">
           {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
         </Text>}
-        <Text variant="bodySmall" color="secondary" className="mb-3">{formatTimestamp(ride.created_at, 'absolute')}</Text>
+        {/* The status goes beside the date and not beside the title: with large text on a small phone it left the title
+            the width of a few letters. */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+          <Text variant="bodySmall" color="secondary">{formatTimestamp(ride.created_at, 'absolute')}</Text>
+          <StatusBadge
+            label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
+            variant={isCompleted ? 'success' : isWaitingForItsTime(ride) || ride.status === 'disputed' ? 'warning' : 'error'}
+          />
+        </View>
 
         {/* Ride ID with copy */}
         <View className="flex-row items-center mb-2">
@@ -570,13 +572,13 @@ function RideDetail() {
                 : fare.kind === 'cancellation_fee' ? tc('ride_charge.cancellation_fee')
                 : splitFare ? t('ride.split_your_share')
                 : fare.kind === 'estimated' ? tc('fare_detail.total_estimated')
-                : ride.is_split ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
+                : ride.is_split || isCompanyChargeUnknown(ride) ? t('ride.split_ride_total') : tc('fare_detail.total_charged')}
             </Text>
             {fare.kind !== 'not_charged' && <View className="items-end" style={{ flexShrink: 0, maxWidth: '65%' }}>
               {/* TG-102 R1-04: one line; on a narrow phone or with large text it shrinks to fit
                   instead of breaking the value from its unit. */}
               <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : fmtAmount(fareCup)}
+                {sayFigure(fareFigure(fare.kind, splitFare?.requesterTrc ?? fareCup), splitFare || ride.is_split ? formatCUP : fmtAmount)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
@@ -697,7 +699,8 @@ function RideDetail() {
             and dark paired: an unpaired `!` light class also wins in dark mode. */}
         {dispute && (
           <Card variant="outlined" padding="md" className="mb-4 !border-orange-200 dark:!border-orange-800 !bg-orange-50 dark:!bg-orange-900/30">
-            <Text variant="label" className="mb-1">{t('dispute.your_dispute')}</Text>
+            {/* The driver can open one too (TG-496). */}
+            <Text variant="label" className="mb-1">{t(dispute.opened_by === userId ? 'dispute.your_dispute' : 'dispute.title')}</Text>
             <View className="flex-row items-center justify-between">
               <Text variant="bodySmall" color="secondary">
                 {t(`dispute.reason_${dispute.reason}`)}

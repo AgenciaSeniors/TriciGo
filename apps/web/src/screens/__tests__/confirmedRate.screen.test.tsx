@@ -102,6 +102,24 @@ describe('TG-489: the rate of a ride', () => {
     if (named) expect(getByText('Tasa informal de elTOQUE').previousElementSibling!.textContent).toContain('1 USD = 520 CUP');
     else expect(screenText()).not.toContain('elTOQUE');
   });
+
+  it('says it once the connection is back, when it could not be read at first', async () => {
+    let down = true;
+    let failed = 0;
+    backend.onPath('/rest/v1/exchange_rates', (req) => {
+      if (down) { failed++; return json({ message: 'timeout' }, { status: 408 }); }
+      return restRowsResponse(req, [{ usd_cup_rate: 520, source: 'eltoque_api' }]);
+    });
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, created_at: made, completed_at: paid, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RideDetailPage);
+    await waitFor(() => expect(failed).toBeGreaterThanOrEqual(2));
+    await flush();
+    expect(screenText()).toContain('1 USD = 520 CUP');
+    expect(screenText()).not.toContain('elTOQUE');
+    down = false;
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => getByText('Tasa informal de elTOQUE'));
+  });
 });
 
 describe('TG-167 web historical conversions', () => {

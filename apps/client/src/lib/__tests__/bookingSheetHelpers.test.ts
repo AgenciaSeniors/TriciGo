@@ -361,8 +361,8 @@ describe('bookingMapPadding', () => {
       [640, 216, 136, true, 320],
       [640, 240, 158, true, 320],
       [800, 332, 280, true, 400], // 200 %
-      [640, 332, 280, true, 320],
-      [800, 480, 280, true, 400], // 200 % and stops
+      [640, 332, 280, true, 264], // the Mapbox logo keeps its strip under the addresses (logoStrip.test.ts)
+      [800, 480, 280, true, 276], // 200 % and stops
     ])('%i tall, addresses to %i and a notice of %i: in the list %s, a sheet of %i', (mapHeight, topReserved, notice, noticeInList, maxHeight) => {
       expect(bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 24, line: 0, notice })).toEqual({ maxHeight, noticeInList });
     });
@@ -372,15 +372,30 @@ describe('bookingMapPadding', () => {
     });
 
     // The line says that there is no connection, or why a tap failed: it comes and goes.
-    it('the line over the button does not choose the place of the notice, and the sheet makes room for it', () => {
-      const at = (mapHeight: number, topReserved: number, notice: number, line: number) =>
-        bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY + 48, line, notice });
-      for (const line of [0, 24, 64, 96]) {
-        expect(at(740, 216, 136, line).noticeInList).toBe(false);
-        expect(at(800, 332, 280, line).noticeInList).toBe(true);
-        // The button and the line are always on the screen, with something of the list.
-        expect(at(800, 332, 280, line).maxHeight).toBeGreaterThanOrEqual(BUTTON_ONLY + 48 + line + 72);
-      }
+    describe('the line over the button', () => {
+      const at = (mapHeight: number, topReserved: number, notice: number, line: number, foreseen: { offlineLine?: number; inListAlready?: boolean } = {}) =>
+        bookingSheetLayout({ mapHeight, topReserved, isDelivery: false, fixed: BUTTON_ONLY, line, notice, ...foreseen });
+
+      it('counts: with it the notice over the button left 64 points of list, and the logo 8 under the sheet', () => {
+        // Codex, TG8-R1-03.
+        expect(at(640, 292, 136, 24)).toEqual({ maxHeight: 640 - 292 - 44, noticeInList: true });
+        // Without it there is room for all, just. It will come, so the notice is already in its place.
+        expect(at(640, 292, 136, 0)).toEqual({ maxHeight: 304, noticeInList: false });
+        expect(at(640, 292, 136, 0, { offlineLine: 24 })).toEqual({ maxHeight: 304, noticeInList: true });
+        expect(at(740, 216, 200, 0)).toEqual({ maxHeight: 370, noticeInList: false });
+        expect(at(740, 216, 200, 0, { offlineLine: 24 })).toEqual({ maxHeight: 370, noticeInList: true });
+        expect(at(740, 216, 200, 24, { offlineLine: 24 })).toEqual({ maxHeight: 370, noticeInList: true });
+      });
+
+      it('where there is room for all of it the notice stays over the button', () => {
+        for (const line of [0, 24, 48]) expect(at(800, 216, 136, line, { offlineLine: 24 })).toEqual({ maxHeight: 400, noticeInList: false });
+      });
+
+      it('a notice that a line has moved does not come back when the line goes', () => {
+        expect(at(740, 216, 200, 60).noticeInList).toBe(true);
+        expect(at(740, 216, 200, 0, { inListAlready: true }).noticeInList).toBe(true);
+        expect(at(740, 216, 0, 0, { inListAlready: true }).noticeInList).toBe(false);
+      });
     });
   });
 

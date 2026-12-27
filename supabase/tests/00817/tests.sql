@@ -49,7 +49,11 @@ VALUES
    'in_progress', 'passenger', 'moto_standard', 'cash', 'A8', 'B8', 1000, 100, 1000, 0, 0, 0, 0, 0, 0, 1.0, '2026-12-20T15:00:00Z'),
   -- 9: a ride whose breakdown cannot be read (below).
   ('b0000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000001', NULL,
-   'in_progress', 'passenger', 'moto_standard', 'cash', 'A9', 'B9', 1000, 100, 1000, 0, 0, 0, 0, 0, 0, 1.0, '2026-12-20T15:00:00Z');
+   'in_progress', 'passenger', 'moto_standard', 'cash', 'A9', 'B9', 1000, 100, 1000, 0, 0, 0, 0, 0, 0, 1.0, '2026-12-20T15:00:00Z'),
+  -- 11 (run.sh uses 10): goes from in_progress to completed without a final fare. 6 stops at its old status (disputed), so
+  -- only this one reaches the check of the fare.
+  ('b0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000001', NULL,
+   'in_progress', 'passenger', 'moto_standard', 'cash', 'A11', 'B11', 1000, 100, 1000, 0, 0, 0, 0, 0, 0, 1.0, '2026-12-20T15:00:00Z');
 
 INSERT INTO public.ride_waypoints VALUES
   ('b0000000-0000-4000-8000-000000000002', 'Calle 23 y 12', 2),
@@ -95,6 +99,7 @@ SELECT pg_temp.complete('b0000000-0000-4000-8000-000000000005', 1000);
 UPDATE public.rides SET status = 'canceled' WHERE id = 'b0000000-0000-4000-8000-000000000005';
 COMMIT;
 UPDATE public.rides SET status = 'completed' WHERE id = 'b0000000-0000-4000-8000-000000000006';
+UPDATE public.rides SET status = 'completed', completed_at = '2026-12-20T15:30:00Z' WHERE id = 'b0000000-0000-4000-8000-000000000011';
 SELECT pg_temp.complete('b0000000-0000-4000-8000-000000000007', 1000);
 SELECT pg_temp.complete('b0000000-0000-4000-8000-000000000008', 1000);
 
@@ -143,6 +148,12 @@ WHERE NOT EXISTS (SELECT 1 FROM net.http_request_queue
                   WHERE body->'data'->>'dropoff_address' = 'B9' AND NOT body->'data' ? 'charge'
                     AND body->'data'->>'final_fare' = '1000')
    OR (SELECT status FROM public.rides WHERE id = 'b0000000-0000-4000-8000-000000000009') <> 'completed';
+
+INSERT INTO rehearsal._t_fail
+SELECT 'T8 a ride completed without a final fare stays completed and gets no receipt',
+       (SELECT body::text FROM net.http_request_queue WHERE body->'data'->>'dropoff_address' = 'B11')
+WHERE EXISTS (SELECT 1 FROM net.http_request_queue WHERE body->'data'->>'dropoff_address' = 'B11')
+   OR (SELECT status FROM public.rides WHERE id = 'b0000000-0000-4000-8000-000000000011') IS DISTINCT FROM 'completed';
 
 INSERT INTO rehearsal._t_fail
 SELECT 'T6 no client can run the function', NULL

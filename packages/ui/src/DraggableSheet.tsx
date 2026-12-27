@@ -76,6 +76,12 @@ export interface DraggableSheetProps {
    */
   topInset?: number;
   /**
+   * Web only: the panel's rendered height, each time it changes. On native the
+   * sheet's height is its snap point (`onChange`); on the web it is the panel's
+   * content, up to 85 % of the screen (TG-8: the map's ornaments sit above it).
+   */
+  onWebHeight?: (height: number) => void;
+  /**
    * gorhom's dynamic sizing: on (its default) it adds a snap point of its own from the content's
    * height and sorts it in with the given ones, so the index onChange reports is not an index of
    * `snapPoints`. Pass false when the caller reads heights from that index (the driver's home
@@ -304,6 +310,7 @@ export function DraggableSheet({
   bottomSafeArea = false,
   footer,
   topInset = 0,
+  onWebHeight,
   enableDynamicSizing,
   onFooterHeight,
 }: DraggableSheetProps) {
@@ -410,6 +417,8 @@ export function DraggableSheet({
   if (Platform.OS === 'web') {
     return (
       <View
+        testID="sheet-web-panel"
+        onLayout={onWebHeight ? (e) => onWebHeight(e.nativeEvent.layout.height) : undefined}
         style={[
           styles.webSheet,
           {
@@ -428,16 +437,24 @@ export function DraggableSheet({
             ]}
           />
         </View>
-        {withFooter ? (
+        {withFooter || scrollable ? (
           <>
             {/* The panel hides what overflows: with a footer, the content scrolls in its own
-                region and the footer stays in view after it (Codex, tg78-driver-trip-v7). */}
+                region and the footer stays in view after it (Codex, tg78-driver-trip-v7).
+                TG8-C3-07: a scrollable sheet without a footer scrolls too, or a capped
+                panel cut its last actions. */}
             <ScrollView testID="sheet-web-content" style={styles.webContent} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
-            <View testID="sheet-footer" style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}>
-              {footer}
-            </View>
+            {withFooter ? (
+              <View
+                testID="sheet-footer"
+                onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+                style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}
+              >
+                {footer}
+              </View>
+            ) : null}
           </>
         ) : (
           children

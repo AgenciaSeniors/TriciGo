@@ -111,6 +111,8 @@ export default function EarningsPage() {
         <p className="mb-3 text-[12px] text-ink-muted">{t('earnings.lifetime_scope')}</p>
         <DataTable<TopDriver> columns={columns} rows={drivers?.rows ?? []} keyField="driver_id"
           loading={authorized && !drivers} error={drivers?.error} onRetry={refresh}
+          // The page's notice above already reads the outage out (Eduardo, 23/12).
+          announceError={!(earningsError || todayError)}
           empty={{ icon: Users, tone: 'default', title: t('earnings.empty_top_title'), body: t('earnings.empty_top_body') }} />
       </section>
     </div>

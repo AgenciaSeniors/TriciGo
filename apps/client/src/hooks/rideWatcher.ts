@@ -270,6 +270,8 @@ export function startRideWatcher(userId: string): () => void {
         if (!useRideStore.getState().updateRideFromRealtime(active)) return;
       } else {
         useRideStore.getState().setActiveRide(active);
+        // It was booked after all: «no se pudo solicitar… intenta de nuevo» stayed under «Buscando conductor».
+        useRideStore.getState().setError(null);
       }
 
       const hasDriver = !!active.driver_id;

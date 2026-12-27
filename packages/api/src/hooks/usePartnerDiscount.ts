@@ -14,24 +14,41 @@ import { partnerPlaceService } from '../services/partner-place.service';
  *
  * `fareCup` is the fare the server discounts: without the stops (discountBaseCup).
  */
-export function usePartnerDiscount(
+export function usePartnerDiscount(...args: Parameters<typeof usePartnerDiscountRead>): PartnerDiscount | null {
+  return usePartnerDiscountRead(...args).discount;
+}
+
+/** How long the price waits for the partner place before going on without it. */
+const PARTNER_WAIT_MS = 5000;
+
+/**
+ * The same, telling «there is none» from «the answer is still on its way» (TG-84). `pending` lasts
+ * PARTNER_WAIT_MS at most: a line that does not answer must not hold the booking. A later answer
+ * still counts. `unknown`: the wait is over, or the read failed, and nobody said whether the place
+ * takes something off. It is not "it takes nothing": a code nobody asked for does not go then.
+ */
+export function usePartnerDiscountRead(
   dropoff: { latitude: number; longitude: number } | null | undefined,
   fareCup: number,
   rideMode: 'passenger' | 'cargo',
   quote: unknown,
-): PartnerDiscount | null {
-  const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null }>();
+): { discount: PartnerDiscount | null; pending: boolean; unknown: boolean } {
+  const [read, setRead] = useState<{ key: string; quote: unknown; discount: PartnerDiscount | null; unknown: boolean }>();
   const key = dropoff && fareCup > 0 ? [dropoff.latitude, dropoff.longitude, fareCup, rideMode].join(',') : null;
 
   useEffect(() => {
     if (!key || !dropoff) return;
     let current = true;
     partnerPlaceService.getDiscountForDropoff(dropoff.latitude, dropoff.longitude, fareCup, rideMode)
-      .catch((): PartnerDiscount => ({ found: false }))
-      .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null }); });
-    return () => { current = false; };
+      .catch((): PartnerDiscount => ({ found: false, unread: true }))
+      .then((d) => { if (current) setRead({ key, quote, discount: d.found ? d : null, unknown: !!d.unread }); });
+    const giveUp = setTimeout(() => {
+      if (current) setRead((read) => (read?.key === key && read.quote === quote ? read : { key, quote, discount: null, unknown: true }));
+    }, PARTNER_WAIT_MS);
+    return () => { current = false; clearTimeout(giveUp); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every value the read uses.
   }, [key, quote]);
 
-  return read && read.key === key && read.quote === quote ? read.discount : null;
+  const landed = !!read && read.key === key && read.quote === quote;
+  return { discount: landed ? read.discount : null, pending: key !== null && !landed, unknown: landed && read.unknown };
 }

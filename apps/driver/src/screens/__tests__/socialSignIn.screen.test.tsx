@@ -644,8 +644,11 @@ describe('driver login: the native Apple sheet (iPhone)', () => {
     await press(button(GOOGLE));
     await flush();
     expect(browsers).toHaveLength(0);
+    expect(errorToasts()).toHaveLength(0);
     await act(async () => { fail(new Error('boom')); });
     expectFree();
+    // The login that started it is gone: the one in sight says it, once.
+    expect(errorToasts()).toHaveLength(1);
   });
 
   it('signed in with the sheet, the buttons stay off until the app leaves the login, or 30 s', async () => {

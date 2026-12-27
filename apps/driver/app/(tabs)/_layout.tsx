@@ -4,7 +4,7 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { usePhoneScheme } from '@/stores/theme.store';
 import { mapSceneStyle } from '@/lib/mapScene';
@@ -37,14 +37,14 @@ export default function TabLayout() {
           tabBarStyle: inActiveTrip
             ? { display: 'none' }
             : {
-                backgroundColor: '#141418',
+                backgroundColor: cubanDark.bg.paper,
                 borderTopColor: 'rgba(255,255,255,0.06)',
                 borderTopWidth: 1,
                 paddingBottom: 8 + insets.bottom,
                 paddingTop: 8,
                 height: homeTabBarHeight(insets.bottom),
                 ...(Platform.OS === 'web'
-                  ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(20,20,24,0.92)' } as any
+                  ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', backgroundColor: 'rgba(10,14,26,0.92)' } as any
                   : {}),
               },
           tabBarLabelStyle: {
