@@ -1,7 +1,7 @@
 // "País de la tarjeta" (TG-491): the list a person chooses from before paying, in their language,
 // for the web's <select> and for the search of the apps. The countries themselves, and the one a
 // phone says, are in billingCountry.ts.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BILLING_COUNTRIES, type CountryLanguage, billingCountry, countryOfPhone } from './billingCountry';
 
 export interface CardCountryOption {
@@ -66,35 +66,71 @@ export function searchCardCountries(text: string, locale: string | undefined): C
   return [...starts, ...has, ...also];
 }
 
+/** What a payment says of the country of the card: the one chosen or, if none was, the one the screen has. */
+export type CardCountryPayment = { billingCountry: string } | { billingCountryShown: string };
+
 /**
- * The country of the card of the person paying: the one they chose or, until they choose, the one of
- * the phone their account confirmed. null means it has to be asked: what the screen starts with goes
- * to NETOPIA as if the person had chosen it, so a number nobody proved is not enough. What one
- * account chose is not offered to the next one on the same phone.
+ * The country of the card of the person paying: the one they chose or, until they choose, the one of the
+ * phone their account confirmed. null means it has to be asked. What one account chose is not offered to
+ * the next one on the same phone.
  *
- * `confirmedPhone` is `authService.getConfirmedPhone`: this package has no session to read.
+ * What the screen starts with is only what the session of this device says, and the phone can change
+ * somewhere else. So it does not decide: `payment` says whether the person chose the country, and if they
+ * did not, the server takes the one of the phone they have confirmed at that moment. When it is not the
+ * one that was on the screen, nothing starts and `refused` puts here what the server answered.
+ *
+ * `confirmedPhone` is `authService.getConfirmedPhone` and `onSessionChange`, the function of the same
+ * name there: this package has no session to read.
  */
 export function useCardCountry(
   accountId: string | null | undefined,
   confirmedPhone: (accountId: string) => Promise<string | null>,
+  onSessionChange: (changed: () => void) => () => void,
 ): {
+  /** The one the screen shows. */
   country: string | null;
   choose: (code: string) => void;
+  /** What goes with the payment, or null: there is none and the screen asks for it. */
+  payment: CardCountryPayment | null;
+  /** The server has another country, or none: `country` of isBillingCountryNeeded. */
+  refused: (country: string | null) => void;
+  /** The country on the screen came from `refused`: the person has to look at it. */
+  changed: boolean;
 } {
   const [chosen, setChosen] = useState<{ accountId: string | null | undefined; code: string } | null>(null);
   const [confirmed, setConfirmed] = useState<{ accountId: string; phone: string | null } | null>(null);
+  const [answered, setAnswered] = useState<{ accountId: string | null | undefined; phone: string | null; code: string | null } | null>(null);
+  const lastRead = useRef(0);
   useEffect(() => {
-    if (!accountId) return;
-    let alive = true;
-    confirmedPhone(accountId).then(
-      (phone) => { if (alive) setConfirmed({ accountId, phone }); },
-      () => { /* No session to read: it is asked. */ },
-    );
-    return () => { alive = false; };
-  }, [accountId, confirmedPhone]);
+    if (!accountId) return undefined;
+    const read = async () => {
+      const turn = ++lastRead.current;
+      // No session to read: it is asked.
+      const phone = await confirmedPhone(accountId).catch(() => null);
+      // An answer that comes after a newer read says what the session was, not what it is.
+      if (turn === lastRead.current) setConfirmed({ accountId, phone });
+    };
+    void read();
+    const stop = onSessionChange(() => { void read(); });
+    return () => {
+      lastRead.current += 1;
+      stop();
+    };
+  }, [accountId, confirmedPhone, onSessionChange]);
   const phone = confirmed && confirmed.accountId === accountId ? confirmed.phone : null;
+  const byHand = chosen && chosen.accountId === accountId ? chosen.code : null;
+  // Until the session of this device says another phone: then that is the newest.
+  const fromServer = answered && answered.accountId === accountId && answered.phone === phone ? answered : null;
+  const country = byHand ?? (fromServer ? fromServer.code : countryOfPhone(phone));
+  let payment: CardCountryPayment | null = null;
+  if (byHand) payment = { billingCountry: byHand };
+  else if (country) payment = { billingCountryShown: country };
   return {
-    country: chosen && chosen.accountId === accountId ? chosen.code : countryOfPhone(phone),
+    country,
     choose: (code) => setChosen({ accountId, code }),
+    payment,
+    // A country chosen while the server answered stays: `country` looks at it first.
+    refused: useCallback((code: string | null) => { setAnswered({ accountId, phone, code }); }, [accountId, phone]),
+    changed: !byHand && !!fromServer?.code,
   };
 }

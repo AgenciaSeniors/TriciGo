@@ -14,7 +14,7 @@ import { getOnlineStatus } from '@tricigo/api';
 import { authService } from '@tricigo/api/services/auth';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api/services/payment';
+import { paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
   formatCUP,
@@ -844,7 +844,7 @@ function NativeWalletScreen() {
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const rechargeListRef = useRef<ScrollView>(null);
@@ -1239,21 +1239,21 @@ function NativeWalletScreen() {
     }
     // Said under the field, with the sheet still open: NETOPIA needs it and nobody makes it up (TG-491).
     // The button is always in view and the field may not be: the form goes to it.
-    if (!cardCountry) {
+    if (!cardCountryPayment) {
       setCountryMissing(true);
       Keyboard.dismiss();
       scrollToView(rechargeListRef.current, rechargeFormRef.current, cardCountryRef.current);
       return;
     }
 
+    // Somebody else can sign in while the server answers, the payment is open or its result is asked: it is not
+    // theirs. It goes on in the server, and the person who paid sees it the next time they sign in.
+    const generation = queryGenerationRef.current;
+    const theirs = () => generation !== queryGenerationRef.current;
     setRechargeSheetVisible(false);
     setPreparingPayment(true);
     setIsProcessing(true);
     setRechargeSubmitting(true);
-    // Somebody else can sign in while the server answers, the payment is open or its result is asked: it is not theirs.
-    // It goes on in the server, and the person who paid sees it the next time they sign in.
-    const generation = queryGenerationRef.current;
-    const theirs = () => generation !== queryGenerationRef.current;
     try {
       // RECARGA V2: pass the NET USD amount. The edge function computes
       // the additive fee (3% min $0.50) and tells NETOPIA the full
@@ -1265,7 +1265,7 @@ function NativeWalletScreen() {
           provider: 'netopia',
           userId,
           amountUsd: usd,
-          billingCountry: cardCountry,
+          ...cardCountryPayment,
           shortfall: shortfallSplit ? { owedCup: shortfall, coversCup: shortfallSplit.covers, arrivesCup: shortfallSplit.arrives } : undefined,
           returnUrl: RETURN_URL_BASE,
         }),
@@ -1387,6 +1387,8 @@ function NativeWalletScreen() {
       }
     } catch (err) {
       if (theirs()) return;
+      // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
+      const reopen = () => setTimeout(() => { if (!theirs()) setRechargeSheetVisible(true); }, 350);
       // What comes out of it, or what arrives, is not what the sheet said (TG-493): it says it now, and the person decides.
       if (isRechargeShortfallNotShown(err)) {
         shortfallReadRef.current++;  // what was asked when the sheet opened is older than this answer
@@ -1394,8 +1396,14 @@ function NativeWalletScreen() {
         setQuotedRate(err.exchangeRate);
         setShortfallAsked(true);
         setRechargeFormLeftAt(0);
-        // iOS does not show a window while another one is closing: "Conectando con el pago seguro" fades in 300 ms.
-        setTimeout(() => { if (!theirs()) setRechargeSheetVisible(true); }, 350);
+        reopen();
+        return;
+      }
+      // The country the sheet had is not the one of the phone any more: the sheet comes back with it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        refusedCardCountry(err.country);
+        setCountryMissing(true);
+        reopen();
         return;
       }
       logger.error('netopia_recharge_failed', { error: String(err) });
@@ -1413,7 +1421,7 @@ function NativeWalletScreen() {
         setIsProcessing(false);
       }
     }
-  }, [userId, rechargeAmount, cardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeAmount, cardCountryPayment, refusedCardCountry, shortfall, shortfallSplit?.covers, shortfallSplit?.arrives, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge, undefined, userId);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
@@ -2161,7 +2169,7 @@ function NativeWalletScreen() {
             <CardCountryField
               value={cardCountry}
               onPress={openCountries}
-              error={countryMissing ? t('wallet.card_country_required') : null}
+              error={!countryMissing ? null : !cardCountry ? t('wallet.card_country_required') : cardCountryChanged ? t('wallet.card_country_changed') : null}
             />
           </View>
           {/* Post-NETOPIA cutover: the banner is now always shown — the

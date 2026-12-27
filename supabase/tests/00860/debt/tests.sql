@@ -325,6 +325,14 @@ SELECT stub.rate(1010); SELECT stub.night(); SELECT stub.rate(1000);
 SELECT pg_temp.is(w || ' not what it is not worth', pg_temp.tries(w, w || ' friend', 50500), 'Tu saldo vale hoy 50,000 TriciCoin. Escribe un monto menor.') FROM unnest(ARRAY['G11','G12','G17']) w;
 SELECT pg_temp.tries(w, w || ' friend', 50000) FROM unnest(ARRAY['G11','G12','G17']) w;
 SELECT pg_temp.is('G11 a gift that pays a part of a debt', pg_temp.shows('G11 friend'), '-500 500');
+-- Who sends a gift reads its transaction whole (lt_select, get_my_wallet_transactions): what the other one owed is not there.
+CREATE FUNCTION pg_temp.debt_that_the_gift_paid(p_from text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN RETURN (SELECT string_agg(g.debt_paid_cup::text, ',') FROM public.gift_debt_payments g JOIN public.wallet_transfers t ON t.transaction_id = g.transaction_id WHERE t.from_user_id = stub.id(p_from));
+EXCEPTION WHEN undefined_table THEN RETURN 'no table'; END $$;
+SELECT pg_temp.is(w || ' who sent it cannot read that it paid a debt', (SELECT count(*) FROM public.ledger_transactions l JOIN public.wallet_transfers t ON t.transaction_id = l.id
+  WHERE t.from_user_id = stub.id(w) AND (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(l.metadata) k) = 'anchor_directives,kind,usd_cup_rate'), 1::bigint) FROM unnest(ARRAY['G11','G12','G17']) w;
+SELECT pg_temp.is(w || ' and the server knows how much', pg_temp.debt_that_the_gift_paid(w), paid) FROM (VALUES ('G11', '50000'), ('G12', '20000'), ('G17', '50000')) x(w, paid);
+SELECT pg_temp.is('G11 ' || r || ' cannot read it', has_table_privilege(r, c.oid, 'SELECT'), false) FROM unnest(ARRAY['anon', 'authenticated']) r, pg_class c WHERE c.relname = 'gift_debt_payments';
 SELECT pg_temp.is('G12 one that pays all of it', pg_temp.shows('G12 friend') || ' ' || pg_temp.behind('G12 friend'), '30000 0 3000.000000 0 0');
 SELECT pg_temp.is('G17 and one that pays it exactly', pg_temp.shows('G17 friend') || ' ' || pg_temp.behind('G17 friend'), '0 0 0.000000 0 0');
 SELECT pg_temp.is('G17 there is nothing over to give away', pg_temp.tries('G17 friend', 'G11', 500), 'Insufficient balance. Available: 0, Required: 500');
@@ -700,6 +708,37 @@ SELECT pg_temp.is('M8 a gift taken back when the reserve cannot', pg_temp.undoes
 UPDATE public.wallet_accounts w SET balance = r.balance FROM reserve_m r WHERE w.id = r.id; SELECT pg_temp.night('M7');
 SELECT pg_temp.is('M7 and the night after puts it up to date, and not the one that cannot', stub.balance('M7') || ' ' || stub.balance('M6'), '330000 1960000000');
 SELECT stub.rate(5000); SELECT pg_temp.night('M8');
+
+-- Y: a recharge that paid a debt is returned, and the wallet still has dollars of another one: the bank takes those. What is missing is
+-- owed at the rate that every movement uses, read today or not. The
+-- same wallet twice, with a rate of now and with one of two days ago; what it spent in between; and then the other recharge too.
+DO $y$
+DECLARE c record; h integer; w text; v text[];
+BEGIN
+  FOR c IN SELECT * FROM (VALUES (1, 1100, 50000), (2, 1100, 49999), (3, 1100, 30000), (4, 900, 10000), (5, 900, 40000), (6, 1000, 45000)) x(n, rate, spent) LOOP
+    v := '{}';
+    FOREACH h IN ARRAY ARRAY[0, 48] LOOP
+      w := 'Y' || c.n || ' ' || h;
+      PERFORM stub.rate(1000), stub.open(w); PERFORM stub.move(w, -20000); PERFORM stub.recharge(w, w || ' r1', 20); PERFORM stub.recharge(w, w || ' r2', 50);
+      PERFORM stub.rate(c.rate, h); PERFORM stub.move(w, -c.spent); PERFORM stub.returned(w || ' r1');
+      -- Who owes has nothing to spend, before the night too.
+      PERFORM pg_temp.is(w || ' the balance is what is owed', x.balance, -x.debt) FROM (SELECT q.balance, (to_jsonb(q) ->> 'debt_cup')::integer AS debt FROM stub.wallet(w) q) x WHERE x.debt > 0;
+      PERFORM stub.rate(c.rate); PERFORM pg_temp.night(w); v := v || (pg_temp.shows(w) || ' | ' || pg_temp.behind(w));
+      PERFORM stub.returned(w || ' r2'); PERFORM pg_temp.night(w); v := v || (pg_temp.shows(w) || ' | ' || pg_temp.behind(w));
+    END LOOP;
+    PERFORM pg_temp.is('Y' || c.n || ' the rate of two days ago leaves the same as the one of now', v[3], v[1]);
+    PERFORM pg_temp.is('Y' || c.n || ' and the other recharge returned too', v[4], v[2]);
+    IF c.n = 1 THEN PERFORM pg_temp.is('Y1 the 5,000 that were left are taken, and the rest of the 20 dollars is owed', v[3], '-17000 17000 | 0.000000 0 17000'); END IF;
+    IF c.n = 3 THEN PERFORM pg_temp.is('Y3 the 20 dollars are there, and the rest stays', v[3], '3000 0 | 272.727273 0 0'); END IF;
+  END LOOP;
+END $y$;
+-- And when what is left is worth less than half a peso: the balance still showed 499 for it, and who owed could take rides.
+SELECT stub.rate(700), stub.open('Y7'); SELECT stub.move('Y7', -14000); SELECT stub.recharge('Y7', 'Y7 r1', 20); SELECT stub.recharge('Y7', 'Y7 r2', 50); SELECT stub.move('Y7', -100);
+SELECT stub.rate(690, 48); SELECT stub.move('Y7', -34401); SELECT pg_temp.is('Y7 before', pg_temp.shows('Y7'), '499 0'); SELECT stub.returned('Y7 r1');
+SELECT pg_temp.is('Y7 nothing is left to spend', pg_temp.shows('Y7') || ' | ' || pg_temp.behind('Y7'), '-13800 13800 | 0.000000 0 13800'); SELECT stub.recharge('Y7', 'Y7 r3', 10);
+SELECT pg_temp.is('Y7 a recharge pays it, and the rest is owed', pg_temp.shows('Y7'), '-6900 6900');
+SELECT stub.rate(690); SELECT pg_temp.night('Y7'); SELECT pg_temp.is('Y7 and the night leaves it so', pg_temp.shows('Y7'), '-6900 6900');
+SELECT stub.rate(5000);
 
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w

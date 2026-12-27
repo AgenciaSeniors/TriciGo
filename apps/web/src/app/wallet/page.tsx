@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { walletService, exchangeRateService, paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api';
+import { walletService, exchangeRateService, paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from '@tricigo/api';
 import {
   formatTriciCoin,
   formatTriciCoinNumber,
@@ -357,9 +357,8 @@ function WalletView({ userId }: { userId: string }) {
       return;
     }
     // TG-491: NETOPIA is told the country of the card, and nobody makes it up.
-    if (!card.country) {
-      setCountryMissing(true);
-      document.getElementById('wallet-card-country')?.focus();
+    if (!card.payment) {
+      askForCountry();
       return;
     }
 
@@ -371,7 +370,7 @@ function WalletView({ userId }: { userId: string }) {
         provider: providerConfig.provider,
         userId,
         amountUsd,
-        billingCountry: card.country,
+        ...card.payment,
         deviceFingerprint,
         shortfall: split ? { owedCup: shortfall, coversCup: split.covers, arrivesCup: split.arrives } : undefined,
       });
@@ -395,12 +394,24 @@ function WalletView({ userId }: { userId: string }) {
         setRechargeLoading(false);
         return;
       }
+      // The country on the page is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        card.refused(err.country);
+        setRechargeLoading(false);
+        askForCountry();
+        return;
+      }
       // A card paid from Cuba: the function's own text is English.
       setRechargeError(isCardRegionRefusal(err)
         ? t('wallet.recharge_error_region')
         : err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
       setRechargeLoading(false);
     }
+  }
+
+  function askForCountry() {
+    setCountryMissing(true);
+    document.getElementById('wallet-card-country')?.focus();
   }
 
   function showAmountProblem() {
@@ -674,7 +685,7 @@ function WalletView({ userId }: { userId: string }) {
                 id="wallet-card-country"
                 label={t('common:wallet.card_country')}
                 hint={t('common:wallet.card_country_hint')}
-                error={countryMissing ? t('common:wallet.card_country_required') : null}
+                error={!countryMissing ? null : !card.country ? t('common:wallet.card_country_required') : card.changed ? t('common:wallet.card_country_changed') : null}
                 style={{ margin: '0.75rem 0' }}
               >
                 {(control) => (

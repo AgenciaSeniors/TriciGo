@@ -62,13 +62,13 @@ export default function SettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('settings_hub.page_eyebrow', { defaultValue: 'Sistema · ajustes' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('settings_hub.title', { defaultValue: 'Ajustes' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('settings_hub.page_description', { defaultValue: 'Palancas centrales de TriciGo. Cada sección controla un aspecto específico del servicio.' })}
         </p>
       </div>
@@ -79,7 +79,7 @@ export default function SettingsPage() {
         return (
           <section key={g}>
             <div className="mb-3 flex items-baseline gap-2">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+              <span className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
                 {groupLabel(g)}
               </span>
               <span className="flex-1 border-t border-dashed border-line" aria-hidden="true" />
@@ -99,7 +99,7 @@ export default function SettingsPage() {
                     </span>
                     <div className="flex-1 min-w-0">
                       <h3 className="break-words font-display text-title-sm font-semibold text-ink">{s.title}</h3>
-                      <p className="mt-0.5 text-[11.5px] text-ink-muted">{s.description}</p>
+                      <p className="mt-0.5 text-11.5 text-ink-muted">{s.description}</p>
                     </div>
                     <ArrowRight className="h-[16px] w-[16px] flex-shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
                   </Link>

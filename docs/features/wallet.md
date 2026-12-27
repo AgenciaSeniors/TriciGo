@@ -35,11 +35,16 @@ the exchange rate of that day: the revaluation of the night corrects it. The
 wallet of a passenger stops at zero.
 
 When a recharge that paid part of a debt is taken back, that part is owed again.
-After that, a wallet can owe and have dollars at the same time, and the app does
-not say that its balance has a protected value.
+If the wallet still has dollars of another recharge, they pay it at once, at the
+rate that every movement uses, and the refund writes which recharge brought them
+(`debt_paid_with`): when that one is taken back too, what it paid is owed again in
+the same pesos. So a wallet never owes and has dollars at the same time.
 
 A gift is not taken back when it paid a debt or when one of the two people owes
-something: the panel says so and an administrator adjusts the two wallets.
+something: the panel says so and an administrator adjusts the two wallets. How
+much of a debt a gift paid is in `gift_debt_payments`, which only the server
+reads: who sends a gift sees its whole transaction, and must not learn what the
+other person owed.
 
 ## The text of a movement
 

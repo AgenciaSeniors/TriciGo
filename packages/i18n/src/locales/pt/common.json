@@ -254,6 +254,7 @@
     "card_country_hint": "O país onde o cartão com que você paga está registrado.",
     "card_country_choose": "Escolha o país",
     "card_country_required": "Escolha o país do cartão.",
+    "card_country_changed": "Confira o país do seu cartão e pague de novo.",
     "card_country_change": "Toque para mudar",
     "card_country_search": "Digite o país",
     "card_country_others": "Não está aqui? Digite o nome acima.",

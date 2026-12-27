@@ -97,6 +97,20 @@ export function isRechargeShortfallNotShown(err: unknown): err is RechargeShortf
 }
 
 /**
+ * Thrown by createRechargeIntent when the payment did not start for the country of the card (TG-491): the
+ * account has no confirmed phone that says one, or it is not the one the screen had. `country` is the one
+ * the server has now, or null: the screen shows it (`refused` of useCardCountry) and the person decides.
+ */
+export interface BillingCountryNeeded extends Error {
+  code: 'billing_country_required';
+  country: string | null;
+}
+
+export function isBillingCountryNeeded(err: unknown): err is BillingCountryNeeded {
+  return err instanceof Error && (err as BillingCountryNeeded).code === 'billing_country_required';
+}
+
+/**
  * The words of get_recharge_result (00736). 'canceled' (the payer canceled), 'declined' and 'closed'
  * mean that NETOPIA said the payment ended without a charge, and only after them may a page offer to
  * pay again. After
@@ -285,6 +299,7 @@ export const paymentService = {
           // computes the additive fee and tells NETOPIA the total charge.
           amount_usd: req.amountUsd,
           billing_country: req.billingCountry,
+          billing_country_shown: req.billingCountryShown,
           recharge_type: req.rechargeType ?? 'customer',
           corporate_account_id: req.corporateAccountId,
           shortfall: req.shortfall && {
@@ -325,6 +340,12 @@ export const paymentService = {
         const refusal = new Error(CARD_REGION_MESSAGE) as CardRegionRefusal;
         refusal.code = 'region_unsupported';
         throw refusal;
+      }
+      if (json.error === 'billing_country_required') {
+        throw Object.assign(new Error(errorMsg), {
+          code: 'billing_country_required' as const,
+          country: typeof json.country === 'string' ? json.country : null,
+        }) satisfies BillingCountryNeeded;
       }
       throw new Error(errorMsg);
     }

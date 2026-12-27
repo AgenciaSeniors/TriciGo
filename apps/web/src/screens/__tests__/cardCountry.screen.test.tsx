@@ -5,7 +5,7 @@
 // /recargar nobody's does, because the only phone on the page is of the person who receives.
 // ============================================================
 import { act, createElement, useState, type AnchorHTMLAttributes } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
@@ -31,6 +31,19 @@ const COMPANY = {
 };
 const MISSING = 'Elige el país de la tarjeta.';
 
+/**
+ * What the server does with the country (payerCountry): the one chosen by hand goes; the one the screen
+ * started with goes only if it is the one of the phone confirmed now, `confirmedNow`. Unset, it is.
+ */
+let confirmedNow: string | null | undefined;
+const answerPayment = (req: { body: unknown }) => {
+  const { billing_country: byHand, billing_country_shown: shown } = req.body as Record<string, string | undefined>;
+  return byHand || confirmedNow === undefined || (shown && shown === confirmedNow)
+    ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
+    : json({ ok: false, error: 'billing_country_required', detail: 'x', country: confirmedNow }, { status: 422 });
+};
+const CHANGED = 'Revisa el país de tu tarjeta y vuelve a pagar.';
+
 let backend: FakeSupabase;
 const payments = () => backend.calls('create-netopia-payment-intent');
 const country = () => document.querySelector<HTMLSelectElement>('select[autocomplete="billing country"]')!;
@@ -50,10 +63,27 @@ beforeEach(() => {
   backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [COMPANY]));
   backend.onPath('/rest/v1/rpc/get_corporate_balance', () => json([{ available: 1000, held: 0 }]));
   backend.onPath('/rest/v1/rpc/get_corporate_employees', () => json([]));
-  backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
+  confirmedNow = undefined;
+  backend.onFunction('create-netopia-payment-intent', answerPayment);
   backend.onFunction('create-netopia-recharge-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
   backend.onFunction('resolve-recharge-recipient', () => json({ found: true, fullName: 'María P.' }));
 });
+
+/**
+ * With the screen open, the account changes its phone. `told`: the session of this device knows, and the
+ * screen shows it. `not told`: it was in another place, or with verifyPhoneLink, and only the server knows.
+ */
+const PHONE_CHANGES = [
+  ['no phone', null, true, null], ['a phone nobody confirmed', '+34600000001', false, null], ['another confirmed phone', '+34600000001', true, 'ES'],
+] as const;
+/** Changes the session, before or after anybody listens. */
+async function changeSession(phone: string | null, phoneConfirmed: boolean) {
+  await act(async () => {
+    await backend.signIn({ id: USER, phone, phoneConfirmed });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('/wallet', { timeout: 30_000 }, () => {
   async function open(phone: string | null, phoneConfirmed = true) {
@@ -67,7 +97,50 @@ describe('/wallet', { timeout: 30_000 }, () => {
     await waitFor(() => expect(chosen()).toBe(name));
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(1));
-    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, billing_country: code });
+    expect(payments()[0]!.body).toMatchObject({ amount_usd: 50, billing_country_shown: code });
+  });
+
+  it.each(PHONE_CHANGES)('told of %s (%s, confirmed %s): it shows and pays with %s', async (_label, phone, confirmed, code) => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await changeSession(phone, confirmed);
+    confirmedNow = code;
+    await waitFor(() => expect(chosen()).toBe(code ? 'España' : 'Elige el país'));
+    await press(getButton('Continuar al pago'));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(1));
+      expect(payments()[0]!.body).toMatchObject({ billing_country_shown: code });
+      expect(payments()[0]!.body).not.toHaveProperty('billing_country');
+    } else {
+      await waitFor(() => expect(screenText()).toContain(MISSING));
+      expect(payments()).toHaveLength(0);
+    }
+  });
+
+  it.each(PHONE_CHANGES)('not told of %s (%s, confirmed %s): the server refuses the old one and it shows %s', async (_label, _phone, _confirmed, code) => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    confirmedNow = code;
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(screenText()).toContain(code ? CHANGED : MISSING));
+    expect(payments()).toHaveLength(1);
+    await waitFor(() => expect(chosen()).toBe(code ? 'España' : 'Elige el país'));
+    expect(document.activeElement).toBe(country());
+    await press(getButton('Continuar al pago'));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(2));
+      expect(payments()[1]!.body).toMatchObject({ billing_country_shown: 'ES' });
+    } else expect(payments()).toHaveLength(1);
+  });
+
+  it('keeps the country chosen by hand when the session changes', async () => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await selectOption(country(), 'MX');
+    await changeSession('+34600000001', true);
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX' });
   });
 
   it('pays with the one the person changes it to', async () => {
@@ -80,7 +153,6 @@ describe('/wallet', { timeout: 30_000 }, () => {
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
   });
 
-  // What the page starts with is sent as if the person had chosen it.
   it('asks for it when nobody proved the phone of the account', async () => {
     await open('+12025550140', false);
     await press(getButton('Continuar al pago'));
@@ -107,7 +179,88 @@ describe('/wallet', { timeout: 30_000 }, () => {
   });
 });
 
+const noChanges = () => () => {};
 // Every screen that asks uses this hook, in the web and in the apps.
+describe('a session that answers late', () => {
+  /** The reads of the phone, in the order they were asked: the test answers each one when it wants. */
+  async function mount() {
+    const answers: ((phone: string | null) => void)[] = [];
+    const confirmedPhone = () => new Promise<string | null>((resolve) => { answers.push(resolve); });
+    let changed = () => {};
+    const onSessionChange = (listener: () => void) => { changed = listener; return () => {}; };
+    let card!: ReturnType<typeof useCardCountry>;
+    function Recharge() {
+      card = useCardCountry('ana', confirmedPhone, onSessionChange);
+      return createElement('p', null, card.country ?? 'none');
+    }
+    await renderScreen(Recharge);
+    return { answer: (i: number, phone: string | null) => act(async () => answers[i]!(phone)), change: () => act(async () => changed()), card: () => card };
+  }
+
+  it('does not bring back the phone it had before', async () => {
+    const { answer, change } = await mount();
+    await change();
+    await answer(1, '+34600000001');
+    expect(screenText()).toBe('ES');
+    await answer(0, '+5350000001');
+    expect(screenText()).toBe('ES');
+  });
+
+  it('does not change a country chosen by hand, nor what is sent', async () => {
+    const { answer, change, card } = await mount();
+    await act(async () => card().choose('MX'));
+    await answer(0, '+5350000001');
+    await change();
+    await answer(1, '+34600000001');
+    expect(screenText()).toBe('MX');
+    expect(card().payment).toEqual({ billingCountry: 'MX' });
+  });
+});
+
+describe('what the server answers of the country', () => {
+  async function mount(phone: string | null) {
+    let now = phone;
+    let changed = () => {};
+    let card!: ReturnType<typeof useCardCountry>;
+    const confirmedPhone = async () => now;
+    const onSessionChange = (listener: () => void) => { changed = listener; return () => {}; };
+    function Recharge() {
+      card = useCardCountry('ana', confirmedPhone, onSessionChange);
+      return createElement('p', null, card.country ?? 'none');
+    }
+    await renderScreen(Recharge);
+    return { card: () => card, session: (next: string | null) => act(async () => { now = next; changed(); }) };
+  }
+
+  it('is what it shows, until the session of this device says another phone', async () => {
+    const { card, session } = await mount('+34600000001');
+    expect(card()).toMatchObject({ payment: { billingCountryShown: 'ES' }, changed: false });
+    await act(async () => card().refused('CU'));
+    expect(card()).toMatchObject({ country: 'CU', payment: { billingCountryShown: 'CU' }, changed: true });
+    // A renewed token with the same old phone does not bring Spain back.
+    await session('+34600000001');
+    expect(card().country).toBe('CU');
+    await session('+59899123456');
+    expect(card()).toMatchObject({ country: 'UY', changed: false });
+  });
+
+  it('is asked for when there is none', async () => {
+    const { card } = await mount('+34600000001');
+    await act(async () => card().refused(null));
+    expect(card()).toMatchObject({ country: null, payment: null, changed: false });
+    await act(async () => card().choose('MX'));
+    expect(card().payment).toEqual({ billingCountry: 'MX' });
+  });
+
+  it('does not write over a country chosen while it answered', async () => {
+    const { card } = await mount('+34600000001');
+    const { refused } = card();
+    await act(async () => card().choose('MX'));
+    await act(async () => refused('CU'));
+    expect(card()).toMatchObject({ country: 'MX', payment: { billingCountry: 'MX' }, changed: false });
+  });
+});
+
 describe('two accounts on the same phone', () => {
   it('does not offer the second one the country the first one chose', async () => {
     const phones: Record<string, string | null> = { ana: '+5350000001', beto: '+12025550140', caro: null };
@@ -119,7 +272,7 @@ describe('two accounts on the same phone', () => {
     function Recharge() {
       const [account, setAccount] = useState<{ id: string | null }>({ id: 'ana' });
       enter = setAccount;
-      const { country: card, choose } = useCardCountry(account.id, confirmedPhone);
+      const { country: card, choose } = useCardCountry(account.id, confirmedPhone, noChanges);
       return createElement('button', { onClick: () => choose('ES') }, card ?? 'none');
     }
     await renderScreen(Recharge);
@@ -153,6 +306,49 @@ describe('/profile/corporate', { timeout: 30_000 }, () => {
     await press(getButton(i18n.t('web:account.company_pay')));
     await waitFor(() => expect(payments()).toHaveLength(1));
     expect(payments()[0]!.body).toMatchObject({ corporate_account_id: COMPANY.id, amount_usd: 100, billing_country: 'PA' });
+  });
+
+  it.each(PHONE_CHANGES)('told of %s (%s, confirmed %s): it shows and pays with %s', async (_label, phone, confirmed, code) => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await changeSession(phone, confirmed);
+    confirmedNow = code;
+    await waitFor(() => expect(chosen()).toBe(code ? 'España' : 'Elige el país'));
+    await press(getButton(i18n.t('web:account.company_pay')));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(1));
+      expect(payments()[0]!.body).toMatchObject({ billing_country_shown: code });
+      expect(payments()[0]!.body).not.toHaveProperty('billing_country');
+    } else {
+      await waitFor(() => expect(screenText()).toContain(MISSING));
+      expect(payments()).toHaveLength(0);
+    }
+  });
+
+  it.each(PHONE_CHANGES)('not told of %s (%s, confirmed %s): the server refuses the old one and it shows %s', async (_label, _phone, _confirmed, code) => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    confirmedNow = code;
+    await press(getButton(i18n.t('web:account.company_pay')));
+    await waitFor(() => expect(screenText()).toContain(code ? CHANGED : MISSING));
+    expect(payments()).toHaveLength(1);
+    await waitFor(() => expect(chosen()).toBe(code ? 'España' : 'Elige el país'));
+    expect(document.activeElement).toBe(country());
+    await press(getButton(i18n.t('web:account.company_pay')));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(2));
+      expect(payments()[1]!.body).toMatchObject({ billing_country_shown: 'ES' });
+    } else expect(payments()).toHaveLength(1);
+  });
+
+  it('keeps the country chosen by hand when the session changes', async () => {
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await selectOption(country(), 'MX');
+    await changeSession('+34600000001', true);
+    await press(getButton(i18n.t('web:account.company_pay')));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX' });
   });
 
   it('asks for it with no phone', async () => {

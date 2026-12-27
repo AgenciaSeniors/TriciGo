@@ -84,11 +84,12 @@ interface CreateIntentRequest {
    */
   language?: string;
   /**
-   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU", "ES"), as the
-   * person chose it. The apps installed before it do not send it: then it is
-   * the country of the phone the account confirmed.
+   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU", "ES"), when the
+   * person chose it. If they did not, it is the country of the phone the account
+   * confirmed, and billing_country_shown is the one the screen had: see payerCountry.
    */
   billing_country?: string;
+  billing_country_shown?: string;
 }
 
 /**
@@ -332,7 +333,7 @@ Deno.serve(async (req) => {
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
     const body: CreateIntentRequest = await req.json();
-    const { user_id, amount_usd, recharge_type = 'customer', corporate_account_id, device_fingerprint, return_url_base, language, billing_country } = body;
+    const { user_id, amount_usd, recharge_type = 'customer', corporate_account_id, device_fingerprint, return_url_base, language, billing_country, billing_country_shown } = body;
     // NETOPIA documents support for these checkout languages (per support
     // article 44148357382033 — Cum pot afișa pagina de plată într-o altă
     // limbă decât româna). Default to Spanish for the TriciGo audience.
@@ -397,10 +398,10 @@ Deno.serve(async (req) => {
     // Of the caller, who is the one paying, also when an admin funds another
     // account. Before anything is written: without it the payment does not start.
     const payerPhone = confirmedPhone(user);
-    const cardCountry = payerCountry(billing_country, payerPhone);
+    const cardCountry = payerCountry(billing_country, payerPhone, billing_country_shown);
     if (!cardCountry.ok) {
       return new Response(
-        JSON.stringify({ ok: false, error: cardCountry.error, detail: cardCountry.detail }),
+        JSON.stringify({ ok: false, error: cardCountry.error, detail: cardCountry.detail, country: cardCountry.country }),
         { status: cardCountry.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
     }

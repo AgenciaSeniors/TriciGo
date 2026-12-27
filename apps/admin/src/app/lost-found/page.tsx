@@ -213,13 +213,13 @@ export default function LostFoundPage() {
                 <span className="min-w-0 flex-1">
                   {/* With enlarged text the state goes under the title instead of taking its room. */}
                   <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                    <span className="min-w-0 flex-[1_1_6rem] truncate text-[13px] font-medium text-ink">
+                    <span className="min-w-0 flex-[1_1_6rem] truncate text-13 font-medium text-ink">
                       {categoryLabel(item.category, t)} · {item.description.slice(0, 48)}
                       {item.description.length > 48 ? '…' : ''}
                     </span>
                     <StatusBadge domain="lost_item" status={item.status} />
                   </span>
-                  <span className="mt-1 flex items-center justify-between text-[11px] text-ink-subtle">
+                  <span className="mt-1 flex items-center justify-between text-11 text-ink-subtle">
                     <span className="font-mono">{item.ride_id.slice(0, 10)}…</span>
                     <span>{formatAdminDate(item.created_at)}</span>
                   </span>
@@ -236,13 +236,13 @@ export default function LostFoundPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('lost_found.page_eyebrow', { defaultValue: 'Operación · objetos perdidos' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('lost_found.title', { defaultValue: 'Objetos perdidos' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('lost_found.page_description', { defaultValue: 'Reportes de pertenencias olvidadas a bordo. Sigue el rastro hasta que vuelvan al dueño.' })}
           </p>
         </div>
@@ -261,7 +261,7 @@ export default function LostFoundPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div className="admin-card overflow-hidden lg:col-span-2">
           <div className="border-b border-line px-4 py-2.5">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">
+            <p className="font-mono text-10 font-semibold uppercase tracking-[0.14em] text-ink-subtle">
               {t('lost_found.tray_eyebrow', { defaultValue: 'Bandeja' })}
             </p>
             <h2 className="font-display text-title font-semibold text-ink">
@@ -353,7 +353,7 @@ function ItemDetail({
           <Icon className="h-5 w-5" strokeWidth={1.8} />
         </span>
         <div className="flex-1">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+          <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
             {t('lost_found.field_category', { defaultValue: 'Categoría' })}
           </p>
           <h2 className="font-display text-title-md font-semibold text-ink">
@@ -365,16 +365,16 @@ function ItemDetail({
 
       <div className="grid gap-4 px-5 py-4 md:grid-cols-2">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+          <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
             {t('lost_found.field_ride', { defaultValue: 'Viaje' })}
           </p>
-          <p className="font-mono text-[12.5px] text-ink">{item.ride_id}</p>
+          <p className="font-mono text-12.5 text-ink">{item.ride_id}</p>
         </div>
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+          <p className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
             {t('lost_found.field_reported', { defaultValue: 'Reportado' })}
           </p>
-          <p className="text-[12.5px] text-ink">{formatAdminDate(item.created_at)}</p>
+          <p className="text-12.5 text-ink">{formatAdminDate(item.created_at)}</p>
         </div>
       </div>
 
@@ -383,20 +383,20 @@ function ItemDetail({
           {t('lost_found.rider_story_title', { defaultValue: 'Relato del pasajero' })}
         </h3>
         <div className="rounded-xl border border-line bg-surface-sunken p-4">
-          <p className="text-[13px] text-ink">{item.description}</p>
+          <p className="text-13 text-ink">{item.description}</p>
           {photos.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {photos.map((value, i) => {
                 const href = photoHref(value);
                 const label = `${t('lost_found.photo_label', { defaultValue: 'Foto' })} ${i + 1}`;
-                if (!href) return <span key={i} className="text-[11px] text-ink-muted">{label}</span>;
+                if (!href) return <span key={i} className="text-11 text-ink-muted">{label}</span>;
                 return (
                   <a
                     key={i}
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-11 font-medium text-ink-muted hover:text-ink"
                   >
                     {label}
                   </a>
@@ -415,7 +415,7 @@ function ItemDetail({
           {item.driver_found !== null ? (
             <>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-10 font-medium ${
                   item.driver_found
                     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                     : 'bg-red-500/10 text-red-700 dark:text-red-400'
@@ -427,11 +427,11 @@ function ItemDetail({
                   : t('lost_found.driver_not_found_label', { defaultValue: 'No encontrado' })}
               </span>
               {item.driver_response && (
-                <p className="mt-2 text-[13px] text-ink">{item.driver_response}</p>
+                <p className="mt-2 text-13 text-ink">{item.driver_response}</p>
               )}
             </>
           ) : (
-            <p className="text-[12.5px] italic text-ink-subtle">
+            <p className="text-12.5 italic text-ink-subtle">
               {t('lost_found.no_driver_response', { defaultValue: 'Aún sin respuesta del conductor.' })}
             </p>
           )}
@@ -445,19 +445,19 @@ function ItemDetail({
               {t('lost_found.return_title', { defaultValue: 'Detalles de entrega' })}
             </h3>
             {item.return_fee_cup != null && item.return_fee_cup > 0 && (
-              <p className="text-[13px] text-ink">
+              <p className="text-13 text-ink">
                 <span className="text-ink-muted">{t('lost_found.return_fee_label', { defaultValue: 'Tarifa:' })} </span>
                 <span className="font-medium">{formatCUP(item.return_fee_cup)}</span>
               </p>
             )}
             {item.return_location && (
-              <p className="text-[13px] text-ink">
+              <p className="text-13 text-ink">
                 <span className="text-ink-muted">{t('lost_found.return_location_label', { defaultValue: 'Lugar:' })} </span>
                 {item.return_location}
               </p>
             )}
             {item.return_notes && (
-              <p className="mt-1 text-[12px] text-ink-muted">{item.return_notes}</p>
+              <p className="mt-1 text-12 text-ink-muted">{item.return_notes}</p>
             )}
           </div>
         </section>
@@ -472,12 +472,12 @@ function ItemDetail({
             value={adminNotes}
             onChange={(e) => onAdminNotesChange(e.target.value)}
             placeholder={t('lost_found.admin_notes_placeholder', { defaultValue: 'Detalles de gestión, contactos, próximos pasos…' })}
-            className="min-h-[80px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
+            className="min-h-[80px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-13 text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:outline-none"
           />
           <div className="mt-2 flex flex-wrap justify-end gap-2">
             <button
               onClick={onSaveNotes}
-              className="rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-surface-sunken"
+              className="rounded-full border border-line bg-surface px-3 py-1.5 text-12 font-medium text-ink hover:bg-surface-sunken"
             >
               {t('lost_found.save_notes', { defaultValue: 'Guardar notas' })}
             </button>
@@ -485,7 +485,7 @@ function ItemDetail({
               <button
                 onClick={onClose}
                 disabled={closing}
-                className="rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
+                className="rounded-full bg-ink px-3 py-1.5 text-12 font-medium text-surface hover:opacity-90 disabled:opacity-50"
               >
                 {closing
                   ? t('lost_found.closing', { defaultValue: 'Cerrando…' })
@@ -500,11 +500,11 @@ function ItemDetail({
             {t('lost_found.admin_notes_title', { defaultValue: 'Notas internas' })}
           </h3>
           {item.admin_notes?.trim() ? (
-            <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken px-3 py-2 text-[13px] text-ink">
+            <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken px-3 py-2 text-13 text-ink">
               {item.admin_notes}
             </p>
           ) : (
-            <p className="text-[12.5px] italic text-ink-subtle">
+            <p className="text-12.5 italic text-ink-subtle">
               {t('lost_found.admin_notes_empty', { defaultValue: 'Sin notas internas.' })}
             </p>
           )}

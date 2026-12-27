@@ -313,12 +313,25 @@ const NORTH_AMERICA: Record<string, string> = {
 };
 const BY_AREA = new Map(Object.entries(NORTH_AMERICA).flatMap(([code, areas]) => areas.split(' ').map((area) => [area, code] as const)));
 
+/** The territories with numbers of their own inside the code of another country: how those numbers start. */
+const TERRITORIES: [string, string[]][] = [
+  ['GG', ['441481', '447781', '447839', '4479111', '4479117']],
+  ['IM', ['441624', '447524', '447624', '447924', '4474576']],
+  ['JE', ['441534', '447509', '447797', '447829', '447937', '4477003', '4477007', '4477008']],
+  ['YT', ['262269', '262639']],
+  ['BQ', ['5993', '5994', '5997']],
+];
+/** Guadeloupe, St. Barthélemy and St. Martin have the same mobile numbers: nothing says which one it is. */
+const UNTOLD = ['590'];
+
 /**
  * The country of a phone number, as an alpha-2 code, or null when the number does not say it.
  *
  * Reads "+5355550101", the same without the "+" (as GoTrue keeps it), and a Cuban number with no code
- * (8 digits, 2 to 7 first). A code that several countries share gives the largest one (44 is the United
- * Kingdom, not Jersey), except 1 and 7, which are told apart by the digits that follow.
+ * (8 digits, 2 to 7 first). The territories that share the code of another country are told apart by the
+ * digits that follow (TERRITORIES, 1 and 7). The mobile numbers of Åland, Svalbard, the Vatican, Western
+ * Sahara, Christmas, Cocos and Pitcairn are plain numbers of Finland, Norway, Italy, Morocco, Australia
+ * and New Zealand, and count as theirs.
  */
 export function countryOfPhone(phone: string | null | undefined): string | null {
   const text = (phone ?? '').trim();
@@ -327,6 +340,9 @@ export function countryOfPhone(phone: string | null | undefined): string | null 
   if (!/^[1-9]\d{6,14}$/.test(digits)) return null;
   if (digits.startsWith('1')) return digits.length === 11 ? BY_AREA.get(digits.slice(1, 4)) ?? 'US' : null;
   if (digits.startsWith('77')) return 'KZ';
+  if (UNTOLD.some((start) => digits.startsWith(start))) return null;
+  const territory = TERRITORIES.find(([, starts]) => starts.some((start) => digits.startsWith(start)));
+  if (territory) return territory[0];
   for (const length of [3, 2, 1]) {
     const code = BY_CALLING_CODE.get(digits.slice(0, length));
     if (code) return code;

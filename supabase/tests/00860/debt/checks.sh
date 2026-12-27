@@ -68,10 +68,10 @@ if [ "$MIG" != none ]; then
   # The rate is read once an operation has its wallets, and only once. Here another session has what it needs, and while it waits for that the dollar
   # changes and the other one goes on. It has to end as if it had begun after it.
   meanwhile() { # <what the first session locks> <what it does once the second one waits> <what the second does>
-    PGAPPNAME=goes_first db -c "BEGIN; $1; INSERT INTO stub.ended (who) VALUES ('locked'); SELECT pg_sleep(0.3); DO \$\$ BEGIN FOR i IN 1..200 LOOP
+    PGAPPNAME=goes_first db -c "BEGIN; $1; INSERT INTO stub.ended (who) VALUES ('locked'); SELECT pg_sleep(0.3); DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'waits' AND wait_event_type = 'Lock');
         PERFORM pg_sleep(0.02); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; $2; COMMIT;" >/dev/null 2>"$TMP/first" & local first=$!
-    PGAPPNAME=waits db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+    PGAPPNAME=waits db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'goes_first' AND wait_event = 'PgSleep');
         PERFORM pg_sleep(0.02); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "$3" >/dev/null 2>"$TMP/second" & local second=$!
     { wait "$first"; local one=$?; wait "$second"; } && [ "$one" = 0 ] || echo "a session failed: $(cat "$TMP/first" "$TMP/second")"

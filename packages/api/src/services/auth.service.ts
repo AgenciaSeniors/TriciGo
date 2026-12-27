@@ -253,6 +253,16 @@ export const authService = {
   },
 
   /**
+   * Calls back after every change of the session: another account, another phone, one that was
+   * confirmed or a renewed token. Later and not inside GoTrue's own call, where reading the session
+   * waits for itself. Returns how to stop.
+   */
+  onSessionChange(changed: () => void): () => void {
+    const { data } = getSupabaseClient().auth.onAuthStateChange(() => { setTimeout(changed, 0); });
+    return () => data.subscription.unsubscribe();
+  },
+
+  /**
    * Get the current user profile from the users table.
    * Uses getUser() to verify the token with the server, then fetches the DB profile.
    */

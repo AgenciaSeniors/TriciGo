@@ -39,5 +39,5 @@ export function CardCountrySelect({ value, onChange, style, ref, ...select }: {
 
 /** The country of the card of the account signed in: see useCardCountry. */
 export function useAccountCardCountry(userId: string | null) {
-  return useCardCountry(userId, authService.getConfirmedPhone);
+  return useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
 }

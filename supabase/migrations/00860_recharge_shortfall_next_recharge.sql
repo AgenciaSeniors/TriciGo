@@ -36,11 +36,9 @@
 --   * Taking a gift back gives back the same dollars and the same pesos that it took, at the rate of that moment, with the
 --     two wallets up to date first. What each person did in between is not worked out again. So if it paid a debt, or if
 --     one of the two wallets owes something by then, it is not taken back: an administrator adjusts the two by hand.
---   * A recharge that is returned leaves the wallet as if it had not come: the dollars that it left there go, and what it
---     paid of a debt, or covered of an earlier one, is owed again in the same pesos. A promotion of the balance pays it first.
---   * Nobody owes and has something at the same time: with both, the dollar moved what they owed. So the dollars that are left
---     pay at once the debt that came back, and the refund writes which recharges brought them (debt_paid_with): when one of those
---     is returned too, what it paid is owed again in the same pesos.
+--   * A recharge that is returned takes the dollars that it brought. The ones that are not in the wallet any more are owed in
+--     pesos, at the rate of that day, whatever they went to: a ride, or a debt that they paid. A promotion of the balance pays
+--     them first. So nobody owes and has something at the same time: with both, the dollar moved what they owed.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- The account of a business of the pilot (00845) stops at zero, so it never owes.
 --
@@ -52,23 +50,54 @@
 SET lock_timeout = '500ms';
 
 DO $guard$
-DECLARE r record; v_md5 text;
+DECLARE
+  r record; v_md5 text;
+  v_old integer := 0;    -- functions as they were
+  v_new integer := 0;    -- and as this file leaves them
+  v_there text;          -- everything else that it makes
+  c_whole constant text := '_lock_two_wallets, _recharge_shortfall, _recover_recharge_shortfall, _revalue_wallet, chk_debt_cup_nonneg, get_my_recharge_shortfall, gift_debt_payments, '
+    'payment_intents.recovers_cup integer, payment_intents.shortfall_cup integer, payment_intents.shortfall_recovered_cup integer NOT NULL DEFAULT 0, '
+    'payment_intents_recovers_check, payment_intents_shortfall_check, tg_ledger_says_its_rate, trg_ledger_says_its_rate, wallet_accounts.debt_cup integer NOT NULL DEFAULT 0';
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'corporate_account_id' AND NOT attisdropped) THEN
     RAISE EXCEPTION '00860: 00845 goes first';
   END IF;
-  -- The four that this file writes whole.
+  -- The four that this file writes whole, and the five that it patches.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
-    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '79d11e54ece61fd2ecb5b028d53319cb')) v(fn, before, after)
+    ('public.tg_ledger_maintain_usd_anchor()',                             '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
+    ('public.revalue_anchored_wallets()',                                  'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
+    ('public.admin_reverse_gift(uuid,uuid)',                               '87c784a97d0f98d6f08844fba76cb323', '2bac7d1dbba2cb70f56ab6f31bb7748a'),
+    ('public.process_recharge_refund(uuid,jsonb)',                         'f9a2baa4b88dd0d68c955725996c6f31', 'e73722aaee6797af59d8989f6c5e2774'),
+    ('public.process_recharge_payment(uuid,jsonb)',                        'c90291275944a2e4305c8742b66a511a', '41f0cf8bcdcdb782f789f07b36a2f4f6'),
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)',  '48ee28b29ab142c705e61e30d6c4575c', '4921e9d23903ef491799936b671d78a7'),
+    ('public._alert_recharge_refund_shortfall(uuid,uuid,integer,integer)', '03ef5e2fe4d8d2d563ef762d86dfdaa2', '1ebbf6e6a47622a412d87e8f59fc953f'),
+    ('public._wallet_movement_kind(text,text,text)',                       'fde67ea42fda08b51276f085a39e3f65', '8ba2d7f9e9b38aee68bdb62d3346a3fd'),
+    ('public._wallet_movement_group(text)',                                '8f8e89492b08ce0087080b8267e7360e', '3a2dd0a39573a5241872f63626dc6a3b')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
       RAISE EXCEPTION '00860: unexpected body of % (md5 %): re-read it from production', r.fn, COALESCE(v_md5, 'missing');
     END IF;
+    IF v_md5 = r.after THEN v_new := v_new + 1; ELSE v_old := v_old + 1; END IF;
   END LOOP;
+  -- All of it or nothing. The wallets and the recharges of before are looked at once (B and C), and the second time it is taken
+  -- as done. With a part of it, made by hand or by a run that was cut, nobody knows if they were, nor what was written since:
+  -- the night would forgive what a wallet owes.
+  SELECT string_agg(x, ', ' ORDER BY x COLLATE "C") INTO v_there FROM (
+    SELECT c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '')
+      FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE NOT a.attisdropped AND (c.oid = 'public.wallet_accounts'::regclass AND a.attname = 'debt_cup'
+        OR c.oid = 'public.payment_intents'::regclass AND a.attname IN ('shortfall_cup', 'shortfall_recovered_cup', 'recovers_cup'))
+    UNION ALL SELECT conname FROM pg_constraint
+     WHERE conrelid IN ('public.wallet_accounts'::regclass, 'public.payment_intents'::regclass) AND conname IN ('chk_debt_cup_nonneg', 'payment_intents_shortfall_check', 'payment_intents_recovers_check')
+    UNION ALL SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+       AND proname IN ('_recharge_shortfall', 'get_my_recharge_shortfall', '_recover_recharge_shortfall', 'tg_ledger_says_its_rate', '_revalue_wallet', '_lock_two_wallets')
+    UNION ALL SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.ledger_transactions'::regclass AND tgname = 'trg_ledger_says_its_rate'
+    UNION ALL SELECT relname FROM pg_class WHERE oid = to_regclass('public.gift_debt_payments')) made(x);
+  IF NOT (v_new = 0 AND v_there IS NULL) AND NOT (v_old = 0 AND v_there IS NOT DISTINCT FROM c_whole) THEN
+    RAISE EXCEPTION '00860: a part of this file is already there and the rest is not: % of its 9 functions, and %', v_new, COALESCE(v_there, 'nothing else')
+      USING HINT = 'It is applied in one transaction. Look at who made that part and at what was written since, and undo it before applying this file.';
+  END IF;
 END
 $guard$;
 
@@ -158,13 +187,13 @@ DECLARE
   v_wallet uuid;
   -- The wallets of before that somebody looked at, each one up to the last movement that was looked at: what came after is
   -- checked as in any other. For another one that stops this file, write it here and, after the ALTER TABLE, what it needs: how much backs it, or how much it owes, never both (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
-  -- and, in each recharge that paid part of a debt, how much (debt_paid_cup in the metadata of its transaction): a refund
-  -- takes that part in pesos. The rehearsal does it with one (H1).
+  -- The rehearsal does it with one (H1).
   c_settled constant jsonb := jsonb_build_object(
     -- The driver of the store screenshots (users.is_test): 8 movements written by hand on 2026-06-29, all with the same
     -- balance_after. Since then it was never below 10,000, and its dollars are worth its balance.
     '33aadd2c-1cef-4f31-9296-85bc84bb1068', '2026-06-29 06:07:50.819479+00');
 BEGIN
+  -- The second time: whole, or the first block would have stopped.
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
   ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
     CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
@@ -209,12 +238,12 @@ COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
 -- exchange_rates keeps all of them with the time when each change began, not when it could be seen. So each credit is
 -- looked at and written here, and one that is not here stops this file.
 DO $credits$
-DECLARE v_id uuid;
+DECLARE v_id uuid; v_known record;
 BEGIN
   -- The second time, the functions of this file credited what came after.
   IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NOT NULL THEN RETURN; END IF;
-  CREATE TEMP TABLE m00860_known ON COMMIT DROP AS SELECT known.txn_id::uuid AS txn_id, known.cup, known.usd_cents
-    FROM (VALUES
+  FOR v_known IN
+    SELECT lt.id, known.usd_cents, lt.metadata -> 'anchor_directives' AS written FROM (VALUES
       -- The 5 there were on 2026-12-26: transaction, TriciCoin, cents of a dollar. In each one, the server had read that rate
       -- in another transaction when the payment opened, 22 to 119 seconds before; the change that brought it was the last one
       -- to begin before the payment, or the ones before it brought the same; and the next one began after the credit, by
@@ -224,14 +253,18 @@ BEGIN
       ('9a18e600-b6bc-4506-b2dc-124e75000739', 13700, 2000),  -- at 685
       ('5e8f08b0-1ef5-484e-b244-c58bae7c7b1b', 13600, 2000),  -- at 680
       ('5206b178-7c01-400d-8ff6-1dc80dbc35c9', 64, 10)        -- at 640
-    ) AS known(txn_id, cup, usd_cents);
-  UPDATE public.ledger_transactions lt
-     SET metadata = COALESCE(lt.metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', known.usd_cents)))
-    FROM m00860_known known JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id AND pi.amount_cup = known.cup
-   WHERE lt.id = known.txn_id AND NOT COALESCE(lt.metadata ? 'anchor_directives', false);
+    ) AS known(txn_id, cup, usd_cents)
+    JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
+    JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
+  LOOP
+    IF v_known.written #>> '{0,anchor_usd_cents_delta}' <> v_known.usd_cents::text THEN
+      RAISE EXCEPTION '00860: the credit % says other dollars than the % cents that it put in', v_known.id, v_known.usd_cents;
+    END IF;
+    UPDATE public.ledger_transactions SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', v_known.usd_cents)))
+     WHERE id = v_known.id AND v_known.written IS NULL;
+  END LOOP;
   -- Every one that can be returned has to point to its own credit, in the wallet that its refund will take from, with the
-  -- dollars it put in: the ones above, if it is there. Without that its refund takes the dollars of the card, or the ones of
-  -- something else.
+  -- dollars it put in. Without that its refund takes the dollars of the card, or the ones of something else.
   SELECT pi.id INTO v_id
     FROM public.payment_intents pi
    WHERE pi.status = 'completed' AND NOT EXISTS (
@@ -243,8 +276,6 @@ BEGIN
         AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' > '0'::jsonb
         AND lt.metadata #> '{anchor_directives,1}' IS NULL AND COALESCE(lt.metadata #>> '{anchor_directives,0,account_id}', w.id::text) = w.id::text
         AND e.amount = pi.amount_cup
-        AND NOT EXISTS (SELECT 1 FROM m00860_known known WHERE known.txn_id = lt.id
-                           AND (known.cup <> pi.amount_cup OR to_jsonb(known.usd_cents) <> lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}'))
         AND w.user_id = CASE WHEN pi.corporate_account_id IS NULL THEN pi.user_id
                              ELSE (SELECT ca.created_by FROM public.corporate_accounts ca WHERE ca.id = pi.corporate_account_id) END
         AND w.account_type = (CASE WHEN pi.corporate_account_id IS NOT NULL THEN 'corporate_cash'
@@ -667,7 +698,18 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._lock_two_wallets(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'd5b2d26e2d1a5f517b5cc439516beb6f', ARRAY[
+-- How much of a debt a gift paid. Only the server reads it: neither who sent the gift nor who got it can see what the other owes.
+CREATE TABLE IF NOT EXISTS public.gift_debt_payments (
+  transaction_id uuid PRIMARY KEY REFERENCES public.ledger_transactions (id),
+  debt_paid_cup  integer NOT NULL CHECK (debt_paid_cup > 0)
+);
+ALTER TABLE public.gift_debt_payments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.gift_debt_payments FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.gift_debt_payments TO service_role;
+COMMENT ON TABLE public.gift_debt_payments IS
+  '00860: the gifts that paid a debt of who got them, and how much. admin_reverse_gift does not take those back.';
+
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '4921e9d23903ef491799936b671d78a7', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
@@ -702,8 +744,14 @@ $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_u
   ));
 $p$,
 $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)
-  ), 'usd_cup_rate', v_rate) || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, p_amount)) FROM wallet_accounts
-                   WHERE id = v_to_account_id AND debt_cup > 0), '{}'::jsonb);  -- 00860: such a gift is not taken back
+  ), 'usd_cup_rate', v_rate);  -- 00860
+$p$,
+$p$  RETURNING id INTO v_txn_id;
+$p$,
+$p$  RETURNING id INTO v_txn_id;
+  -- 00860: a gift that pays a debt is not taken back. Not in its metadata: who sent it reads them.
+  INSERT INTO gift_debt_payments (transaction_id, debt_paid_cup)
+    SELECT v_txn_id, LEAST(debt_cup, p_amount) FROM wallet_accounts WHERE id = v_to_account_id AND debt_cup > 0;
 $p$]);
 
 -- Taking it back gave the pesos of that day at another rate: with the dollar lower, the other person paid the difference
@@ -786,7 +834,7 @@ BEGIN
   END IF;
 
   SELECT metadata INTO v_gift FROM ledger_transactions WHERE id = v_orig.transaction_id;
-  IF COALESCE((v_gift ->> 'debt_paid_cup')::integer, 0) > 0 THEN
+  IF EXISTS (SELECT 1 FROM gift_debt_payments WHERE transaction_id = v_orig.transaction_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'gift_paid_debt',
       MESSAGE = 'Ese regalo pagó una deuda y no se puede revertir. Ajusta las dos billeteras a mano.';
   END IF;
@@ -881,7 +929,8 @@ $function$;
 --     dollars leave at that rate. What stays is, to the peso, what is behind the wallet. Without that, a recharge returned
 --     untouched left some TriciCoin that nothing backed, or took them from a promotion or from another recharge;
 --   * without a fresh rate the balance is not brought up to date: the night does not either (00466). The dollars that leave
---     take their share of what the balance shows for all of them, and the rest of it waits for that night;
+--     take their share of what the balance shows for all of them, and the rest of it waits for that night. What is
+--     missing does not wait: it is owed at the rate that every movement uses, read today or not;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
 CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb)
@@ -901,7 +950,7 @@ DECLARE
   v_fresh numeric;      -- the rate of now, if it is fresh
   v_rate numeric;       -- the one that every movement uses, fresh or not
   v_usd numeric;        -- cents of a dollar that leave with it
-  v_covered integer;    -- the part of it that covered an earlier one, or paid a debt
+  v_covered integer;    -- the part of it that covered an earlier one of a rider
   v_balance integer;    -- the wallet: what it shows, and what is behind it
   v_anchor numeric;
   v_unbacked integer;
@@ -1107,6 +1156,10 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.payment_intents', 'UPDATE')
      OR has_any_column_privilege('authenticated', 'public.payment_intents', 'UPDATE') THEN
     RAISE EXCEPTION '00860: a client can write payment_intents';
+  END IF;
+  IF has_any_column_privilege('anon', 'public.gift_debt_payments', 'SELECT') OR has_any_column_privilege('authenticated', 'public.gift_debt_payments', 'SELECT')
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.gift_debt_payments'::regclass) THEN
+    RAISE EXCEPTION '00860: a client can read what somebody owed when they got a gift';
   END IF;
 END
 $check$;

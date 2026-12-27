@@ -21,7 +21,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock
-import { paymentService, isCardRegionRefusal, isRechargeShortfallNotShown } from '../payment.service';
+import { paymentService, isBillingCountryNeeded, isCardRegionRefusal, isRechargeShortfallNotShown } from '../payment.service';
 
 describe('paymentService', () => {
   beforeEach(() => {
@@ -106,6 +106,22 @@ describe('paymentService', () => {
       await paymentService.createRechargeIntent(REQUEST);
       const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
       expect(JSON.parse(init.body)).toMatchObject({ billing_country: 'ES', amount_usd: 50 });
+    });
+
+    it('sends the one the screen had when nobody chose it, and never both', async () => {
+      const fetchMock = answer(200, { ok: true, intentId: 'i1', paymentURL: 'https://pay.example/1' });
+      const { billingCountry: _chosen, ...rest } = REQUEST;
+      await paymentService.createRechargeIntent({ ...rest, billingCountryShown: 'CU' });
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+      expect(JSON.parse(init.body)).toMatchObject({ billing_country_shown: 'CU' });
+      expect(JSON.parse(init.body)).not.toHaveProperty('billing_country');
+    });
+
+    it.each([['CU', 'CU'], [null, null], [undefined, null]])('says which country the server has when it needs another one (%s)', async (country, expected) => {
+      answer(422, { ok: false, error: 'billing_country_required', detail: 'x', country });
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isBillingCountryNeeded(err) && err.country).toBe(expected);
+      expect(isBillingCountryNeeded(new Error('billing_country_required'))).toBe(false);
     });
 
     it('any other refusal keeps the server text and is not a region refusal', async () => {

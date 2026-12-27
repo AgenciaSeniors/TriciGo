@@ -131,7 +131,7 @@ export default function QuestsPage() {
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium text-ink">{q.title_es}</span>
             {q.description_es && (
-              <span className="truncate text-[11.5px] text-ink-muted">{q.description_es}</span>
+              <span className="truncate text-11.5 text-ink-muted">{q.description_es}</span>
             )}
           </span>
         ),
@@ -142,7 +142,7 @@ export default function QuestsPage() {
         id: 'quest_type',
         header: t('quests.col_type', { defaultValue: 'Tipo' }),
         cell: (q) => (
-          <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-400">
+          <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-10 font-medium text-sky-700 dark:text-sky-400">
             {questTypeLabel(q.quest_type)}
           </span>
         ),
@@ -154,7 +154,7 @@ export default function QuestsPage() {
         cell: (q) => {
           const s = questState(q);
           return (
-            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${STATE_CLASS[s]}`}>
+            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-10 font-medium ${STATE_CLASS[s]}`}>
               {stateLabel(s)}
             </span>
           );
@@ -195,18 +195,18 @@ export default function QuestsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('quests.page_eyebrow', { defaultValue: 'Crecimiento · misiones' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('quests.title', { defaultValue: 'Misiones' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('quests.page_description', { defaultValue: 'Desafíos con recompensa para conductores. Gana retención con metas claras.' })}
         </p>
       </div>
 
-      <p role="note" className="admin-card border-amber-500/40 bg-amber-500/5 px-5 py-3 text-[13px] text-ink">
+      <p role="note" className="admin-card border-amber-500/40 bg-amber-500/5 px-5 py-3 text-13 text-ink">
         {t('quests.frozen_body')}
       </p>
 
