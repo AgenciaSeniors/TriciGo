@@ -24,6 +24,11 @@ const VEHICLE = 'e0000000-0000-4000-8000-000000000001';
 const notice = () => document.querySelector('[data-testid="sport-moto-notice"]');
 const open = async (extra: Record<string, unknown>) => {
   const server = await serveRide({ vehicle_id: VEHICLE, vehicle_is_sport: true, ...extra });
+  // As PostgREST: a column comes only to who asks for it.
+  server.backend.onPath('/rest/v1/rides', (req) => {
+    const { vehicle_is_sport: sport, ...ride } = server.ride as Record<string, unknown>;
+    return restRowsResponse(req, [req.path.includes('vehicle_is_sport') ? { ...ride, vehicle_is_sport: sport } : ride]);
+  });
   // The moto as it is today: it lost the mark after the driver took the ride.
   server.backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [{ id: VEHICLE, make: 'Yamaha', model: 'R6', color: 'Azul', plate_number: 'M900900', photo_url: null, year: 2020, sport_status: null }]));
   await renderScreen(TrackRidePage);

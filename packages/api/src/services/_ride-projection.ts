@@ -45,6 +45,8 @@ export const ARRIVAL_REQUEST_COLUMNS = [
 export const OPTIONAL_RIDE_COLUMNS = [
   'driver_redispatch_at',
   'search_started_at',
+  // 00856: whether a sport motorcycle took the ride. Until it is applied, no notice.
+  'vehicle_is_sport',
   // TG-160 (00783): the arrival request, its leg and the saved refusal.
   ...ARRIVAL_REQUEST_COLUMNS,
 ] as const;
