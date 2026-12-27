@@ -46,6 +46,16 @@ if [ "$MIG" != none ]; then
     case "$err" in *"before 00860"*) ;; *) echo "FAIL H0 $1 stopped for another reason: $err"; FAILED=1;; esac
     nothing_behind "H0 $1"
   }
+  stops "a driver who was below zero before the first movement there is" "UPDATE public.wallet_accounts SET balance = -30000 WHERE user_id = stub.id('H1'); SELECT stub.adjust('H1', 50000)"
+  # The driver of the store screenshots, written in the file up to the moment that was looked at: it passes with what it had then, and not with what came after.
+  demo="UPDATE public.wallet_accounts SET id = '33aadd2c-1cef-4f31-9296-85bc84bb1068', balance = 100 WHERE user_id = stub.id('H1');
+    INSERT INTO public.ledger_transactions (id, idempotency_key, type, status, created_at) SELECT stub.id('demo ' || i), 'demo ' || i, 'adjustment', 'posted', '2026-06-29 06:07:50.819479+00' FROM generate_series(1, 2) i;
+    INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after, created_at) SELECT stub.id('demo ' || i), '33aadd2c-1cef-4f31-9296-85bc84bb1068', i * 50, 777, '2026-06-29 06:07:50.819479+00' FROM generate_series(1, 2) i; UPDATE public.wallet_accounts SET balance = 777 WHERE user_id = stub.id('H1');"
+  stops "a debt of the demo driver, after what was looked at" "$demo SELECT stub.move('H1', -1500)"
+  stops "a recharge returned to the demo driver, after it" "$demo SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
+  fresh; db <<< "SELECT stub.open('H1'); $demo SELECT stub.move('H1', -77)" >/dev/null || exit 2
+  # And here the file runs twice in one session, as when it is pasted twice in the same window.
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" -f "$MIG" >/dev/null 2>"$TMP/twice" || { echo "FAIL H7 the demo driver as it was, and twice in one session: $(tail -n 3 "$TMP/twice")"; FAILED=1; }
   stops "a driver below zero" "SELECT stub.move('H1', -1)"
   stops "a company whose debt a recharge covered" "SELECT stub.move('H2', -50000); SELECT stub.recharge('H2', 'H2 r', 60)"
   stops "a debt that a night forgave" "SELECT stub.move('H1', -50000); SELECT stub.night()"
@@ -69,7 +79,7 @@ if [ "$MIG" != none ]; then
       SELECT t.id, w.id, CASE idempotency_key WHEN 'out H1' THEN -1500 ELSE 1500 END, CASE idempotency_key WHEN 'out H1' THEN 1500 ELSE 3000 END FROM t, w;"
   stops "a recharge returned untouched" "SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
   # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
-  sed "s/c_settled constant uuid\[\] := ARRAY\[/&stub.id('H1 wallet'), /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
+  sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), 'infinity', /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
   for rate in 950 1050; do
     fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60); SELECT stub.looked_at()" >/dev/null || exit 2
     apply "$TMP/settled.sql" >/dev/null || { echo "FAIL H1 the settled wallet still stops it"; FAILED=1; }

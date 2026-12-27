@@ -296,7 +296,7 @@ SELECT pg_temp.has('G1 a gift of almost everything', 'G1', 4);
 -- when the dollar fell since then, giving it all made money (what the other person got stayed, and the wallet it came
 -- from was already empty). G6 needs no refund. G7 and G8 are two recharges, the second one returned.
 CREATE FUNCTION pg_temp.tries(p_from text, p_to text, p_amount integer) RETURNS text LANGUAGE plpgsql AS $$
-BEGIN PERFORM stub.gift(p_from, p_to, p_amount); RETURN 'sent'; EXCEPTION WHEN raise_exception THEN RETURN SQLERRM; END $$;
+BEGIN PERFORM stub.gift(p_from, p_to, p_amount); RETURN 'sent'; EXCEPTION WHEN raise_exception OR numeric_value_out_of_range THEN RETURN SQLERRM; END $$;
 CREATE FUNCTION pg_temp.undoes(p_gift uuid) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN PERFORM stub.ungift(p_gift); RETURN 'undone'; EXCEPTION WHEN raise_exception OR check_violation THEN RETURN SQLERRM; END $$;
 CREATE FUNCTION pg_temp.shows(p_who text) RETURNS text LANGUAGE sql AS $$ SELECT concat_ws(' ', w.balance, to_jsonb(w) ->> 'debt_cup') FROM stub.wallet(p_who) w $$;
@@ -575,6 +575,22 @@ SELECT pg_temp.is('N1 a reserve of all it has leaves no debt', stub.business_has
 DO $n$ BEGIN PERFORM stub.night(); EXCEPTION WHEN check_violation THEN PERFORM pg_temp.is('N2 the night stops for everybody', true, false); END $n$;
 SELECT stub.release('N1', 50500, cents) FROM reserve_n; SELECT pg_temp.is('N3 given back whole', stub.business_has('N1'), '50500 0 5000');
 SELECT stub.night(); SELECT pg_temp.is('N4 and the night leaves what its dollars are worth', stub.business_has('N1'), '50000 0 5000');
+
+-- M: a wallet near the largest balance there can be (2,147,483,647). What is behind it can be above that, and what it shows not, because it also
+-- owes: that is worked out whole. And one that would really go above it is left as it is and written down: it does not stop the night of the others.
+SELECT stub.rate(4900); SELECT stub.night(); SELECT stub.open('M1'), stub.open('M2'), stub.open('M3'), stub.open('M4', 'corporate_cash'), stub.open('M1 friend', 'customer_cash');
+SELECT stub.move(w, -49000000), stub.recharge(w, w || ' covered', 10000) FROM unnest(ARRAY['M1', 'M4']) w;
+SELECT count(stub.recharge(w, w || ' r' || n, 10000)) FROM unnest(ARRAY['M1', 'M2', 'M4']) w, generate_series(1, 43) n; SELECT stub.recharge('M3', 'M3 r', 10);
+SELECT stub.returned('M1 covered'), stub.returned('M4 covered');
+SELECT pg_temp.is('M0 what they show', pg_temp.shows('M1') || ', ' || pg_temp.shows('M2') || ', ' || pg_temp.shows('M4'), '2058000000 49000000, 2107000000 0, 2058000000 49000000');
+SELECT stub.rate(5000); DELETE FROM public.rpc_attempt_log;
+DO $m$ BEGIN PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M1 the night stops for everybody', true, false); END $m$;
+SELECT pg_temp.is('M1 the night leaves what it is worth, and the debt', pg_temp.shows('M1'), '2101000000 49000000'); SELECT pg_temp.is('M1 and does the others', stub.balance('M3'), 50000);
+SELECT pg_temp.is('M2 above the largest there can be: as it was, and written down', stub.balance('M2') || ' ' || (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = '_revalue_wallet' AND outcome = 'out_of_range' AND target_id = (stub.wallet('M2')).id), '2107000000 1');
+SELECT pg_temp.is('M3 a gift from it', pg_temp.tries('M1', 'M1 friend', 1000), 'sent'); SELECT pg_temp.is('M3 takes what it says', pg_temp.shows('M1'), '2100999000 49000000');
+SELECT stub.rate(5200); DO $m$ BEGIN PERFORM stub.returned('M4 r1'); PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M4 a refund stops', true, false); END $m$;
+SELECT pg_temp.is('M4 a recharge returned', pg_temp.shows('M4'), '2135000000 49000000');
+SELECT stub.rate(5000); SELECT stub.night();
 
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w

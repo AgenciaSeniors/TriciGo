@@ -59,8 +59,8 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a25336cb4230f5cce883d1817a8338b3'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'd1f40cb6b3b113fe0c09780c9da05b67'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '3e660cc9d766b46031e736d44e645761'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '5ca9e8c42250b3314b8729db2d8de5d2')) v(fn, before, after)
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '610ebbd2c3e70f76424e1f1f383befdc'),
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '8dddd81a289426165e5a2cffcbb1b45e')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -100,13 +100,13 @@ $fn$;
 
 -- The movements of one moment, as from -> to, follow one another from what there was to what was left: each one starts where
 -- another one ends, and all of them can be reached from what there was.
-CREATE FUNCTION pg_temp.m00860_follow(p_found integer, p_left integer, p_from integer[], p_to integer[])
+CREATE OR REPLACE FUNCTION pg_temp.m00860_follow(p_found bigint, p_left bigint, p_from bigint[], p_to bigint[])
  RETURNS boolean
  LANGUAGE plpgsql
 AS $fn$
 DECLARE
-  v_reached integer[];
-  v_more    integer[] := ARRAY[p_found];
+  v_reached bigint[];
+  v_more    bigint[] := ARRAY[p_found];
 BEGIN
   IF (SELECT array_agg(x ORDER BY x) FROM unnest(p_from || p_left) x) IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(p_to || p_found) x) THEN
     RETURN false;
@@ -154,14 +154,14 @@ $constraints$;
 DO $column$
 DECLARE
   v_wallet uuid;
-  -- The wallets of before that somebody looked at. For another one that stops this file, write its id here and, after the
-  -- ALTER TABLE, what it needs: how much backs it (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
+  -- The wallets of before that somebody looked at, each one up to the last movement that was looked at: what came after is
+  -- checked as in any other. For another one that stops this file, write it here and, after the ALTER TABLE, what it needs: how much backs it (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
   -- and, in each recharge that paid part of a debt, how much (debt_paid_cup in the metadata of its transaction): a refund
   -- takes that part in pesos. The rehearsal does it with one (H1).
-  c_settled constant uuid[] := ARRAY[
+  c_settled constant jsonb := jsonb_build_object(
     -- The driver of the store screenshots (users.is_test): 8 movements written by hand on 2026-06-29, all with the same
-    -- balance_after. 92 more since then, never below 10,000, and its dollars are worth its balance.
-    '33aadd2c-1cef-4f31-9296-85bc84bb1068']::uuid[];
+    -- balance_after. Since then it was never below 10,000, and its dollars are worth its balance.
+    '33aadd2c-1cef-4f31-9296-85bc84bb1068', '2026-06-29 06:07:50.819479+00');
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
   ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
@@ -174,21 +174,23 @@ BEGIN
   -- movements of a moment have to follow one another from what there was to what was left. When they do not, what happened
   -- there is not known either.
   SELECT m.id INTO v_wallet FROM (
-    SELECT h.id, h.left_it, min(h.balance_after) AS wrote, bool_or(h.idempotency_key LIKE 'recharge\_refund\_%') AS returned,
-           pg_temp.m00860_follow(h.found_it, h.left_it, array_agg(h.balance_after - h.amount), array_agg(h.balance_after)) AS adds_up
+    SELECT h.id, h.created_at, LEAST(h.found_it, h.left_it, min(h.balance_after)) AS lowest, bool_or(h.idempotency_key LIKE 'recharge\_refund\_%') AS returned,
+           pg_temp.m00860_follow(h.found_it, h.left_it, array_agg(h.balance_after::bigint - h.amount), array_agg(h.balance_after::bigint)) AS adds_up
       FROM (
-        SELECT b.*, b.left_it - (SUM(b.amount) OVER (PARTITION BY b.id, b.created_at))::integer AS found_it
+        SELECT b.*, b.left_it - SUM(b.amount) OVER (PARTITION BY b.id, b.created_at) AS found_it
           FROM (
             SELECT w.id, e.created_at, e.amount, e.balance_after, t.idempotency_key,
-                   (w.balance - (SUM(e.amount) OVER (PARTITION BY w.id ORDER BY e.created_at DESC) - SUM(e.amount) OVER (PARTITION BY w.id, e.created_at)))::integer AS left_it
+                   w.balance - (SUM(e.amount) OVER (PARTITION BY w.id ORDER BY e.created_at DESC) - SUM(e.amount) OVER (PARTITION BY w.id, e.created_at)) AS left_it
               FROM public.wallet_accounts w
               JOIN public.ledger_entries e ON e.account_id = w.id
               JOIN public.ledger_transactions t ON t.id = e.transaction_id
              WHERE w.account_type IN ('corporate_cash', 'tricicoin')) b) h
      GROUP BY h.id, h.created_at, h.left_it, h.found_it
     UNION ALL
-    SELECT id, balance, balance, false, true FROM public.wallet_accounts WHERE account_type IN ('corporate_cash', 'tricicoin')) m
-   WHERE (m.left_it < 0 OR m.wrote < 0 OR NOT m.adds_up OR m.returned) AND m.id <> ALL (c_settled)
+    -- One with no movements.
+    SELECT w.id, NULL, w.balance, false, true FROM public.wallet_accounts w
+     WHERE w.account_type IN ('corporate_cash', 'tricicoin') AND NOT EXISTS (SELECT 1 FROM public.ledger_entries e WHERE e.account_id = w.id)) m
+   WHERE (m.lowest < 0 OR NOT m.adds_up OR m.returned) AND NOT COALESCE(m.created_at <= (c_settled ->> m.id::text)::timestamptz, false)
    ORDER BY m.id LIMIT 1;
   IF v_wallet IS NOT NULL THEN
     RAISE EXCEPTION '00860: wallet % was below zero, had a recharge returned or has a movement that does not add up, before 00860', v_wallet
@@ -507,8 +509,8 @@ AS $function$
 DECLARE
   v_fx     record;
   v_wallet record;
-  v_target integer;
-  v_delta  integer;
+  v_target numeric;
+  v_delta  numeric;
   v_txn_id uuid;
 BEGIN
   SELECT id, balance INTO v_fx FROM wallet_accounts
@@ -518,11 +520,17 @@ BEGIN
   IF v_fx.id IS NULL OR v_wallet.balance IS NULL THEN RETURN 0; END IF;
 
   -- A wallet that owes stays below zero.
-  v_target := ROUND(v_wallet.anchor / 100.0 * p_rate)::int + v_wallet.unbacked - v_wallet.debt;
+  v_target := ROUND(v_wallet.anchor / 100.0 * p_rate) + v_wallet.unbacked - v_wallet.debt;
   v_delta  := v_target - v_wallet.balance;
   -- A peso of rounding stays, unless it is the one that makes a wallet owe or not.
   IF v_delta = 0 OR (abs(v_delta) <= p_deadband AND v_wallet.balance >= 0 AND v_target >= 0) THEN RETURN 0; END IF;
   IF EXISTS (SELECT 1 FROM ledger_transactions WHERE idempotency_key = p_key) THEN RETURN 0; END IF;
+  -- A balance is a whole number of up to 2,147,483,647. A wallet worth more than that stays as it is: an error here undid the
+  -- night of everybody.
+  IF GREATEST(abs(v_target), abs(v_delta), abs(v_fx.balance - v_delta)) > 2147483647 THEN
+    PERFORM public.log_rpc_attempt('_revalue_wallet', NULL, p_account_id, 'out_of_range', jsonb_build_object('target_cup', v_target, 'rate', p_rate));
+    RETURN 0;
+  END IF;
 
   INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by, created_at)
   VALUES (p_key, 'fx_revaluation', 'posted', 'wallet_account', p_account_id, 'Ajuste por tipo de cambio (ancla USD)',
@@ -608,12 +616,12 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._lock_two_wallets(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '1f21eb513fc1202e9ae5da72d1676c60', ARRAY[
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '01f4562301c26b8b78eb6a81a2753898', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
 $p$  v_metadata jsonb;
-  v_worth integer;  -- 00860
+  v_worth numeric;  -- 00860
 BEGIN
 $p$,
 $p$  PERFORM ensure_wallet_account(p_from_user_id, v_from_type);
@@ -628,10 +636,10 @@ $p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from
   END IF;
   -- 00860: nor more than what is behind it at the rate of now.
   v_rate := public.get_current_exchange_rate();
-  SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate)::int + v_from_unbacked - debt_cup INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
+  SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate) + v_from_unbacked - debt_cup INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
   IF v_worth < 1 OR p_amount > v_worth + 1 THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'Insufficient balance',
-      MESSAGE = format('Tu saldo vale hoy %s TriciCoin. Escribe un monto menor.', to_char(GREATEST(v_worth, 0), 'FM999,999,990'));
+      MESSAGE = format('Tu saldo vale hoy %s TriciCoin. Escribe un monto menor.', to_char(GREATEST(v_worth, 0), 'FM9,999,999,990'));
   END IF;
 $p$,
 $p$  v_rate := public.get_current_exchange_rate();
@@ -742,7 +750,7 @@ BEGIN
     FROM jsonb_array_elements(v_gift -> 'anchor_directives') d WHERE (d ->> 'account_id')::uuid = v_recip_account_id;
   v_usd := COALESCE(v_usd, v_orig.amount / v_rate * 100);
   v_cup := COALESCE(v_cup, 0);
-  v_amount := ROUND(v_usd / 100 * v_rate)::int + v_cup;
+  v_amount := ROUND(v_usd / 100 * v_rate) + v_cup;
   IF v_amount < 1 THEN
     -- Up to 5 pesos, which the gifts of before rounded to no dollars at all. Only the number moved, and it moves back.
     v_amount := v_orig.amount;
@@ -757,13 +765,13 @@ BEGIN
   IF v_recip_balance < v_amount THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'gift_spent',
       MESSAGE = format('La otra persona ya gastó el regalo: tiene %s TriciCoin y hacen falta %s.',
-        to_char(v_recip_balance, 'FM999,999,999'), to_char(v_amount, 'FM999,999,999'));
+        to_char(v_recip_balance, 'FM9,999,999,999'), to_char(v_amount, 'FM9,999,999,999'));
   END IF;
   SELECT balance INTO v_sender_balance FROM wallet_accounts WHERE id = v_sender_account_id;
 
   -- Dollars for dollars and pesos for pesos; if the other person has already spent some of one of the two, the rest comes out
   -- of the other. Who sent it gets the ones of the gift all the same.
-  v_takes_cup := LEAST(v_recip_unbacked, v_cup + GREATEST(ROUND((v_usd - v_recip_anchor) / 100 * v_rate), 0)::int);
+  v_takes_cup := LEAST(v_recip_unbacked, v_cup + GREATEST(ROUND((v_usd - v_recip_anchor) / 100 * v_rate), 0));
   v_takes_usd := LEAST(v_recip_anchor, v_usd + (v_cup - v_takes_cup) / v_rate * 100);
   v_metadata := jsonb_build_object('kind', 'gift_reversal', 'reversal_of', p_transfer_id, 'usd_cup_rate', v_rate, 'anchor_directives', jsonb_build_array(
     jsonb_build_object('account_id', v_recip_account_id,  'unbacked_cup_delta', -v_takes_cup, 'anchor_usd_cents_delta', -v_takes_usd),
@@ -844,7 +852,7 @@ DECLARE
   v_anchor numeric;
   v_unbacked integer;
   v_debt integer;
-  v_backed integer;     -- what the balance shows for its dollars
+  v_backed numeric;     -- what the balance shows for its dollars: beside a debt, it can be above the largest balance
   v_missing integer;    -- what the recharge put in and is not behind the wallet any more, in pesos
   v_shortfall integer;
   v_debit_cup integer;
@@ -905,7 +913,7 @@ BEGIN
   -- The lock keeps a ride payment from spending the balance between this read and the debit.
   SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_balance, v_anchor, v_unbacked, v_debt
     FROM wallet_accounts WHERE id = v_account_id FOR UPDATE;
-  v_backed := v_balance - v_unbacked + v_debt;
+  v_backed := v_balance::numeric - v_unbacked + v_debt;
 
   v_usd := COALESCE(NULLIF((v_credit #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric, 0),
                     v_intent.amount_usd * 100, v_intent.amount_cup / v_rate * 100);
@@ -914,7 +922,7 @@ BEGIN
     v_usd := v_usd * (1 - v_covered / v_intent.amount_cup::numeric);
   END IF;
 
-  v_missing := v_covered + ROUND(GREATEST(v_usd - v_anchor, 0) / 100.0 * v_rate)::int;
+  v_missing := v_covered + ROUND(GREATEST(v_usd - v_anchor, 0) / 100.0 * v_rate);
   v_shortfall := GREATEST(v_missing - v_unbacked, 0);
   v_backed := CASE WHEN v_usd >= v_anchor THEN 0
                    WHEN v_fresh IS NOT NULL THEN ROUND((v_anchor - v_usd) / 100.0 * v_fresh)
