@@ -100,12 +100,15 @@ export interface RechargeIntentRequest {
    */
   amountUsd: number;
   /**
-   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU"), as the form shows it
-   * to the person who pays: the one they chose, or the one of their phone it starts
-   * with. NETOPIA is told it as the billing country. The server refuses a
-   * code that is not in packages/utils/src/billingCountry.ts.
+   * TG-491: the country of the card, ISO 3166-1 alpha-2 ("CU"). NETOPIA is told it as the
+   * billing country. `billingCountry` is the one the person chose; the server refuses a code
+   * that is not in packages/utils/src/billingCountry.ts. When they did not choose, the server
+   * takes the one of the phone they confirmed, and `billingCountryShown` is the one the form
+   * had: if they differ, the payment does not start (isBillingCountryNeeded). `payment` of
+   * useCardCountry has the one that goes.
    */
-  billingCountry: string;
+  billingCountry?: string;
+  billingCountryShown?: string;
   /**
    * 'customer' credits the rider wallet (customer_cash).
    * 'tricicoin' credits the driver single-wallet (post-00300).

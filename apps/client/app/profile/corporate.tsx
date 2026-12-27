@@ -17,7 +17,7 @@ import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCompanyBilling } from '@/hooks/useCompanyBilling';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { AppError, authService, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, type CorporateRequestOutcome } from '@tricigo/api';
+import { AppError, authService, CORPORATE_RIDES_CHANGED, corporateService, paymentService, invoiceService, isBillingCountryNeeded, type CorporateRequestOutcome } from '@tricigo/api';
 import { corporateRequests } from '@/lib/corporateRequests';
 import CorporateRequestForm from '@/components/CorporateRequestForm';
 import { corporateStatusBadge } from '@/utils/corporateStatus';
@@ -189,7 +189,7 @@ export default function CorporateProfileScreen() {
   const [rechargingFor, setRechargingFor] = useState<string | null>(null);
   const recharging = !!userId && rechargingFor === userId;
   // TG-491: the card of whoever pays for the company. Starts with the country of the phone they confirmed.
-  const { country: cardCountry, choose: chooseCardCountry, current: currentCardCountry } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
 
@@ -411,16 +411,13 @@ export default function CorporateProfileScreen() {
       );
       return;
     }
-    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
-    const isTheirs = () => useAuthStore.getState().user?.id !== userId;
-    // Busy while the session is read again: a second tap does not start another payment.
-    setRechargingFor(userId);
-    const billingCountry = await currentCardCountry();
-    if (isTheirs() || !billingCountry) {
-      setRechargingFor((who) => (who === userId ? null : who));
-      if (!isTheirs()) setCountryMissing(true);
+    if (!cardCountryPayment) {
+      setCountryMissing(true);
       return;
     }
+    // Once another account signs in, nothing of this payment is theirs. The server follows it on its own.
+    const isTheirs = () => useAuthStore.getState().user?.id !== userId;
+    setRechargingFor(userId);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
       // PERF: mint the proxy creds in parallel with the intent creation.
@@ -429,7 +426,7 @@ export default function CorporateProfileScreen() {
           provider: 'netopia',
           userId,
           amountUsd,
-          billingCountry,
+          ...cardCountryPayment,
           corporateAccountId: accountId,
           returnUrl: RETURN_URL_BASE,
         }),
@@ -480,7 +477,14 @@ export default function CorporateProfileScreen() {
         );
       }
     } catch (err) {
-      if (!isTheirs()) Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
+      if (isTheirs()) return;
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        refusedCardCountry(err.country);
+        setCountryMissing(true);
+        return;
+      }
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setRechargingFor((who) => (who === userId ? null : who));
     }
@@ -1147,7 +1151,7 @@ export default function CorporateProfileScreen() {
                             value={cardCountry}
                             onPress={() => setChoosingCountry(true)}
                             disabled={recharging}
-                            error={countryMissing && !cardCountry ? t('common:wallet.card_country_required') : null}
+                            error={!countryMissing ? null : !cardCountry ? t('common:wallet.card_country_required') : cardCountryChanged ? t('common:wallet.card_country_changed') : null}
                           />
                         </View>
                         <View className="mt-2">

@@ -3,16 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppError, paymentService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import type { CardCountryPayment } from '@tricigo/utils/cardCountry';
 
 export interface CompanyRecharge {
   /** The company whose payment is being opened, or null. */
   sending: string | null;
-  /**
-   * Opens the payment page. Throws when it could not. Does nothing while another one is on its way.
-   * `billingCountry` is asked once this payment is the only one, as the session is read again for it:
-   * false means there is none, and nothing was sent.
-   */
-  pay: (accountId: string, amountUsd: number, billingCountry: () => Promise<string | null>) => Promise<boolean>;
+  /** Opens the payment page. Throws when it could not. Does nothing while another one is on its way. */
+  pay: (accountId: string, amountUsd: number, country: CardCountryPayment) => Promise<void>;
 }
 
 /** The browser was told to go and is still here: "Detener", or a page that never came. */
@@ -55,34 +52,29 @@ export function useCompanyRecharge(payer: string | null): CompanyRecharge {
 
   // The web's way of paying (as in /wallet): the intent, the processor's page,
   // and back to ?intent=<id>, which the page reads.
-  const pay = useCallback(async (accountId: string, amountUsd: number, billingCountry: () => Promise<string | null>) => {
+  const pay = useCallback(async (accountId: string, amountUsd: number, country: CardCountryPayment) => {
     const userId = live.current;
-    if (!userId || lock.current) return true;
+    if (!userId || lock.current) return;
     lock.current = true;
     const mine = ++attempt.current;
     setSending(accountId);
     try {
-      const country = await billingCountry();
-      if (mine !== attempt.current) return true;
-      if (live.current !== userId) { free(); return true; }
-      if (!country) { free(); return false; }
       const { redirectUrl } = await paymentService.createRechargeIntent({
         provider: 'netopia',
         userId,
         amountUsd,
-        billingCountry: country,
+        ...country,
         corporateAccountId: accountId,
         returnUrl: `${window.location.origin}/profile/corporate`,
       });
-      if (mine !== attempt.current) return true;
-      if (live.current !== userId) { free(); return true; }
+      if (mine !== attempt.current) return;
+      if (live.current !== userId) { free(); return; }
       if (!redirectUrl) throw new AppError(t('corporate_recharge_no_url'), 'NO_REDIRECT', 502);
       // Still locked: the browser is on its way out.
       window.location.href = redirectUrl;
       window.setTimeout(() => { if (mine === attempt.current) free(); }, STILL_HERE_MS);
-      return true;
     } catch (err) {
-      if (mine !== attempt.current) return true;
+      if (mine !== attempt.current) return;
       free();
       throw err;
     }

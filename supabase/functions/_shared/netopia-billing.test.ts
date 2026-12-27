@@ -13,6 +13,16 @@ describe('the country of the card', () => {
   it.each([[null], ['+99912345678']])('is never made up: with the phone %j the payment does not start', (phone) => {
     expect(payerCountry(undefined, phone)).toMatchObject({ ok: false, status: 422, error: 'billing_country_required' });
   });
+  // The phone changed somewhere else and the screen still had the old one.
+  it.each([['+5355550101', 'ES', 'CU'], ['+34600000001', 'CU', 'ES'], [null, 'ES', null]])('of now is %s: with %s on the screen nothing starts, and it says %s', (phone, shown, country) => {
+    expect(payerCountry(undefined, phone, shown)).toMatchObject({ ok: false, status: 422, error: 'billing_country_required', country });
+  });
+  it('starts with the one of the phone when the screen had the same', () => {
+    expect(payerCountry(undefined, '+34600000001', 'ES')).toMatchObject({ ok: true, from: 'phone', country: { code: 'ES' } });
+  });
+  it('chosen by hand, does not look at the one the screen had', () => {
+    expect(payerCountry('MX', null, 'ES')).toMatchObject({ ok: true, from: 'form', country: { code: 'MX' } });
+  });
   it.each([[''], ['Cuba'], ['cu'], [192], [{ code: 'CU' }], ['XX']])('refuses %j instead of falling back to the phone', (chosen) => {
     expect(payerCountry(chosen, '+5355550101')).toMatchObject({ ok: false, status: 400, error: 'invalid_billing_country' });
   });

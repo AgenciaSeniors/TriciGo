@@ -293,7 +293,7 @@ describe('Facturación: answers that cross', { timeout: 30_000 }, () => {
     await typeInto(getField(r('recharge_amount_usd')), '150');
     await press(getButton(r('recharge_btn')));
     await waitFor(() => expect(screenText()).toContain(BALANCE_ERROR()), 5_000);
-    expect(pay).toHaveBeenLastCalledWith(expect.objectContaining({ billingCountry: 'ES' }));
+    expect(pay).toHaveBeenLastCalledWith(expect.objectContaining({ billingCountryShown: 'ES' }));
     expect(screenText()).not.toMatch(amount('12[.,]?345'));
     // The month did not change with the payment: what was read stays.
     expect(screenText()).toMatch(amount('8[.,]?500'));

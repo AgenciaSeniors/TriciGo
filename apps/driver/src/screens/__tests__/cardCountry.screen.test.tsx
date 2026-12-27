@@ -13,9 +13,21 @@ vi.mock('@/components/NetopiaCheckout', () => ({
   PaymentLoadingOverlay: () => null,
 }));
 
-import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import RechargeScreen from '../../../app/wallet/recharge';
+
+/**
+ * What the server does with the country (payerCountry): the one chosen by hand goes; the one the screen
+ * started with goes only if it is the one of the phone confirmed now, `confirmedNow`. Unset, it is.
+ */
+let confirmedNow: string | null | undefined;
+const answerPayment = (req: { body: unknown }) => {
+  const { billing_country: byHand, billing_country_shown: shown } = req.body as Record<string, string | undefined>;
+  return byHand || confirmedNow === undefined || (shown && shown === confirmedNow)
+    ? json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 })
+    : json({ ok: false, error: 'billing_country_required', detail: 'x', country: confirmedNow }, { status: 422 });
+};
+const CHANGED = 'Revisa el país de tu tarjeta y vuelve a pagar.';
 
 const USER = '22222222-2222-4222-8222-222222222222';
 let backend: FakeSupabase;
@@ -24,12 +36,12 @@ const field = (name: string) => getButton(`País de la tarjeta: ${name}`);
 const MISSING = 'Elige el país de la tarjeta.';
 
 /**
- * With the screen open, the session changes its phone and is still of the same account. Each one also
- * without the notice of that change: what counts is what the session says when the person pays.
+ * With the screen open, the account changes its phone. `told`: the session of this device knows, and the
+ * screen shows it. `not told`: it was in another place, or with verifyPhoneLink, and only the server knows.
  */
-const SESSION_CHANGES = ([
+const PHONE_CHANGES = [
   ['no phone', null, true, null], ['a phone nobody confirmed', '+34600000001', false, null], ['another confirmed phone', '+34600000001', true, 'ES'],
-] as const).flatMap((change) => [[...change, 'told'], [...change, 'not told']] as const);
+] as const;
 /** Changes the session, before or after anybody listens. */
 async function changeSession(phone: string | null, phoneConfirmed: boolean) {
   await act(async () => {
@@ -37,13 +49,13 @@ async function changeSession(phone: string | null, phoneConfirmed: boolean) {
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
 }
-const listenOnly = (notice: 'told' | 'not told') => { if (notice === 'not told') vi.spyOn(authService, 'onSessionChange').mockReturnValue(() => {}); };
 
 /** `profile` is users.phone, which its owner writes and proves nothing (00599); `phone` is the one of the session. */
 async function open(phone: string | null, { confirmed = true, profile = phone }: { confirmed?: boolean; profile?: string | null } = {}) {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
-  backend.onFunction('create-netopia-payment-intent', () => json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 }));
+  confirmedNow = undefined;
+  backend.onFunction('create-netopia-payment-intent', answerPayment);
   await backend.signIn({ id: USER, phone, phoneConfirmed: confirmed });
   useAuthStore.getState().setUser({ id: USER, phone: profile, full_name: 'Luis', role: 'driver', is_active: true } as never);
   await renderScreen(RechargeScreen);
@@ -61,10 +73,9 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
     field('Cuba');
     await press(getButton('Pagar con tarjeta'));
     await waitFor(() => expect(payments()).toHaveLength(1));
-    expect(payments()[0]!.body).toMatchObject({ billing_country: 'CU', recharge_type: 'tricicoin', amount_usd: 50 });
+    expect(payments()[0]!.body).toMatchObject({ billing_country_shown: 'CU', recharge_type: 'tricicoin', amount_usd: 50 });
   });
 
-  // What the screen starts with is sent as if the driver had chosen it.
   it.each([
     ['a phone only in the profile', null, { profile: '+12025550140' }],
     ['a phone of the session that nobody confirmed', '+12025550140', { confirmed: false }],
@@ -81,21 +92,36 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
     field('Cuba');
   });
 
-  it.each(SESSION_CHANGES)('a session that now has %s (%s, confirmed %s) pays with %s, %s', async (_label, phone, confirmed, code, notice) => {
-    listenOnly(notice);
+  it.each(PHONE_CHANGES)('told of %s (%s, confirmed %s): it shows and pays with %s', async (_label, phone, confirmed, code) => {
     await open('+5350000001');
-    field('Cuba');
+    await waitFor(() => field('Cuba'));
     await changeSession(phone, confirmed);
-    if (notice === 'told') field(code ? 'España' : 'Elige el país');
+    confirmedNow = code;
+    await waitFor(() => field(code ? 'España' : 'Elige el país'));
     await press(getButton('Pagar con tarjeta'));
     if (code) {
       await waitFor(() => expect(payments()).toHaveLength(1));
-      expect(payments()[0]!.body).toMatchObject({ billing_country: code });
+      expect(payments()[0]!.body).toMatchObject({ billing_country_shown: code });
+      expect(payments()[0]!.body).not.toHaveProperty('billing_country');
     } else {
       await waitFor(() => expect(screenText()).toContain(MISSING));
-      field('Elige el país');
       expect(payments()).toHaveLength(0);
     }
+  });
+
+  it.each(PHONE_CHANGES)('not told of %s (%s, confirmed %s): the server refuses the old one and it shows %s', async (_label, _phone, _confirmed, code) => {
+    await open('+5350000001');
+    await waitFor(() => field('Cuba'));
+    confirmedNow = code;
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(screenText()).toContain(code ? CHANGED : MISSING));
+    expect(payments()).toHaveLength(1);
+    await waitFor(() => field(code ? 'España' : 'Elige el país'));
+    await press(getButton('Pagar con tarjeta'));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(2));
+      expect(payments()[1]!.body).toMatchObject({ billing_country_shown: 'ES' });
+    } else expect(payments()).toHaveLength(1);
   });
 
   it('keeps the country chosen by hand when the session changes', async () => {
