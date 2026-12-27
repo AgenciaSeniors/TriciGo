@@ -1496,12 +1496,13 @@ Un `View` con `accessible` es un solo elemento para el lector de pantalla, y Voi
 
 Con `adjustsFontSizeToFit` y `numberOfLines={1}`, iOS también mira el alto. Si el renglón tiene un alto fijo y la caja queda medio punto más baja por redondeo, el texto «no entra» a ningún tamaño y sale diminuto: el saldo de la billetera se dibujaba a 4 puntos. `Text` de `@tricigo/ui` le da un `minHeight` un punto mayor que el renglón en ese caso. Un `Text` de React Native suelto con esa opción necesita lo mismo.
 
-### Una imagen sin alto y una fila que no baja de línea: el navegador las dibuja bien y el teléfono no (TG-38, 2026-12-26)
+### Tres medidas que el navegador resuelve bien y el teléfono no (TG-38, 2026-12-26)
 
-Una prueba de pantalla no ve ninguna de las dos, porque `react-native-web` las resuelve como el navegador.
+Una prueba de pantalla no ve ninguna de las tres, porque `react-native-web` las resuelve como el navegador.
 - **Una imagen de la app (`require`) con `width` y `aspectRatio` sale con el alto de su archivo.** React Native pone los píxeles del archivo debajo del estilo, en Android y en iPhone. Pasó con la foto del login y con la calle de La Piquera en Ayuda. Va una caja con `aspectRatio` y la imagen adentro, al 100 % de ancho y de alto. Una imagen por URL no lo necesita. `pictureSize.test.ts` falla con la próxima.
 - **Una fila con `flexWrap: 'wrap'` no baja de línea si su único hijo flexible crece y se encoge** (`flex: 1`, o `flexGrow` con `flexShrink`, aunque lleve `flexBasis`): Yoga le da 0 de ancho propio, y con letra grande el texto se parte por la mitad. Ese hijo lleva `flexGrow: 1` y `maxWidth: '100%'`, o un `minWidth`.
-- **Para comprobar una fila sin teléfono,** Yoga está en `node_modules/react-native/ReactCommon/yoga` y se compila con `clang++` en unos segundos. React Native lo usa con `YGErrataAll`.
+- **Una vista que pasa a `flex: 1` con la pantalla abierta conserva el ancho que tenía,** y como `flex: 1` no encoge, su texto se sale. Pasó con «Asistente automático» al abrir el teclado. Va `flexGrow: 1` con `flexShrink: 1`.
+- **Para comprobar una fila sin teléfono,** Yoga está en `node_modules/react-native/ReactCommon/yoga` y se compila con `clang++` en unos segundos. React Native lo usa con `YGErrataAll`. Un estilo que cambia en marcha se cambia sobre los mismos nodos (`setStyle` y `setDirty(true)`, como `updateYogaProps`): armada de cero, la fila sale bien.
 
 ### El inicio del conductor fuera de línea, y una hoja que desaparece sola (TG-96, 2026-12-11)
 

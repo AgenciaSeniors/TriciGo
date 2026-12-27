@@ -34,6 +34,20 @@ export interface CharacterLook {
 
 /** Width over height of the body pictures, and of the picture of the four. */
 export const BODY_RATIO = 720 / 907;
+/** How much of the end of the picture is under the sheet with the words. */
+export const SHEET_OVER = 22;
+/** Where the four heads start, on a 360-point phone. */
+const CROWN = 47;
+/**
+ * Where the body goes. With big letters the picture is low: the body gets smaller from the top of the head, and the
+ * sheet does not hide the mouth.
+ */
+export function bodyBox({ up, mouth }: CharacterLook, width: number, height: number) {
+  const point = width / 360;
+  const chin = ((mouth[1] + mouth[3]) * width) / BODY_RATIO + up * point;
+  const scale = Math.max(0.4, Math.min(1, (height - SHEET_OVER - 8 - CROWN * point) / (chin - CROWN * point)));
+  return { left: (width * (1 - scale)) / 2, top: (CROWN - (CROWN - up) * scale) * point, width: width * scale };
+}
 export const STREET = { source: require('../../../assets/assistant/piquera.webp') as ImageSourcePropType, ratio: 3 };
 
 export const LOOKS: Record<AssistantCharacter, CharacterLook> = {

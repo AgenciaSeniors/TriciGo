@@ -23,7 +23,7 @@ import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { ActionCard, factsOutsideTheCard, type CardStep } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
-import { HEADLINE_KEYS, LOOKS, offeredKey, QUESTION_KEYS, SCREEN_KEYS } from './looks';
+import { HEADLINE_KEYS, LOOKS, offeredKey, QUESTION_KEYS, SCREEN_KEYS, SHEET_OVER } from './looks';
 import { BackButton, CharacterFace, Choice, Line, ON_ORANGE, ORANGE, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
 
@@ -172,15 +172,16 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
         <ScrollView
           ref={scroll}
           keyboardShouldPersistTaps="handled"
-          style={{ flex: 1, marginTop: typing ? insets.top : -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}
+          style={{ flex: 1, marginTop: typing ? insets.top : -SHEET_OVER, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}
           contentContainerStyle={{ paddingTop: typing ? SCREEN_HEADER_TOP : 18, paddingBottom: 18, paddingHorizontal: SCREEN_GUTTER, gap: 12 }}
         >
           {/* With big letters both do not fit, and "Cambiar" goes down a line: the name is never broken. There the name
               does not shrink: Yoga gives no width of its own to the only child that grows and shrinks, and the row
-              would never wrap. A browser does wrap it. */}
+              would never wrap. A browser does wrap it. While the driver writes it is not `flex: 1`: React Native keeps
+              the width that it had before the keyboard opened, and the words left the screen. */}
           <View style={{ flexDirection: 'row', flexWrap: typing ? 'nowrap' : 'wrap', alignItems: typing ? 'flex-start' : 'center', columnGap: 10, paddingLeft: typing ? HEADER_TITLE_INSET : 0 }}>
             {typing ? <View style={{ marginTop: 2 }}><CharacterFace character={character} size={40} /></View> : null}
-            <View style={typing ? { flex: 1 } : { flexGrow: 1, maxWidth: '100%' }}>
+            <View style={typing ? { flexGrow: 1, flexShrink: 1 } : { flexGrow: 1, maxWidth: '100%' }}>
               <ScreenTitle style={{ color: palette.ink.primary }}>{name}</ScreenTitle>
               <Text variant="bodySmall" style={{ color: palette.ink.secondary }}>{t('assistant.automatic')}</Text>
             </View>

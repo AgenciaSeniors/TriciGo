@@ -27,6 +27,7 @@ import { configureMotion, resetMotionForTests, startMotion } from '@tricigo/ui/m
 import AssistantRoute from '../../../app/assistant';
 import RegistrationAssistantRoute from '../../../app/onboarding/assistant';
 import { CharacterStage } from '@/components/assistant/CharacterStage';
+import { BODY_RATIO, LOOKS, SHEET_OVER } from '@/components/assistant/looks';
 import { refreshAssistantOpen, setAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -1037,6 +1038,30 @@ describe('the picture', () => {
     expect(await heightAt(2)).toBeLessThan(200);
     size.mockRestore();
   });
+  it.each(['pancho', 'yani', 'rafa', 'mariela'] as const)('and then %s gets smaller, so the sheet does not hide the mouth', async (character) => {
+    const size = vi.spyOn(RN, 'useWindowDimensions');
+    const drawn = async (width: number, height: number) => {
+      size.mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+      const screen = await renderScreen(() => <CharacterStage character={character} mode="talk" height={height} label={character} />);
+      const [left, top, body] = (['left', 'top', 'width'] as const).map((side) => parseFloat(byId('assistant-pose-talk')!.style[side]));
+      await screen.unmount();
+      const [, mouth, , lips] = LOOKS[character].mouth;
+      return { left: left!, top: top!, body: body!, mouthEnds: top! + ((mouth + lips) * body!) / BODY_RATIO };
+    };
+    for (const [width, height] of [[320, 185], [360, 208], [320, 150]] as const) {
+      const { left, body, mouthEnds } = await drawn(width, height);
+      expect(body).toBeLessThan(width);
+      expect(left * 2 + body).toBeCloseTo(width);
+      expect(mouthEnds).toBeLessThan(height - SHEET_OVER);
+    }
+    // With the usual letters, as it was drawn.
+    for (const [width, height] of [[320, 256], [360, 288], [412, 330]] as const) {
+      const { left, top, body } = await drawn(width, height);
+      expect([left, body]).toEqual([0, width]);
+      expect(top).toBeCloseTo((LOOKS[character].up * width) / 360);
+    }
+    size.mockRestore();
+  });
   it('never breaks the name in two with big letters: "Cambiar" goes down a line, and is not there while the driver writes', async () => {
     const keyboard = fakeKeyboard();
     try {
@@ -1046,7 +1071,11 @@ describe('the picture', () => {
       // On a phone a row does not wrap when the only child that grows can shrink too. In a browser it does.
       const { flexGrow, flexShrink } = getComputedStyle(change.previousElementSibling!);
       expect([flexGrow, flexShrink]).toEqual(['1', '0']);
+      const words = change.previousElementSibling!;
       await keyboard.open(getField(/^Tu pregunta para/));
+      // Nor does it measure again a view that goes to `flex: 1`: it keeps the width that it had, and leaves the screen.
+      expect(words.isConnected).toBe(true);
+      expect([getComputedStyle(words).flexShrink, getComputedStyle(words).flexBasis]).toEqual(['1', 'auto']);
       expect(document.querySelector('[role="heading"]')!.textContent).toBe('Pancho');
       expect(screenText()).toContain(tr('assistant.automatic'));
       expect(byId('assistant-change')).toBeNull();
