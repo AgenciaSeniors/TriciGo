@@ -15,7 +15,7 @@ import { SuccessOverlay } from '@tricigo/ui/motion';
 import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
 import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
 import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { formatCUP, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
@@ -231,8 +231,8 @@ export default function DriverGiftScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
         <ScrollView
@@ -349,7 +349,7 @@ export default function DriverGiftScreen() {
               <View className="flex-row items-center flex-1">
                 <Ionicons name="person-circle-outline" size={36} color={colors.primary[500]} />
                 <View className="ml-3 flex-1">
-                  <Text variant="caption" color="primary" className="opacity-50">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
+                  <Text variant="caption" color="secondary">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
                   <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>{recipient.full_name}</Text>
                 </View>
               </View>
@@ -371,7 +371,7 @@ export default function DriverGiftScreen() {
                 keyboardType="number-pad"
               />
               {amount.length > 0 && (!amountValid || (balance !== null && !canSend)) ? (
-                <Text variant="caption" style={{ color: colors.error.DEFAULT }} className="mt-1">
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">
                   {amountValid
                     ? t('gift.insufficient', { defaultValue: 'Saldo insuficiente' })
                     : t('gift.invalid_amount', { defaultValue: 'Monto inválido' })}

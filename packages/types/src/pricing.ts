@@ -100,6 +100,14 @@ export interface ServiceTypeConfig {
 // Only weather can move fares now (zone + demand surge were removed).
 export type SurgeType = 'none' | 'weather';
 
+/** TG-89: the vehicle may not use a stretch of the car's route (the bay tunnel). */
+export interface VehicleRouteNotice {
+  /** 'avoided': the route goes round it. 'unavoidable': no other route came, this is the car's. */
+  status: 'avoided' | 'unavoidable';
+  /** Proper name of the first stretch, shown as it is in every language ("Túnel de la bahía"). */
+  place: string;
+}
+
 /** Fare estimate returned to the client before ride request */
 export interface FareEstimate {
   service_type: ServiceTypeSlug;
@@ -161,6 +169,17 @@ export interface FareEstimate {
   zone_min_fare_cup?: number;
   /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
   pricing_zone_name?: string;
+  /** TG-89: present only when the vehicle may not use a stretch of the car's route. */
+  vehicle_route?: VehicleRouteNotice;
+  /**
+   * TG-89: the trip this quote is of and the route its distance came from, always: null when there
+   * was none and it is a straight line. The booking's map draws this one, never another it asks for
+   * (routeOfQuote, @tricigo/api).
+   */
+  quoted_route: {
+    trip: string;
+    route: { coordinates: [number, number][]; distance_m: number; duration_s: number; vehicle_route?: VehicleRouteNotice } | null;
+  };
   /** The time band this fare was priced with, "HH:MM" on Cuba's clock. Only to say it. */
   pricing_band?: { from: string; to: string };
   /** What waiting at the pickup costs in this band. Only to say it: the server charges it at the

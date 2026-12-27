@@ -39,6 +39,12 @@ export type { ErrorStateProps } from './ErrorState';
 
 export { ScreenHeader } from './ScreenHeader';
 export type { ScreenHeaderProps } from './ScreenHeader';
+export { ScreenTitle } from './ScreenTitle';
+export type { ScreenTitleProps } from './ScreenTitle';
+export { SectionLabel } from './SectionLabel';
+export { IconTile, ICON_TILE_TINT } from './IconTile';
+export type { IconTileProps } from './IconTile';
+export type { SectionLabelProps } from './SectionLabel';
 
 export { ProfileScreenHeader } from './ProfileScreenHeader';
 export type { ProfileScreenHeaderProps } from './ProfileScreenHeader';
@@ -88,7 +94,7 @@ export type { DisplayHeadingProps } from './DisplayHeading';
 export { isLargeText, LARGE_TEXT_SCALE } from './largeText';
 export { BalanceHeroCard } from './BalanceHeroCard';
 export type { BalanceHeroCardProps } from './BalanceHeroCard';
-export { ServiceIconButton } from './ServiceIconButton';
+export { ServiceIconButton, servicesPerRow } from './ServiceIconButton';
 export type { ServiceIconButtonProps } from './ServiceIconButton';
 export { RecentPlacesList } from './RecentPlacesList';
 export type { RecentPlacesListProps, RecentPlace } from './RecentPlacesList';

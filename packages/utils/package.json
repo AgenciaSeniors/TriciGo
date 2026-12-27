@@ -40,6 +40,7 @@
     "./teamInvitation": "./src/teamInvitation.ts",
     "./historyExport": "./src/historyExport.ts",
     "./mapStyles": "./src/mapStyles.ts",
+    "./mapOrnaments": "./src/mapOrnaments.ts",
     "./mapBrand": "./src/mapBrand.ts",
     "./mapboxOffline": "./src/mapboxOffline.ts",
     "./offlineLabels": "./src/offlineLabels.ts",
@@ -54,7 +55,8 @@
     "./useDebouncePress": "./src/useDebouncePress.ts",
     "./useDrawableTheme": "./src/useDrawableTheme.ts",
     "./walletRideLinks": "./src/walletRideLinks.ts",
-    "./validation": "./src/validation.ts"
+    "./validation": "./src/validation.ts",
+    "./vehicleRoutes": "./src/vehicleRoutes.ts"
   },
   "dependencies": {
     "@tricigo/types": "workspace:*"

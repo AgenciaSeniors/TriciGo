@@ -35,7 +35,7 @@ const TITLE_SIZES = {
  * in pixels. Without a line height, as the pixels they replace.
  */
 const TEXT_SIZES = Object.fromEntries(
-  [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15].map((px) => [px, `${px / 16}rem`]),
+  [9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15].map((px) => [px, `${px / 16}rem`]),
 );
 
 const config: Config = {

@@ -12,7 +12,7 @@ import { driverService } from '@tricigo/api';
 import { formatCUP, cubaTimeZone, readErrorKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CancellationPenalty } from '@tricigo/types';
@@ -84,7 +84,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
               ? t(`penalties.reason_${item.reason}`, { defaultValue: item.reason.replace(/_/g, ' ') })
               : t('penalties.cancellation', { defaultValue: 'Cancelación de viaje' })}
           </Text>
-          <Text variant="caption" color="primary" className="opacity-50 mt-0.5">
+          <Text variant="caption" color="secondary" className="mt-0.5">
             {new Date(item.created_at).toLocaleDateString('es-CU', {
               day: 'numeric',
               month: 'short',
@@ -105,8 +105,8 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (read.status === 'error') {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
           <ScreenHeader
             title={t('penalties.title', { defaultValue: 'Penalidades' })}
             onBack={() => router.back()}
@@ -118,9 +118,9 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
   }
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
-      <View className="pt-4 px-5 flex-1">
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
+      <View className="pt-4 flex-1">
         <ScreenHeader
           title={t('penalties.title', { defaultValue: 'Penalidades' })}
           onBack={() => router.back()}
@@ -140,7 +140,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
                 </Text>
               </View>
             </View>
-            <Text variant="caption" color="primary" className="opacity-50 mt-2">
+            <Text variant="caption" color="secondary" className="mt-2">
               {t('penalties.description', { defaultValue: 'Las penalidades se aplican por cancelaciones frecuentes o tardías. Mantén una baja tasa de cancelación para evitarlas.' })}
             </Text>
           </Card>
@@ -162,7 +162,7 @@ function PenaltyHistory({ userId }: { userId: string | undefined }) {
             ) : (
               <View className="items-center py-12">
                 <Ionicons name="checkmark-circle-outline" size={48} color={midnightEmber.screen.text.secondary} />
-                <Text variant="body" color="primary" className="opacity-30 mt-3">
+                <Text variant="body" color="secondary" className="mt-3">
                   {t('penalties.no_penalties', { defaultValue: 'No tienes penalidades' })}
                 </Text>
               </View>

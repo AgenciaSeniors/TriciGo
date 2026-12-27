@@ -16,12 +16,14 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { isVehicleDocument, cubaTimeZone, isUnreadablePickedPhoto, readErrorKey } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantCard } from '@/components/assistant/AssistantEntry';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
@@ -53,6 +55,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
+  const assistant = useAssistantEntry();
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -264,8 +267,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   // TG-329: a failed first read keeps the screen and its header, so Back stays.
   if (error) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+        <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }} className="pt-4">
           <ProfileScreenHeader
             title={t('profile.documents', { defaultValue: 'Documentos' })}
             onBack={() => router.back()}
@@ -278,8 +281,8 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
   }
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.documents', { defaultValue: 'Documentos' })}
@@ -299,7 +302,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
           />
         ) : (
           <>
-            {listed.map((doc) => {
+            {listed.flatMap((doc) => {
               const scoped = isVehicleDocument(doc.document_type);
               const vehicle = scoped ? vehicles?.find(v => v.id === doc.vehicle_id) : undefined;
               // With its vehicle not read, the document can still be sent again:
@@ -313,7 +316,7 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
               const isRejected = !doc.is_verified && !!doc.rejection_reason;
               const isPdf = doc.mime_type === 'application/pdf' || doc.file_name?.toLowerCase().endsWith('.pdf');
 
-              return (
+              return [
                 <View key={doc.id} style={{ backgroundColor: palette.bg.elev1, borderColor: palette.line,
                   borderWidth: 1, borderRadius: 14, padding: 16, marginBottom: 12 }}>
                   {scoped && (
@@ -392,8 +395,12 @@ function DriverDocuments({ driverId }: { driverId?: string }) {
                       </Text>
                     </View>
                   )}
-                </View>
-              );
+                </View>,
+                // Next to the first one that was rejected, which is where the doubt is.
+                assistant && doc === listed.find((one) => !one.is_verified && !!one.rejection_reason) ? (
+                  <AssistantCard key="assistant" title={t('assistant.entry_documents')} character={assistant.character} style={{ marginBottom: 12 }} />
+                ) : null,
+              ];
             })}
 
             {selfieChecks.length > 0 && (

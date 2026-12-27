@@ -5,7 +5,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { cubanDark, cubanLight } from '@tricigo/theme';
+import { cubanDark, cubanLight, SCREEN_GUTTER } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { setThemeMode } from '@/stores/theme.store';
 import TabLayout from '../../../app/(tabs)/_layout';
@@ -74,16 +74,16 @@ const wallet = async () => {
 describe('the TriciCoin tab at 360 points', { timeout: 30_000 }, () => {
   it('"Recargar" and "Regalar" share the whole bar, whatever its width (P29)', async () => {
     await wallet();
-    for (const half of [getButton('Recargar'), getButton('Regalar')]) {
-      const { flexGrow, flexBasis, width } = half.style;
-      expect([flexGrow, flexBasis, width]).toEqual(['1', '0%', '']);
-    }
+    // The same share for the two, and both grow to fill it.
+    const [recharge, gift] = [getButton('Recargar'), getButton('Regalar')].map(({ style }) => [style.flexGrow, style.flexBasis, style.width]);
+    expect(recharge).toEqual(['1', expect.stringMatching(/^\d+px$/), '']);
+    expect(gift).toEqual(recharge);
   });
 
   it('the margin is inside the list, so nothing cuts the shadow of a card (P30)', async () => {
     await wallet();
     expect(seen.screen.padded).toBe(false);
-    expect(seen.list.contentContainerStyle?.paddingHorizontal).toBe(14);
+    expect(seen.list.contentContainerStyle?.paddingHorizontal).toBe(SCREEN_GUTTER);
   });
 
   it.each([['light', cubanLight], ['dark', cubanDark]] as const)('its small texts have 4.5:1 or more on their card, in %s (P31)', async (scheme, { bg }) => {

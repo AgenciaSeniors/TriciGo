@@ -22,4 +22,4 @@ En el viaje activo verás el nombre de quien viaja, a veces con la inicial del a
 2. Para aclarar el pedido, toca **Llamar a quien pidió el viaje** si está disponible. El **Chat** también te comunica con esa persona.
 3. Antes de salir, confirma con la persona que vas a recoger que es su viaje. Puede haber recibido por SMS tus datos, la chapa y un enlace de seguimiento, pero el mensaje puede no llegar.
 
-Al terminar, si el viaje es en efectivo, cobra a quien viaja el importe de **Tarifa total**. Si una parte se pagó con TriciCoin, la app te dice cuánto cobrar en efectivo. La billetera que se usa es la de quien pidió el viaje.
+Al terminar, cobra a quien viaja el importe de **Cobras en efectivo**, también si una parte se pagó con TriciCoin. La billetera que se usa es la de quien pidió el viaje.

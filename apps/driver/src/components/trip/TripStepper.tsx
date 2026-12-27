@@ -70,7 +70,7 @@ export function TripStepper({
                 backgroundColor: isCurrent
                   ? activeDotColor
                   : isPast
-                    ? midnightEmber.map.text.tertiary
+                    ? midnightEmber.map.line.muted
                     : midnightEmber.map.line.default,
               }}
             />

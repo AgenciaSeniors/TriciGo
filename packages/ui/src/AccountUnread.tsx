@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { StatusBar, View } from 'react-native';
+import { useColorScheme } from 'nativewind';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
 import { Button } from './Button';
@@ -23,6 +24,7 @@ export interface AccountUnreadProps {
  */
 export function AccountUnread({ onRetry, onSignOut, forceDark = false }: AccountUnreadProps) {
   const { t } = useTranslation('common');
+  const { colorScheme } = useColorScheme();
   const [busy, setBusy] = useState<'retry' | 'leave' | null>(null);
 
   useEffect(() => {
@@ -48,6 +50,8 @@ export function AccountUnread({ onRetry, onSignOut, forceDark = false }: Account
 
   return (
     <View style={{ width: '100%' }}>
+      {/* The opening leaves the phone's clock white, and this screen is not inside a Screen. */}
+      <StatusBar barStyle={forceDark || colorScheme === 'dark' ? 'light-content' : 'dark-content'} />
       <ErrorState
         icon="cloud-offline-outline"
         title={t('account_unread.title')}

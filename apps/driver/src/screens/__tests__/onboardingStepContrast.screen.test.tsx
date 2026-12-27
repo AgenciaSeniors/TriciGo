@@ -37,7 +37,7 @@ it.each([
     const ink = textColor(el, nw, 'light');
     if (!ink) throw new Error('Missing label color for ' + step);
     const bg = backgroundBehind(el, nw, 'light', parseColor('#ffffff')!);
-    expect(hex(bg).toLowerCase()).toBe('#0d0d1a');
+    expect(hex(bg).toLowerCase()).toBe('#0a0e1a');
     const fg = over(ink.color, bg);
     expect.soft(contrast(fg, bg), step + ': ' + hex(fg) + ' on ' + hex(bg)).toBeGreaterThanOrEqual(4.5);
   }

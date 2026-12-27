@@ -14,7 +14,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
 import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, paidMixed, rideCharge } from '@tricigo/utils';
+import { chargedMixed, driverFare, driverFareRows, driverRideAmount, driverRideUnit, formatCUP, getErrorMessage, formatTimestamp, rideCharge } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -23,6 +23,8 @@ import { TintedCard } from '@tricigo/ui/TintedCard';
 import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 import { SubsidyUnreadNotice } from '@/components/earnings/SubsidyUnreadNotice';
 import { paymentMethodLabel } from '@/utils/paymentMethodLabel';
+import { DriverPaymentLine } from '@/components/trip/DriverPaymentLine';
+import { driverPaymentView } from '@/utils/driverPayment';
 
 /** The promo or partner part of a ride's discount, as complete_ride_and_pay computes v_promo_disc. */
 function promoDiscountOf(ride: RideWithDriver): number {
@@ -233,11 +235,16 @@ function TripDetail() {
   // as the PDF, the e-mail and the end of the trip. The commission is only the one a 'final'
   // snapshot confirms (an 'estimate' one was never charged), and the subsidy only the one the
   // server posted: without them the card leaves out the deduction and what the driver keeps.
-  const income = driverFare({ ...ride, final_fare_cup: fare }, {
+  const money = {
     commissionCup: pricing?.snapshot_type === 'final' ? pricing.commission_amount : null,
     commissionRate: pricing?.commission_rate ?? null,
     subsidyCup: promoSubsidy,
-  });
+  };
+  const income = driverFare({ ...ride, final_fare_cup: fare }, money);
+  // TG-109: the three figures of the offer, the trip and the close lead the card; the lines under
+  // them say how they add up. Not for a ride nobody paid nor a method the figures do not cover (a
+  // card ride): the card then leads with the fare.
+  const hasFigures = paid && driverPaymentView(ride, null, money) != null;
   // One list drives the visible lines and the card's screen-reader label (TG332-R1-02):
   // Card groups its children (accessible), so the label has to carry every line.
   // TG-102: a ride has one currency, the one the passenger paid with.
@@ -271,10 +278,11 @@ function TripDetail() {
       ? t('common:ride_charge.cancellation_fee')
       : t('common:ride_charge.estimated');
   const keepRow = paid && income.keepsCup != null ? { label: t('trip.you_keep'), value: driverRideAmount(ride, income.keepsCup) } : null;
-  const mixed = paid ? paidMixed(ride) : null;
+  const mixed = paid ? chargedMixed(ride) : null;
   const mixedNote = mixed && t('rider:ride.paid_mixed', { wallet: formatCUP(mixed.walletCup), cash: formatCUP(mixed.cashCup) });
+  // The three figures have their own label (DriverPaymentLine), read before this one.
   const fareCardLabel = [
-    paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': '),
+    ...(hasFigures ? [] : [paid ? t('a11y.fare_amount', { ns: 'common', amount: heading }) : [headingNote, heading].filter(Boolean).join(': ')]),
     ...[...rows, ...moneyRows, ...(keepRow ? [keepRow] : [])].map((r) => `${r.label}: ${r.value}`),
     ...(mixedNote ? [mixedNote] : []),
   ].join(', ');
@@ -314,26 +322,34 @@ function TripDetail() {
           <View className="flex-row items-start mb-3" accessible={true} accessibilityLabel={t('a11y.pickup_address', { ns: 'common', address: ride.pickup_address })}>
             <View className="w-3 h-3 rounded-full border-4 border-neutral-950 mt-1 mr-3" />
             <View className="flex-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.pickup_address')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.pickup_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.pickup_address}</Text>
             </View>
           </View>
           <View className="flex-row items-start" accessible={true} accessibilityLabel={t('a11y.dropoff_address', { ns: 'common', address: ride.dropoff_address })}>
             <View className="w-3 h-3 rounded-full bg-primary-500 mt-1 mr-3" />
             <View className="flex-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.dropoff_address')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.dropoff_address')}</Text>
               <Text variant="bodySmall" color="primary">{ride.dropoff_address}</Text>
             </View>
           </View>
         </Card>
 
         {/* Fare + Commission */}
-        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4" accessible={true} accessibilityLabel={fareCardLabel}>
-          <Text variant="h2" className="text-center mb-1" style={ink}>{heading}</Text>
-          {headingNote && (
-            <Text variant="caption" className="text-center" style={softInk}>{headingNote}</Text>
+        <Card theme="light" variant="filled" padding="lg" className="bg-white mb-4">
+          {hasFigures && (
+            <DriverPaymentLine ride={ride} money={money} lead="auto" tone="light" past part="figures" testID="trip-detail-payment" />
           )}
-          <View className="h-3" />
+          <View accessible={true} accessibilityLabel={fareCardLabel}>
+          {!hasFigures && (
+            <>
+              <Text variant="h2" className="text-center mb-1" style={ink}>{heading}</Text>
+              {headingNote && (
+                <Text variant="caption" className="text-center" style={softInk}>{headingNote}</Text>
+              )}
+              <View className="h-3" />
+            </>
+          )}
 
           {/* TG-332: every line is an amount the ride has, and they add up: trip fare + wait =
               total; total - commission + tip + subsidy = what the driver keeps. Recomputing
@@ -349,12 +365,30 @@ function TripDetail() {
           {paid && (
             <>
               <View className="h-px bg-[#E2E8F0] my-2" />
-              {moneyRows.map((r) => (
-                <View key={r.key} className="flex-row justify-between mb-2">
-                  <Text variant="bodySmall" className="shrink" style={softInk}>{r.label}</Text>
-                  <Text variant="bodySmall" className="shrink text-right" style={ink}>{r.value}</Text>
-                </View>
-              ))}
+              {moneyRows.map((r) => {
+                // TG-109: what is added (the tip, the subsidy) never breaks in two: with large text its
+                // name takes a second line, or the whole amount goes below. The commission carries its
+                // TriciCoin equivalent, too long for that, so it still wraps.
+                const isPlus = r.value.startsWith('+');
+                return (
+                  <View key={r.key} className="flex-row justify-between mb-2" style={isPlus ? { flexWrap: 'wrap', columnGap: 8 } : undefined}>
+                    <Text
+                      variant="bodySmall"
+                      className="shrink"
+                      style={isPlus ? { ...softInk, flexGrow: 1, flexShrink: 1, flexBasis: r.label.includes(' ') ? '45%' : 'auto' } : softInk}
+                    >
+                      {r.label}
+                    </Text>
+                    <Text
+                      variant="bodySmall"
+                      className="shrink text-right"
+                      style={isPlus ? { ...ink, flexShrink: 0, marginLeft: 'auto' } : ink}
+                    >
+                      {r.value}
+                    </Text>
+                  </View>
+                );
+              })}
               {keepRow && (
                 <>
                   <View className="h-px bg-[#E2E8F0] my-2" />
@@ -371,6 +405,7 @@ function TripDetail() {
               {mixedNote && <Text variant="caption" className="mt-1" style={softInk}>{mixedNote}</Text>}
             </>
           )}
+          </View>
         </Card>
 
         {/* Outside the card, which a screen reader hears as one: its button would not be reachable. */}
@@ -398,19 +433,19 @@ function TripDetail() {
           <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
             <View className="flex-row gap-6">
               <View accessible={true} accessibilityLabel={t('a11y.stat_distance', { ns: 'common', value: `${((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km` })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.distance')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.distance')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km
                 </Text>
               </View>
               <View accessible={true} accessibilityLabel={t('a11y.stat_duration', { ns: 'common', value: `${Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min` })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.duration')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.duration')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min
                 </Text>
               </View>
               <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
-                <Text variant="caption" color="primary" className="opacity-50">{t('trip.payment')}</Text>
+                <Text variant="caption" color="secondary">{t('trip.payment')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
                   {paymentLabel}
                 </Text>
@@ -447,7 +482,7 @@ function TripDetail() {
             <Text variant="label" color="primary" className="mb-1">
               {t('dispute.status_' + dispute.status)}
             </Text>
-            <Text variant="caption" color="primary" className="opacity-50">
+            <Text variant="caption" color="secondary">
               {dispute.reason} · {t('dispute.responded')}
             </Text>
           </Card>
@@ -487,7 +522,7 @@ function TripDetail() {
               <Text variant="label" color="primary" className="mb-1">
                 📦 {t(`lost_found.status_${lostItem.status}`)}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {lostItem.description.slice(0, 60)}{lostItem.description.length > 60 ? '…' : ''}
               </Text>
             </Card>
@@ -533,24 +568,24 @@ function TripDetail() {
         {/* Timestamps */}
         <Card theme="light" variant="filled" padding="md" className="bg-white">
           <View className="flex-row justify-between mb-1">
-            <Text variant="caption" color="primary" className="opacity-50">{t('trip.created')}</Text>
+            <Text variant="caption" color="secondary">{t('trip.created')}</Text>
             <Text variant="caption" color="primary">{formatTimestamp(ride.created_at, 'absolute')}</Text>
           </View>
           {ride.accepted_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.accepted')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.accepted')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.accepted_at, 'absolute')}</Text>
             </View>
           )}
           {ride.completed_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.completed_at')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.completed_at')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.completed_at, 'absolute')}</Text>
             </View>
           )}
           {ride.canceled_at && (
             <View className="flex-row justify-between mb-1">
-              <Text variant="caption" color="primary" className="opacity-50">{t('trip.canceled_at')}</Text>
+              <Text variant="caption" color="secondary">{t('trip.canceled_at')}</Text>
               <Text variant="caption" color="primary">{formatTimestamp(ride.canceled_at, 'absolute')}</Text>
             </View>
           )}

@@ -75,6 +75,7 @@ export default function EmailLoginScreen() {
             <Button
               title={t('back')}
               variant="ghost"
+              forceDark
               onPress={() => router.back()}
               accessibilityLabel={t('back')}
             />
@@ -137,6 +138,7 @@ export default function EmailLoginScreen() {
                 onPress={handleSend}
                 loading={loading}
                 disabled={!email.trim() || loading}
+                forceDark
                 fullWidth
                 size="lg"
                 className="mt-4"

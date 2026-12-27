@@ -130,6 +130,8 @@ export function useSocialSignIn(options: {
   const [working, setWorking] = useState<SocialProvider | null>(null);
   const owner = useRef<string | null>(null);
   const last = useRef<Attempt | null>(null);
+  /** The attempt this login started: `start` says how it failed. One of a login that closed has nobody there. */
+  const started = useRef<string | null>(null);
   /** The attempt whose session is being opened, or is open: its browser no longer says how it ended. */
   const linkWork = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -184,6 +186,7 @@ export function useSocialSignIn(options: {
       } else {
         linkWork.current = null;
         end(attempt.key);
+        if (work.error !== undefined && started.current !== attempt.key) latest.current.onFailed(work.error);
       }
     });
     last.current = lastTap;
@@ -204,6 +207,7 @@ export function useSocialSignIn(options: {
     if (owner.current !== null) return;
     const attempt: Attempt = { provider, key: newLoginAttempt() };
     last.current = lastTap = attempt;
+    started.current = attempt.key;
     hold(attempt, SOCIAL_ATTEMPT_MAX_MS);
     const turn: Turn = {
       isMine: () => owner.current === attempt.key,

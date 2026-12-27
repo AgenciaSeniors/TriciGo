@@ -4,6 +4,7 @@
 // ============================================================
 
 import { executeOrQueue, getFailedMutations, getPendingMutations, registerOfflineMutation } from './offlineQueue';
+import { assistantService } from '../services/assistant.service';
 import { rideService } from '../services/ride.service';
 import { reviewService } from '../services/review.service';
 import { incidentService } from '../services/incident.service';
@@ -13,6 +14,8 @@ import { createTicketSchema, submitReviewSchema, validate } from '../schemas';
 
 type ReviewParams = Parameters<typeof reviewService.submitReview>[0];
 type TicketParams = Parameters<typeof supportService.createTicket>[0];
+/** What a card of the driver's assistant sends (TG-38): with an id of its own and nothing left out. */
+type CardTicket = Required<Omit<TicketParams, 'ride_id'>>;
 /** 'sent': the server has it. 'queued': it is on this phone and goes out when there is a connection. */
 export type Delivery = 'sent' | 'queued';
 const REVIEW = 'review.submit';
@@ -50,8 +53,10 @@ export function registerAllOfflineMutations() {
   });
 
   registerOfflineMutation('support.createTicket', async (...args: unknown[]) => {
-    const [params] = args as [TicketParams];
-    await supportService.createTicket(params);
+    const [{ card, ...ticket }] = args as [TicketParams & { card?: true }];
+    if (!card) return supportService.createTicket(ticket);
+    const { id, category, subject, description } = ticket as CardTicket;
+    return assistantService.sendTicket({ id, category, subject, text: description });
   }, {
     owner: (...args) => (args[0] as TicketParams | undefined)?.user_id,
     // Without a fixed id, sending it again after a lost answer would open a second ticket.
@@ -112,4 +117,16 @@ export async function sendTicketOrQueue(params: Omit<TicketParams, 'id'>): Promi
   if (unsentTicket?.id === id) unsentTicket = null;
   // A ticket is never 'already' there: only a rating has one place for each ride.
   return delivery === 'sent' ? 'sent' : 'queued';
+}
+
+/**
+ * The ticket of a card of the driver's assistant, now or when there is a connection. After a throw the card
+ * sends the same words again with the same id. The server knows the words too (00801): `id` is the ticket that
+ * it has, and another card may have opened it. While it waits on the phone there is none to show.
+ */
+export async function sendCardTicketOrQueue(ticket: CardTicket): Promise<{ delivery: Delivery; id: string | null }> {
+  registerAllOfflineMutations();
+  validate(createTicketSchema, ticket);
+  const { executed, result } = await executeOrQueue('support.createTicket', { ...ticket, card: true });
+  return executed ? { delivery: 'sent', id: result as string } : { delivery: 'queued', id: null };
 }

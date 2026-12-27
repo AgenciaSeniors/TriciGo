@@ -1,8 +1,10 @@
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, StatusBar } from 'react-native';
 import { Text } from '@tricigo/ui';
+import { holdStatusBarIcons } from '@tricigo/ui/statusBarIcons';
+import { midnightEmber } from '@tricigo/theme';
 import { UnsentNotice } from '@tricigo/ui/UnsentNotice';
 import {
   onQueueChange,
@@ -63,15 +65,21 @@ export function OfflineBanner() {
   }, []);
 
   const pending = mutations.length;
+  const visible = !isOnline || pending > 0 || isReconnecting;
 
-  if (isOnline && pending === 0 && !isReconnecting) return <UnsentNotice topInset={insets.top} />;
+  // The band behind the clock is this notice's navy, so the pages below ask for light icons too.
+  useEffect(() => (visible ? holdStatusBarIcons('light-content') : undefined), [visible]);
+
+  if (!visible) return <UnsentNotice topInset={insets.top} />;
 
   const progressPct = processing.isProcessing && processing.total > 0
     ? Math.round((processing.currentIndex / processing.total) * 100)
     : 0;
 
-  return (
-    <View className="bg-yellow-600" style={{ paddingTop: insets.top }}>
+  const { bg, text } = midnightEmber.map;
+  const accent = midnightEmber.accent[500];
+  const notice = (
+    <View style={{ backgroundColor: bg.surface }}>
       {/* Header */}
       <Pressable
         onPress={() => pending > 0 && setExpanded(!expanded)}
@@ -81,9 +89,9 @@ export function OfflineBanner() {
           <Ionicons
             name={!isOnline ? 'cloud-offline-outline' : isReconnecting ? 'reload-outline' : 'sync-outline'}
             size={14}
-            color="#1a1a1a"
+            color={accent}
           />
-          <Text variant="caption" className="font-semibold text-neutral-900 flex-1" numberOfLines={1}>
+          <Text variant="caption" className="font-semibold flex-1" style={{ color: text.primary }} numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
               ? t('offline_banner.syncing_action', {
                   defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
@@ -110,18 +118,23 @@ export function OfflineBanner() {
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={14}
-            color="#1a1a1a"
+            color={accent}
           />
         )}
       </Pressable>
 
       {/* Progress bar */}
       {processing.isProcessing && (
-        <View className="h-0.5 bg-yellow-700">
-          <View
-            className="h-full bg-green-600"
-            style={{ width: `${progressPct}%` }}
-          />
+        <View
+          className="h-0.5"
+          accessible
+          accessibilityRole="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPct}
+          style={{ backgroundColor: bg.elevated }}
+        >
+          <View className="h-full" style={{ width: `${progressPct}%`, backgroundColor: accent }} />
         </View>
       )}
 
@@ -133,16 +146,16 @@ export function OfflineBanner() {
               <Ionicons
                 name={getOfflineActionIcon(m.action) as any}
                 size={14}
-                color="#44403c"
+                color={text.secondary}
               />
-              <Text variant="caption" className="text-neutral-800 flex-1">
+              <Text variant="caption" className="flex-1" style={{ color: text.primary }}>
                 {actionLabel(m.action)}
               </Text>
-              <Text variant="caption" className="text-neutral-700 opacity-70">
+              <Text variant="caption" style={{ color: text.secondary }}>
                 {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
-                <Text variant="caption" className="font-bold" style={{ color: '#1a1a1a' }}>
+                <Text variant="caption" className="font-medium" style={{ color: accent }}>
                   {m.retries}/3
                 </Text>
               )}
@@ -151,6 +164,16 @@ export function OfflineBanner() {
         </View>
       )}
       <UnsentNotice />
+    </View>
+  );
+
+  // The strip behind the clock and the notice are one navy band (TG-103). A grey one reads with
+  // neither ink on Android, whose dark icons are black at 60%.
+  return (
+    <View style={{ backgroundColor: bg.surface }}>
+      <StatusBar barStyle="light-content" />
+      <View style={{ height: insets.top, backgroundColor: bg.surface }} />
+      {notice}
     </View>
   );
 }

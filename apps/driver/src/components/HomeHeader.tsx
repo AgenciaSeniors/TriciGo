@@ -21,7 +21,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 /** The height of every pill of the header (the language and the bell are 44 pt circles). */
 export const HOME_HEADER_ITEM_H = 44;
 // Almost solid, for the light map under it. The language and the bell have the same one.
-const PILL_BG = 'rgba(13,13,26,0.94)';
+const PILL_BG = 'rgba(10,14,26,0.94)';
 const PILL_BORDER = 'rgba(255,255,255,0.06)';
 const WORDMARK_W = 76;
 /**

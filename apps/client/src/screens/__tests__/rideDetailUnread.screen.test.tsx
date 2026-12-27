@@ -134,9 +134,18 @@ describe('a ride that could not be read', () => {
     await press(getButton('Reintentar'));
     await waitFor(() => expect(answer).toBeDefined());
     expect(queryAllButtons('Reportar problema')).toHaveLength(0);
-    await act(async () => answer(json({ id: 'd1', ride_id: RIDE_ID, status: 'resolved_rider', reason: 'wrong_fare', refund_amount_trc: 300 })));
+    await act(async () => answer(json({ id: 'd1', ride_id: RIDE_ID, opened_by: USER.id, status: 'resolved_rider', reason: 'wrong_fare', refund_amount_trc: 300 })));
     await waitFor(() => getByText('Tu disputa'));
     expect(queryAllButtons('Reportar problema')).toHaveLength(0);
+  });
+
+  // The driver can open one too, and the push brings the rider here (TG-496).
+  it('a dispute the driver opened is not "Tu disputa"', async () => {
+    rides = (req) => restRowsResponse(req, [{ ...RIDE, status: 'disputed', final_fare_cup: 2240, canceled_at: null, completed_at: '2026-12-06T15:00:00Z' }]);
+    backend.onPath('/rest/v1/ride_disputes', () => json({ id: 'd1', ride_id: RIDE_ID, opened_by: '99999999-9999-4999-8999-999999999999', status: 'open', reason: 'wrong_fare' }));
+    await renderScreen(DetailScreen);
+    await waitFor(() => getByText('Disputa de viaje'));
+    expect(screenText()).not.toContain('Tu disputa');
   });
 
   it('of another id, never shows the one before', async () => {

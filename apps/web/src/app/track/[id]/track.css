@@ -571,6 +571,34 @@
   color: var(--text-primary);
 }
 
+/* What the rider pays and how (TG-109): a card while the ride is on, prominent at the
+   destination, a caption of the price once closed. */
+.track-payment-line-main {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.track-payment-line-note {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.track-payment-line--arrived {
+  border: 1.5px solid var(--primary);
+}
+.track-payment-line--arrived .track-payment-line-main {
+  font-size: 1.25rem;
+}
+.track-payment-line--closed {
+  margin-top: 0.5rem;
+}
+.track-payment-line--closed .track-payment-line-main {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 /* ── Splitting the fare ── */
 .track-split {
   margin: 0.5rem 0 0;
@@ -728,7 +756,11 @@
     right: 0;
     bottom: 0;
     z-index: 1;
-    height: calc(var(--track-panel-pct, 55) * 1vh);
+    /* TG-8: at its highest it stops 44px under the header, the strip of map with Mapbox's logo
+       and credits. Its handle and one row (88px) come first: where both do not fit, the strip
+       gives way. lib/trackPanelSnap.ts works out the stops with the same numbers, and TrackPanel
+       writes --track-panel-top. */
+    height: max(88px, min(calc(var(--track-panel-pct, 55) * 1vh), calc(100vh - var(--track-panel-top, var(--covered-top, 69px)) - 44px)));
     max-height: none;
     overflow: hidden;
     gap: 0;
@@ -745,7 +777,7 @@
 
   @supports (height: 1dvh) {
     .track-panel {
-      height: calc(var(--track-panel-pct, 55) * 1dvh);
+      height: max(88px, min(calc(var(--track-panel-pct, 55) * 1dvh), calc(100dvh - var(--track-panel-top, var(--covered-top, 69px)) - 44px)));
     }
   }
 

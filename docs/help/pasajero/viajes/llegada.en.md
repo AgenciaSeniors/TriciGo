@@ -17,7 +17,7 @@ If the GPS places the driver away from the meeting point, TriciGo asks you befor
 
 - **Is your driver here?** Tap **Yes, I see them** only if you see the driver. If not, tap **I don't see them**. If this question appears at the end of the ride, answer yes only if you have reached your destination.
 - **Have you reached your destination?** Tap **Yes, I arrived** only once you are there. If you are still on the way, tap **Not yet**.
-- **Did you reach your destination?** This question shows the price. If you tap **Yes, I'm here**, the ride closes and that price is charged. If you have not arrived yet, tap **No, not yet**.
+- **Did you reach your destination?** This question shows the approximate price: the wait at the pickup can add to it. If you tap **Yes, I'm here**, the ride closes and is charged. If you have not arrived yet, tap **No, not yet**.
 
 If you sent a package, ask the person receiving it first.
 

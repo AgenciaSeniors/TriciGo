@@ -12,7 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, colors } from '@tricigo/theme';
 import { incidentService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -153,8 +153,8 @@ export default function DriverSafetyCenterScreen() {
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('safety.title')}
@@ -175,7 +175,7 @@ export default function DriverSafetyCenterScreen() {
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.emergency_call')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.emergency_call_desc')}
               </Text>
             </View>
@@ -209,7 +209,7 @@ export default function DriverSafetyCenterScreen() {
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.report')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.report_desc')}
               </Text>
             </View>
@@ -240,7 +240,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="mt-3 pt-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
               {DRIVER_TIPS.map((tipKey, idx) => (
                 <View key={tipKey} className="flex-row items-start mb-2">
-                  <Text variant="caption" color="primary" className="mr-2 opacity-50">
+                  <Text variant="caption" color="secondary" className="mr-2">
                     {idx + 1}.
                   </Text>
                   <Text variant="bodySmall" color="primary" className="flex-1">

@@ -49,6 +49,7 @@ vi.mock('@tricigo/utils', async (original) => ({
 }));
 
 const RIDER = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', email: null };
+const PROMO_ID = '33333333-3333-4333-8333-333333333333';
 vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: RIDER, isAuthenticated: true, isLoading: false, signOut: async () => undefined }),
 }));
@@ -129,7 +130,7 @@ it('with a code, a stop that got dearer is confirmed again: the button had said 
   let stop = 1000;
   backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(stop));
   backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => json({
-    valid: true, promotion: { id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ' },
+    valid: true, promotion_id: 'a1b2c3d4-1111-4111-8111-111111111111', code: 'DIEZ',
     discount_amount: Math.round((req.body as { p_fare_amount: number }).p_fare_amount / 10),
   }));
   const booked = () => backend.requests.filter((r) => r.method === 'POST' && (r.path.startsWith('/rest/v1/rides') || r.path.includes('/rpc/create_ride')));
@@ -163,7 +164,7 @@ describe('web /book, the fare summary', () => {
 
   it('with a code, the rows add up and the dollars are of the final price', async () => {
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'BIENVENIDA' }, discount_amount: 500, discountAmount: 500 }));
     window.history.replaceState({}, '', '/book?promo=BIENVENIDA');
     await pricedPage();
     expect(screenText()).toContain(web('book.promo_ready', { code: 'BIENVENIDA' }));
@@ -185,7 +186,7 @@ describe('web /book, half from the wallet and a code', () => {
   it('splits the price that is left after the discount', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 5000, held_balance: 0 }]));
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'QUINIENTOS' }, discount_amount: 500, discountAmount: 500 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'QUINIENTOS' }, discount_amount: 500, discountAmount: 500 }));
     window.history.replaceState({}, '', '/book?promo=QUINIENTOS');
     await pricedPage();
     await press(getButton('Aplicar'));
@@ -217,7 +218,7 @@ describe('web /book, a partner place at the destination', () => {
   it('takes its discount off and names it, and the larger one wins over a code', async () => {
     partner({ found: true, place_name: 'Paladar La Prueba', discount_cup: 300 });
     backend.onPath('/rest/v1/rpc/validate_promo_code', () =>
-      json({ valid: true, promotion: { id: 'p1', code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
+      json({ valid: true, promotion_id: PROMO_ID, promotion: { id: PROMO_ID, code: 'CIEN' }, discount_amount: 100, discountAmount: 100 }));
     window.history.replaceState({}, '', '/book?promo=CIEN');
     await pricedPage();
     const lines = [

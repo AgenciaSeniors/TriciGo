@@ -12,6 +12,7 @@ import { View, Text as RNText, Image, StyleSheet, Platform } from 'react-native'
 import type { ImageSourcePropType } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { PressSink } from './motion';
+import { isLargeText } from './largeText';
 
 export interface ServiceIconButtonProps {
   icon: ImageSourcePropType;
@@ -22,6 +23,14 @@ export interface ServiceIconButtonProps {
   mode?: 'light' | 'dark';
   /** Set true if the row layout has 5 columns on a narrow phone — tightens padding */
   dense?: boolean;
+}
+
+/**
+ * How many services go in a line of the home. Five fit while the longest name ("Mensajería", 62
+ * points at the normal size) keeps nearly its size; six, larger text or a narrower phone go in threes.
+ */
+export function servicesPerRow(count: number, windowWidth: number, fontScale: number): number {
+  return count <= 5 && windowWidth >= 350 && !isLargeText(fontScale) ? count : 3;
 }
 
 export function ServiceIconButton({
@@ -59,7 +68,11 @@ export function ServiceIconButton({
           dense && styles.nameDense,
           { color: tokens.ink.primary },
         ]}
-        numberOfLines={1}
+        // One word shrinks a little before it is cut; "Moto Deportiva" can take two lines.
+        numberOfLines={name.includes(' ') ? 2 : 1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        maxFontSizeMultiplier={1.5}
       >
         {name}
       </RNText>
@@ -87,7 +100,7 @@ const styles = StyleSheet.create({
   cardDense: {
     borderRadius: 16,
     paddingVertical: 14,
-    paddingHorizontal: 4,
+    paddingHorizontal: 1,
   },
   iconWrap: {
     width: 64,

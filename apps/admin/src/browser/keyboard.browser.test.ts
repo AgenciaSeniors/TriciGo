@@ -150,7 +150,7 @@ describe.concurrent('the menu and what hangs from the header', () => {
 describe.concurrent('a window', () => {
   const WINDOWS: [string, string][] = [
     ['Suspender conductor', 'Motivo de la suspensión'],
-    ['Ajustar saldo', 'Monto (CUP)'],
+    ['Ajustar saldo', 'Monto (TriciCoin)'],
     ['Enviar regalo', 'Código del usuario'],
   ];
   it.for(WINDOWS)('%s: the focus goes in, stays in and comes back', async ([opener, field], { open }) => {

@@ -38,6 +38,7 @@ import {
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
@@ -183,4 +184,19 @@ describe('fare split sheet: each part in CUP (TG-84)', () => {
     expect(screenText()).toContain('~851 CUP');
     expect(screenText()).toContain('850 CUP');
   });
+});
+
+// Codex, first round on #1474: an amount of another person must never read as the requester's.
+it('no part is said until a read of the splits lands: the guest already accepted half (TG-109)', async () => {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  backend.onPath('/rest/v1/ride_splits', async (req) => { await answered; return restRowsResponse(req, [GUEST_SPLIT]); });
+  rideIn('accepted');
+  useRideStore.setState({ splits: [] });
+  await renderScreen(FareSplitSheet, { visible: true, onClose: () => {}, rideId: RIDE_ID, estimatedFareTrc: FARE_TRC });
+  const label = tr('ride.split_estimated_share', { ns: 'rider' });
+  await waitFor(() => expect(screenText()).toContain(`${label}—`));
+  expect(screenText()).not.toContain(`${label}~${formatCUP(FARE_TRC)}`);
+  answer();
+  await waitFor(() => expect(screenText()).toContain(`${label}~${formatCUP(850)}`));
 });

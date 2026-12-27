@@ -16,24 +16,26 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import { Motion, PressSink, StepEnter, useMotionLevel, useOpeningCovers } from '@tricigo/ui/motion';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
+import { formatTRC, formatDistance, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, coordsEqual, findNearestPreset, estimateVehicleEtaMinutes, serviceTypeToVehicleType, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_COLORS, MAP_THEME, resolveAnnouncementCta, coverFromTops, MAP_ORNAMENT_STRIP, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, quoteFareBreakdown, estimatedFigure, sayFigure, riderExpectedFareCup, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType, rideAmountFormatter } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MAX_RIDE_DISTANCE_M, MIN_RIDE_DISTANCE_M, tooFarToRide } from '@/lib/bookingCta';
-import { lastRideReturnTarget } from '@/lib/returnSuggestion';
+import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs, isRideTooFarError, isServiceNotPricedError } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { partnerDiscountWins } from '@/lib/bookingDiscount';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { useMotoDeportivaStatus, useMotoDeportivaStore, isMotoDeportivaRequestable } from '@/hooks/useMotoDeportivaStatus';
 import { useBicycleDelivery } from '@/hooks/useBicycleDelivery';
 import { useSignupPromotion } from '@/hooks/useSignupPromotion';
+import { useHomeBookingData, useHomePromo } from '@/hooks/useHomePromo';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
@@ -47,6 +49,7 @@ import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
 import { HomeLoadingState } from '@/components/HomeLoadingState';
 import { RideCompleteView } from '@/components/RideCompleteView';
+import { PromoCheckFailedLine } from '@/components/PromoCheckFailedLine';
 import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
 import { AddStopRow, BookingStopRows, canAddStop, needsNewStopSlot } from '@/components/BookingStopRows';
@@ -60,11 +63,12 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { refreshHomeBadge } from '@/lib/notificationReads';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
-import { colors, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, cubanLight, cubanDark, subtleText } from '@tricigo/theme';
 import {
   DisplayHeading,
   BalanceHeroCard,
   ServiceIconButton,
+  servicesPerRow,
   RecentPlacesList,
   CapitolioDivider,
   WeatherChip,
@@ -77,7 +81,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
+import type { FareEstimate, SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -95,6 +99,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { searchMessagePhase, searchStartedAtMs } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import type { LayoutChangeEvent } from 'react-native';
 import { ServiceProposalCard } from '@/components/ServiceProposalCard';
@@ -113,20 +118,21 @@ import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/use
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, type PriceMap } from '@/lib/defaultService';
 import { fitsPassengers, MAX_SEATS, maxSharedOccupied, noRoomReason, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
+import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayout, keyboardSheetMaxHeight, pickupPanelMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
-import { usePartnerDiscount } from '@tricigo/api/hooks/usePartnerDiscount';
+import { usePartnerDiscountRead } from '@tricigo/api/hooks/usePartnerDiscount';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideSplitsRead } from '@/hooks/useRideSplitsRead';
 import { useTopNotice } from '@/hooks/useTopNotice';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { UnreadBadge } from '@/components/UnreadBadge';
 import { ScheduleRideRow } from '@/components/ScheduleRideRow';
 import { KeptRoom, type KeptSizes } from '@/components/KeptRoom';
-import { defaultScheduleAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
+import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -263,11 +269,12 @@ function WebSearchingState({
   // ── Interactive searching: real-time driver presence ──
   const { shownAddress } = useShownAddress();
   const activeRideId = useRideStore((s) => s.activeRide?.id ?? null);
+  const activeRideService = useRideStore((s) => s.activeRide?.service_type);
   const { searchingDrivers, acceptedDriver } = useSearchingDrivers(activeRideId);
   // The map of the search is the phone's: the stops, the line through them and the vehicles around (TG-8).
   const stops = useRideStops(activeRideId, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
   const waypointLocations = useStopPoints(stops);
-  const { coordinates: routeCoordinates } = useRoutePolyline(pickup, dropoff, waypointLocations);
+  const { coordinates: routeCoordinates } = useRoutePolyline(pickup, dropoff, waypointLocations, activeRideService);
   const lookAround = acceptedDriver ? null : pickup;
   const nearbyVehicles = useNearbyVehicles(
     lookAround?.latitude,
@@ -283,12 +290,12 @@ function WebSearchingState({
   const c = isDark
     ? {
         bg: '#0A0E1A', panel: '#11172A', surface: '#18203A', surfaceAlt: '#18203A',
-        mapBg: '#0A0E1A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: '#6B7F8F',
+        mapBg: '#0A0E1A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
       }
     : {
         bg: '#f5f5f5', panel: '#fff', surface: '#fafafa', surfaceAlt: '#f3f4f6',
-        mapBg: '#f0f0f0', text: '#1a1a1a', textMuted: '#6b7280', textFaint: '#9ca3af',
+        mapBg: '#f0f0f0', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
       };
 
@@ -447,7 +454,7 @@ function WebSearchingState({
                 </div>
                 <div style={{ flex: 1, textAlign: 'left' as const }}>
                   <div style={{ fontWeight: 700, fontSize: 14, color: '#1a1a1a' }}>{acceptedDriver.name}</div>
-                  <div style={{ fontSize: 12, color: '#6b7280' }}>
+                  <div style={{ fontSize: 12, color: colors.neutral[600] }}>
                     {formatRating(acceptedDriver.rating, t('common:rating_new', { defaultValue: 'Nuevo' }))}
                   </div>
                 </div>
@@ -599,7 +606,7 @@ function WebSearchingState({
                 fontSize: 13, paddingTop: 3, lineHeight: '1.3',
                 ...(step.active
                   ? { fontWeight: 700, color: c.text }
-                  : { fontWeight: 500, color: c.textFaint }),
+                  : { fontWeight: 500, color: c.textMuted }),
               }}>
                 {step.label}
               </span>
@@ -649,7 +656,7 @@ function WebSearchingState({
               )}
             </div>
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
-              {money(selectedEstimate.estimated_fare_cup)}
+              {sayFigure(estimatedFigure(selectedEstimate.estimated_fare_cup), money)}
             </div>
           </div>
         )}
@@ -708,7 +715,7 @@ function WebSearchingState({
 
 // Web version of home screen — full booking flow matching tricigo.com
 function WebHomeScreen() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const user = useAuthStore((s) => s.user);
   const font = { fontFamily: 'Montserrat, system-ui, sans-serif' };
@@ -721,15 +728,21 @@ function WebHomeScreen() {
   const c = isDark
     ? {
         bg: '#0A0E1A', panel: '#11172A', surface: '#18203A', surfaceAlt: '#18203A',
-        inputBg: '#11172A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: '#6B7F8F',
+        inputBg: '#11172A', text: '#F4F0EA', textMuted: '#B7C4CF', textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.12)', borderFaint: 'rgba(244,240,234,0.08)',
-        cardSel: 'rgba(255,77,0,0.16)', disabled: '#2A3350',
+        // Brand orange at 16 % over the panel, already mixed: a chosen button inside a chosen card would
+        // lay the tint twice, and its orange text fell to 3.7:1 (TG-100).
+        cardSel: '#372023', disabled: '#2A3350', disabledInk: '#fff',
+        // Orange as a text (TG-100): 5.4:1 or more on these surfaces. The brand orange stays on borders and icons.
+        accentText: colors.primary[400],
       }
     : {
         bg: '#f5f5f5', panel: '#fff', surface: '#f9fafb', surfaceAlt: '#f3f4f6',
-        inputBg: '#fff', text: '#1a1a1a', textMuted: '#6b7280', textFaint: '#9ca3af',
+        inputBg: '#fff', text: '#1a1a1a', textMuted: colors.text.secondary, textFaint: subtleText.light,
         border: '#e5e5e5', borderFaint: '#f0f0f0',
-        cardSel: '#FFF5F0', disabled: '#d1d5db',
+        cardSel: '#FFF5F0', disabled: '#d1d5db', disabledInk: colors.text.secondary,
+        // The brand orange is 3.3:1 on white: a small text takes the readable one (5.2:1 or more here).
+        accentText: colors.link.onLight,
       };
 
   // Recent addresses
@@ -783,7 +796,15 @@ function WebHomeScreen() {
 
   const [allEstimates, setAllEstimates] = useState<Record<string, any>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
+  /** Vehicles whose price nobody answered in the last round: the network or the server failed. */
+  const [unreadPrices, setUnreadPrices] = useState<string[]>([]);
   const estimateGeneration = useRef(0);
+  // B1 (cross-review of #1578): the quote in flight belongs to one request. A newer request, or a
+  // route that changed meanwhile, retires it: its answer is dropped and its `finally` leaves the
+  // loading flag of the request that replaced it alone.
+  const estimateRequestRef = useRef(0);
+  const estimateInFlightKeyRef = useRef<string | null>(null);
+  const routeKeyRef = useRef('');
   const [fallbackStops, setFallbackStops] = useState<Waypoint[]>([]);
   const fallbackStopPoints = useMemo(() => fallbackStops.length > 0
     ? fallbackStops.map(({ location }) => ({ lat: location.latitude, lng: location.longitude }))
@@ -885,8 +906,66 @@ function WebHomeScreen() {
 
   // Derived
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
-  const selectedEstimate = serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
+  const routeService = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
+  // B1: no price without both points of the route on screen.
   const hasBothLocations = !!(pickup && dropoff);
+  // A Moto Deportiva that stops being available stays chosen, says why and cannot be requested; the app
+  // never picks Moto in its place (Eduardo, 25/12). The server rejects it for scheduled rides too. Not
+  // while a request is on its way or searching: the rider's own ride is what turns the pilot to busy.
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : isScheduled
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  const motoChosenLocked = serviceType === 'moto_deportiva' && motoLockedReason !== null && !isRequesting && !requestSuccess;
+  const selectedEstimate = !hasBothLocations || motoChosenLocked ? undefined
+    : serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
+  const routeKey = pickup && dropoff
+    ? `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`
+    : '';
+  routeKeyRef.current = routeKey;
+  // B1: what the rider confirms with «Solicitar»: the route with the addresses the driver will read, the
+  // service, the vehicle of a delivery, how it is paid and the hour (scheduleKey, TG-90, which has its own text).
+  const confirmKey = [
+    routeKey, pickupAddress, dropoffAddress, serviceType, serviceType === 'mensajeria' ? deliveryVehicle : '',
+    paymentMethod, paymentMethod === 'mixed' ? walletRatio : '', scheduleKey,
+  ].join('#');
+  // B1 (cycle 2): a trip that changed and came back is not the one confirmed either: its price was asked
+  // again meanwhile. So the confirmation keeps a number that only grows, not the values.
+  const confirmKeyRef = useRef(confirmKey);
+  const confirmRevisionRef = useRef(0);
+  if (confirmKeyRef.current !== confirmKey) {
+    confirmKeyRef.current = confirmKey;
+    confirmRevisionRef.current += 1;
+  }
+  // B2: the answer brought no price for the chosen service. It stays chosen, says «No disponible» and cannot
+  // be requested until the rider picks another (Eduardo, 23/12). The app never picks another price for them.
+  const choiceWithoutPrice = hasBothLocations && !estimateLoading && !selectedEstimate;
+  // Unless its price could not be read (offline, an error of the server): that is not «No disponible». It
+  // says so, and it is asked again with «Reintentar» or when the connection comes back.
+  const priceUnread = choiceWithoutPrice && !motoChosenLocked
+    && unreadPrices.includes(serviceType === 'mensajeria' ? deliveryVehicle : serviceType);
+  const anyPriceUnread = hasBothLocations && !estimateLoading && unreadPrices.length > 0;
+  useEffect(() => {
+    if (!anyPriceUnread) return;
+    const retry = () => setAllEstimates({});
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [anyPriceUnread]);
+  const retryPrices = (
+    <button
+      type="button"
+      onClick={() => setAllEstimates({})}
+      style={{
+        display: 'block', margin: '4px auto 0', minHeight: 44, padding: '0 20px', borderRadius: 12, cursor: 'pointer',
+        border: `1px solid ${c.border}`, background: c.surface, color: c.text, fontSize: 14, fontWeight: 600,
+      }}
+    >
+      {t('common:retry', { defaultValue: 'Reintentar' })}
+    </button>
+  );
 
   // Another price for any other reason (the route, the delivery vehicle, a new
   // tariff) drops it too. No price while it is asked again is not another price.
@@ -931,22 +1010,23 @@ function WebHomeScreen() {
   const bookedStops = useMemo(() => fallbackStops.map(({ location }) => location), [fallbackStops]);
   // Not while a ride has the screen: it asks for its own.
   const formShown = useRideStore((s) => s.flowStep === 'idle' || s.flowStep === 'selecting') && !requestSuccess;
-  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops);
+  const bookingRoute = useRoutePolyline(formShown ? pickup : null, dropoff, bookedStops, routeService, selectedEstimate);
   const routeCoords = useMemo(
     () => (bookingRoute.coordinates ?? []).map((p) => [p.latitude, p.longitude] as [number, number]),
     [bookingRoute.coordinates],
   );
 
-  // The pickup of now, for a position of the browser that answers later: the effect below kept the one of
-  // the first render, which is always none, and the pickup the rider had chosen was replaced (TG-8).
-  const pickupNow = useRef(pickup);
-  pickupNow.current = pickup;
+  // The position of the browser can answer minutes later. It is for the origin of when it was asked: not for one
+  // chosen since (TG-8), nor for the text the rider is writing. `changes` grows with each of them.
+  const origin = useRef({ pickup, changes: 0 });
+  if (origin.current.pickup !== pickup) origin.current = { pickup, changes: origin.current.changes + 1 };
 
   // Auto-geolocation on first load
   useEffect(() => {
     if (geoAttemptedRef.current || pickup) return;
     geoAttemptedRef.current = true;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    const before = origin.current.changes;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
@@ -955,8 +1035,7 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
-        // Only set if pickup hasn't been set by user in the meantime
-        if (!pickupNow.current) {
+        if (origin.current.changes === before) {
           handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
           // Fly map to user's location at street-level zoom
           mapViewRef.current?.flyTo(loc.longitude, loc.latitude, 16);
@@ -1009,13 +1088,21 @@ function WebHomeScreen() {
 
   // Auto-fetch estimates when both locations set
   const handleEstimateAll = useCallback(async () => {
-    if (!pickup || !dropoff || estimateLoading) return;
+    if (!pickup || !dropoff) return;
     const generation = estimateGeneration.current;
+    const routeAtStart = `${pickup.latitude},${pickup.longitude}|${dropoff.latitude},${dropoff.longitude}`;
+    // Moto Deportiva is priced only while it can be requested.
+    const withMoto = isMotoDeportivaRequestable();
+    // The same route, hour, form and services already asking: wait for that answer. Anything else asks
+    // now, a Moto Deportiva that became available meanwhile included (R3).
+    const requestKey = `${routeAtStart}#${generation}#${scheduleKey}#${withMoto}`;
+    if (estimateInFlightKeyRef.current === requestKey) return;
+    const request = ++estimateRequestRef.current;
+    estimateInFlightKeyRef.current = requestKey;
     setEstimateLoading(true);
     setAllEstimates({});
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
-    // Moto Deportiva is priced only while it can be requested.
-    if (isMotoDeportivaRequestable()) serviceTypes.splice(2, 0, 'moto_deportiva');
+    if (withMoto) serviceTypes.splice(2, 0, 'moto_deportiva');
     try {
       const results = await Promise.allSettled(
         serviceTypes.map((st) =>
@@ -1031,6 +1118,7 @@ function WebHomeScreen() {
         ),
       );
       const estimates: Record<string, any> = {};
+      const unread: string[] = [];
       serviceTypes.forEach((st, i) => {
         // Guard: `results[i]` is typed as possibly undefined under
         // noUncheckedIndexedAccess. Also narrow `r.value` access to the
@@ -1038,30 +1126,40 @@ function WebHomeScreen() {
         const r = results[i];
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
+        if (r.status === 'rejected' && !isServiceNotPricedError(r.reason) && !isRideTooFarError(r.reason)) unread.push(st);
       });
       // Another hour was chosen meanwhile, or another booking took the form: these are
       // the prices of the old one. An empty set asks again (the effect on allEstimates below).
-      if (estimateGeneration.current === generation) setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
+      // A newer request, or another route on screen (cleared, replaced, swapped, picked on the map):
+      // these are the prices of a route that is gone (B1).
+      if (estimateRequestRef.current !== request || routeKeyRef.current !== routeAtStart) return;
+      if (estimateGeneration.current === generation) {
+        setUnreadPrices(unread);
+        setAllEstimates(scheduleKeyRef.current === scheduleKey ? estimates : {});
+      }
     } catch { /* silent */ } finally {
-      setEstimateLoading(false);
+      if (estimateRequestRef.current === request) {
+        estimateInFlightKeyRef.current = null;
+        setEstimateLoading(false);
+      }
     }
-  }, [pickup, dropoff, estimateLoading, scheduledIso, scheduleKey, fallbackStopPoints]);
+  }, [pickup, dropoff, scheduledIso, scheduleKey, fallbackStopPoints]);
+
+  // No route on screen: nothing is loading, and the request in flight is retired.
+  useEffect(() => {
+    if (routeKey) return;
+    estimateRequestRef.current += 1;
+    estimateInFlightKeyRef.current = null;
+    setEstimateLoading(false);
+  }, [routeKey]);
 
   useEffect(() => {
-    if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
+    if (pickup && dropoff && Object.keys(allEstimates).length === 0) {
       void handleEstimateAll();
     }
   }, [pickup, dropoff, allEstimates, estimateLoading, handleEstimateAll]);
 
-  // Moto Deportiva: leave the selection when it stops being requestable, and
-  // re-estimate when it becomes requestable so its price appears.
-  // Not while a request is in flight: the user's own searching ride turns the
-  // status to busy, and that must not rewrite the type the fallback looks at.
-  useEffect(() => {
-    if (requestSuccess) return;
-    // The server also rejects it for scheduled rides.
-    if (serviceType === 'moto_deportiva' && (!motoCard.requestable || isScheduled)) setServiceType('moto_standard');
-  }, [serviceType, motoCard.requestable, requestSuccess, isScheduled]);
+  // Moto Deportiva: re-estimate when it becomes requestable, so its price appears.
   const prevMotoRequestableRef = useRef(motoCard.requestable);
   useEffect(() => {
     if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) setAllEstimates({});
@@ -1087,6 +1185,8 @@ function WebHomeScreen() {
       if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
+        // The price on screen is another one now: a ride confirmed before is not sent without the discount.
+        confirmRevisionRef.current += 1;
       } else {
         const msgs: Record<string, string> = {
           invalid: t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }),
@@ -1121,6 +1221,12 @@ function WebHomeScreen() {
     paymentMethod,
   });
   useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm]);
+  // Who travels, or who receives the package: part of what is confirmed too (cycle 3, R1).
+  const peopleKey = JSON.stringify([
+    showGuestRideForm ? guest : null, deliveryName, deliveryPhone, deliveryCategory, deliveryInstructions, clientAccompanies,
+  ]);
+  const peopleKeyRef = useRef(peopleKey);
+  peopleKeyRef.current = peopleKey;
   useEffect(() => {
     setGuest(null);
     setFallbackGuestRequired(false);
@@ -1171,6 +1277,25 @@ function WebHomeScreen() {
     }
     setIsRequesting(true);
     setError(null);
+    // B1: the panel stays open while the price is asked again and the ride is sent. A trip or an hour
+    // changed or cleared meanwhile (also one that came back), or a form taken by another booking, is not
+    // the one that was confirmed: nothing is sent and the rider confirms again.
+    const generation = estimateGeneration.current;
+    const revision = confirmRevisionRef.current;
+    // Cycle 3 (B1): the round of prices it was confirmed with. A new one for the same trip (a Moto
+    // Deportiva that became available) may have taken the price away.
+    const round = estimateRequestRef.current;
+    const stillConfirmed = () => {
+      const sameTrip = confirmRevisionRef.current === revision && estimateGeneration.current === generation
+        && peopleKeyRef.current === peopleKey;
+      if (sameTrip && estimateRequestRef.current === round) return true;
+      setError(scheduleKeyRef.current !== scheduleKey
+        ? t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
+        : sameTrip
+          ? t('home.web_prices_changed', { defaultValue: 'Los precios se actualizaron. Revisa y confirma de nuevo.' })
+          : t('home.web_booking_changed', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' }));
+      return false;
+    };
     try {
       const activeSlug = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
       // Re-estimate to catch pricing changes
@@ -1187,7 +1312,7 @@ function WebHomeScreen() {
         });
         // TG-90: the hour (or "Programar viaje") changed while this price was asked: it is not the
         // price of what is on screen, and the booking waits for a new confirm.
-        if (scheduleKeyRef.current !== scheduleKey) return;
+        if (!stillConfirmed()) return;
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
@@ -1202,9 +1327,20 @@ function WebHomeScreen() {
           setIsRequesting(false);
           return;
         }
-      } catch { /* proceed with original */ }
-      if (scheduleKeyRef.current !== scheduleKey) return;
+      } catch (err) {
+        if (!stillConfirmed()) return;
+        // Cycle 3 (B2): the service has no price any more. As in a round without it: it stays chosen,
+        // says «No disponible» with the reason on the fare line, and nothing is sent.
+        if (isServiceNotPricedError(err) || isRideTooFarError(err)) {
+          setAllEstimates((prev) => ({ ...prev, [activeSlug]: null }));
+          return;
+        }
+        // A passing failure (network, server) says nothing about the price: the ride goes with the one the
+        // rider confirmed a moment ago, as before.
+      }
+      if (!stillConfirmed()) return;
 
+      let keptEarlierBooking = false;
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
         service_type: activeSlug,
@@ -1267,11 +1403,8 @@ function WebHomeScreen() {
         expectedCustomerId: guestRidesEnabled ? user?.id : undefined,
         // createRide still awaits GoTrue (and maybe a missing RPC) before it writes: a schedule
         // changed meanwhile sends nothing and the rider confirms again (cross-review pr1434-tg90-v6, B1).
-        stillConfirmed: () => {
-          if (scheduleKeyRef.current === scheduleKey) return true;
-          setError(t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' }));
-          return false;
-        },
+        stillConfirmed,
+        onEarlierBookingKept: () => { keptEarlierBooking = true; },
       });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
@@ -1283,6 +1416,15 @@ function WebHomeScreen() {
         else {
           setIsScheduled(false);
           setScheduleDate('');
+        }
+        // The ride in "Viajes" is the one of the first try, with its discount (TG-84): say so, as the app does.
+        if (keptEarlierBooking) {
+          Toast.show({
+            type: 'success',
+            text1: t('common:schedule.done_title'),
+            text2: t('common:schedule.kept_first_msg', { when: formatScheduledAt(scheduledIso, i18n.language) }),
+            visibilityTime: 6000,
+          });
         }
         router.push('/(tabs)/rides');
         return;
@@ -1354,6 +1496,10 @@ function WebHomeScreen() {
   };
 
   // Pickup/dropoff handlers
+  // B2 (TG-100): a point goes with its ✕ and with the first edit of its text, and its prices with it.
+  const dropPickup = () => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); };
+  const dropDropoff = () => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); };
+
   const handleSetPickup = (result: { address: string; latitude: number; longitude: number }) => {
     setPickup({ latitude: result.latitude, longitude: result.longitude, address: result.address });
     setPickupAddress(result.address);
@@ -1547,7 +1693,7 @@ function WebHomeScreen() {
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) return;
-    const before = pickupNow.current;
+    const before = origin.current.changes;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const loc = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
@@ -1556,8 +1702,7 @@ function WebHomeScreen() {
           const result = await reverseGeocode(loc.latitude, loc.longitude);
           if (result) address = result;
         } catch { /* fallback */ }
-        // Another pickup was chosen while the browser answered.
-        if (pickupNow.current !== before) return;
+        if (origin.current.changes !== before) return;
         handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
       },
       () => setError(t('ride.location_error', { defaultValue: 'No se pudo obtener tu ubicación' })),
@@ -1654,7 +1799,7 @@ function WebHomeScreen() {
       pickupAddress={displayedRide.pickup_address ?? ''}
       dropoffAddress={displayedRide.dropoff_address ?? ''}
       selectedEstimate={{
-        estimated_fare_cup: displayedRide.estimated_fare_cup,
+        estimated_fare_cup: riderExpectedFareCup(displayedRide),
         estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
         estimated_distance_m: displayedRide.estimated_distance_m,
         estimated_duration_s: displayedRide.estimated_duration_s,
@@ -1673,7 +1818,8 @@ function WebHomeScreen() {
       dropoff={dropoff}
       pickupAddress={pickupAddress}
       dropoffAddress={dropoffAddress}
-      selectedEstimate={selectedEstimate}
+      // The ride that was asked for: its fare has the discount taken off, as the payment on the phone (TG-109).
+      selectedEstimate={selectedEstimate && displayedRide ? { ...selectedEstimate, estimated_fare_cup: riderExpectedFareCup(displayedRide) } : selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
       onReset={handleCancelWebSearch}
       onSwitchToMoto={handleSwitchToMoto}
@@ -1684,6 +1830,9 @@ function WebHomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {/* TG-100: a DOM field paints its example text #9ca3af (Tailwind's base sheet), 2.5:1 on white.
+          A plain field with an example text carries data-example-ink (lowContrastGreysGuard asks for it). */}
+      <style dangerouslySetInnerHTML={{ __html: `[data-example-ink]::placeholder{color:${c.textMuted};opacity:1}` }} />
       <div style={{ display: 'flex', flexDirection: 'row', height: 'calc(100vh - 60px)', fontFamily: 'Montserrat, system-ui, sans-serif', background: c.bg }}>
         {/* ═══ LEFT SIDEBAR — Booking controls ═══ */}
         <div style={{
@@ -1698,7 +1847,7 @@ function WebHomeScreen() {
               <h2 style={{ fontSize: 22, fontWeight: 800, color: c.text, margin: 0 }}>
                 {t('home.web_request_title', { defaultValue: 'Solicita tu viaje' })}
               </h2>
-              <p style={{ fontSize: 13, color: c.textFaint, margin: '4px 0 0' }}>
+              <p style={{ fontSize: 13, color: c.textMuted, margin: '4px 0 0' }}>
                 {t('home.web_request_subtitle', { defaultValue: 'Selecciona origen y destino' })}
               </p>
             </div>
@@ -1710,7 +1859,8 @@ function WebHomeScreen() {
                   placeholder={t('home.web_pickup_placeholder', { defaultValue: 'Origen — ¿Dónde te recogemos?' })}
                   value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
-                  onClear={() => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); }}
+                  onClear={dropPickup}
+                  onEdit={() => { origin.current.changes += 1; if (pickup || pickupAddress) dropPickup(); }}
                   onFocus={() => setSelectionStep('pickup')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#22c55e' }} />}
                   proximity={pickup}
@@ -1739,7 +1889,8 @@ function WebHomeScreen() {
                   placeholder={t('home.web_dropoff_placeholder', { defaultValue: 'Destino — ¿A dónde vas?' })}
                   value={shownAddress(dropoffAddress)}
                   onSelect={handleSetDropoff}
-                  onClear={() => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); }}
+                  onClear={dropDropoff}
+                  onEdit={() => { if (dropoff || dropoffAddress) dropDropoff(); }}
                   onFocus={() => setSelectionStep('dropoff')}
                   icon={<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#ef4444' }} />}
                   proximity={pickup}
@@ -1770,7 +1921,7 @@ function WebHomeScreen() {
             {/* Use my location button */}
             <Pressable onPress={handleUseMyLocation} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, marginBottom: 12 }}>
               <Ionicons name="locate" size={18} color={colors.brand.orange} />
-              <Text style={{ fontSize: 13, color: colors.brand.orange, fontWeight: '600', marginLeft: 8, ...font }}>
+              <Text style={{ fontSize: 13, color: c.accentText, fontWeight: '600', marginLeft: 8, ...font }}>
                 {t('ride.use_my_location', { defaultValue: 'Usar mi ubicación' })}
               </Text>
             </Pressable>
@@ -1815,34 +1966,67 @@ function WebHomeScreen() {
               <p style={{ fontSize: 13, fontWeight: 600, color: c.textMuted, marginBottom: 8 }}>
                 {t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })}
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: hasBothLocations ? 1 : 0.5, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
-                {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
+              {/* R1: no `pointerEvents: 'none'` here: a card ignores a click by itself (cannotChoose), and the
+                  Moto Deportiva «Avísame» must take a tap before any route. */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible || serviceType === svc.slug).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
-                  const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
+                  const motoLocked = svc.slug === 'moto_deportiva' && motoLockedReason !== null;
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
-                  const isLoadingEst = estimateLoading && !est;
+                  // B1/B2: a price shows, and a card can be chosen, only with both points of the
+                  // route on screen and an estimate for it. While it loads the card keeps its bar.
+                  const isLoadingEst = hasBothLocations && estimateLoading && !est;
+                  // TG-100 (Eduardo, #1578): a card that cannot be chosen (no
+                  // route yet, no estimate for the route, or a Moto Deportiva
+                  // that cannot be asked for) says so next to its name, ignores
+                  // a click and has no link cursor. Not `disabled`: a disabled
+                  // button swallows the click of the "Avísame" inside it.
+                  const unavailable = motoLocked || !hasBothLocations || (!est && !isLoadingEst);
+                  const cannotChoose = unavailable || isLoadingEst;
+                  const unread = !motoLocked && anyPriceUnread && !est && unreadPrices.includes(isMensajeria ? deliveryVehicle : svc.slug);
+
+                  // R1: a Moto Deportiva that cannot be asked for is never a choice, so it is a group, not a
+                  // button: its «Avísame» is a real button inside it (a button inside a button is invalid HTML).
+                  // The group is not `aria-disabled`: that would reach the «Avísame» too.
+                  const CardTag = (motoLocked ? 'div' : 'button') as 'button';
 
                   return (
-                    <button
+                    <CardTag
                       key={svc.slug}
-                      type="button"
-                      onClick={() => { if (!motoLocked) setServiceType(svc.slug); }}
-                      aria-disabled={motoLocked}
+                      type={motoLocked ? undefined : 'button'}
+                      role={motoLocked ? 'group' : undefined}
+                      aria-label={motoLocked ? t(svc.nameKey, { defaultValue: svc.defaultName }) : undefined}
+                      onClick={() => { if (!cannotChoose) setServiceType(svc.slug); }}
+                      aria-disabled={motoLocked ? undefined : cannotChoose}
+                      title={!unavailable || !hasBothLocations || motoLocked
+                        ? undefined
+                        : unread
+                        ? t('home.web_price_unread', { defaultValue: 'No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.' })
+                        : t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })}
                       style={{
-                        opacity: motoLocked ? 0.55 : 1,
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
                         background: isSelected ? c.cardSel : c.panel,
-                        cursor: motoLocked ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
+                        cursor: cannotChoose ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <Image source={svc.img} style={{ width: 40, height: 40 }} resizeMode="contain" />
+                        {/* TG-100: only the picture is dimmed when the card cannot be chosen; the text keeps 4.5:1. */}
+                        <Image source={svc.img} style={{ width: 40, height: 40, opacity: unavailable ? 0.5 : 1 }} resizeMode="contain" />
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
-                            {t(svc.nameKey, { defaultValue: svc.defaultName })}
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
+                              {t(svc.nameKey, { defaultValue: svc.defaultName })}
+                            </div>
+                            {unavailable && (
+                              <span style={{ fontSize: 11, fontWeight: 600, color: c.textMuted, border: `1px solid ${c.border}`, borderRadius: 999, padding: '1px 8px' }}>
+                                {unread
+                                  ? t('home.web_no_price', { defaultValue: 'Sin precio' })
+                                  : t('home.web_not_available', { defaultValue: 'No disponible' })}
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: 11, color: c.textFaint, marginTop: 2 }}>
                             {isMensajeria
@@ -1855,56 +2039,42 @@ function WebHomeScreen() {
                         {motoLocked ? (
                           <>
                             <div style={{ fontSize: 11, color: c.textFaint }}>
-                              {isScheduled && motoCard.requestable
-                                ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                                : motoCard.reason === 'busy'
-                                ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                                : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
+                              {motoLockedReason}
                             </div>
                             {motoCard.waitlist !== 'none' && (
-                              <span
-                                role="button"
+                              // R1: a real button (focus, Enter and space), its tap target taller than the pill.
+                              <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); void (motoCard.waitlist === 'join' ? onNotifyMotoDeportiva() : setMotoWaitlist(false)); }}
-                                style={{ display: 'inline-block', marginTop: 4, padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: colors.brand.orange, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: 0, margin: '-4px 0 -8px', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}
                               >
-                                {motoCard.waitlist === 'join'
-                                  ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
-                                  : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
-                              </span>
+                                <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, border: `1px solid ${colors.brand.orange}`, color: c.accentText, fontSize: 11, fontWeight: 600 }}>
+                                  {motoCard.waitlist === 'join'
+                                    ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
+                                    : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
+                                </span>
+                              </button>
                             )}
                           </>
                         ) : isLoadingEst ? (
                           <div style={{ width: 60, height: 14, borderRadius: 4, background: c.surfaceAlt, animation: 'pulse 1.5s ease-in-out infinite' }} />
-                        ) : est ? (
+                        ) : est && hasBothLocations ? (
                           <>
-                            <div style={{ fontWeight: 700, fontSize: 15, color: isSelected ? colors.brand.orange : c.text }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, color: isSelected ? c.accentText : c.text }}>
                               {fmtPrice(est.estimated_fare_cup, est.estimated_fare_trc)}
                             </div>
                             <div style={{ fontSize: 11, color: c.textFaint }}>
                               ~{Math.ceil((est.estimated_duration_s || 0) / 60)} min
                             </div>
                           </>
-                        ) : (
-                          /* UX: "—" was ambiguous — user couldn't tell if the
-                             estimate was still loading or simply unavailable
-                             for this service in the current zone. The
-                             isLoadingEst branch above now owns the "loading"
-                             state, so hitting this branch means we have a
-                             definitive no-estimate answer. Say so. */
-                          <div
-                            title={t('home.web_service_unavailable_hint', {
-                              defaultValue: 'Este servicio no está disponible para el trayecto seleccionado',
-                            })}
-                            style={{ fontSize: 11, color: c.textFaint, fontStyle: 'italic' }}
-                          >
-                            {t('home.web_not_available', { defaultValue: 'No disponible' })}
-                          </div>
-                        )}
+                        ) : null /* No estimate: the «No disponible» label next to the name says it (TG-100). */}
                       </div>
-                    </button>
+                    </CardTag>
                   );
                 })}
               </div>
+              {/* The chosen service has its price: this one is for the cards that say «Sin precio». */}
+              {anyPriceUnread && !priceUnread && retryPrices}
             </div>
 
             {/* TG-36: the same lines and reasons as on the phone (00725: the airport's minimum). */}
@@ -1916,6 +2086,12 @@ function WebHomeScreen() {
                   waitTerms={selectedEstimate.wait_terms}
                   scheduled={isScheduled}
                 />
+              </div>
+            )}
+            {/* TG-89: this vehicle may not use all of the car's route. */}
+            {selectedEstimate?.vehicle_route && (
+              <div data-testid="vehicle-route-note" style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
+                {vehicleRouteNote(selectedEstimate, t)}
               </div>
             )}
 
@@ -1946,7 +2122,7 @@ function WebHomeScreen() {
                         <button key={v.slug} type="button" onClick={() => { setDeliveryVehicle(v.slug); setAllEstimates({}); }}
                           style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', textAlign: 'center' }}>
                           <Image source={v.img} style={{ width: 28, height: 28, marginBottom: 2 }} resizeMode="contain" />
-                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? colors.brand.orange : c.textMuted }}>
+                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? c.accentText : c.textMuted }}>
                             {t(v.labelKey, { defaultValue: v.defaultLabel })}
                           </div>
                         </button>
@@ -1960,7 +2136,7 @@ function WebHomeScreen() {
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                     {t('delivery.web_recipient_label', { defaultValue: 'Destinatario *' })}
                   </label>
-                  <input type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)}
+                  <input data-example-ink="" type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)}
                     placeholder={t('common:profile.name', { defaultValue: 'Nombre completo' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
@@ -1980,7 +2156,7 @@ function WebHomeScreen() {
                       <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                         {t('delivery.web_phone_label', { defaultValue: 'Teléfono *' })}
                       </label>
-                      <input type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)}
+                      <input data-example-ink="" type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)}
                         placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                         style={{
                           width: '100%', padding: '8px 10px', borderRadius: 8,
@@ -2022,7 +2198,7 @@ function WebHomeScreen() {
                   <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
                     {t('delivery.web_instructions_label', { defaultValue: 'Instrucciones' })}
                   </label>
-                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS}
+                  <input data-example-ink="" type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     placeholder={t('ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
@@ -2042,13 +2218,19 @@ function WebHomeScreen() {
               padding: 16, borderRadius: 12, marginBottom: 16,
               border: selectedEstimate ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
               background: selectedEstimate ? c.cardSel : c.panel,
-              opacity: selectedEstimate ? 1 : 0.6,
             }}>
               {!selectedEstimate && (
-                <p style={{ textAlign: 'center', fontSize: 13, color: c.textFaint, margin: 0, padding: '8px 0' }}>
-                  {t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
+                <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
+                  {hasBothLocations && motoChosenLocked
+                    ? motoLockedReason
+                    : priceUnread
+                    ? t('home.web_price_unread', { defaultValue: 'No pudimos calcular el precio. Revisa tu conexión y vuelve a intentarlo.' })
+                    : choiceWithoutPrice
+                    ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
+                    : t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}
+              {priceUnread && retryPrices}
               {selectedEstimate && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -2058,7 +2240,7 @@ function WebHomeScreen() {
                     <div style={{ textAlign: 'right' }}>
                       {webDiscount > 0 ? (
                         <>
-                          <span style={{ fontSize: 15, fontWeight: 600, color: c.textFaint, textDecoration: 'line-through', marginRight: 8 }}>
+                          <span style={{ fontSize: 15, fontWeight: 600, color: c.textMuted, textDecoration: 'line-through', marginRight: 8 }}>
                             {fmtPrice(selectedEstimate.estimated_fare_cup, selectedEstimate.estimated_fare_trc)}
                           </span>
                           <span style={{ fontSize: 22, fontWeight: 800, color: '#22c55e' }}>
@@ -2107,7 +2289,7 @@ function WebHomeScreen() {
                         const sel = paymentMethod === pm;
                         return (
                           <button key={pm} type="button" onClick={() => setPaymentMethod(pm)}
-                            style={{ flex: 1, padding: '8px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 13, fontWeight: sel ? 700 : 400, color: sel ? colors.brand.orange : c.text }}>
+                            style={{ flex: 1, padding: '8px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 13, fontWeight: sel ? 700 : 400, color: sel ? c.accentText : c.text }}>
                             {pm === 'cash'
                               ? t('payment.cash', { defaultValue: 'Efectivo' })
                               : pm === 'tricicoin'
@@ -2150,6 +2332,7 @@ function WebHomeScreen() {
               </label>
               <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                 <input
+                  data-example-ink=""
                   type="text"
                   value={promoCode}
                   onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); dropPromo(); }}
@@ -2163,7 +2346,7 @@ function WebHomeScreen() {
                   }}
                 />
                 {promoResult?.valid ? (
-                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); }}
+                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); confirmRevisionRef.current += 1; }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
                     {t('home.web_promo_remove', { defaultValue: 'Quitar' })}
                   </button>
@@ -2175,7 +2358,7 @@ function WebHomeScreen() {
                       display: 'inline-flex', alignItems: 'center', gap: 6,
                       cursor: (!promoCode.trim() || !selectedEstimate || promoValidating) ? 'not-allowed' : 'pointer',
                       background: (!promoCode.trim() || !selectedEstimate || promoValidating) ? c.disabled : colors.brand.orange,
-                      color: '#fff',
+                      color: (!promoCode.trim() || !selectedEstimate || promoValidating) ? c.disabledInk : '#fff',
                     }}>
                     {/* UX: text-only 'Validando...' was static; the server call
                          takes 1–3s on Cuba's connection, and a dormant button
@@ -2271,7 +2454,7 @@ function WebHomeScreen() {
               style={{
                 width: '100%', padding: 14, borderRadius: 12, border: 'none',
                 background: (!selectedEstimate || isRequesting) ? c.disabled : colors.brand.orange,
-                color: '#fff', fontSize: 15, fontWeight: 700,
+                color: (!selectedEstimate || isRequesting) ? c.disabledInk : '#fff', fontSize: 15, fontWeight: 700,
                 cursor: (!selectedEstimate || isRequesting) ? 'not-allowed' : 'pointer',
                 transition: 'all 0.15s',
               }}
@@ -2343,7 +2526,8 @@ function WebHomeScreen() {
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 {centerAddressLoading ? (
-                  <span style={{ fontSize: 13, color: '#9ca3af' }}>
+                  // TG-100 B4: 13 px is above the «subtle» size, so «muted» (#525252 on the white card).
+                  <span style={{ fontSize: 13, color: colors.text.secondary }}>
                     {t('home.web_finding_address', { defaultValue: 'Buscando dirección...' })}
                   </span>
                 ) : (
@@ -2351,7 +2535,7 @@ function WebHomeScreen() {
                     {shownAddress(centerAddress)}
                   </span>
                 )}
-                <span style={{ fontSize: 11, color: '#9ca3af', marginTop: 2, display: 'block' }}>
+                <span style={{ fontSize: 11, color: subtleText.light, marginTop: 2, display: 'block' }}>
                   {selectionStep === 'pickup'
                     ? t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })
                     : t('home.web_dropoff_point', { defaultValue: 'Punto de destino' })}
@@ -2384,6 +2568,10 @@ function WebHomeScreen() {
   );
 }
 
+/** The store's error says there was no connection: the text of the quote, in the rider's language, or the one of the request. */
+const saysNoConnection = (error: string | null, t: (key: string, options?: Record<string, unknown>) => string) =>
+  error === getErrorMessage({ status: 0 }) || error === getErrorMessage({ status: 0 }, t);
+
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
@@ -2393,8 +2581,8 @@ function NativeHomeScreen() {
     const { error, setError } = useRideStore.getState();
     // The store can still hold a transport error from an attempt before NetInfo
     // detected the outage. Leave server rejections visible.
-    if (error === getErrorMessage({ status: 0 })) setError(null);
-  }, [online]);
+    if (saysNoConnection(error, t)) setError(null);
+  }, [online, t]);
   const topEdgeFree = useTopEdgeFree();
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
@@ -2416,6 +2604,7 @@ function NativeHomeScreen() {
 
   const flowStep = useRideStore((s) => s.flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
+  const { activePromos, lastRide, homePromoCode } = useHomeBookingData(user?.id, flowStep === 'idle');
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
   const draft = useRideStore((s) => s.draft);
@@ -2524,7 +2713,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} />;
+    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -2569,7 +2758,7 @@ function NativeHomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <StepEnter style={{ flex: 1 }} shift={0} skip={!leftHomeRef.current}>
-        <IdleView topEdgeFree={topEdgeFree} />
+        <IdleView topEdgeFree={topEdgeFree} activePromos={activePromos} lastRide={lastRide} />
       </StepEnter>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
@@ -2589,7 +2778,11 @@ function NativeHomeScreen() {
 
 // ── Idle View ──────────────────────────────────────────────
 
-function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
+function IdleView({ topEdgeFree, activePromos, lastRide }: {
+  topEdgeFree: boolean;
+  activePromos: ActivePromotion[];
+  lastRide: LastRidePlaces | null | undefined;
+}) {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const draft = useRideStore((s) => s.draft);
@@ -2608,6 +2801,11 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   const resetServiceSelection = useRideStore((s) => s.resetServiceSelection);
   const { requestEstimate } = useRideActions();
   const { card: motoDeportivaCard } = useMotoDeportivaStatus(true);
+  const services = motoDeportivaCard.visible
+    ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
+    : (['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria'] as const);
+  const windowSize = useWindowDimensions();
+  const servicesInRow = servicesPerRow(services.length, windowSize.width, windowSize.fontScale);
   const [locationDenied, setLocationDenied] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
@@ -2621,23 +2819,11 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   // Read with the balance (focus, foreground, reconnect); no dollars until a
   // rate is read, never the built-in constant (TG-111).
   const usdCupRate = useConfirmedUsdCupRate();
-  // Home content feed — promotions + blog posts + campañas shown on idle view
+  // Home content feed — blog posts + campaigns shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
-  const [activePromos, setActivePromos] = useState<ActivePromotion[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
   const [announcements, setAnnouncements] = useState<HomeAnnouncement[]>([]);
-  // Last completed ride — re-engagement card (¿Volver a [destino]?)
-  const [lastRide, setLastRide] = useState<{
-    id: string;
-    pickup_address: string;
-    dropoff_address: string;
-    pickup_location: { latitude: number; longitude: number } | null;
-    dropoff_location: { latitude: number; longitude: number } | null;
-    /** 00578 — restored into the new draft so the note is typed once. */
-    dropoff_notes?: string | null;
-    created_at: string;
-  } | null>(null);
   // TG-83: the card offers the way back to the last ride's origin when the
   // rider stands at its destination, and nothing when it would be a trip
   // too short to price. userCenter is [longitude, latitude].
@@ -2752,24 +2938,13 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
   // (e.g. returning from /wallet) and when the app comes back to the foreground,
   // so an external credit (admin top-up, gift, ride payment) shows here too.
 
-  // Fetch home content feed — active promotions + recent blog posts.
+  // Fetch the recent blog posts and active announcements.
   // Both are best-effort; failures are silent (the home stays usable
   // without these sections). Fires once on mount, no realtime updates
   // (idle content doesn't change often enough to justify a subscription).
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        // The promotions table is admin-only under RLS (00321) — a direct
-        // .from('promotions') read returns 0 rows for customers, which kept
-        // this section permanently hidden. The SECURITY DEFINER RPC exposes
-        // only marketing-safe fields (mig 00476); [] when not yet deployed.
-        const promos = await promotionService.getActivePromotions(6);
-        if (!cancelled) setActivePromos(promos);
-      } catch (err) {
-        logger.warn('Failed to load promotions feed', { error: String(err) });
-      }
-
       try {
         const posts = await blogService.getPublishedPosts(0, 6);
         if (!cancelled) setBlogPosts(posts);
@@ -2787,40 +2962,6 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  // Last ride — fetch the most recent COMPLETED trip so we can show a
-  // "¿Volver a [destino]?" card. Re-engagement pattern from Uber Eats:
-  // most repeat trips are to the same handful of destinations, so a
-  // 1-tap shortcut to the last drop-off saves the user from typing.
-  useEffect(() => {
-    if (!user?.id) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await rideService.getRideHistoryFiltered({
-          userId: user.id,
-          page: 0,
-          pageSize: 1,
-          status: ['completed'],
-        });
-        if (cancelled || !data || data.length === 0) return;
-        const ride = data[0];
-        if (!ride) return;
-        setLastRide({
-          id: ride.id,
-          pickup_address: ride.pickup_address ?? '',
-          dropoff_address: ride.dropoff_address ?? '',
-          pickup_location: ride.pickup_location,
-          dropoff_location: ride.dropoff_location,
-          dropoff_notes: ride.dropoff_notes ?? null,
-          created_at: ride.created_at,
-        });
-      } catch (err) {
-        logger.warn('Failed to load last ride', { error: String(err) });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [user?.id]);
 
   // Fallback timeout for loading state
   useEffect(() => {
@@ -3265,7 +3406,7 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
                       // Prefill the promo into the booking flow (the booking
                       // promo field reads useRideStore.promoCode). Was wrongly
                       // routing to /profile/referral (unrelated to promos).
-                      useRideStore.getState().setPromoCode(promo.code);
+                      useRideStore.getState().choosePromoCode(promo.code, 'link');
                       triggerSelection();
                       Alert.alert(
                         t('home.promo_ready_title', { defaultValue: 'Código listo' }),
@@ -3551,45 +3692,43 @@ function IdleView({ topEdgeFree }: { topEdgeFree: boolean }) {
           </View>
         )}
 
-        {/* ── Servicios — 5 en fila (6 con Moto Deportiva visible) ── */}
+        {/* ── Servicios: five in a line, or in threes (six, large text or a narrow phone) ── */}
         <Text style={{ fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2, color: tokens.ink.subtle, marginBottom: 10 }}>
           {t('home.services_label', { defaultValue: 'SERVICIOS' })}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 7 }}>
-          {(motoDeportivaCard.visible
-            ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
-            : (['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
-          ).map((slug) => (
-            <ServiceIconButton
-              key={slug}
-              icon={vehicleSelectionImages[slug]}
-              name={slug === 'moto_deportiva'
-                ? t('service_type.moto_deportiva', { defaultValue: 'Moto Deportiva' })
-                : t(`service_type.${slug}` as const, { defaultValue: slug.split('_')[0]!.charAt(0).toUpperCase() + slug.split('_')[0]!.slice(1) })}
-              dense
-              mode={mode}
-              onPress={() => {
-                // Moto Deportiva off or busy: opening the selection would show
-                // no card (it needs a trip first) or silently pick another
-                // service, so say why right here instead.
-                if (slug === 'moto_deportiva' && !motoDeportivaCard.requestable) {
-                  Toast.show({
-                    type: 'info',
-                    text1: motoDeportivaCard.reason === 'busy'
-                      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }),
-                  });
-                  return;
-                }
-                // Preselect the tapped service type, then go to selecting view.
-                // Sticky-serviceType fix: this was missing, so every SERVICIOS
-                // button just opened SelectingView with whatever serviceType was
-                // left over (e.g. a previous mensajería order). Now the tapped
-                // slug is the source of truth.
-                setServiceType(slug);
-                setFlowStep('selecting');
-              }}
-            />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {services.map((slug) => (
+            <View key={slug} style={{ flexDirection: 'row', flexGrow: 1, flexBasis: servicesInRow === 3 ? '30%' : 0 }}>
+              <ServiceIconButton
+                icon={vehicleSelectionImages[slug]}
+                name={slug === 'moto_deportiva'
+                  ? t('service_type.moto_deportiva', { defaultValue: 'Moto Deportiva' })
+                  : t(`service_type.${slug}` as const, { defaultValue: slug.split('_')[0]!.charAt(0).toUpperCase() + slug.split('_')[0]!.slice(1) })}
+                dense
+                mode={mode}
+                onPress={() => {
+                  // Moto Deportiva off or busy: opening the selection would show
+                  // no card (it needs a trip first) or silently pick another
+                  // service, so say why right here instead.
+                  if (slug === 'moto_deportiva' && !motoDeportivaCard.requestable) {
+                    Toast.show({
+                      type: 'info',
+                      text1: motoDeportivaCard.reason === 'busy'
+                        ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+                        : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }),
+                    });
+                    return;
+                  }
+                  // Preselect the tapped service type, then go to selecting view.
+                  // Sticky-serviceType fix: this was missing, so every SERVICIOS
+                  // button just opened SelectingView with whatever serviceType was
+                  // left over (e.g. a previous mensajería order). Now the tapped
+                  // slug is the source of truth.
+                  setServiceType(slug);
+                  setFlowStep('selecting');
+                }}
+              />
+            </View>
           ))}
         </View>
 
@@ -3731,6 +3870,17 @@ function isValidCoordinate(lat: number, lng: number): boolean {
   return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat === 0 && lng === 0);
 }
 
+/** TG-89: why this trip is longer than a car's, or may be. */
+function vehicleRouteNote(
+  estimate: Pick<FareEstimate, 'vehicle_route' | 'estimated_distance_m'>,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  const place = estimate.vehicle_route?.place;
+  return estimate.vehicle_route?.status === 'avoided'
+    ? t('rider:ride.route_goes_around', { place, distance: formatDistance(estimate.estimated_distance_m) })
+    : t('rider:ride.route_may_be_longer', { place });
+}
+
 // UBER-1.2: Format currency with thousand separators
 function formatCurrency(amount: number): string {
   return Math.round(amount).toLocaleString('es-CU');
@@ -3778,8 +3928,9 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker }: {
+function SelectingView({ openPicker, homePromoCode }: {
   openPicker: (state: PickerState | null) => void;
+  homePromoCode: string | null;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3820,6 +3971,12 @@ function SelectingView({ openPicker }: {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
+  // TG-100: the texts of a chosen option, on its orange tint. The brand's orange stays at 3.1–4:1 there, and the
+  // lighter greys of the dark theme at 3.2–3.9:1.
+  const chosenInk = mode === 'dark' ? colors.link.onDark : colors.link.onLight;
+  const chosenHint = mode === 'dark' ? { color: tokens.ink.secondary } : undefined;
+  // An option that cannot be taken now: told apart by its surface and its border, not by dimming its texts.
+  const lockedSurface = mode === 'dark' ? tokens.bg.paper : colors.neutral[100];
   const overMap = useOverMap();
   const {
     draft,
@@ -3845,10 +4002,10 @@ function SelectingView({ openPicker }: {
     pendingFares,
     error,
     promoCode,
-    promoResult,
     setPromoCode,
     fareEstimate,
   } = useRideStore();
+  const promoResult = useRideStore(promoResultOf);
   const isFareEstimating = useRideStore(isSelectedFarePending);
   const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
@@ -3883,15 +4040,17 @@ function SelectingView({ openPicker }: {
   const onLeaveMotoDeportivaWaitlist = useCallback(async () => {
     try { await setMotoWaitlist(false); } catch { /* best effort */ }
   }, [setMotoWaitlist]);
-  // If the selected service is Moto Deportiva and it stops being requestable
-  // (poll), fall back to the regular moto selection.
+  // Why the Moto Deportiva cannot be requested now, or null. If it was chosen it stays chosen, says why
+  // and the request button is off; the app never picks Moto in its place (Eduardo, 25/12).
   // The server also rejects it for company-paid and scheduled rides.
-  const motoModeBlocked = !!draft.corporateAccountId || !!draft.scheduledAt;
-  useEffect(() => {
-    if (draft.serviceType === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked)) {
-      setServiceType('moto_standard');
-    }
-  }, [draft.serviceType, motoCard.requestable, motoModeBlocked, setServiceType]);
+  const motoLockedReason = !motoCard.requestable
+    ? (motoCard.reason === 'busy'
+      ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
+      : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' }))
+    : draft.corporateAccountId || draft.scheduledAt
+      ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
+      : null;
+  const motoChosenLocked = draft.serviceType === 'moto_deportiva' && motoLockedReason !== null;
   // When it becomes requestable, re-estimate so its price appears.
   const prevMotoRequestableRef = useRef(motoCard.requestable);
   useEffect(() => {
@@ -4003,10 +4162,12 @@ function SelectingView({ openPicker }: {
     // Only the first time both endpoints exist — not on every coordinate change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!draft.pickup && !!draft.dropoff]);
+  /** What the place at the destination takes off now, for a ride that is on its way (confirmRide). */
+  const partnerNowRef = useRef({ cup: 0, pending: false, unknown: false });
   const debouncedConfirmRide = useDebouncePress(() => {
     if (!getOnlineStatus()) return;
     triggerHaptic('medium');
-    void confirmRide();
+    void confirmRide({ partnerDiscount: () => partnerNowRef.current });
   });
   const topInset = useTopEdgeFree() ? insets.top : 0;
   const waypointPoints = useMemo(
@@ -4015,7 +4176,7 @@ function SelectingView({ openPicker }: {
       .map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude })),
     [draft.waypoints],
   );
-  const { coordinates: routeCoordinates } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints, selectedFareSlug(draft), selectedFareOf({ draft, allFareEstimates }));
   // ── Which vehicles can actually carry this package ──
   // Dispatch filters cargo offers fail-closed on accepts_cargo, weight and
   // category (00326 wired up by 00512). A rider who picks a vehicle that
@@ -4128,7 +4289,8 @@ function SelectingView({ openPicker }: {
       eligible: signupPromoEligible,
     });
     if (action === 'validate') void validatePromo({ auto: true });
-    else if (action === 'clear') setPromoResult(null);
+    // Only the discount goes: a refusal is about the code, and says why again on a ride it applies to.
+    else if (action === 'clear') useRideStore.getState().dropPromoDiscount();
   }, [promoCode, signupPromo?.code, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo, setPromoResult]);
   // TG-106: a code that was applied to a ride the rider cancelled comes back to
   // the next booking (cancelling released its use on the server) and is checked
@@ -4136,7 +4298,7 @@ function SelectingView({ openPicker }: {
   // code: only on a passenger ride the rider pays. On a delivery or a company
   // ride it stays in the field for the rider to apply or not. It never clears a
   // result: one there came from the rider's own tap.
-  const carriedPromoCode = useRideStore((st) => st.carriedPromoCode);
+  const carriedPromoCode = useRideStore((st) => (st.promoEntry.origin === 'carried' ? st.promoCode : null));
   const carriedIsSignupCode = !!signupPromo && isSignupPromoCode(carriedPromoCode ?? '', signupPromo.code);
   useEffect(() => {
     // The signup code has its own effect, above. Checking it here too undid that
@@ -4176,14 +4338,24 @@ function SelectingView({ openPicker }: {
   const shareDiscountCup = shareOn && sharePreview ? sharePreview.discount : 0;
   const shareFreeSeats = sharePreview?.freeSeats ?? 0;
   // The seats the rider can say they take: up to capacity − 1, like the server.
-  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
-  const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
+  // The discount can count more seats than a triciclo has (shared_ride_seats, in the panel): nobody asks for those.
+  const shareMaxOccupied = shareTerms ? Math.min(maxSharedOccupied(shareTerms), MAX_SEATS) : 3;
+  const homeCodeInField = useRideStore((s) => s.promoEntry.origin === 'home');
   // A partner place at the destination and a code do not add up: the server takes the larger
   // (00559). For a company its limit is the company's own commission, which the preview does not
   // know, so there nothing is promised.
-  const partnerDiscount = usePartnerDiscount(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
+  const { discount: partnerDiscount, pending: partnerPending, unknown: partnerUnknown } = usePartnerDiscountRead(draft.corporateAccountId ? null : draft.dropoff?.location, discountBase, draft.serviceType === 'mensajeria' ? 'cargo' : 'passenger', selectedEstimate);
   const partnerDiscountCup = partnerDiscount?.discount_cup ?? 0;
-  const bestDiscountCup = Math.max(promoDiscountCup, partnerDiscountCup);
+  partnerNowRef.current = { cup: partnerDiscountCup, pending: partnerPending, unknown: partnerUnknown };
+  // Nobody said what the place takes off: the home's code would be spent for nothing if it is more, so
+  // it gives no discount and does not go, unless the rider asks for it. The line below says so (TG-467).
+  const codeWaitsForTap = useRideStore(promoIsAutomatic) && partnerUnknown && !!promoResult?.valid;
+  const promoDiscountCup = promoResult?.valid && !codeWaitsForTap ? (promoResult.discountAmount ?? 0) : 0;
+  // The home's code loses to a larger discount of the place and is not sent then, so the price
+  // waits for that answer (TG-84). A code the rider brought goes either way.
+  const waitsForPlace = partnerPending && promoDiscountCup > 0 && homeCodeInField;
+  const placeWins = partnerDiscountWins(promoDiscountCup, partnerDiscountCup);
+  const bestDiscountCup = placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
   const mixedWalletCup = Math.round(netCup * draft.walletRatio);
@@ -4250,6 +4422,16 @@ function SelectingView({ openPicker }: {
     selected: draft.serviceType,
     passengers: draft.passengerCount || 1,
   });
+  useHomePromo({
+    code: homePromoCode,
+    readyToPrefill: !!draft.pickup && !!draft.dropoff,
+    eligible: signupPromoEligible,
+    fareCup: defaultSelection === 'ready' && !isFareEstimating && fareEstimate
+      ? discountBaseCup(selectedEstimate)
+      : 0,
+    validatingPromo,
+    validatePromo,
+  });
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   // Includes 'waypoint' to match the existing UI branches that
@@ -4295,6 +4477,23 @@ function SelectingView({ openPicker }: {
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
   const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
+  // TG-467: a code that could not be checked sends to «Aplicar». Closed, it opens and comes into view;
+  // already open and scrolled away, it only comes back into view.
+  const showPromoField = useCallback(() => {
+    setPromoExpanded(true);
+    revealSection(sheetListRef.current, promoFieldRef.current, SHEET_LIST_FADE);
+  }, [sheetListRef, promoFieldRef]);
+  // The answer to a tap on «Aplicar» lands under the field, half behind the edge of the list. Only
+  // after a tap: a check the sheet makes by itself never moves the list.
+  const promoMessageRef = useRef<View>(null);
+  const [promoTapsAnswered, setPromoTapsAnswered] = useState(0);
+  const applyPromo = useCallback(async () => {
+    await validatePromo();
+    setPromoTapsAnswered((n) => n + 1);
+  }, [validatePromo]);
+  useEffect(() => {
+    if (promoTapsAnswered > 0) revealSection(sheetListRef.current, promoMessageRef.current, SHEET_LIST_FADE);
+  }, [promoTapsAnswered, sheetListRef]);
   const revealTypedField = useRevealTypedField(sheetListRef, sheetBottom, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -4403,7 +4602,7 @@ function SelectingView({ openPicker }: {
     if (draft.paymentMethod !== prevPaymentRef.current) {
       prevPaymentRef.current = draft.paymentMethod;
       const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      store.dropPromoDiscount();
       const fe = store.fareEstimate;
       if (fe) requestEstimate();
     }
@@ -4422,8 +4621,7 @@ function SelectingView({ openPicker }: {
   useEffect(() => {
     if (promoFareKey !== prevServiceRef.current) {
       prevServiceRef.current = promoFareKey;
-      const store = useRideStore.getState();
-      if (store.promoResult) store.setPromoResult(null);
+      useRideStore.getState().dropPromoDiscount();
     }
   }, [promoFareKey]);
 
@@ -4551,10 +4749,11 @@ function SelectingView({ openPicker }: {
     hasDropoff: !!draft.dropoff,
     tooClose,
     tooFar: tooFar !== null,
+    serviceUnavailable: motoChosenLocked,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
     noRoom: defaultSelection === 'no_room',
     hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
-    estimating: isFareEstimating || defaultSelection === 'wait',
+    estimating: isFareEstimating || defaultSelection === 'wait' || waitsForPlace,
     isDelivery,
     deliveryComplete,
     deliveryVehicleChosen,
@@ -4596,6 +4795,8 @@ function SelectingView({ openPicker }: {
   const [sheetFooter, setSheetFooter] = useState(SHEET_BUTTON);
   // The notice of a short balance is measured on its own: it is over the button or in the list.
   const [walletNoticeHeight, setWalletNoticeHeight] = useState(0);
+  // The line that says there is no connection, measured before there is one: the place of the notice counts it.
+  const [offlineLine, setOfflineLine] = useState(0);
   const sheetPaddingBottom = (sheetBottom > 0 ? 0 : insets.bottom) + 8;
   const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
   // While the sheet is not in its place (searching an address, on the keyboard) the last framing stays.
@@ -4605,22 +4806,32 @@ function SelectingView({ openPicker }: {
     stops: draft.waypoints.flatMap((wp) => (wp.location ? [wp.location] : [])),
   });
   const mapFitPadding = sheetShown && sheetBottom === 0 ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop, reach: pinReach }) : 'hold';
+  const lineHeight = Math.max(0, sheetFooter - SHEET_BUTTON);
+  const noticeMoved = useRef(false);
   // The trip keeps its strip of map: with stops the address card is tall and the sheet gives way
   // (TG-8). On the keyboard it is half the screen at most, and the notice stays where it was.
   const sheetLayout = mapHeight != null && topBarBottom != null
     ? bookingSheetLayout({
       mapHeight, topReserved: topBarBottom, isDelivery,
-      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: Math.max(0, sheetFooter - SHEET_BUTTON),
-      notice: walletShort ? walletNoticeHeight : 0,
+      fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: lineHeight, offlineLine,
+      notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
+    })
+    : null;
+  const noticeInList = sheetLayout?.noticeInList ?? false;
+  // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
+  // A notice that went into the list then does not come back with the connection: the list would jump each time.
+  if (!walletShort) noticeMoved.current = false;
+  else if (noticeInList && lineHeight > 0) noticeMoved.current = true;
+  // On the keyboard the logo of the map keeps its strip too, if the address card can step aside for it.
+  const raisedLayout = sheetShown && sheetBottom > 0 && mapHeight != null
+    ? keyboardSheetLayout({
+      mapHeight, raised: sheetBottom, topInset, topReserved: topBarBottom ?? topInset,
+      max: Platform.OS === 'android' ? keyboardSheetMaxHeight(mapHeight, sheetBottom, topInset) : mapHeight / 2,
+      fixed: SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom + (walletShort && !noticeInList ? walletNoticeHeight : 0),
     })
     : null;
   const sheetMaxHeight: number | `${number}%` =
-    sheetBottom === 0 && sheetLayout
-      ? sheetLayout.maxHeight
-      : Platform.OS === 'android' && sheetBottom > 0 && mapHeight != null
-      ? keyboardSheetMaxHeight(mapHeight, sheetBottom, topInset)
-      : '50%';
-  const noticeInList = sheetLayout?.noticeInList ?? false;
+    raisedLayout?.maxHeight ?? (sheetBottom === 0 ? sheetLayout?.maxHeight : undefined) ?? '50%';
   // The notice comes in at the start of the list, and the ways to pay are further down: it is brought
   // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
   const onKeyboard = sheetBottom > 0;
@@ -4644,6 +4855,27 @@ function SelectingView({ openPicker }: {
   ) : null;
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
+  // What covers the map now, measured: the Mapbox logo and the "i" go in what is left free. The
+  // distance, or the hint, is over the sheet only where it leaves them their strip.
+  const [distanceHeight, setDistanceHeight] = useState(28);
+  const [hintHeight, setHintHeight] = useState(28);
+  const [pickupPanelHeight, setPickupPanelHeight] = useState<number | null>(null);
+  const mapTop = raisedLayout?.hideCard ? topInset : topBarBottom;
+  const overSheetTop = mapHeight != null && sheetTop != null ? sheetTop - 8 - (showDragHint ? hintHeight : distanceHeight) : null;
+  const overSheetFits = overSheetTop == null || mapTop == null || overSheetTop - mapTop >= MAP_ORNAMENT_STRIP;
+  const showsHint = !searchingField && showDragHint && overSheetFits;
+  const showsDistance = !searchingField && !showDragHint && overSheetFits && !tooClose
+    && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0;
+  const asksPickup = !searchingField && pickupMissing;
+  const ornamentCovers = {
+    mapHeight,
+    top: mapTop,
+    bottom: coverFromTops(mapHeight, [
+      sheetShown && sheetTop,
+      sheetShown && (showsHint || showsDistance) && overSheetTop,
+      asksPickup && mapHeight != null && pickupPanelHeight != null && mapHeight - pickupPanelHeight,
+    ]),
+  };
   // "Reintentar" prices the trip again; a request goes through confirmRide.
   const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
   const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
@@ -4658,6 +4890,8 @@ function SelectingView({ openPicker }: {
       ? t('ride.too_far_cta', { defaultValue: 'El viaje es demasiado largo' })
       : ctaState.kind === 'out_of_area'
       ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
+      : ctaState.kind === 'service_unavailable'
+      ? t('home.web_not_available', { defaultValue: 'No disponible' })
       : ctaState.kind === 'no_room'
       ? t('ride.no_room_cta', { defaultValue: 'No caben todos' })
       : ctaState.kind === 'choose_vehicle'
@@ -4698,6 +4932,7 @@ function SelectingView({ openPicker }: {
         pickupLocation={draft.pickup?.location ?? null}
         dropoffLocation={draft.dropoff?.location ?? null}
         routeCoordinates={routeCoordinates ?? null}
+        routeGoesAround={goesAround}
         nearbyVehicles={vehiclePreview ? previewVehicles : (nearbyVehicles ?? [])}
         waypointLocations={draft.waypoints.filter((wp) => wp.location !== null).map((wp) => wp.location!)}
         // BUG-282 — open map at the user's actual location instead of the
@@ -4717,6 +4952,7 @@ function SelectingView({ openPicker }: {
         onPlacePress={(_name, lng, lat) => openPickerAt(lng, lat)}
         // TG-106: the trip in the band between the address card and the sheet.
         fitPadding={mapFitPadding}
+        ornamentCovers={ornamentCovers}
       />
 
       {/* "Center on my location". This fullscreen map was the only one
@@ -4784,7 +5020,7 @@ function SelectingView({ openPicker }: {
 
 
       {/* Floating top bar: [X] + compact address summary */}
-      {!searchingField && (
+      {!searchingField && !raisedLayout?.hideCard && (
         <View
           testID="address-bar"
           onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
@@ -4912,8 +5148,8 @@ function SelectingView({ openPicker }: {
       {/* One-time hint: the drag starts with a long-press on the pin. It takes the
           place of the distance for its seven seconds: at the top it was behind the
           address card, and under the card it was on the destination (TG-8). */}
-      {!searchingField && showDragHint && (
-        <View testID="drag-hint" pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+      {showsHint && (
+        <View testID="drag-hint" onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)} pointerEvents="none" style={{ position: 'absolute', bottom: routePillBottom, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
@@ -5018,9 +5254,9 @@ function SelectingView({ openPicker }: {
           keeps the previous trip's answer while it loads, so after swapping
           the points it could read another distance than the quote. No quote
           for this trip yet, no pill: the store drops another trip's prices. */}
-      {!searchingField && !showDragHint && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
+      {showsDistance && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
-        <View testID="route-distance" style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        <View testID="route-distance" onLayout={(e) => setDistanceHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: colors.neutral[950], fontWeight: '600' }}>
             {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
@@ -5028,28 +5264,38 @@ function SelectingView({ openPicker }: {
       )}
 
       {/* TG-79: in the vehicle sheet's place while there is no pickup to price from. */}
-      {!searchingField && pickupMissing && (
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16 }}>
-          <Text variant="h4" accessibilityRole="header">
-            {choosePickupText}
-          </Text>
-          <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
-            {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
-          </Text>
-          <Button
-            title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
-            size="lg"
-            fullWidth
-            onPress={() => setSearchingField('pickup')}
-          />
-          <Button
-            title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
-            style={{ marginTop: 8 }}
-          />
+      {asksPickup && (
+        <View
+          testID="pickup-panel"
+          onLayout={(e) => setPickupPanelHeight(e.nativeEvent.layout.height)}
+          style={{
+            position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16,
+            maxHeight: mapHeight != null && topBarBottom != null ? pickupPanelMaxHeight({ mapHeight, topReserved: topBarBottom, fixed: insets.bottom + 36 }) : undefined,
+          }}
+        >
+          {/* With no room for all of it and the logo of the map, it scrolls. */}
+          <ScrollView testID="pickup-panel-list" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+            <Text variant="h4" accessibilityRole="header">
+              {choosePickupText}
+            </Text>
+            <Text variant="body" color="secondary" accessibilityLiveRegion="polite" style={{ marginTop: 4, marginBottom: 16 }}>
+              {t('ride.choose_pickup_hint', { defaultValue: 'Con el punto de recogida te mostramos los vehículos y sus precios.' })}
+            </Text>
+            <Button
+              title={t('ride.search_pickup', { defaultValue: 'Buscar la recogida' })}
+              size="lg"
+              fullWidth
+              onPress={() => setSearchingField('pickup')}
+            />
+            <Button
+              title={t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
+              variant="outline"
+              size="lg"
+              fullWidth
+              onPress={() => openPicker({ target: 'pickup', confirm: false, keepAddress: false })}
+              style={{ marginTop: 8 }}
+            />
+          </ScrollView>
         </View>
       )}
 
@@ -5088,12 +5334,12 @@ function SelectingView({ openPicker }: {
               </View>
             )}
             {/* Paso 1+2: Service cards — vertical stack with ETA + trip duration */}
-            {(motoCard.visible
+            {(motoCard.visible || draft.serviceType === 'moto_deportiva'
               ? (['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
               : (['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria'] as const)
             ).map((slug) => {
               const meta = SERVICE_META[slug];
-              const motoLocked = slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
+              const motoLocked = slug === 'moto_deportiva' && motoLockedReason !== null;
               // The locked row also at the normal size: why it cannot be asked for in a company or
               // scheduled ride takes the line, and the name was left one letter to a line.
               const nameNeedsRoom = fontScale > 1 || motoLocked;
@@ -5110,11 +5356,11 @@ function SelectingView({ openPicker }: {
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
-                <PressSink key={slug} disabled={motoLocked} accessible={motoLocked ? false : undefined} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
-                  <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
+                <PressSink key={slug} disabled={motoLocked} accessible={motoLocked ? false : undefined} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ ...(nameNeedsRoom ? vehicleRowWraps : null), flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderStyle: motoLocked ? 'dashed' : 'solid', borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: motoLocked ? lockedSurface : isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
+                  <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12, opacity: motoLocked ? 0.55 : 1 }} resizeMode="contain" />
                   <View style={{ flex: 1, ...(nameNeedsRoom ? vehicleNameRoom : null) }}>
                     <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
-                    <Text variant="caption" color="tertiary">
+                    <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>
                       {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
                     </Text>
                   </View>
@@ -5123,11 +5369,7 @@ function SelectingView({ openPicker }: {
                     {motoLocked ? (
                       <>
                         <Text variant="caption" color="tertiary">
-                          {motoModeBlocked && motoCard.requestable
-                            ? t('moto_deportiva.mode_blocked', { defaultValue: 'No disponible para viajes de empresa o programados' })
-                            : motoCard.reason === 'busy'
-                            ? t('moto_deportiva.busy', { defaultValue: 'Ocupada · en un viaje' })
-                            : t('moto_deportiva.unavailable', { defaultValue: 'No disponible ahora' })}
+                          {motoLockedReason}
                         </Text>
                         {motoCard.waitlist !== 'none' ? (
                           <Pressable
@@ -5136,7 +5378,7 @@ function SelectingView({ openPicker }: {
                             hitSlop={8}
                             style={{ marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: colors.brand.orange }}
                           >
-                            <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '600' }}>
+                            <Text variant="caption" style={{ color: chosenInk, fontWeight: '600' }}>
                               {motoCard.waitlist === 'join'
                                 ? t('moto_deportiva.notify_me', { defaultValue: 'Avísame' })
                                 : t('moto_deportiva.notify_joined', { defaultValue: 'Te avisaremos' })}
@@ -5146,16 +5388,16 @@ function SelectingView({ openPicker }: {
                       </>
                     ) : est && !tooClose ? (
                       <>
-                        <Text variant="body" style={{ fontWeight: '700', color: isSelected ? colors.brand.orange : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
+                        <Text variant="body" style={{ fontWeight: '700', color: isSelected ? chosenInk : tokens.ink.primary }}>{formatFare(est.estimated_fare_cup, est.estimated_fare_trc)}</Text>
                         {est.estimated_duration_s ? (
-                          <Text variant="caption" color="tertiary">{t('ride.trip_minutes', { minutes: Math.ceil(est.estimated_duration_s / 60), defaultValue: '~{{minutes}} min de viaje' })}</Text>
+                          <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('ride.trip_minutes', { minutes: Math.ceil(est.estimated_duration_s / 60), defaultValue: '~{{minutes}} min de viaje' })}</Text>
                         ) : null}
                         {slug === 'mensajeria' ? (
-                          <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
+                          <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
                     ) : deliveryWithoutVehicle && !tooClose ? (
-                      <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
+                      <Text variant="caption" color="tertiary" style={isSelected ? chosenHint : undefined}>{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                     ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
                       <ActivityIndicator
                         size="small"
@@ -5212,12 +5454,12 @@ function SelectingView({ openPicker }: {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel, disabled: blocked }}
                         accessibilityLabel={reason ? `${vLabel} — ${reason}` : vLabel}
-                        style={{ flexGrow: 1, flexBasis: fontScale > 1 ? '40%' : deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
+                        style={{ flexGrow: 1, flexBasis: fontScale > 1 ? '40%' : deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, borderWidth: isSel ? 2 : 1, borderStyle: blocked ? 'dashed' : 'solid', borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: blocked ? lockedSurface : isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
-                        <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
+                        <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                         {/* TG-106: what each vehicle costs for this delivery. */}
                         {vehicleEst && !tooClose ? (
-                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.subtle : colors.neutral[500]) }}>
+                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>
                             {formatFare(vehicleEst.estimated_fare_cup, vehicleEst.estimated_fare_trc)}
                           </Text>
                         ) : null}
@@ -5235,7 +5477,7 @@ function SelectingView({ openPicker }: {
                 {/* Recipient. TG-106: one row each; at half width the phone did not fit. */}
                 <View style={{ marginBottom: 8 }}>
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
-                  <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                  <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
                 </View>
                 <View style={{ marginBottom: 8 }}>
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
@@ -5250,7 +5492,7 @@ function SelectingView({ openPicker }: {
                       onChangeText={(v) => setDeliveryField('recipientPhone', v)}
                       placeholder="5XXXXXXX"
                       accessibilityLabel={t('delivery.recipient_phone_a11y', { defaultValue: 'Teléfono del destinatario' })}
-                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light}
                       keyboardType="phone-pad"
                       style={{ flex: 1, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
                     />
@@ -5299,14 +5541,14 @@ function SelectingView({ openPicker }: {
                           accessibilityState={{ selected: isCatSel }}
                           accessibilityLabel={catLabels[cat]}
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isCatSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff') }}>
-                          <Text variant="caption" style={{ color: isCatSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
+                          <Text variant="caption" style={{ color: isCatSel ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontWeight: isCatSel ? '600' : '400' }}>{catLabels[cat]}</Text>
                         </Pressable>
                       );
                     })}
                   </View>
                 </ScrollView>
                 {/* Description + Weight */}
-                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} maxLength={DELIVERY_MAX_DESCRIPTION} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.packageDescription} onChangeText={(v) => setDeliveryField('packageDescription', v)} maxLength={DELIVERY_MAX_DESCRIPTION} placeholder={t('delivery.description_placeholder', { defaultValue: 'Descripción del paquete' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {deliveryFieldInvalid('description') && (
                   <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
                     {t('delivery.description_too_long', { max: DELIVERY_MAX_DESCRIPTION, defaultValue: 'La descripción puede tener hasta {{max}} caracteres.' })}
@@ -5317,7 +5559,7 @@ function SelectingView({ openPicker }: {
                      string — server-side parses to number via fare
                      estimate. Stripping non-digits keeps the input
                      numeric-looking without breaking the store type. */}
-                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.estimatedWeightKg} onChangeText={(v) => setDeliveryField('estimatedWeightKg', v.replace(',', '.').replace(/[^0-9.]/g, ''))} placeholder={t('delivery.weight', { defaultValue: 'Peso estimado (kg)' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} keyboardType="numeric" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {deliveryFieldInvalid('weight') && (
                   <Text variant="caption" color="error" style={{ marginTop: -4, marginBottom: 8, fontSize: 11 }}>
                     {t('delivery.weight_invalid', { defaultValue: 'El peso tiene que ser un número entre 0,1 y 1000 kg.' })}
@@ -5338,7 +5580,7 @@ function SelectingView({ openPicker }: {
                       onChangeText={(v) => setDeliveryField(field, v.replace(',', '.').replace(/[^0-9.]/g, ''))}
                       placeholder={label}
                       accessibilityLabel={`${label} (cm)`}
-                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light}
                       keyboardType="numeric"
                       style={{ flex: 1, backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
                     />
@@ -5350,7 +5592,7 @@ function SelectingView({ openPicker }: {
                   </Text>
                 )}
                 {/* Special instructions */}
-                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
+                <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? subtleText.dark : subtleText.light} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
                 {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
                 {draft.delivery.deliveryVehicleType !== 'bicicleta' && (
                 <Pressable onPress={() => setDeliveryField('clientAccompanies', !draft.delivery.clientAccompanies)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
@@ -5406,9 +5648,9 @@ function SelectingView({ openPicker }: {
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
                   <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? (mode === 'dark' ? colors.brand.orange : colors.link.onLight) : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: tokens.ink.subtle }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );
@@ -5465,13 +5707,13 @@ function SelectingView({ openPicker }: {
                       value={promoCode}
                       onChangeText={setPromoCode}
                       placeholder={t('ride.enter_code', { defaultValue: 'Ingresa un código' })}
-                      placeholderTextColor={colors.neutral[400]}
+                      placeholderTextColor={subtleText.light}
                       style={{ fontSize: 14, color: colors.neutral[700], paddingVertical: 12 }}
                       autoCapitalize="characters"
                     />
                   </View>
                   {/* Not while pricing: validatePromo drops a result whose estimate is in flight. */}
-                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => validatePromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
+                  <Button title={t('ride.apply', { defaultValue: 'Aplicar' })} size="sm" onPress={() => void applyPromo()} loading={validatingPromo} disabled={!promoCode.trim() || isFareEstimating || signupPromoBlocked} />
                 </View>
                 {signupPromoBlocked && (
                   <Text variant="caption" color="tertiary" style={{ marginBottom: 8 }}>
@@ -5483,12 +5725,13 @@ function SelectingView({ openPicker }: {
                 )}
               </View>
             )}
-            {/* TG-106: an applied code is a line of the price below, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
-            {promoResult && !promoResult.valid && (
-              <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
-                {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
-              </Text>
+            {promoResult && !promoResult.valid && !signupPromoBlocked && (
+              <View ref={promoMessageRef} collapsable={false} style={{ marginBottom: 8 }}>
+                <Text variant="caption" style={{ color: mode === 'dark' ? '#fca5a5' : '#b91c1c' }} accessibilityLiveRegion="polite">
+                  {promoResult.error ?? t('ride.promo_invalid', { defaultValue: 'Código inválido' })}
+                </Text>
+              </View>
             )}
 
             {/* Compartir viaje (solo triciclo) — descuento por asiento libre */}
@@ -5503,10 +5746,10 @@ function SelectingView({ openPicker }: {
                 >
                   <Ionicons name="people-outline" size={22} color={draft.shareRide ? colors.brand.orange : colors.neutral[400]} />
                   <KeptRoom sizes={keptSizes} name="share-text" filled={!keepsFare} style={{ flex: 1 }}>
-                    <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
+                    <Text variant="caption" style={{ fontWeight: '600', color: draft.shareRide ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[700]) }}>
                       {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                     </Text>
-                    <Text variant="caption" color="tertiary">
+                    <Text variant="caption" color="tertiary" style={draft.shareRide ? chosenHint : undefined}>
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
                       {keepsFare && draft.shareRide ? noAmount
                         : draft.shareRide && sharePreview && sharePreview.discount > 0
@@ -5561,7 +5804,7 @@ function SelectingView({ openPicker }: {
                       <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
                       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
                         {totalDiscountCup > 0 && (
-                          <Text variant="caption" color="tertiary" style={{ textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
+                          <Text variant="caption" style={{ color: mode === 'dark' ? colors.neutral[400] : subtleText.light, textDecorationLine: 'line-through' }}>{formatFare(grossCup, selectedEstimate.estimated_fare_trc)}</Text>
                         )}
                         <Text accessibilityLiveRegion="polite" style={{ fontSize: 18, fontWeight: '800' }}>{formatFare(netCup, netTrc)}</Text>
                       </View>
@@ -5578,12 +5821,18 @@ function SelectingView({ openPicker }: {
                       <FareLines
                         fare={quoteFareBreakdown(selectedEstimate, { promoCup: bestDiscountCup, shareCup: shareDiscountCup })}
                         tricicoin={draft.paymentMethod === 'tricicoin'}
-                        discountFrom={partnerDiscountCup >= promoDiscountCup ? partnerDiscount?.place_name
+                        discountFrom={placeWins ? partnerDiscount?.place_name
                           : signupPromo && isSignupPromoCode(promoCode, signupPromo.code) ? signupPromo.signupCode : promoCode.trim().toUpperCase()}
                         waitTerms={selectedEstimate.wait_terms}
                         scheduled={!!draft.scheduledAt}
                       />
                     </View>
+                    {/* TG-89: this vehicle may not use all of the car's route. */}
+                    {selectedEstimate.vehicle_route ? (
+                      <Text testID="vehicle-route-note" variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                        {vehicleRouteNote(selectedEstimate, t)}
+                      </Text>
+                    ) : null}
                   </>
                 )}
               </KeptRoom>
@@ -5598,6 +5847,17 @@ function SelectingView({ openPicker }: {
           </View>
           {!noticeInList && walletNotice}
           <View testID="booking-sheet-footer" onLayout={(e) => setSheetFooter(e.nativeEvent.layout.height)} style={{ flexShrink: 0 }}>
+          {walletShort && (
+            <View
+              testID="booking-offline-line"
+              onLayout={(e) => setOfflineLine(e.nativeEvent.layout.height)}
+              pointerEvents="none"
+              aria-hidden
+              style={{ position: 'absolute', left: 0, right: 0, opacity: 0 }}
+            >
+              <Text variant="caption" style={{ marginTop: 8, textAlign: 'center' }}>{t('ride.request_offline')}</Text>
+            </View>
+          )}
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
@@ -5615,6 +5875,11 @@ function SelectingView({ openPicker }: {
             <Text testID="fare-problem" variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {fareProblem}
             </Text>
+          ) : ctaState.kind === 'service_unavailable' ? (
+            // The chosen Moto Deportiva stopped being available: why, above a button that is off.
+            <Text testID="service-unavailable" variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {t('service_type.moto_deportiva', { defaultValue: 'Moto Deportiva' })}: {motoLockedReason}
+            </Text>
           ) : ctaState.kind === 'request' && error
             && !(walletShort && !noticeInList && error === walletShortText) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
@@ -5627,6 +5892,33 @@ function SelectingView({ openPicker }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
+          {/* The discount of the price on the button, once a code gives one: none for a trip with no price,
+              and the place's when it is larger, as in the fare box. */}
+          {selectedEstimate && !tooClose && promoDiscountCup > 0 && (
+            <Text
+              testID="fare-promo-line"
+              variant="caption"
+              style={{ color: tokens.ink.primary, marginTop: 4, fontWeight: '700', textAlign: 'center' }}
+              accessibilityLiveRegion="polite"
+            >
+              {placeWins
+                ? `${t('home.partner_discount_line', { place: partnerDiscount?.place_name ?? '', defaultValue: 'Descuento por ir a {{place}}' })}: −${formatFare(partnerDiscountCup)}`
+                : signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
+                ? t('ride.signup_promo_applied', {
+                    code: signupPromo.signupCode,
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
+                  })
+                : t('ride.promo_applied_line', {
+                    code: promoCode.trim().toUpperCase(),
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Código {{code}}: −{{amount}}',
+                  })}
+            </Text>
+          )}
+          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
+              where the sign-up code does not apply: «Aplicar» is off there. */}
+          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}
@@ -5720,15 +6012,21 @@ function SearchingView() {
   // TG-8: the search drew a line straight past the stops, and no stop.
   const stops = useRideStops(activeRide?.id, (n) => t('ride.stop_n', { n, defaultValue: 'Parada {{n}}' }));
   const waypointLocations = useStopPoints(stops);
-  const { coordinates: routeCoordinates } = useRoutePolyline(
+  const { coordinates: routeCoordinates, goesAround } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
     waypointLocations,
+    activeRide?.service_type,
   );
   // TG-107: a delivery searched like a ride ("Buscando conductor cercano…", last step
   // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
   const isDelivery = isDeliveryRide(activeRide);
   const deliveryDetails = useRideDeliveryDetails(activeRide);
+  // TG-109: a split ride back in the search (a driver canceled after an invitee accepted)
+  // says the rider's own part, so the payment line waits for a read of its splits. An invitee can
+  // still accept or decline here (00616), so the list is read again every 20 s, as on the web.
+  const { splitsRead } = useRideSplitsRead(activeRide, 20_000);
+  const splits = useRideStore((s) => s.splits);
 
   // ── Interactive searching: real-time driver presence ──
   const {
@@ -6052,6 +6350,7 @@ function SearchingView() {
             searchingDrivers={searchingDrivers}
             acceptedDriverId={acceptedDriver?.driverId ?? null}
             isAcceptAnimating={isAcceptAnimating}
+            routeGoesAround={goesAround}
             acceptedDriverLocation={acceptedDriver?.location ?? null}
             // BUG-218: pass driver vehicle type so the map shows the
             // correct vehicle icon (almendrón / moto / triciclo / confort)
@@ -6088,7 +6387,7 @@ function SearchingView() {
         // The fare the rider will pay, with the discount (promo, apology
         // coupon, shared ride) taken off, as the booking screen showed it.
         // The pre-discount fare goes struck through next to it.
-        const fareDisplay = money(riderExpectedFareCup(activeRide));
+        const fareDisplay = sayFigure(estimatedFigure(riderExpectedFareCup(activeRide)), money);
         const fareOriginalDisplay = (activeRide.discount_amount_cup ?? 0) > 0
           ? money(activeRide.estimated_fare_cup ?? 0)
           : null;
@@ -6119,6 +6418,9 @@ function SearchingView() {
           />
         );
       })()}
+
+      {/* TG-109: how much and how the rider pays, from the search on. */}
+      {activeRide && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}
 
       {/* Fallback radar — visible only while the card itself isn't shown
            (e.g. when activeRide is null in an edge state). */}
@@ -6258,7 +6560,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (online || error !== getErrorMessage({ status: 0 })) && (
+          {error && (online || !saysNoConnection(error, t)) && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>
