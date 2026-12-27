@@ -4,6 +4,7 @@ import { getSupabaseClient, realtimeStatusLogger } from '@tricigo/api';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { noteUnaskedFix } from '@/lib/latestPosition';
 
 /**
  * Shares the rider's location via Supabase Realtime broadcast during
@@ -79,7 +80,10 @@ export function useRiderLocationSharing() {
             timeInterval: 15000, // every 15 seconds
           },
           (loc) => {
-            if (cancelled || !channelRef.current) return;
+            if (cancelled) return;
+            // They may be booking another ride meanwhile, with a pickup the app wrote (TG-355).
+            noteUnaskedFix(loc);
+            if (!channelRef.current) return;
 
             // Broadcast rider location to the channel
             channelRef.current.send({

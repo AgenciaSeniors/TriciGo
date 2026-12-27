@@ -276,7 +276,11 @@ describe('B2: a link with the text of the home code is the rider\'s', { timeout:
   });
 });
 
+/** The rider chose where the replaced ride starts: "Solicitar" has nothing to ask about it (TG-355). */
+const noteChosenPickup = () => AsyncStorage.setItem('@tricigo/chosen_pickup_rides', JSON.stringify(['55555555-5555-4555-8555-555555555555']));
+
 describe('B3: the check of the paused booking does not answer for the Moto that replaces it', { timeout: 60_000 }, () => {
+  beforeEach(noteChosenPickup);
   const searchingMoto = {
     id: '55555555-5555-4555-8555-555555555555', customer_id: RIDER.id,
     status: 'searching', driver_id: null, service_type: 'moto_deportiva',
@@ -416,6 +420,7 @@ const sentPromo = () => (rideInserts()[0]?.body as { promo_code_id?: string | nu
 const historyIs = (proof: 'completed' | 'failed') => act(async () => { useRideStore.getState().setHomeHistory(RIDER.id, proof); });
 
 describe('c3 B1: a completed ride read late does not break the Moto that replaces a booking', { timeout: 60_000 }, () => {
+  beforeEach(noteChosenPickup);
   const searchingMoto = {
     id: '55555555-5555-4555-8555-555555555555', customer_id: RIDER.id,
     status: 'searching', driver_id: null, service_type: 'moto_deportiva',

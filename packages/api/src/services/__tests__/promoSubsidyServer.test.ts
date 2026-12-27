@@ -16,6 +16,13 @@ import { describe, expect, it } from 'vitest';
 
 const DIR = fileURLToPath(new URL('../../../../../supabase/migrations/', import.meta.url));
 
+/** Whether a migration can change the subsidy. One that only looks it up by its key (00801) cannot. */
+function canChangeSubsidy(sql: string): boolean {
+  if (!sql.includes("'promo_subsidy:'")) return false;
+  return /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+(?:ONLY\s+)?(?:public\.)?ledger_(?:transactions|entries)\b/i.test(sql)
+    || sql.replace(/idempotency_key\s*=\s*'promo_subsidy:'/g, '').includes("'promo_subsidy:'");
+}
+
 /** Split on commas outside parentheses and quotes. */
 function topLevelList(text: string): string[] {
   const parts: string[] = [];
@@ -53,7 +60,17 @@ describe("the server writes the promotion subsidy as the driver's own transactio
   const files = readdirSync(DIR)
     .filter((f) => /^\d+_.*\.sql$/.test(f))
     .sort()
-    .filter((f) => readFileSync(DIR + f, 'utf8').includes("'promo_subsidy:'"));
+    .filter((f) => canChangeSubsidy(readFileSync(DIR + f, 'utf8')));
+
+  it.each([
+    ['a lookup by its key', "SELECT e.amount FROM ledger_transactions t WHERE t.idempotency_key = 'promo_subsidy:' || r.id", false],
+    ['another owner', "UPDATE public.ledger_transactions SET created_by = v_other WHERE idempotency_key = 'promo_subsidy:' || p_ride_id::TEXT", true],
+    ['a deletion', "DELETE FROM ledger_transactions WHERE idempotency_key = 'promo_subsidy:' || p_ride_id::TEXT", true],
+    ['the key built apart', "v_key := 'promo_subsidy:' || p_ride_id::TEXT; PERFORM post_entry(v_key)", true],
+    ['another transaction', "UPDATE ledger_transactions SET status = 'posted' WHERE idempotency_key = 'ride_payment:' || p_ride_id", false],
+  ])('%s', (_name, sql, looked) => {
+    expect(canChangeSubsidy(sql)).toBe(looked);
+  });
 
   it('a migration writes the subsidy transaction', () => {
     expect(files.length).toBeGreaterThan(0);

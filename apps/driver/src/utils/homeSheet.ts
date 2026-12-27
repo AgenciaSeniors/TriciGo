@@ -11,6 +11,7 @@
  *  - it stops under the header (topInset), and every height is in pixels of the room below it;
  *  - the camera's bottom padding and the recenter button follow the sheet's real height.
  */
+import { MAP_ORNAMENT_HEIGHT, placeMapOrnaments } from '@tricigo/utils';
 
 import { isLargeText } from '@tricigo/ui/largeText';
 
@@ -173,6 +174,29 @@ export function homeMapInsets({
   const recenterTop = windowH - recenterBottom - RECENTER_H;
   const recenterSide: 'right' | 'left' = columnBottom > 0 && recenterTop < columnBottom + RECENTER_GAP ? 'left' : 'right';
   return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
+}
+
+/** The assistant's button (AssistantPill). */
+export const HOME_ASSISTANT_H = 52;
+
+/**
+ * Where the assistant's button goes on the left edge of the home (TG-38): over the Mapbox logo and its "i", wherever
+ * the sheet leaves them (`covers`: what the map places them with, TG-8), and over the recenter button when that one
+ * moved beside them. null: it does not fit under what covers the top of the map, and it is not drawn, because Help and
+ * the wallet have it too.
+ *
+ * It is a `bottom` of the home's container, which ends where the tab bar starts. The map and `recenterBottom` go to
+ * the end of the window, under that bar.
+ */
+export function homeAssistantBottom({
+  covers, containerH, recenterBottom, recenterSide,
+}: { covers: { mapHeight: number; top: number; bottom: number }; containerH: number; recenterBottom: number; recenterSide: 'right' | 'left' }): number | null {
+  const { mapHeight, top } = covers;
+  const logoTop = placeMapOrnaments(covers) + MAP_ORNAMENT_HEIGHT;
+  const fromWindow = Math.max(logoTop, recenterSide === 'left' ? recenterBottom + RECENTER_H : 0) + RECENTER_GAP;
+  // While the window's height is not known (0) there is nothing to fit it against.
+  if (mapHeight > 0 && mapHeight - fromWindow - HOME_ASSISTANT_H < top + RECENTER_GAP) return null;
+  return fromWindow - Math.max(0, mapHeight - containerH);
 }
 
 /**
