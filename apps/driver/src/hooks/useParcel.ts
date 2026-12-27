@@ -81,6 +81,8 @@ export function useParcel(ride: Pick<Ride, 'id' | 'status' | 'ride_mode' | 'corp
 
   return {
     parcel: rideId && read?.rideId === rideId ? read.parcel : null,
+    /** The server answered for this ride: only then a null `parcel` says that it is not of the pilot. */
+    known: rideId != null && read?.rideId === rideId,
     readAt: read?.at ?? 0,
     busy,
     refresh,

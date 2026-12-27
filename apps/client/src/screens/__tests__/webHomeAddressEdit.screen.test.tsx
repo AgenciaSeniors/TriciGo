@@ -51,6 +51,9 @@ const requestButton = () => Array.from(document.querySelectorAll('button')).find
 /** Picks a recent address from the list the empty field shows. */
 async function choose(end: End, address: string) {
   await React.act(async () => { field(end).blur(); field(end).focus(); });
+  // Past the 200 ms in which leaving the field closes its list: coming back cancels that. The list used to
+  // close on a slow run, and for a rider who leaves the field and returns.
+  await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 230)); });
   await press(await waitFor(() => getByText(address), 5000));
   await waitFor(() => expect(field(end).value).toBe(address));
 }

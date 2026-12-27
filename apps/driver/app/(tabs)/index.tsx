@@ -1716,7 +1716,8 @@ function NativeDriverHomeScreen() {
                 renderItem={renderRequest}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                style={{ marginTop: 8, maxHeight: 160 }}
+                // On a short screen the other offers give way before the first one does (TG-109).
+                style={{ marginTop: 8, maxHeight: 160, flexShrink: 1000 }}
               />
             )}
           </View>

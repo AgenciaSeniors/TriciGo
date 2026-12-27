@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService, contactPhoneSchema } from '@tricigo/api';
-import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
+import { estimatedFigure, formatCUP, equalSplitSharePct, isChargedSplit, requesterShareFigure, sayFigure, splitAmountTrc, UNKNOWN_FIGURE, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -37,7 +37,13 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
 
   // What the requester pays with the shares the server set (00613): the fare
   // minus every invitee's part, so the rounding and any withdrawn invite land here.
-  const myShare = requesterShareTrc(estimatedFareTrc, splits);
+  // TG-109: only the invites the server charges (accepted), as on the ride screen;
+  // a pending one is paid by the requester if nobody accepts it (00616).
+  // On a split ride no part is said until a read of its splits lands: the whole fare would read as
+  // the requester's, with an invitee who already accepted.
+  const unread = useRideStore((s) => s.activeRide?.is_split === true && s.splitsRead?.rideId !== rideId);
+  const myShare = unread ? UNKNOWN_FIGURE : requesterShareFigure({ estimated_fare_cup: estimatedFareTrc }, splits);
+  const somePending = splits.some((split) => !isChargedSplit(split));
 
   // Read the splits again each time the sheet opens: an invitee who declined
   // deleted their row, and the ride screen's realtime channel only hears
@@ -165,7 +171,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.estimated_fare')}
           </Text>
           <Text variant="body" color="accent" className="font-bold">
-            {formatCUP(estimatedFareTrc)}
+            {sayFigure(estimatedFigure(estimatedFareTrc), formatCUP)}
           </Text>
         </View>
         <View className="flex-row justify-between items-center mt-1">
@@ -173,9 +179,14 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.split_estimated_share')}
           </Text>
           <Text variant="body" className="font-bold">
-            {formatCUP(myShare)}
+            {sayFigure(myShare, formatCUP) ?? '—'}
           </Text>
         </View>
+        {somePending && (
+          <Text variant="caption" color="secondary" className="mt-1">
+            {t('ride.split_pending_note', { defaultValue: 'Lo que no se acepte antes de que termine el viaje lo pagas tú.' })}
+          </Text>
+        )}
       </Card>
 
       {/* Current participants */}
@@ -192,7 +203,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
                 }
               </Text>
               <Text variant="bodySmall">
-                ~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}
+                {sayFigure(estimatedFigure(splitAmountTrc(estimatedFareTrc, split.share_pct)), formatCUP)}
               </Text>
             </View>
           </View>
