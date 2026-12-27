@@ -433,3 +433,9 @@ SELECT pg_temp.eq('P4 nor writes it off', (SELECT v FROM seen WHERE k = 'write')
 SELECT pg_temp.eq('P5 without a session there is nothing to read', (SELECT v FROM seen WHERE k = 'anon'), '42501');
 SELECT pg_temp.eq('P6 more cannot be covered than what is owed', pg_temp.try(format('UPDATE public.payment_intents SET shortfall_recovered_cup = shortfall_cup + 1 WHERE id = %L', stub.id('old carla'))), '23514');
 SELECT pg_temp.eq('P7 nor taken from a recharge more than it brings', pg_temp.try(format('UPDATE public.payment_intents SET recovers_cup = amount_cup + 1 WHERE id = %L', stub.id('new carla'))), '23514');
+-- Two that come to more than an integer holds. Read with an error, the functions that open a payment would take it as nothing owed.
+SELECT stub.owes('max', 'old max', 50, 20000); SELECT stub.recharge('old max 2', 'max', 50), stub.paid('old max 2'), stub.spend('max', 50000), stub.returned('old max 2');
+SELECT pg_temp.try('UPDATE public.payment_intents SET shortfall_cup = 2000000000 WHERE user_id = stub.id(''max'') RETURNING 1');
+SELECT pg_temp.eq('P8 more than an integer holds is still owed', pg_temp.owed('max'), '2147483647');
+SELECT stub.recharge('new max', 'max', 10), pg_temp.agree('new max', 10000), stub.paid('new max');
+SELECT pg_temp.eq('P8 and the next recharge covers a part of it', concat_ws(' ', stub.balance('max'), pg_temp.col('new max', 'recovers_cup'), pg_temp.col('old max', 'shortfall_recovered_cup'), pg_temp.owed('max')), '0 10000 10000 2147483647');

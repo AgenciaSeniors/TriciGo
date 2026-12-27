@@ -239,14 +239,18 @@ COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
 -- From here on a recharge writes how many dollars it puts behind the wallet, and its refund takes those. The ones credited
 -- before did not: they put its TriciCoin at the rate that the credit read, and nothing says which one that was.
 -- exchange_rates keeps all of them with the time when each change began, not when it could be seen. So each credit is
--- looked at and written here, and one that is not here stops this file.
+-- looked at and written here. One that is not here stops this file, also when its movement says some dollars: nobody looked at them.
 DO $credits$
-DECLARE v_id uuid; v_known record;
+DECLARE v_pi record; v_dollars jsonb;
 BEGIN
   -- The second time, the functions of this file credited what came after.
   IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NOT NULL THEN RETURN; END IF;
-  FOR v_known IN
-    SELECT lt.id, known.usd_cents, lt.metadata -> 'anchor_directives' AS written FROM (VALUES
+  -- Every one that can be returned has to be in the list with its TriciCoin, and to point to its own credit, in the wallet that
+  -- its refund will take from. Without that its refund takes the dollars of the card, or the ones of something else.
+  FOR v_pi IN
+    SELECT pi.id, lt.id AS txn_id, known.usd_cents, lt.metadata -> 'anchor_directives' AS written
+      FROM public.payment_intents pi
+      LEFT JOIN (VALUES
       -- The 5 there were on 2026-12-26: transaction, TriciCoin, cents of a dollar. In each one, the server had read that rate
       -- in another transaction when the payment opened, 22 to 119 seconds before; the change that brought it was the last one
       -- to begin before the payment, or the ones before it brought the same; and the next one began after the credit, by
@@ -256,39 +260,24 @@ BEGIN
       ('9a18e600-b6bc-4506-b2dc-124e75000739', 13700, 2000),  -- at 685
       ('5e8f08b0-1ef5-484e-b244-c58bae7c7b1b', 13600, 2000),  -- at 680
       ('5206b178-7c01-400d-8ff6-1dc80dbc35c9', 64, 10)        -- at 640
-    ) AS known(txn_id, cup, usd_cents)
-    JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
-    JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
+      ) AS known(txn_id, cup, usd_cents) ON known.txn_id::uuid = pi.transaction_id AND known.cup = pi.amount_cup
+      LEFT JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id AND lt.type = 'recharge' AND lt.idempotency_key = 'stripe_recharge_' || pi.id
+       AND EXISTS (SELECT 1 FROM public.ledger_entries e JOIN public.wallet_accounts w ON w.id = e.account_id
+        WHERE e.transaction_id = lt.id AND e.amount = pi.amount_cup
+          AND w.user_id = CASE WHEN pi.corporate_account_id IS NULL THEN pi.user_id
+                               ELSE (SELECT ca.created_by FROM public.corporate_accounts ca WHERE ca.id = pi.corporate_account_id) END
+          AND w.account_type = (CASE WHEN pi.corporate_account_id IS NOT NULL THEN 'corporate_cash'
+                                     WHEN pi.recharge_type IN ('tricicoin', 'driver_quota') THEN 'tricicoin'
+                                     ELSE 'customer_cash' END)::public.wallet_account_type)
+     WHERE pi.status = 'completed' ORDER BY pi.created_at
   LOOP
-    IF v_known.written #>> '{0,anchor_usd_cents_delta}' <> v_known.usd_cents::text THEN
-      RAISE EXCEPTION '00860: the credit % says other dollars than the % cents that it put in', v_known.id, v_known.usd_cents;
+    v_dollars := jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', v_pi.usd_cents));
+    IF v_pi.txn_id IS NULL OR v_pi.usd_cents IS NULL OR v_pi.written <> v_dollars THEN
+      RAISE EXCEPTION '00860: the dollars of the recharge % are not known, and it can still be returned', v_pi.id
+        USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above. If transaction_id is not its own credit, or its movement says other dollars, that goes first.';
     END IF;
-    UPDATE public.ledger_transactions SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', v_known.usd_cents)))
-     WHERE id = v_known.id AND v_known.written IS NULL;
+    UPDATE public.ledger_transactions SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', v_dollars) WHERE id = v_pi.txn_id;
   END LOOP;
-  -- Every one that can be returned has to point to its own credit, in the wallet that its refund will take from, with the
-  -- dollars it put in. Without that its refund takes the dollars of the card, or the ones of something else.
-  SELECT pi.id INTO v_id
-    FROM public.payment_intents pi
-   WHERE pi.status = 'completed' AND NOT EXISTS (
-     SELECT 1 FROM public.ledger_transactions lt
-       JOIN public.ledger_entries e ON e.transaction_id = lt.id
-       JOIN public.wallet_accounts w ON w.id = e.account_id
-      WHERE lt.id = pi.transaction_id AND lt.type = 'recharge' AND lt.idempotency_key = 'stripe_recharge_' || pi.id
-        AND jsonb_typeof(lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}') = 'number'
-        AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' > '0'::jsonb
-        AND lt.metadata #> '{anchor_directives,1}' IS NULL AND COALESCE(lt.metadata #>> '{anchor_directives,0,account_id}', w.id::text) = w.id::text
-        AND e.amount = pi.amount_cup
-        AND w.user_id = CASE WHEN pi.corporate_account_id IS NULL THEN pi.user_id
-                             ELSE (SELECT ca.created_by FROM public.corporate_accounts ca WHERE ca.id = pi.corporate_account_id) END
-        AND w.account_type = (CASE WHEN pi.corporate_account_id IS NOT NULL THEN 'corporate_cash'
-                                   WHEN pi.recharge_type IN ('tricicoin', 'driver_quota') THEN 'tricicoin'
-                                   ELSE 'customer_cash' END)::public.wallet_account_type)
-   ORDER BY pi.created_at LIMIT 1;
-  IF FOUND THEN
-    RAISE EXCEPTION '00860: the dollars of the recharge % are not written, and it can still be returned', v_id
-      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above. If transaction_id is not its own credit, that goes first.';
-  END IF;
 END
 $credits$;
 
@@ -299,7 +288,8 @@ CREATE OR REPLACE FUNCTION public._recharge_shortfall(p_user_id uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_catalog'
 AS $function$
-  SELECT COALESCE(sum(shortfall_cup - shortfall_recovered_cup), 0)::integer
+  -- No more than an integer holds: with an error there, the functions that open a payment read that nothing is owed.
+  SELECT LEAST(COALESCE(sum(shortfall_cup - shortfall_recovered_cup), 0), 2147483647)::integer
     FROM public.payment_intents
    WHERE user_id = p_user_id AND shortfall_cup > shortfall_recovered_cup
 $function$;
