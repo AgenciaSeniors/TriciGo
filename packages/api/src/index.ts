@@ -199,7 +199,7 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export { paymentService, isBillingCountryNeeded, isCardRegionRefusal } from './services/payment.service';
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export {
   corporateService,

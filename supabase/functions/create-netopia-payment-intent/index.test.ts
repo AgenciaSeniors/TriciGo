@@ -189,6 +189,14 @@ describe('create-netopia-payment-intent handler', () => {
       expect(sent().billing).toMatchObject({ country, countryName, phone: `+${phone}`, city: '', state: '', postalCode: '' });
       expect(sent().shipping).toEqual(sent().billing);
     });
+    // The phone changed in another place: the screen still had the country of the old one.
+    it('of the screen is not the one of the phone any more: no intent, no call to NETOPIA, and it says the one of now', async () => {
+      session({ phone: '5355550101', phone_confirmed_at: '2026-10-01T00:00:00Z' });
+      expect(await (await call({ billing_country_shown: 'ES' })).json()).toMatchObject({ error: 'billing_country_required', country: 'CU' });
+      await rejected(422, 'billing_country_required', { billing_country_shown: 'ES' });
+      expect((await call({ billing_country_shown: 'CU' })).status).toBe(200);
+      expect(sent().billing).toMatchObject({ country: 192 });
+    });
     it('is the one the person chose, whatever their phone says', async () => {
       expect((await call({ billing_country: 'ES' })).status).toBe(200);
       expect(sent().billing).toMatchObject({ country: 724, countryName: 'Spain', phone: '+5355550101' });

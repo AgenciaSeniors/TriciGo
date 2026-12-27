@@ -5,7 +5,7 @@
 // failed says so, and never shows as 0, as "sin empleados" or as a request form.
 
 import { useEffect, useRef, useState } from 'react';
-import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isCardRegionRefusal, walletService } from '@tricigo/api';
+import { AppError, businessService, CORPORATE_RIDES_CHANGED, corporateService, isBillingCountryNeeded, isCardRegionRefusal, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser } from '@tricigo/types';
 import { checkRechargeAmount, CORPORATE_RIDE_KINDS, corporateAllowedKinds, cubaTimeZone, formatPhoneForDisplay, formatTRC, getErrorMessage, removedPersonRidesText, type CompanyOpenRides } from '@tricigo/utils';
@@ -130,11 +130,20 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
       setError({ field: 'amount', text: t('corporate_recharge_invalid_range') });
       return;
     }
+    if (!card.payment) {
+      setError({ field: 'country', text: t('common:wallet.card_country_required') });
+      return;
+    }
     setError(null);
     try {
-      if (await recharge.pay(accountId, usd, card.current)) return;
-      setError({ field: 'country', text: t('common:wallet.card_country_required') });
+      await recharge.pay(accountId, usd, card.payment);
     } catch (err) {
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        card.refused(err.country);
+        setError({ field: 'country', text: err.country ? t('common:wallet.card_country_changed') : t('common:wallet.card_country_required') });
+        return;
+      }
       console.error('Company recharge not started:', err);
       setError({ field: null, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
     }
@@ -180,7 +189,7 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
                 id={`recharge-country-${accountId}`}
                 label={t('common:wallet.card_country')}
                 hint={t('common:wallet.card_country_hint')}
-                error={error?.field === 'country' && !card.country ? error.text : null}
+                error={error?.field === 'country' && (!card.country || card.changed) ? error.text : null}
               >
                 {(control) => (
                   <CardCountrySelect

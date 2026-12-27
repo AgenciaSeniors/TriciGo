@@ -30,7 +30,7 @@ import {
 } from '@tricigo/utils';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
 import { colors, cubanDark, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
-import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
+import { paymentService, isBillingCountryNeeded, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import { authService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -103,7 +103,7 @@ export default function RechargeScreen() {
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry, current: currentCardCountry } = useCardCountry(user?.id, authService.getConfirmedPhone, authService.onSessionChange);
+  const { country: cardCountry, choose: chooseCardCountry, payment: cardCountryPayment, refused: refusedCardCountry, changed: cardCountryChanged } = useCardCountry(user?.id, authService.getConfirmedPhone, authService.onSessionChange);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   // The amount being typed in stays above the keyboard and the button on it. KeyboardAwareView makes the
@@ -189,6 +189,13 @@ export default function RechargeScreen() {
     setAmount('');
   }, []);
 
+  // The button is always in view and the field that says it may not be: the form goes to it.
+  const askForCountry = useCallback(() => {
+    setCountryMissing(true);
+    Keyboard.dismiss();
+    scrollToView(listRef.current, formRef.current, cardCountryRef.current);
+  }, []);
+
   const handleRecharge = useCallback(async () => {
     if (!user?.id || selectedAmount <= 0) return;
     if (selectedAmount < MIN_RECHARGE_USD || selectedAmount > MAX_RECHARGE_USD) {
@@ -199,18 +206,12 @@ export default function RechargeScreen() {
       });
       return;
     }
-    // Busy while the session is read again: a second tap does not start another payment.
-    setSubmitting(true);
-    const billingCountry = await currentCardCountry();
-    if (!billingCountry) {
-      setSubmitting(false);
-      setCountryMissing(true);
-      // The button is always in view and the field that says it may not be: the form goes to it.
-      Keyboard.dismiss();
-      scrollToView(listRef.current, formRef.current, cardCountryRef.current);
+    if (!cardCountryPayment) {
+      askForCountry();
       return;
     }
 
+    setSubmitting(true);
     setPreparingPayment(true);
     try {
       // 1. Create the intent — edge function returns NETOPIA hosted page URL.
@@ -228,7 +229,7 @@ export default function RechargeScreen() {
           provider: 'netopia',
           userId: user.id,
           amountUsd: selectedAmount,
-          billingCountry,
+          ...cardCountryPayment,
           rechargeType: 'tricicoin',
           returnUrl: RETURN_URL_BASE,
         }),
@@ -333,6 +334,12 @@ export default function RechargeScreen() {
         });
       }
     } catch (err) {
+      // The country on the form is not the one of the phone any more: it shows it, or asks for it.
+      if (isBillingCountryNeeded(err)) {
+        refusedCardCountry(err.country);
+        askForCountry();
+        return;
+      }
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
       // A card paid from Cuba: the function's own text is English, and a toast shows one line,
       // so the reason and where a relative can pay go in a dialog, as in the rider app.
@@ -346,7 +353,7 @@ export default function RechargeScreen() {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, currentCardCountry, relativesCanTry, t]);
+  }, [user?.id, selectedAmount, cardCountryPayment, refusedCardCountry, askForCountry, relativesCanTry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -686,7 +693,7 @@ export default function RechargeScreen() {
             value={cardCountry}
             onPress={() => setChoosingCountry(true)}
             disabled={submitting}
-            error={countryMissing && !cardCountry ? t('common:wallet.card_country_required') : null}
+            error={!countryMissing ? null : !cardCountry ? t('common:wallet.card_country_required') : cardCountryChanged ? t('common:wallet.card_country_changed') : null}
           />
         </View>
 

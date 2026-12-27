@@ -58,13 +58,20 @@ describe('the country of a phone', () => {
     ['+34612345678', 'ES'], ['+5215512345678', 'MX'], ['+5511912345678', 'BR'], ['+59899123456', 'UY'], ['+595981123456', 'PY'],
     ['+40721234567', 'RO'], ['+447400123456', 'GB'], ['+393123456789', 'IT'], ['+4915123456789', 'DE'],
     ['+79161234567', 'RU'], ['+77012345678', 'KZ'], ['+351912345678', 'PT'], ['+244923123456', 'AO'],
+    // The same 44: Jersey, Guernsey and the Isle of Man; and the rest of the United Kingdom.
+    ['+447797000000', 'JE'], ['+447700300000', 'JE'], ['+447829123456', 'JE'], ['+447781123456', 'GG'], ['+447911123456', 'GG'], ['+447624123456', 'IM'],
+    ['+447457612345', 'IM'], ['+447700900123', 'GB'], ['+447912345678', 'GB'], ['+447798123456', 'GB'],
+    // The same 262 and 599: Mayotte and Réunion, Bonaire and Curaçao.
+    ['+262639123456', 'YT'], ['+262692123456', 'RE'], ['+5997171234', 'BQ'], ['+59995181234', 'CW'],
     // Eight digits with a "+" are a number of another country, never a Cuban mobile without its code.
     ['+50051234', 'FK'],
   ])('%s is from %s', (phone, country) => {
     expect(countryOfPhone(phone)).toBe(country);
   });
 
-  it.each([[''], [null], [undefined], ['abc'], ['+'], ['+53'], ['123'], ['+0123456789'], ['+99912345678'], ['+1202555014'], ['+88312345678901234']])('%j says no country', (phone) => {
+  it.each([[''], [null], [undefined], ['abc'], ['+'], ['+53'], ['123'], ['+0123456789'], ['+99912345678'], ['+1202555014'],
+    // Guadeloupe, St. Barthélemy and St. Martin have the same mobile numbers.
+    ['+590690001234'], ['+590691301234'], ['+88312345678901234']])('%j says no country', (phone) => {
     expect(countryOfPhone(phone)).toBeNull();
   });
 

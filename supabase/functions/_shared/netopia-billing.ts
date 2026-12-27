@@ -31,19 +31,23 @@ export interface NetopiaBilling {
 }
 
 export type PayerCountry =
-  /** `form`: the screen sent it. It can be the one of the phone it starts with, which the person saw. */
+  /** `form`: the person chose it. `phone`: the one their account confirmed, read now and not by the screen. */
   | { ok: true; country: BillingCountry; from: 'form' | 'phone' }
-  | { ok: false; status: 400 | 422; error: 'invalid_billing_country' | 'billing_country_required'; detail: string };
+  | { ok: false; status: 400 | 422; error: 'invalid_billing_country' | 'billing_country_required'; detail: string; country?: string | null };
 
 /**
- * The country of the card: the one the person chose or, from an app that does
- * not ask yet, the one of the phone their account confirmed. With neither, the
- * payment does not start and the answer says what to do.
+ * The country of the card: the one the person chose or, if they did not, the one of the phone their
+ * account confirmed. With neither, the payment does not start and the answer says what to do.
+ *
+ * `shown` is the country the screen had when the person paid without choosing one, that is, the one of
+ * the phone as the screen knew it. If the phone changed since then, nothing starts: the answer brings
+ * the country of now (or null), the screen shows it and the person decides. An installed app that does
+ * not ask sends neither.
  *
  * `phone` is only ever the PAYER's: /recargar passes null, because the only
  * number it has is of the person who receives.
  */
-export function payerCountry(chosen: unknown, phone: string | null): PayerCountry {
+export function payerCountry(chosen: unknown, phone: string | null, shown?: unknown): PayerCountry {
   if (chosen !== undefined && chosen !== null) {
     const country = billingCountry(chosen);
     return country
@@ -51,14 +55,16 @@ export function payerCountry(chosen: unknown, phone: string | null): PayerCountr
       : { ok: false, status: 400, error: 'invalid_billing_country', detail: 'Elige el país de tu tarjeta en la lista.' };
   }
   const country = billingCountry(countryOfPhone(phone));
-  return country
+  const asIs = shown === undefined || shown === null || shown === country?.code;
+  return country && asIs
     ? { ok: true, country, from: 'phone' }
     : {
       ok: false,
       status: 422,
       error: 'billing_country_required',
-      // For an installed app, which does not ask: it shows this as it comes, on one line. The web does ask.
+      // For an installed app, which does not ask: it shows this as it comes, on one line. The others do ask.
       detail: 'Elige el país de tu tarjeta en tricigo.com.',
+      country: country?.code ?? null,
     };
 }
 
