@@ -19,7 +19,7 @@
 
 ## Si el mensaje no sale
 
-Un reloj en la app o un aviso de mensaje pendiente en la web indica que todavía no se envió. Si pierdes la conexión, deja el chat abierto: el mensaje sale solo cuando regresa la señal. Si cierras el chat antes, vuelve a abrirlo para que se envíe.
+Un reloj en la app o un aviso de mensaje pendiente en la web indica que todavía no se envió. Si pierdes la conexión, el mensaje se guarda y sale solo cuando regresa la señal, aunque cierres el chat.
 
 Una marca indica que el mensaje se envió. Dos indican que el conductor abrió el chat, pero la segunda la verás al volver a entrar.
 

@@ -28,6 +28,6 @@ Quando aparecer **Estamos analisando sua solicitação**, espere a decisão. Se 
 
 ## Se a sua solicitação for recusada
 
-1. Procure nas notificações do celular e no seu e-mail qual documento não passou e por quê. Se não encontrar, toque em **Falar com o suporte**.
-2. Em **Solicitação rejeitada**, toque em **Enviar documentos novamente**. Troque o arquivo, mesmo que apareça **Enviado**, e toque em **Próximo**.
+1. Em **Solicitação rejeitada**, leia o motivo. Se não disser qual documento corrigir, procure nas notificações do celular e no seu e-mail, ou toque em **Falar com o suporte**.
+2. Toque em **Enviar documentos novamente**. Troque o arquivo, mesmo que apareça **Enviado**, e toque em **Próximo**.
 3. O app pede de novo seus dados e os do veículo. Preencha tudo, marque a caixa e toque em **Enviar solicitação**. Ninguém volta a analisá-la até você enviar.

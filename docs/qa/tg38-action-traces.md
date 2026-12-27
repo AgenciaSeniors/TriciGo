@@ -24,8 +24,14 @@ the tested build and profile mapping separately.
 
 Instrument the card, navigation and service boundaries in the test harness.
 Record only the event strings below, in order, from showing the expected card
-until the screen and pending work settle. Observe attempted writes even if
-the stub rejects the call. Never include account data, chat text, arguments,
+until the screen and pending work settle. Each row must contain exactly one
+`profile`, one `scenario` and one `events` field. Repeated fields invalidate the
+worksheet because a later capture could conceal an earlier write. Check the
+original file before importing or reformatting it with a JSON tool that might
+discard repeated fields.
+
+Observe attempted writes even if the stub rejects the call.
+Never include account data, chat text, arguments,
 URLs with parameters or credentials. Leave `events` as JSON `null` if the
 run was not observed. An empty list means no card appeared and fails.
 
