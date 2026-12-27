@@ -333,7 +333,7 @@ describe('panel: vehicle review queue', () => {
       const card = cardOf('Moto M900900');
       expect(card.textContent).toContain(a('vehicle_review.sport_pending'));
       expect(card.textContent).toContain(a('vehicle_review.sport_review_hint'));
-      expect(screenText()).toContain(a('vehicle_review.summary_sport', { n: 1 }));
+      expect(screenText()).toContain(a('vehicle_review.summary_sport_one', { count: 1 }));
 
       queue = [];
       await press(buttonIn(card, a('vehicle_review.sport_approve'))!);

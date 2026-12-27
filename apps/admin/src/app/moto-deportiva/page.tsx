@@ -396,7 +396,7 @@ export default function MotoDeportivaPage() {
           </p>
           {(overview.pending_count ?? 0) > 0 && (
             <Link href="/vehicle-review" className="self-start text-[12.5px] font-medium text-primary-700 underline-offset-2 hover:underline dark:text-primary-400">
-              {t('moto_deportiva.pending_link', { defaultValue: 'Revisar {{n}} moto(s) deportiva(s)', n: overview.pending_count })}
+              {t('moto_deportiva.pending_link', { defaultValue: 'Revisar {{count}} motos deportivas', count: overview.pending_count })}
             </Link>
           )}
           {overview.has_sport_motos === false && (
