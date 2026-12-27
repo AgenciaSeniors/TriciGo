@@ -487,7 +487,27 @@ BEGIN
   END LOOP;
 END
 $beside$;
-SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of them were looked at', (SELECT count(*) FROM beside), 12::bigint);
+-- G36: nor does it lower the debt of before, which is in pesos. What is forgiven of the fall is not taken from the dollars: once the other recharge is
+-- returned, at any rate, they owe what they owed, as who spent nothing.
+DO $beside$
+DECLARE r integer; what text; w text;
+BEGIN
+  FOR r, what IN SELECT a, b FROM unnest(ARRAY[810, 900, 1100]) a, unnest(ARRAY['waits', 'spends']) b LOOP
+    w := format('G36 %s %s', what, r); PERFORM stub.rate(1000), pg_temp.owes_beside(w, 31); PERFORM stub.rate(900);
+    IF what = 'spends' THEN PERFORM stub.move(w, -1000); END IF;
+    PERFORM stub.night(); INSERT INTO beside VALUES (w || ' first', pg_temp.shows(w) || ' ' || pg_temp.behind(w), '-2100 30000 3100.000000 0 30000');
+    PERFORM stub.rate(r); PERFORM stub.returned(w || ' r2'); PERFORM stub.night(); INSERT INTO beside VALUES (w, pg_temp.shows(w), '-30000 30000');
+  END LOOP;
+END
+$beside$;
+-- The same with pesos beside the debt, when the movement takes no dollars: what is forgiven is not taken from the pesos.
+SELECT stub.rate(1000), pg_temp.owes_beside('G36 pesos', 50); SELECT stub.move('G36 pesos', -1, 'transfer_out', -2500, 24999); SELECT stub.rate(900); SELECT stub.move('G36 pesos', -19999); SELECT stub.night();
+INSERT INTO beside VALUES ('G36 pesos', pg_temp.shows('G36 pesos') || ' ' || pg_temp.behind('G36 pesos'), '0 30000 2500.000000 7500 30000');
+-- And who spends a part of what they see, but more than it is worth, is left with nothing: not owing, and not with what the balance still showed.
+SELECT stub.rate(1000), pg_temp.owes_beside('G36 part', 50), stub.open('G36 part alone'), stub.recharge('G36 part alone', 'G36 alone r', 50); SELECT stub.rate(900);
+SELECT stub.move('G36 part', -16000), stub.move('G36 part alone', -47000); SELECT stub.night();
+INSERT INTO beside VALUES ('G36 part', pg_temp.shows('G36 part'), '0 30000'), ('G36 part alone', pg_temp.shows('G36 part alone'), '0 0');
+SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of them were looked at', (SELECT count(*) FROM beside), 27::bigint);
 
 SELECT stub.rate(1000); SELECT stub.night();
 -- G27b: the dollar falls in the middle of the gift of a driver who owes and has dollars. All of it is worked out at the rate that said how many dollars it is,
@@ -592,6 +612,21 @@ SELECT pg_temp.is('M3 a gift from it', pg_temp.tries('M1', 'M1 friend', 1000), '
 SELECT stub.rate(5200); DO $m$ BEGIN PERFORM stub.returned('M4 r1'); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M4 a refund stops', true, false); END $m$; SELECT pg_temp.night('M4');
 SELECT pg_temp.is('M4 a recharge returned', pg_temp.shows('M4'), '2135000000 49000000');
 SELECT stub.rate(5000); SELECT pg_temp.night('M5');
+-- When the wallet, or the reserve of the exchange rate, cannot hold the difference of the rate, a refund takes its share of what the balance shows,
+-- as without a rate of today: a recharge returned untouched never stays in the wallet. And a gift is not taken back.
+SELECT stub.rate(1000); SELECT pg_temp.night('M6'); SELECT stub.open(w, 'customer_cash') FROM unnest(ARRAY['M6', 'M7', 'M8', 'M8 friend']) w;
+SELECT stub.recharge('M6', 'M6 r', 1960000), stub.recharge('M6', 'M6 r2', 20), stub.recharge('M7', 'M7 r', 20), stub.recharge('M7', 'M7 r2', 300), stub.recharge('M8', 'M8 r', 20);
+CREATE TEMP TABLE gift_m AS SELECT stub.gift('M8', 'M8 friend', 20000) AS id;
+SELECT stub.rate(1100); SELECT stub.returned('M6 r2');
+SELECT pg_temp.is('M6 a recharge returned to a wallet that cannot follow the dollar', stub.balance('M6') || ' ' || pg_temp.behind('M6'), '1960000000 196000000.000000 0 0');
+CREATE TEMP TABLE reserve_m AS SELECT id, balance FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve';
+UPDATE public.wallet_accounts SET balance = -2147483640 WHERE account_type = 'platform_fx_reserve';
+SELECT stub.returned('M7 r'); SELECT pg_temp.is('M7 a recharge returned when the reserve cannot', stub.balance('M7') || ' ' || pg_temp.behind('M7'), '300000 30000.000000 0 0');
+SELECT pg_temp.is('M8 a gift taken back when the reserve cannot', pg_temp.undoes(id) || ' ' || stub.balance('M8') || ' ' || stub.balance('M8 friend'),
+  'La billetera de una de las dos personas no se puede poner al día con el dólar de hoy. Ajusta las dos a mano. 0 20000') FROM gift_m;
+UPDATE public.wallet_accounts w SET balance = r.balance FROM reserve_m r WHERE w.id = r.id; SELECT pg_temp.night('M7');
+SELECT pg_temp.is('M7 and the night after puts it up to date, and not the one that cannot', stub.balance('M7') || ' ' || stub.balance('M6'), '330000 1960000000');
+SELECT stub.rate(5000); SELECT pg_temp.night('M8');
 
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w

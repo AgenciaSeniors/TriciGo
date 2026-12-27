@@ -94,6 +94,15 @@ if [ "$MIG" != none ]; then
   check "V23 the night that waited for a refund leaves what it left" "$F$(has V23)" "45000 5000 0 0 0"
   db -c "SELECT stub.night()" >/dev/null || exit 2
   check "V23 and so does another one of the same day" "$(has V23)" "45000 5000 0 0 0"
+  # The night with the reserve, waiting for a wallet that a recharge has, with the dollar lower and higher: what the recharge left stays, that night and another
+  # one of the same day. The night of production goes with one key a day, so the second one here is the real one.
+  for c in "V27 900 5000" "V28 1100 4091"; do set -- $c
+    db -c "SELECT stub.rate(1000), stub.open('$1', 'customer_cash')" >/dev/null || exit 2
+    F="$(meanwhile "$(wallet "$1")" "SELECT stub.rate($2); SELECT stub.recharge('$1', '$1 r', 45, 1000)" "SELECT public.revalue_anchored_wallets()")"
+    check "$1 the night that waited for a recharge leaves what it left" "$F$(has "$1")" "45000 $3 0 0 0"
+    db -c "SELECT public.revalue_anchored_wallets()" >/dev/null || exit 2
+    check "$1 and so does another one of the same day" "$(has "$1")" "45000 $3 0 0 0"; db -c "SELECT stub.night()" >/dev/null || exit 2
+  done
   # Two movements of a ride at once, written as complete_ride_and_pay does: the entry first, without a lock of its own. The one that waits is the trigger.
   # At the old rate, the dollars that were left did not cover the second one, and it owed the difference.
   db -c "SELECT stub.rate(1000); SELECT stub.night()" >/dev/null || exit 2

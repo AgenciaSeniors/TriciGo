@@ -24,8 +24,8 @@
 -- A driver or a company keeps owing it in wallet_accounts.debt_cup, whatever it comes from (a returned recharge, a company
 -- ride above its balance, an adjustment):
 --   * debt_cup is what the wallet owes, in pesos. It does not change with the dollar.
---   * A movement that takes more than there is writes the rest there, never above what the balance shows: who
---     spends the balance they see owes nothing, even if the dollar fell since the last night.
+--   * A movement that takes more than there is writes the rest there, but not what the dollar fell since the last night:
+--     who spends the balance they see owes nothing for it. A movement never lowers what was owed before.
 --   * Whatever comes in pays the debt first. Only the rest is backed, in the same proportion of dollars and pesos.
 --   * A movement that takes dollars the wallet does not have takes the rest from its pesos.
 --   * A bonus taken back above what is left of it stays forgiven, as decided in 00446.
@@ -57,10 +57,10 @@ BEGIN
   END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a25336cb4230f5cce883d1817a8338b3'),
-    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'd1f40cb6b3b113fe0c09780c9da05b67'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '610ebbd2c3e70f76424e1f1f383befdc'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '8dddd81a289426165e5a2cffcbb1b45e')) v(fn, before, after)
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '6d30550708a7f44307cef98e37bb7c54'),
+    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '00cc6064a7b5afcd829d02fa5920b206')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -403,6 +403,9 @@ DECLARE
   v_cup      integer := 0;
   v_paid     integer;
   v_left     numeric;
+  v_short    numeric;  -- how far below zero that is
+  v_forgiven numeric;  -- how much of it the dollar explains
+  v_back     numeric;  -- the cents of a dollar that are not taken for it
   v_balance  integer;
   v_ref      text;
 BEGIN
@@ -461,14 +464,10 @@ BEGIN
       v_debt := v_debt - v_paid;
     END IF;
   ELSIF v_rate IS NOT NULL AND (v_dir IS NOT NULL OR v_txn_type <> 'promo_credit') THEN
-    -- What has to be left, at the rate of now. Below zero, that is a debt.
-    v_left := v_anchor / 100 * v_rate + v_unbacked - v_debt + NEW.amount;
-    IF v_anchor + v_usd < 0 THEN
-      -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
-      v_cup := ROUND(v_left + v_debt) - v_unbacked;
-    END IF;
+    -- What is left behind the wallet after this, at the rate of now. Under what it owes, it is below zero.
+    v_left := v_anchor / 100 * v_rate + v_unbacked + NEW.amount;
     -- A business of the pilot never owes: its balance stops at zero (00845).
-    IF v_type <> 'customer_cash' AND NOT v_business AND v_left < 0 THEN
+    IF v_type <> 'customer_cash' AND NOT v_business AND v_left < v_debt THEN
       -- The balance that this leaves. Whoever takes money writes the entry first and then the wallet; only
       -- admin_adjust_wallet ('admin_action'), and the reserves of a business, do it the other way round. It is not worked out from balance_after:
       -- complete_ride_and_pay reads the one it adds to without a lock, and another movement can land in between, even one
@@ -476,11 +475,20 @@ BEGIN
       IF v_ref IS DISTINCT FROM 'admin_action' THEN
         v_balance := v_balance + (SELECT sum(amount) FROM public.ledger_entries WHERE transaction_id = NEW.transaction_id AND account_id = NEW.account_id);
       END IF;
-      -- What is still behind the wallet, if it owes and has dollars, and what is missing below zero. Not above what the
-      -- balance shows: who spends the balance they see owes nothing for what the dollar fell since the last night. That
-      -- is forgiven up to the part of this movement that the balance they saw paid, so that a movement never lowers what is owed.
-      v_debt := GREATEST(0, ROUND(v_left + v_debt)) + GREATEST(0, LEAST(-ROUND(v_left), GREATEST(-v_balance,
-                -ROUND(v_left) - GREATEST(0, LEAST(-NEW.amount, v_balance - NEW.amount)))));
+      -- Who spends the balance they see owes nothing for what the dollar fell since the last night. That is forgiven, up to
+      -- the part of this movement that the balance they saw paid, as if the movement had taken that much less: from the
+      -- dollars, and from the pesos if it took no more dollars. What was owed before stays as it was, in pesos.
+      v_short := v_debt - ROUND(v_left);
+      v_forgiven := GREATEST(0, LEAST(v_short, v_short + v_balance, -NEW.amount, v_balance - NEW.amount));
+      v_back := GREATEST(0, LEAST(v_forgiven / v_rate * 100, -v_usd));
+      v_usd := v_usd + v_back;
+      v_cup := v_cup + ROUND(v_forgiven - v_back / 100 * v_rate);
+      v_left := v_left + v_forgiven;
+      v_debt := v_debt + GREATEST(0, -ROUND(v_left));
+    END IF;
+    IF v_anchor + v_usd < 0 THEN
+      -- The wallet did not have all the dollars that this takes: its pesos are what is left of it.
+      v_cup := ROUND(v_left) - v_unbacked;
     END IF;
   END IF;
 
@@ -513,11 +521,16 @@ DECLARE
   v_delta  numeric;
   v_txn_id uuid;
 BEGIN
+  -- NULL: it could not be brought up to date. 0: it already was.
   SELECT id, balance INTO v_fx FROM wallet_accounts
    WHERE account_type = 'platform_fx_reserve' AND user_id = '00000000-0000-0000-0000-000000000001' FOR UPDATE;
   SELECT balance, GREATEST(0, COALESCE(anchor_usd_cents, 0)) AS anchor, unbacked_cup AS unbacked, debt_cup AS debt INTO v_wallet
     FROM wallet_accounts WHERE id = p_account_id FOR UPDATE;
-  IF v_fx.id IS NULL OR v_wallet.balance IS NULL THEN RETURN 0; END IF;
+  IF v_fx.id IS NULL OR v_wallet.balance IS NULL THEN RETURN NULL; END IF;
+  -- The night brings no rate, and it is read here, with this wallet locked: while the night waited for it, somebody could
+  -- use a new one, and the old one would undo what they left until the next night.
+  p_rate := COALESCE(p_rate, NULLIF(public.get_fresh_exchange_rate(), 0));
+  IF p_rate IS NULL THEN RETURN NULL; END IF;
 
   -- A wallet that owes stays below zero.
   v_target := ROUND(v_wallet.anchor / 100.0 * p_rate) + v_wallet.unbacked - v_wallet.debt;
@@ -529,7 +542,7 @@ BEGIN
   -- night of everybody.
   IF GREATEST(abs(v_target), abs(v_delta), abs(v_fx.balance - v_delta)) > 2147483647 THEN
     PERFORM public.log_rpc_attempt('_revalue_wallet', NULL, p_account_id, 'out_of_range', jsonb_build_object('target_cup', v_target, 'rate', p_rate));
-    RETURN 0;
+    RETURN NULL;
   END IF;
 
   INSERT INTO ledger_transactions (idempotency_key, type, status, reference_type, reference_id, description, metadata, created_by, created_at)
@@ -563,8 +576,7 @@ BEGIN
     RAISE WARNING 'revalue_anchored_wallets: platform_fx_reserve missing; skipping';
     RETURN 0;
   END IF;
-  -- 00860: with the reserve locked. While this waits for a refund, the dollar can change, and what the refund left at the
-  -- new rate went back to the old one until the next night.
+  -- Only to know if there is one: _revalue_wallet reads the one of each wallet.
   v_rate := public.get_fresh_exchange_rate();
   IF v_rate IS NULL OR v_rate <= 0 THEN
     RAISE WARNING 'revalue_anchored_wallets: no exchange rate; skipping';
@@ -577,7 +589,7 @@ BEGIN
        AND anchor_usd_cents IS NOT NULL
      ORDER BY id
   LOOP
-    IF public._revalue_wallet(r.id, v_rate, 'fx_reval:' || r.id::text || ':' || to_char((now() AT TIME ZONE 'UTC'), 'YYYYMMDD'), now(), 1) <> 0 THEN
+    IF public._revalue_wallet(r.id, NULL, 'fx_reval:' || r.id::text || ':' || to_char((now() AT TIME ZONE 'UTC'), 'YYYYMMDD'), now(), 1) <> 0 THEN
       v_count := v_count + 1;
     END IF;
   END LOOP;
@@ -756,8 +768,11 @@ BEGIN
     v_amount := v_orig.amount;
   ELSE
     -- Before it in the history.
-    PERFORM public._revalue_wallet(v_recip_account_id, v_rate, 'fx_reval_gift:' || p_transfer_id, now() - interval '1 millisecond');
-    PERFORM public._revalue_wallet(v_sender_account_id, v_rate, 'fx_reval_gift_from:' || p_transfer_id, now() - interval '1 millisecond');
+    IF public._revalue_wallet(v_recip_account_id, v_rate, 'fx_reval_gift:' || p_transfer_id, now() - interval '1 millisecond') IS NULL
+       OR public._revalue_wallet(v_sender_account_id, v_rate, 'fx_reval_gift_from:' || p_transfer_id, now() - interval '1 millisecond') IS NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'gift_wallet_out_of_range',
+        MESSAGE = 'La billetera de una de las dos personas no se puede poner al día con el dólar de hoy. Ajusta las dos a mano.';
+    END IF;
   END IF;
 
   SELECT balance, COALESCE(unbacked_cup, 0), COALESCE(anchor_usd_cents, 0) INTO v_recip_balance, v_recip_unbacked, v_recip_anchor
@@ -908,7 +923,10 @@ BEGIN
   v_fresh := NULLIF(public.get_fresh_exchange_rate(), 0);
   v_rate := COALESCE(v_fresh, public.get_current_exchange_rate());
   IF v_fresh IS NOT NULL THEN
-    PERFORM public._revalue_wallet(v_account_id, v_fresh, 'fx_reval_refund:' || p_payment_intent_id, now() - interval '1 millisecond');  -- before the refund in the history
+    -- Before the refund in the history. If the wallet cannot follow the dollar, it is as without a fresh rate.
+    IF public._revalue_wallet(v_account_id, v_fresh, 'fx_reval_refund:' || p_payment_intent_id, now() - interval '1 millisecond') IS NULL THEN
+      v_fresh := NULL;
+    END IF;
   END IF;
   -- The lock keeps a ride payment from spending the balance between this read and the debit.
   SELECT balance, COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup INTO v_balance, v_anchor, v_unbacked, v_debt
