@@ -117,6 +117,11 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
     if (!focused || focused === document.body || box.current?.contains(focused)) box.current?.focus();
   };
 
+  // Once it is said: while the payment was being opened, the field could not take the focus.
+  useEffect(() => {
+    if (error?.field === 'country') document.getElementById(`recharge-country-${accountId}`)?.focus();
+  }, [error, accountId]);
+
   const pay = async () => {
     if (recharge.sending !== null || !canPay) return;
     // "10,000" is not read as 10: an amount with a thousands separator is refused, never turned into another one.
@@ -125,14 +130,10 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
       setError({ field: 'amount', text: t('corporate_recharge_invalid_range') });
       return;
     }
-    if (!card.country) {
-      setError({ field: 'country', text: t('common:wallet.card_country_required') });
-      document.getElementById(`recharge-country-${accountId}`)?.focus();
-      return;
-    }
     setError(null);
     try {
-      await recharge.pay(accountId, usd, card.country);
+      if (await recharge.pay(accountId, usd, card.current)) return;
+      setError({ field: 'country', text: t('common:wallet.card_country_required') });
     } catch (err) {
       console.error('Company recharge not started:', err);
       setError({ field: null, text: isCardRegionRefusal(err) ? t('wallet.recharge_error_region') : getErrorMessage(err) });
@@ -179,7 +180,7 @@ function Balance({ accountId, userId, recharged, canPay, recharge }: { accountId
                 id={`recharge-country-${accountId}`}
                 label={t('common:wallet.card_country')}
                 hint={t('common:wallet.card_country_hint')}
-                error={error?.field === 'country' ? error.text : null}
+                error={error?.field === 'country' && !card.country ? error.text : null}
               >
                 {(control) => (
                   <CardCountrySelect

@@ -357,13 +357,17 @@ function WalletView({ userId }: { userId: string }) {
       return;
     }
     // TG-491: NETOPIA is told the country of the card, and nobody makes it up.
-    if (!card.country) {
+    // Busy while the session is read again: a second click does not start another payment.
+    setRechargeLoading(true);
+    const billingCountry = await card.current();
+    if (!here.current) return;
+    if (!billingCountry) {
+      setRechargeLoading(false);
       setCountryMissing(true);
       document.getElementById('wallet-card-country')?.focus();
       return;
     }
 
-    setRechargeLoading(true);
     setRechargeError(null);
     try {
       const deviceFingerprint = await computeDeviceFingerprint();
@@ -371,7 +375,7 @@ function WalletView({ userId }: { userId: string }) {
         provider: providerConfig.provider,
         userId,
         amountUsd,
-        billingCountry: card.country,
+        billingCountry,
         deviceFingerprint,
         shortfall: split ? { owedCup: shortfall, coversCup: split.covers, arrivesCup: split.arrives } : undefined,
       });
@@ -674,7 +678,7 @@ function WalletView({ userId }: { userId: string }) {
                 id="wallet-card-country"
                 label={t('common:wallet.card_country')}
                 hint={t('common:wallet.card_country_hint')}
-                error={countryMissing ? t('common:wallet.card_country_required') : null}
+                error={countryMissing && !card.country ? t('common:wallet.card_country_required') : null}
                 style={{ margin: '0.75rem 0' }}
               >
                 {(control) => (
