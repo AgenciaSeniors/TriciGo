@@ -423,6 +423,19 @@ describe('rider app, the days the calendar offers', () => {
   });
 });
 
+// At 320 and 200 % the hour was cut on the right: «1:50 a. m».
+it.each([[360, 1, 'row'], [320, 2, 'column']] as const)('rider app, the day and the hour at width %s and scale %s', async (width, fontScale, direction) => {
+  const sized = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 640, scale: 2, fontScale });
+  try {
+    await renderScreen(ScheduleRideRow, { value: scheduleFromField('2026-12-20T09:30'), onChange: vi.fn() });
+    const hour = getButton(/^Hora:/);
+    expect(getComputedStyle(hour.parentElement!).flexDirection).toBe(direction);
+    expect(getComputedStyle(hour).width === '100%').toBe(direction === 'column');
+  } finally {
+    sized.mockRestore();
+  }
+});
+
 describe('rider app, the detail of a scheduled ride', () => {
   const ride = {
     id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status: 'searching', is_scheduled: true, scheduled_notified: false,
