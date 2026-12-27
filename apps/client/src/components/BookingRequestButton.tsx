@@ -37,7 +37,8 @@ export function BookingRequestButton({
 }) {
   const scheme = useThemeStore((s) => s.resolvedScheme);
   const { width, fontScale } = useWindowDimensions();
-  const stacked = width < 340 || fontScale > 1.3;
+  // One row only where both texts fit whole: a phone of 360 or more with the text at its normal size.
+  const stacked = width / Math.min(Math.max(fontScale, 1), 2) < 360;
   const off = disabled || loading;
   const quiet = disabled && !loading ? buttonDisabledColors[scheme] : null;
   const ink = quiet ? quiet.label : INK;
