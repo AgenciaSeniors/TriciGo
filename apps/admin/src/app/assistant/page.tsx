@@ -93,7 +93,7 @@ export default function AssistantPage() {
             </p>
           ) : null}
         </div>
-        <div role="group" aria-label={t('assistant_page.period')} className="flex gap-1 rounded-xl border border-line bg-surface-elevated p-1">
+        <div role="group" aria-label={t('assistant_page.period')} className="flex max-w-full flex-wrap gap-1 rounded-xl border border-line bg-surface-elevated p-1">
           {DAYS.map((option) => (
             <button key={option} type="button" aria-pressed={days === option} onClick={() => setDays(option)} className={`rounded-lg px-3 py-1.5 text-12.5 font-medium ${days === option ? 'bg-ink text-surface' : 'text-ink-muted hover:text-ink'}`}>
               {t('assistant_page.days', { count: option })}
@@ -128,7 +128,7 @@ export default function AssistantPage() {
         search={{ value: search, onChange: setSearch, placeholder: t('assistant_page.search') }}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <section className="admin-card overflow-hidden" aria-label={t('assistant_page.list_label')}>
           {error ? (
             <DataEmptyState icon={MessagesSquare} tone="danger" title={t('assistant_page.load_error')} body={error} action={{ label: t('common.retry'), onClick: load }} />
@@ -200,7 +200,7 @@ function Conversation({ conversation, message }: { conversation: PanelAssistantC
   const character = nameOf(conversation.character);
   const action = (offered: AssistantAction) => t(`assistant_page.action_${offered.type === 'navigate' ? offered.screen : offered.type}`);
   return (
-    <section className="admin-card flex flex-col gap-5 p-5" aria-label={t('assistant_page.conversation_label')}>
+    <section className="admin-card flex min-w-0 flex-col gap-5 p-5 [overflow-wrap:anywhere]" aria-label={t('assistant_page.conversation_label')}>
       <header className="flex flex-wrap items-center gap-3">
         <Face character={conversation.character} size={48} />
         <div className="min-w-0">

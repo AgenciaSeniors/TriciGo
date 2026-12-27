@@ -263,7 +263,7 @@ export default function DriverFaqsPage() {
               </div>
             ) : null}
 
-            <div className="grid gap-5 xl:grid-cols-3">
+            <div className="grid gap-5 xl:grid-cols-[repeat(auto-fit,minmax(min(100%,max(11rem,30%)),1fr))]">
               {LANGUAGES.map((language) => (
                 <fieldset key={language} className="flex min-w-0 flex-col gap-4">
                   <legend className="mb-3 text-14 font-semibold text-ink">{t(`driver_faqs.language_${language}`)}</legend>
@@ -272,7 +272,7 @@ export default function DriverFaqsPage() {
                     const value = editing.draft[field];
                     return (
                       <label key={field} className="flex flex-col gap-1.5">
-                        <span className="flex justify-between gap-2">
+                        <span className="flex flex-wrap justify-between gap-x-2">
                           <span className={label}>{t(`driver_faqs.${part}`)}</span>
                           <span className="font-mono text-11.5 text-ink-muted">{value.length}/{MAX[part]}</span>
                         </span>

@@ -38,10 +38,65 @@ const READY: Record<string, string> = {
   cancellations: 'Quitar pausa', funnel: 'Elige el período', pulse: 'Aceptan novedades', missed: LONG_NAME, rides: 'Exportar CSV',
   wallet: 'Push bono +5% (1240)', gifts: 'Enviar regalo', receipts: 'Comprobantes', moto: 'Quitar tarjeta de la app',
 };
+const doc = (document_type: string, is_verified = false) => ({ id: document_type, document_type, storage_path: `driver-docs/dp-1/${document_type}/a.jpg`, mime_type: 'image/jpeg', uploaded_at: AT, is_verified, rejected_reason: null });
+const VEHICLE = {
+  id: 'veh-1', driver_id: 'dp-1', type: 'moto', make: 'Mercedes-Benz', model: 'Sprinter 316 CDI', year: 1988, color: 'Blanco', plate_number: 'P372819', has_plate: true, capacity: 4,
+  photo_url: null, accepts_cargo: true, is_active: false, review_status: 'pending', review_reason: null, reviewed_at: null, removed_at: null, created_at: AT, plate_confirmed: false,
+  review_token: 'token-1', plate_to_confirm: false, driver: { id: 'dp-1', user_id: 'u-1', full_name: LONG_NAME, phone: '+5355550199', status: 'approved' },
+  documents: [doc('vehicle_photo'), doc('vehicle_registration'), doc('operating_license', true)], license: doc('drivers_license'), same_plate: [],
+};
+const LONG_ANSWER = 'Paga la comisión. '.repeat(50);
+const FAQ = {
+  audience: 'driver', topic: 'saldo', sort_order: 10, is_active: true, alternates: [], before_approval: false, revision: 3, updated_at: AT, editor: LONG_NAME,
+  question_es: '¿Para qué es mi saldo?', question_en: 'What is my balance for?', question_pt: 'Para que serve meu saldo?', answer_es: LONG_ANSWER, answer_en: LONG_ANSWER, answer_pt: LONG_ANSWER,
+};
+/** Pages and forms that nobody opened here, and lost a button, a count or a state with large text. */
+const FORMS: Record<string, { press?: string; ready: string; answers?: Record<string, unknown> }> = {
+  blog: { press: 'Nuevo post', ready: 'Cancelar' },
+  announcements: { press: 'Nuevo anuncio', ready: 'Cancelar' },
+  promotions: { press: 'Nueva promoción', ready: 'Cancelar' },
+  content: {
+    press: 'Editar', ready: 'Cancelar',
+    answers: { cms_content: [{ id: 'cms-1', slug: 'terms', title_es: 'Términos y Condiciones', title_en: 'Terms and Conditions', body_es: 'x', body_en: 'x', updated_at: AT }] },
+  },
+  assistant: {
+    press: LONG_NAME, ready: 'Comisión de un viaje',
+    answers: {
+      admin_assistant_conversations: [{
+        conversation_id: 'c-1', driver_profile_id: 'dp-1', driver_name: LONG_NAME, is_test: true, character: 'mariela', locale: 'es', turns: 1240, not_helped: 1, fallbacks: 1, failures: 1,
+        proposals: 1, last_question: 'Me quitaron 1,234,567 TriciCoin y no sé por qué', last_turn_at: AT, total_count: 1240,
+      }],
+      admin_assistant_turns: [{
+        turn_id: 't-1', started_at: AT, state: 'answered', question: 'Me quitaron 1,234,567 TriciCoin y no sé por qué', used_tools: ['mi_saldo'], helped: false, outcome: 'fallback', proposal_outcome: 'confirmed',
+        model: 'mistral', input_tokens: 900, output_tokens: 80, cost_micro_usd: 650,
+        answer: { text: 'Es la comisión de un viaje.', mood: 'normal', facts: [{ id: 'M1', label: 'Comisión de un viaje', value: '−1,234,567 TriciCoin' }], source: { id: 'faq/saldo', title: '¿Para qué es mi saldo?', text: '' }, action: { type: 'ticket' } },
+      }],
+      admin_assistant_stats: {
+        questions: 1240, drivers: 410, answered: 1190, fallbacks: 12, failures: 10, helped: 600, notHelped: 70, proposals: 300, confirmed: 210, mode: 'test', providerReady: false,
+        model: 'mistral', dailyLimit: 20, capMicroUsd: 30_000_000, spentMicroUsd: 1_800_000,
+      },
+    },
+  },
+  faqs: { press: '¿Para qué es mi saldo?', ready: '900/900', answers: { admin_support_faqs: [FAQ] } },
+  vehicles: { ready: 'Sin verificar', answers: { ops_vehicles: { success: true, vehicles: [VEHICLE] } } },
+  reports: {
+    ready: '1240 instalaciones',
+    answers: {
+      get_product_failures: {
+        days: 30, places_not_found: [], push_outcomes: [], push_reach: { riders_active: 1240, riders_reachable: 980, drivers_active: 1240, drivers_reachable: 980 },
+        app_versions: [{ app: 'driver', version: '1.0.0', platform: 'android', installs: 1240 }], failed_payments: [{ reason: 'Fondos insuficientes en la tarjeta', payments: 1240, last_seen: AT }],
+      },
+    },
+  },
+  pois: {
+    ready: 'Siguiente',
+    answers: { admin_list_pois: [{ id: 1, name: LONG_NAME, display_name: LONG_NAME, tricigo_category: 'restaurant', source: 'overture', is_active: true, is_admin: true, latitude: 23.13, longitude: -82.36, total_count: 1240 }] },
+  },
+};
 const MOTO = { admin_moto_deportiva_overview: { active: true, visible: true, card_visible: true, status: 'available', pilots: [] } };
 
 describe.concurrent('the pages with small text', () => {
-  it.for(Object.keys(READY).flatMap((show) => ([[360, 1.3], [360, 2], [768, 2], [1024, 1.5], [1366, 2]] as const).map((size) => [show, ...size] as const)).concat([['moto', 320, 2]] as never))(
+  it.for(Object.keys(READY).flatMap((show) => ([[360, 1.3], [360, 2], [768, 2], [1024, 1.5], [1366, 2]] as const).map((size) => [show, ...size] as const)).concat([['moto', 320, 2], ['pulse', 320, 2]] as never))(
     '%s holds at %s px with text x%s',
     async ([show, width, text], { open }) => {
       // As tall as the page: everything is in view.
@@ -54,6 +109,53 @@ describe.concurrent('the pages with small text', () => {
       expect(await lostControls(page)).toEqual([]);
     },
   );
+
+  it.for(Object.keys(FORMS).flatMap((show) => ([[320, 2], [360, 2], [768, 2], [1024, 2], [1280, 2]] as const).map((size) => [show, ...size] as const)))(
+    '%s, with its form open, holds at %s px with text x%s',
+    async ([show, width, text], { open }) => {
+      const { press, ready, answers } = FORMS[show]!;
+      const page = await open({ show, width, text, height: 6000, answers: { ...answers } });
+      const main = page.locator('main');
+      if (press) await main.locator('button, a').filter({ hasText: press }).first().click();
+      await main.getByText(ready, { exact: true }).first().waitFor({ state: 'attached' });
+      await page.waitForTimeout(150);
+      expect(await spilledText(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
+      expect(await coveredText(page)).toEqual([]);
+      expect(await lostControls(page)).toEqual([]);
+    },
+  );
+
+  it.for([['vehicles', 360, 2], ['vehicles', 1280, 3], ['faqs', 1024, 1], ['faqs', 1280, 3], ['pois', 768, 4], ['pois', 1280, 4]] as const)(
+    'at the normal text size %s keeps its columns at %s px: %s',
+    async ([show, width, columns], { open }) => {
+      const { press, ready, answers } = FORMS[show]!;
+      const page = await open({ show, width, height: 6000, answers: { ...answers } });
+      const main = page.locator('main');
+      if (press) await main.locator('button').filter({ hasText: press }).first().click();
+      const inside = main.getByText(show === 'pois' ? 'Solo activos' : ready, { exact: true }).first();
+      await inside.waitFor({ state: 'attached' });
+      expect(await inside.evaluate((el) => getComputedStyle(el.closest('.grid')!).gridTemplateColumns.split(' ').filter((track) => track !== '0px').length)).toBe(columns);
+    },
+  );
+
+  // With a width of its own for each count, 51 % had a shorter bar than 49 %.
+  it.for([[360, 1], [360, 2], [1024, 1], [1280, 1], [1280, 2]] as const)('the bars of the reasons are on one scale at %s px with text x%s', async ([width, text], { open }) => {
+    const by_reason = [{ reason_code: 'vehicle_issue', count: 101 }, { reason_code: 'rider_asked', count: 98 }, { reason_code: 'too_far', count: 1 }];
+    const summary = { ...ANSWERS.admin_driver_cancellation_summary, by_reason };
+    const page = await open({ show: 'cancellations', width, text, height: 6000, answers: { ...ANSWERS, admin_driver_cancellation_summary: summary } });
+    const tracks = page.locator('main [data-track]');
+    await tracks.first().waitFor();
+    const bars = await tracks.evaluateAll((all) => all.map((track) => [track.getBoundingClientRect().width, track.firstElementChild!.getBoundingClientRect().width]));
+    expect(bars).toHaveLength(3);
+    for (const [track, bar] of bars) {
+      expect(track).toBeCloseTo(bars[0]![0]!, 0);
+      expect(track).toBeGreaterThan(40);
+      expect(bar).toBeLessThanOrEqual(track!);
+    }
+    expect(bars[0]![1]!).toBeGreaterThan(bars[1]![1]!);
+    expect(bars[1]![1]!).toBeGreaterThan(bars[2]![1]!);
+  });
 
   it.for([1, 1.3, 2])('the magnifier of a search does not cover its words, with text x%s', async (text, { open }) => {
     const page = await open({ show: 'list', width: 1366, text });

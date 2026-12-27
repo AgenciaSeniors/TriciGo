@@ -130,11 +130,11 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             {data.appVersions.length === 0 ? empty(t('product_failures.versions_empty', { defaultValue: 'Se llena cuando salga la versión de la app que reporta aperturas.' })) : (
               <ul className="flex flex-col gap-1.5 px-5 pb-5">
                 {data.appVersions.map((v, i) => (
-                  <li key={`${v.app}-${v.version}-${v.platform}-${i}`} className="flex justify-between gap-3 text-13">
-                    <span className="text-ink">
+                  <li key={`${v.app}-${v.version}-${v.platform}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-13">
+                    <span className="min-w-0 break-words text-ink">
                       {appName(v.app)} {v.version ?? t('metrics.unavailable')} · {v.platform ?? t('metrics.unavailable')}
                     </span>
-                    <span className="shrink-0 text-ink-muted">
+                    <span className="text-ink-muted">
                       {t('product_failures.installs', {
                         count: v.installs,
                         defaultValue: '{{count}} instalaciones',
@@ -152,9 +152,9 @@ export function ProductFailuresSection({ days = 30 }: { days?: number }) {
             {data.failedPayments.length === 0 ? empty(t('product_failures.payments_empty', { defaultValue: 'No falló ningún pago en este período.' })) : (
               <ul className="flex flex-col gap-1.5 px-5 pb-5">
                 {data.failedPayments.map((p, i) => (
-                  <li key={`${p.reason}-${i}`} className="flex justify-between gap-3 text-13">
+                  <li key={`${p.reason}-${i}`} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-13">
                     <span className="min-w-0 break-words text-ink">{p.reason}</span>
-                    <span className="shrink-0 text-ink-muted">
+                    <span className="text-ink-muted">
                       {t('product_failures.payments_count', {
                         count: p.payments,
                         defaultValue: '{{count}} pagos',

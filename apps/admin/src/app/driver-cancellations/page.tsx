@@ -308,6 +308,9 @@ export default function DriverCancellationsPage() {
   const rides = summary?.rides;
   const c = summary?.cancellations;
   const reasonsTotal = (summary?.by_reason ?? []).reduce((acc, x) => acc + x.count, 0);
+  // One width for every count, the longest one: with each its own, the bars were not on the same scale.
+  const reasonCount = (count: number) => `${count} · ${pct(count, reasonsTotal)}`;
+  const reasonCountWidth = `${Math.max(7, ...(summary?.by_reason ?? []).map((x) => reasonCount(x.count).length))}ch`;
 
   return (
     <div className="space-y-4">
@@ -384,14 +387,14 @@ export default function DriverCancellationsPage() {
                     className="flex w-full flex-wrap items-center gap-x-3 text-left text-13"
                   >
                     <span className="w-48 max-w-full shrink-0 truncate text-ink">{reasonLabel(x.reason_code)}</span>
-                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
+                    <span data-track className="h-2 flex-[1_1_3rem] overflow-hidden rounded-full bg-surface-sunken">
                       <span
                         className="block h-full rounded-full bg-primary-500"
                         style={{ width: `${reasonsTotal ? (x.count / reasonsTotal) * 100 : 0}%` }}
                       />
                     </span>
-                    <span className="ml-auto min-w-14 shrink-0 whitespace-nowrap text-right font-mono text-ink" data-tabular>
-                      {x.count} · {pct(x.count, reasonsTotal)}
+                    <span className="shrink-0 whitespace-nowrap text-right font-mono text-ink" style={{ width: reasonCountWidth }} data-tabular>
+                      {reasonCount(x.count)}
                     </span>
                   </button>
                 </li>

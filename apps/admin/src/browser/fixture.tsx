@@ -5,14 +5,23 @@ import { createRoot } from 'react-dom/client';
 import { Car, Users } from 'lucide-react';
 import '@/app/globals.css';
 import { AdminShell } from '@/components/layout/AdminShell';
+import AnnouncementsPage from '@/app/announcements/page';
+import AssistantPage from '@/app/assistant/page';
+import BlogPage from '@/app/blog/page';
+import ContentPage from '@/app/content/page';
+import DriverFaqsPage from '@/app/content/driver-faqs/page';
 import DriverCancellationsPage from '@/app/driver-cancellations/page';
 import FunnelPage from '@/app/funnel/page';
 import LaunchPulsePage from '@/app/launch-pulse/page';
 import MissedRidesPage from '@/app/missed-rides/page';
 import MotoDeportivaPage from '@/app/moto-deportiva/page';
+import PoisPage from '@/app/pois/page';
+import PromotionsPage from '@/app/promotions/page';
+import ReportsPage from '@/app/reports/page';
 import RidesPage from '@/app/rides/page';
 import SettingsPage from '@/app/settings/page';
 import SupportPage from '@/app/support/page';
+import VehicleReviewPage from '@/app/vehicle-review/page';
 import WalletPage from '@/app/wallet/page';
 import GiftsPage from '@/app/wallet/gifts/page';
 import ReceiptsPage from '@/app/wallet/receipts/page';
@@ -217,6 +226,8 @@ const PAGES: Record<string, ComponentType> = {
   windows: Windows, crop: Crop, history: History, 'service-types': ServiceTypesPage, zones: ZonesPage,
   cancellations: DriverCancellationsPage, funnel: FunnelPage, pulse: LaunchPulsePage, missed: MissedRidesPage, rides: RidesPage,
   wallet: WalletPage, gifts: GiftsPage, receipts: ReceiptsPage,
+  blog: BlogPage, announcements: AnnouncementsPage, promotions: PromotionsPage, content: ContentPage, assistant: AssistantPage, faqs: DriverFaqsPage,
+  vehicles: VehicleReviewPage, reports: ReportsPage, pois: PoisPage,
 };
 const show = new URLSearchParams(window.location.search).get('show') ?? 'list';
 const Page = PAGES[show];

@@ -783,8 +783,8 @@ export default function LaunchPulsePage() {
                     .map((p) => `${funnelLabels[p.key]}: ${num(p.count)} (${dec(share(p.count, w.requests) ?? 0)} %)`)
                     .join(' · ');
                   return (
-                    <div key={w.week_start} className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] items-center gap-3">
-                      <span className="text-11.5 text-ink-muted">
+                    <div key={w.week_start} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="w-[4.5rem] shrink-0 text-11.5 text-ink-muted">
                         {dayLabel(w.week_start)}
                         {w.is_current && (
                           <span className="block text-10 text-ink-subtle">
@@ -792,7 +792,7 @@ export default function LaunchPulsePage() {
                           </span>
                         )}
                       </span>
-                      <div className="h-4">
+                      <div className="h-4 flex-[1_1_4rem]">
                         {w.requests > 0 ? (
                           <div
                             role="img"
@@ -815,7 +815,7 @@ export default function LaunchPulsePage() {
                           </span>
                         )}
                       </div>
-                      <span className="text-right font-mono text-11.5 text-ink" data-tabular>
+                      <span className="w-10 shrink-0 text-right font-mono text-11.5 text-ink" data-tabular>
                         {num(w.requests)}
                       </span>
                     </div>

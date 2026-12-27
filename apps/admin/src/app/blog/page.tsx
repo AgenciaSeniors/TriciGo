@@ -401,7 +401,7 @@ export default function BlogAdminPage() {
             </Field>
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
               onClick={resetForm}
               className="rounded-full border border-line bg-surface px-4 py-1.5 text-12.5 font-medium text-ink hover:bg-surface-sunken"

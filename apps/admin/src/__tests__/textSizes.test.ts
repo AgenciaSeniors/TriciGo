@@ -10,8 +10,15 @@ const SRC = join(process.cwd(), 'src');
 /** A size that ends in pixels or points. `min(0.625rem,12px)` is not one: it grows until it fills its badge. */
 const FIXED_CLASS = /(?:^|[\s"'`:!}])((?:text-\[(?:length:)?|\[font-size:)[^\]\s]*(?:px|pt)\])/;
 const FIXED_CSS = /font-size:\s*[\d.]+(?:px|pt)/;
-/** The letter of an avatar: it could only grow if its circle did. */
-const AVATAR = (text: string) => /(?:^|[\s"'`])(?:h-\[[\d.]+px\].*\bw-\[[\d.]+px\]|size-\[[\d.]+px\])/.test(text);
+/** The files with an avatar, one in each: its letter could only grow if its circle did. */
+const AVATARS = ['app/drivers/page.tsx', 'components/data/PersonCell.tsx', 'components/layout/Header.tsx', 'components/layout/Sidebar.tsx'];
+/** That letter: in one of those files, in the middle of a square that is not a title nor a control. */
+const isAvatar = (node: ts.Node, name: string) => {
+  let up: ts.Node | undefined = node;
+  while (up && !ts.isJsxOpeningLikeElement(up)) up = up.parent;
+  return AVATARS.includes(name.split(sep).join('/')) && !!up && /^(?:span|div)$/.test(up.tagName.getText())
+    && /\bh-\[([\d.]+px)\] w-\[\1\] shrink-0 items-center justify-center rounded-/.test(node.getText());
+};
 const isText = (node: ts.Node) => ts.isStringLiteralLike(node) || ts.isTemplateExpression(node) || ts.isJsxText(node);
 
 /** Where a file has a text size that does not grow, and what it says. */
@@ -44,7 +51,7 @@ function fixedSizes(code: string, name = 'page.tsx'): string[] {
     // Any text of the file, wherever it is used: on the element, in a constant or spread into it.
     if (isText(node)) {
       const size = node.getText().match(FIXED_CLASS)?.[1] ?? node.getText().match(FIXED_CSS)?.[0];
-      if (size && !AVATAR(node.getText())) report(node, size);
+      if (size && !isAvatar(node, name)) report(node, size);
     } else if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && named(node.name) && fixed(node.initializer)) report(node, node.getText());
     else if (ts.isShorthandPropertyAssignment(node) && named(node.name) && fixed(node.name)) report(node, node.getText());
     else if (ts.isBinaryExpression(node) && ts.isPropertyAccessExpression(node.left) && named(node.left.name) && fixed(node.right)) report(node, node.getText());
@@ -62,6 +69,23 @@ describe('the size of the text', () => {
   it('no text of the panel is fixed in pixels', () => {
     expect(files.length).toBeGreaterThan(200);
     expect(files.flatMap((file) => fixedSizes(readFileSync(join(SRC, file), 'utf-8'), file))).toEqual([]);
+  });
+
+  it('leaves alone the letter of an avatar, once in each file that has one', () => {
+    for (const file of AVATARS) {
+      const code = readFileSync(join(SRC, file), 'utf-8');
+      expect(fixedSizes(code, file), file).toEqual([]);
+      expect(fixedSizes(code, 'page.tsx'), file).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    ['a title in a box of a fixed size', '<h1 className="h-[40px] w-[160px] text-[12px]">Resumen</h1>'],
+    ['a title in a square', '<h1 className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[14px]">T</h1>'],
+    ['a button in a square', '<button className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[14px]">Ver</button>'],
+    ['a box that is not a square', '<span className="flex h-[40px] w-[160px] shrink-0 items-center justify-center rounded-full text-[14px]">Ver</span>'],
+  ])('finds %s, also in a file with an avatar', (_what, code) => {
+    expect(fixedSizes(code, AVATARS[0])).toHaveLength(1);
   });
 
   it.each([
@@ -96,7 +120,6 @@ describe('the size of the text', () => {
   it.each([
     ['a size of the scale', '<h1 className="font-display text-page md:text-page-lg">Viajes</h1>'],
     ['a small size of the scale', '<p className="text-12.5 text-ink">Viajes</p>'],
-    ['the letter of an avatar', '<span className="flex h-[36px] w-[36px] text-[14px]">T</span>'],
     ['a number that stops where its badge ends', '<span className="text-[length:min(0.625rem,12px)]">3</span>'],
     ['a size in rem', "<h1 style={{ fontSize: '1.5rem' }}>Viajes</h1>"],
     ['a size that is worked out', '<p style={{ fontSize: figureSize(value, hero ? 4.75 : 2.75) }}>3</p>'],

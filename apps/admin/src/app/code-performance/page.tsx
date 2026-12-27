@@ -988,7 +988,7 @@ export default function CodePerformancePage() {
             <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400" data-tabular>
               {num(c.first_rides)}
             </span>
-            <span className="whitespace-nowrap text-11 text-ink-muted">
+            <span className="text-11 text-ink-muted md:whitespace-nowrap">
               {firstRidesSplit(c.riders_with_ride, c.drivers_with_ride)}
             </span>
           </span>
@@ -1106,7 +1106,7 @@ export default function CodePerformancePage() {
         id: 'drivers_bonus_paid',
         header: t('code_performance.col_drivers_bonus_paid', { defaultValue: 'Bonos a choferes' }),
         cell: (c) => (
-          <span className="whitespace-nowrap font-mono text-ink-muted" data-tabular>
+          <span className="font-mono text-ink-muted md:whitespace-nowrap" data-tabular>
             {num(c.drivers_bonus_paid)}
             {c.drivers_bonus_paid > 0 ? ` · ${formatTRC(c.driver_bonus_paid_cup)}` : ''}
           </span>

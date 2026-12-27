@@ -492,7 +492,7 @@ export default function AnnouncementsAdminPage() {
             </Field>
           </fieldset>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
               disabled={saving}
               onClick={resetForm}

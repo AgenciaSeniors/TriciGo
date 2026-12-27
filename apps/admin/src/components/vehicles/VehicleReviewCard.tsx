@@ -182,7 +182,7 @@ function DocumentTile({
 
   return (
     <div className="min-w-0 rounded-lg border border-line p-2">
-      <div className="mb-1.5 flex items-start justify-between gap-1.5">
+      <div className="mb-1.5 flex flex-wrap items-start justify-between gap-1.5">
         <p className="min-w-0 break-words text-11.5 font-medium leading-tight text-ink">{label}</p>
         <span className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-10 font-medium ${state.tone}`}>
           {state.text}
@@ -305,12 +305,12 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       className={`rounded-xl border p-4 ${removed ? 'border-line bg-surface-sunken/40' : 'border-line bg-surface-elevated'}`}
     >
       {/* Vehicle */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-[1_1_9rem] items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-500/10 text-primary-700 dark:text-primary-400">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <p className="text-sm font-semibold text-ink">
               {[typeLabel, `${card.make} ${card.model}`.trim()].filter(Boolean).join(' · ')}
             </p>
@@ -325,7 +325,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
             </p>
           </div>
         </div>
-        <div className="shrink-0 text-right">
+        <div className="ml-auto text-right">
           <p className={`font-mono text-sm font-semibold ${card.has_plate ? 'text-ink' : 'text-ink-muted'}`}>{plateText}</p>
           {card.plate_confirmed && (
             <p className="inline-flex items-center gap-1 text-10.5 text-emerald-700 dark:text-emerald-400">
@@ -415,7 +415,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       <p className="mb-1.5 mt-3 text-11 font-medium uppercase tracking-wider text-ink-muted">
         {t('vehicle_review.documents')}
       </p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,40%)),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,max(6.5rem,30%)),1fr))]">
         <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required />
         {!isBicycle && (
           <DocumentTile
@@ -509,7 +509,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
                 />
                 <span className="text-11 text-ink-muted">{t('vehicle_review.reject_hint')}</span>
               </label>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setRejecting(false)}

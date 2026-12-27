@@ -812,7 +812,7 @@ export default function PromotionsAdminPage() {
             </Field>
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
               disabled={saving}
               onClick={resetForm}
