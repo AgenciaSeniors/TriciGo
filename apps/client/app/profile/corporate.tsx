@@ -187,7 +187,7 @@ export default function CorporateProfileScreen() {
   const [rechargeAmount, setRechargeAmount] = useState('');
   const [recharging, setRecharging] = useState(false);
   // TG-491: the card of whoever pays for the company. Starts with the country of the phone they confirmed.
-  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
+  const { country: cardCountry, choose: chooseCardCountry, current: currentCardCountry } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
 
@@ -409,11 +409,14 @@ export default function CorporateProfileScreen() {
       );
       return;
     }
-    if (!cardCountry) {
+    // Busy while the session is read again: a second tap does not start another payment.
+    setRecharging(true);
+    const billingCountry = await currentCardCountry();
+    if (!billingCountry) {
+      setRecharging(false);
       setCountryMissing(true);
       return;
     }
-    setRecharging(true);
     try {
       // 1. Create intent — corporate_account_id triggers corp routing
       // PERF: mint the proxy creds in parallel with the intent creation.
@@ -422,7 +425,7 @@ export default function CorporateProfileScreen() {
           provider: 'netopia',
           userId,
           amountUsd,
-          billingCountry: cardCountry,
+          billingCountry,
           corporateAccountId: accountId,
           returnUrl: RETURN_URL_BASE,
         }),
@@ -1136,7 +1139,7 @@ export default function CorporateProfileScreen() {
                             value={cardCountry}
                             onPress={() => setChoosingCountry(true)}
                             disabled={recharging}
-                            error={countryMissing ? t('common:wallet.card_country_required') : null}
+                            error={countryMissing && !cardCountry ? t('common:wallet.card_country_required') : null}
                           />
                         </View>
                         <View className="mt-2">

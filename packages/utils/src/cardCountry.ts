@@ -1,7 +1,7 @@
 // "País de la tarjeta" (TG-491): the list a person chooses from before paying, in their language,
 // for the web's <select> and for the search of the apps. The countries themselves, and the one a
 // phone says, are in billingCountry.ts.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BILLING_COUNTRIES, type CountryLanguage, billingCountry, countryOfPhone } from './billingCountry';
 
 export interface CardCountryOption {
@@ -72,29 +72,44 @@ export function searchCardCountries(text: string, locale: string | undefined): C
  * to NETOPIA as if the person had chosen it, so a number nobody proved is not enough. What one
  * account chose is not offered to the next one on the same phone.
  *
- * `confirmedPhone` is `authService.getConfirmedPhone`: this package has no session to read.
+ * The session can change its phone and still be of the same account, with the screen open. So the
+ * country is read again when the session changes, and `current()` once more when the person pays:
+ * what it answers is what goes to NETOPIA, never `country`, which is only what the screen shows.
+ *
+ * `confirmedPhone` is `authService.getConfirmedPhone` and `onSessionChange`, the function of the same
+ * name there: this package has no session to read.
  */
 export function useCardCountry(
   accountId: string | null | undefined,
   confirmedPhone: (accountId: string) => Promise<string | null>,
+  onSessionChange: (changed: () => void) => () => void,
 ): {
   country: string | null;
   choose: (code: string) => void;
+  current: () => Promise<string | null>;
 } {
   const [chosen, setChosen] = useState<{ accountId: string | null | undefined; code: string } | null>(null);
   const [confirmed, setConfirmed] = useState<{ accountId: string; phone: string | null } | null>(null);
-  useEffect(() => {
-    if (!accountId) return;
-    let alive = true;
-    confirmedPhone(accountId).then(
-      (phone) => { if (alive) setConfirmed({ accountId, phone }); },
-      () => { /* No session to read: it is asked. */ },
-    );
-    return () => { alive = false; };
+  const lastRead = useRef(0);
+  const read = useCallback(async () => {
+    if (!accountId) return null;
+    const turn = ++lastRead.current;
+    // No session to read: it is asked.
+    const phone = await confirmedPhone(accountId).catch(() => null);
+    // An answer that comes after a newer read says what the session was, not what it is.
+    if (turn === lastRead.current) setConfirmed({ accountId, phone });
+    return phone;
   }, [accountId, confirmedPhone]);
+  useEffect(() => {
+    void read();
+    const stop = onSessionChange(() => { void read(); });
+    return () => {
+      lastRead.current += 1;
+      stop();
+    };
+  }, [read, onSessionChange]);
   const phone = confirmed && confirmed.accountId === accountId ? confirmed.phone : null;
-  return {
-    country: chosen && chosen.accountId === accountId ? chosen.code : countryOfPhone(phone),
-    choose: (code) => setChosen({ accountId, code }),
-  };
+  const byHand = chosen && chosen.accountId === accountId ? chosen.code : null;
+  const current = useCallback(async () => byHand ?? countryOfPhone(await read()), [byHand, read]);
+  return { country: byHand ?? countryOfPhone(phone), choose: (code) => setChosen({ accountId, code }), current };
 }

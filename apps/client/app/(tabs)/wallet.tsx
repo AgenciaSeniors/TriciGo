@@ -851,7 +851,7 @@ function NativeWalletScreen() {
   const [rechargeSheetVisible, setRechargeSheetVisible] = useState(false);
   const [rechargeAmount, setRechargeAmount] = useState('20');
   // TG-491: starts with the country of the phone the account confirmed; the card can be from another one.
-  const { country: cardCountry, choose: chooseCardCountry } = useCardCountry(userId, authService.getConfirmedPhone);
+  const { country: cardCountry, choose: chooseCardCountry, current: currentCardCountry } = useCardCountry(userId, authService.getConfirmedPhone, authService.onSessionChange);
   const [choosingCountry, setChoosingCountry] = useState(false);
   const [countryMissing, setCountryMissing] = useState(false);
   const rechargeListRef = useRef<ScrollView>(null);
@@ -1211,9 +1211,13 @@ function NativeWalletScreen() {
       });
       return;
     }
+    // Busy while the session is read again: a second tap does not start another payment.
+    setRechargeSubmitting(true);
+    const billingCountry = await currentCardCountry();
     // Said under the field, with the sheet still open: NETOPIA needs it and nobody makes it up (TG-491).
     // The button is always in view and the field may not be: the form goes to it.
-    if (!cardCountry) {
+    if (!billingCountry) {
+      setRechargeSubmitting(false);
       setCountryMissing(true);
       Keyboard.dismiss();
       scrollToView(rechargeListRef.current, rechargeFormRef.current, cardCountryRef.current);
@@ -1223,7 +1227,6 @@ function NativeWalletScreen() {
     setRechargeSheetVisible(false);
     setPreparingPayment(true);
     setIsProcessing(true);
-    setRechargeSubmitting(true);
     try {
       // RECARGA V2: pass the NET USD amount. The edge function computes
       // the additive fee (3% min $0.50) and tells NETOPIA the full
@@ -1235,7 +1238,7 @@ function NativeWalletScreen() {
           provider: 'netopia',
           userId,
           amountUsd: usd,
-          billingCountry: cardCountry,
+          billingCountry,
           returnUrl: RETURN_URL_BASE,
         }),
         prewarmNetopiaProxy(),
@@ -1362,7 +1365,7 @@ function NativeWalletScreen() {
       setRechargeSubmitting(false);
       setIsProcessing(false);
     }
-  }, [userId, rechargeAmount, cardCountry, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
+  }, [userId, rechargeAmount, currentCardCountry, exchangeRate, t, fetchData, openReceiptNative, MAX_RECHARGE_USD, MIN_RECHARGE_USD]);
   const debouncedSubmitRecharge = useDebouncePress(submitRecharge);
 
   // "Este mes" (D43): every completed ride, cash included, with its value. It is not what the person
@@ -2098,7 +2101,7 @@ function NativeWalletScreen() {
             <CardCountryField
               value={cardCountry}
               onPress={openCountries}
-              error={countryMissing ? t('wallet.card_country_required') : null}
+              error={countryMissing && !cardCountry ? t('wallet.card_country_required') : null}
             />
           </View>
           {/* Post-NETOPIA cutover: the banner is now always shown — the

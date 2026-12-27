@@ -2,6 +2,7 @@
 // "País de la tarjeta" before paying in the driver app (TG-491): NETOPIA was told "București, Romania"
 // for everybody.
 // ============================================================
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeKeyboard, KEYBOARD_HEIGHT } from '@tricigo/screen-test/android-keyboard';
 import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -12,6 +13,7 @@ vi.mock('@/components/NetopiaCheckout', () => ({
   PaymentLoadingOverlay: () => null,
 }));
 
+import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import RechargeScreen from '../../../app/wallet/recharge';
 
@@ -19,6 +21,23 @@ const USER = '22222222-2222-4222-8222-222222222222';
 let backend: FakeSupabase;
 const payments = () => backend.calls('create-netopia-payment-intent');
 const field = (name: string) => getButton(`País de la tarjeta: ${name}`);
+const MISSING = 'Elige el país de la tarjeta.';
+
+/**
+ * With the screen open, the session changes its phone and is still of the same account. Each one also
+ * without the notice of that change: what counts is what the session says when the person pays.
+ */
+const SESSION_CHANGES = ([
+  ['no phone', null, true, null], ['a phone nobody confirmed', '+34600000001', false, null], ['another confirmed phone', '+34600000001', true, 'ES'],
+] as const).flatMap((change) => [[...change, 'told'], [...change, 'not told']] as const);
+/** Changes the session, before or after anybody listens. */
+async function changeSession(phone: string | null, phoneConfirmed: boolean) {
+  await act(async () => {
+    await backend.signIn({ id: USER, phone, phoneConfirmed });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+const listenOnly = (notice: 'told' | 'not told') => { if (notice === 'not told') vi.spyOn(authService, 'onSessionChange').mockReturnValue(() => {}); };
 
 /** `profile` is users.phone, which its owner writes and proves nothing (00599); `phone` is the one of the session. */
 async function open(phone: string | null, { confirmed = true, profile = phone }: { confirmed?: boolean; profile?: string | null } = {}) {
@@ -60,6 +79,33 @@ describe('the recharge of the driver', { timeout: 30_000 }, () => {
   it('starts with the confirmed phone, not with another one of the profile', async () => {
     await open('+5350000002', { profile: '+12025550140' });
     field('Cuba');
+  });
+
+  it.each(SESSION_CHANGES)('a session that now has %s (%s, confirmed %s) pays with %s, %s', async (_label, phone, confirmed, code, notice) => {
+    listenOnly(notice);
+    await open('+5350000001');
+    field('Cuba');
+    await changeSession(phone, confirmed);
+    if (notice === 'told') field(code ? 'España' : 'Elige el país');
+    await press(getButton('Pagar con tarjeta'));
+    if (code) {
+      await waitFor(() => expect(payments()).toHaveLength(1));
+      expect(payments()[0]!.body).toMatchObject({ billing_country: code });
+    } else {
+      await waitFor(() => expect(screenText()).toContain(MISSING));
+      field('Elige el país');
+      expect(payments()).toHaveLength(0);
+    }
+  });
+
+  it('keeps the country chosen by hand when the session changes', async () => {
+    await open('+5350000001');
+    await press(field('Cuba'));
+    await press(getButton('México'));
+    await changeSession('+34600000001', true);
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'MX' });
   });
 
   it('pays with the one the driver changes it to', async () => {

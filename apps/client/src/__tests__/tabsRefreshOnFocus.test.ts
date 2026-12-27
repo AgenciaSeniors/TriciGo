@@ -184,6 +184,7 @@ beforeEach(() => {
   resetScreenStubs();
   // A recharge starts with the country of the phone the session proved (TG-491).
   vi.spyOn(authService, 'getConfirmedPhone').mockResolvedValue('+5350000001');
+  vi.spyOn(authService, 'onSessionChange').mockReturnValue(() => {});
 });
 
 afterEach(async () => {
