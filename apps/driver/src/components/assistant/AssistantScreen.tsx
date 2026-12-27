@@ -330,6 +330,8 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   // The card of the answer. Once the driver confirms it the team has it or may have it, also when it failed:
   // it stays, and goes again as the same one, until the server refuses it or the driver leaves it aside.
   const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
+  // Sent, refused or left aside, it has no button any more, and what the answer said about it goes too.
+  const [buttonGone, setButtonGone] = useState(false);
   // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
   const toPerson = helped === false && card !== 'confirmed';
   const asked = (
@@ -337,8 +339,8 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
       <Text variant="body" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 22, fontWeight: '700' }}>{t('assistant.you')} </Text>{question}
     </Text>
   );
-  const big = (text: string, testID?: string) => (
-    <Text testID={testID} variant="body" accessibilityLiveRegion="polite" style={{ color: palette.ink.primary, fontSize: 18, lineHeight: 26, fontWeight: '500' }}>{text}</Text>
+  const big = (text: string, testID?: string, aloud = true) => (
+    <Text testID={testID} variant="body" accessibilityLiveRegion={aloud ? 'polite' : 'none'} style={{ color: palette.ink.primary, fontSize: 18, lineHeight: 26, fontWeight: '500' }}>{text}</Text>
   );
   // An answer about danger brings its own text; until then, ours.
   const danger = inDanger(exchange);
@@ -367,6 +369,7 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   }
 
   const facts = factsOutsideTheCard(answer);
+  const words = buttonGone ? answer.withoutButton ?? answer.text : answer.text;
   const rate = (value: boolean) => {
     setHelped(value);
     if (turnId) void assistantService.rate(turnId, { helped: value });
@@ -381,6 +384,7 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
     const step = (now: CardStep) => {
       if (ofTheAnswer) setCard(now === 'cancelled' ? 'open' : now === 'refused' ? now : 'confirmed');
+      if (ofTheAnswer && now !== 'sending') setButtonGone(true);
       if (now === 'sent' || now === 'cancelled') outcome(now === 'sent' ? 'confirmed' : now);
     };
     return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
@@ -389,7 +393,7 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     <>
       {asked}
       {guided ? null : police}
-      {big(answer.text, 'assistant-answer')}
+      {words ? big(words, 'assistant-answer', !buttonGone) : null}
       {guided ? police : null}
       {facts.length ? <SoftBox testID="assistant-facts">{facts.map((fact) => <Line key={fact.id} label={fact.label} value={fact.value} />)}</SoftBox> : null}
       {/* One that was confirmed is never taken away: it holds what happened with what the driver sent. */}

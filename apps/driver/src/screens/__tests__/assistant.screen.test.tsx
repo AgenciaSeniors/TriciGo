@@ -619,6 +619,25 @@ describe('the cards', () => {
       await AsyncStorage.clear();
     }
   });
+  it.each([['is sent', 'assistant-card-confirm'], ['is left aside', 'assistant-card-cancel']])('when the card %s, what the answer said about its button goes too', async (_how, button) => {
+    const about = { text: 'Lo ve una persona. Toca el botón de abajo.', withoutButton: 'Lo ve una persona.' };
+    const screen = await answered({ type: 'ticket' }, about);
+    expect(byId('assistant-answer')!.textContent).toBe(about.text);
+    await press(byId(button)!);
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton));
+    // Among what was said before there is no button either.
+    backend.onFunction('driver-assistant', () => reply({ text: 'Desde la app.' }, 't-2'));
+    await ask('¿Y dónde recargo?');
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe('Desde la app.'));
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain(`Pancho: ${about.withoutButton}`);
+    expect(screenText()).not.toContain('Toca el botón');
+    await screen.unmount();
+    // An answer that said nothing else leaves its place to the card.
+    await answered({ type: 'ticket' }, { text: 'Toca el botón de abajo.', withoutButton: '' });
+    await press(byId(button)!);
+    await waitFor(() => expect(byId('assistant-answer')).toBeNull());
+  });
   it('what was already sent stays sent when the answer did not help, and is not offered twice', async () => {
     for (const type of ['ticket', 'review'] as const) {
       const screen = await answered({ type });

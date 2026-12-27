@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assistantService } from '@tricigo/api';
-import type { AssistantAnswer, AssistantCharacter, AssistantLocale, AssistantTurn, MyAssistant } from '@tricigo/types';
+import type { AssistantAnswer, AssistantCharacter, AssistantLocale, MyAssistant } from '@tricigo/types';
 import { newUuid } from '@/lib/device';
 import { chooseCharacter, loadCharacter, refreshAssistantOpen, useAssistantStore } from '@/stores/assistant.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -53,7 +53,8 @@ export interface Assistant {
   reload: () => void;
 }
 
-const said = (turn: AssistantTurn) => ({ id: turn.id, question: turn.question, text: turn.answer.text });
+/** Among what was said before there is no button to talk about. */
+const asBefore = (id: string, question: string, { text, withoutButton }: AssistantAnswer) => ({ id, question, text: withoutButton || text });
 
 /** For one character: whoever draws it mounts another one for another character (`key`). */
 export function useAssistant(character: AssistantCharacter, locale: AssistantLocale): Assistant {
@@ -85,7 +86,7 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
         // another character, and what that one said is not theirs.
         if (answer.conversation?.character === character && !conversation.current) {
           conversation.current = answer.conversation.id;
-          setEarlier(answer.conversation.turns.map(said));
+          setEarlier(answer.conversation.turns.map((turn) => asBefore(turn.id, turn.question, turn.answer)));
         }
       })
       .catch(() => {
@@ -102,7 +103,7 @@ export function useAssistant(character: AssistantCharacter, locale: AssistantLoc
     if (done?.status === 'answered' && done.answer) {
       const { question, answer } = done;
       const id = done.turnId ?? done.id;
-      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, { id, question, text: answer.text }]));
+      setEarlier((turns) => (turns.some((turn) => turn.id === id) ? turns : [...turns, asBefore(id, question, answer)]));
     }
   }, []);
 
