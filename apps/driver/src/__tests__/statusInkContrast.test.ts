@@ -102,7 +102,8 @@ function styleColor(attr: ts.JsxAttribute): ts.Expression | undefined {
 function cardBox(attr: (name: string) => ts.JsxAttributeValue | undefined, has: (name: string) => boolean): Pick<Box, 'classes' | 'inline'> {
   const text = (name: string) => { const v = attr(name); return v && ts.isStringLiteral(v) ? v.text : undefined; };
   if (text('theme') === 'light') return { classes: [['bg-white']], inline: null };
-  const forced = parseColor(/elevated: \{ backgroundColor: '(#\w+)'/.exec(CARD)![1]!)!;
+  if (!CARD.includes('elevated: { backgroundColor: cubanDark.bg.elev1,')) throw new Error('Card is painted another way: read it again here');
+  const forced = parseColor(cubanDark.bg.elev1)!;
   if (text('theme') === 'dark' || has('forceDark')) return { classes: [[]], inline: { light: [forced], dark: [forced] } };
   const own = new RegExp(`^  ${text('variant') ?? 'elevated'}: '([^']+)'`, 'm').exec(CARD)![1]!;
   return { classes: [own.split(/\s+/)], inline: null };

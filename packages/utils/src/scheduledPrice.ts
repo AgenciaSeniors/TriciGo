@@ -33,6 +33,12 @@ export function canCancelScheduledPriceRise(ride: Partial<ScheduledPriceRide> | 
     && ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'].includes(ride.status ?? '');
 }
 
+/** Support can change the vehicle after the price rose: the right to cancel stays, and the price may be lower now. */
+export function scheduledPriceIsHigher(ride: Partial<ScheduledPriceRide>): boolean {
+  const now = Math.max((ride.estimated_fare_cup ?? 0) - (ride.discount_amount_cup ?? 0), 0);
+  return ride.scheduled_quoted_fare_cup != null && now > ride.scheduled_quoted_fare_cup;
+}
+
 export function scheduledRidePriceMessage(ride: Partial<ScheduledPriceRide>, format: (cup: number) => string): ScheduledPriceMessage | null {
   if (!ride.is_scheduled) return null;
   const next = ride.scheduled_repriced_fare_cup == null ? null

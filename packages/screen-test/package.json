@@ -14,6 +14,7 @@
     "./fare-backend": "./src/fareBackend.ts",
     "./fare-rides": "./src/fareRides.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
+    "./payment-table": "./src/paymentTable.ts",
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
     "./layout": "./src/layout.ts",

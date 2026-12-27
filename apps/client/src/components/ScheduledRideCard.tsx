@@ -8,7 +8,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { serverNowMs } from '@tricigo/api';
 import { rideService } from '@tricigo/api/services/ride';
-import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise,
+import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise, scheduledPriceIsHigher,
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, logger, scheduledRideMayMove, trackEvent,
   SCHEDULED_DETAIL_REFRESH_MS,
 } from '@tricigo/utils';
@@ -119,7 +119,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
               : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
         </Text>
         {price && <Text variant="bodySmall" className="mb-3">{t(price.key, { ...price })}</Text>}
-        {canCancelScheduledPriceRise(ride) && <Text variant="bodySmall">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</Text>}
+        {canCancelScheduledPriceRise(ride) && <Text variant="bodySmall">{t(scheduledPriceIsHigher(ride) ? 'schedule.free_price_cancel' : 'schedule.free_cancel')}</Text>}
         <Button title={t('schedule.open_live', { defaultValue: 'Ver viaje' })} fullWidth onPress={() => router.push('/(tabs)')} />
       </Card>
     );
@@ -136,7 +136,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
         })}
       </Text>
       {price && <Text variant="bodySmall" className="mb-3">{t(price.key, { ...price })}</Text>}
-        {canCancelScheduledPriceRise(ride) && <Text variant="bodySmall">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</Text>}
+        {canCancelScheduledPriceRise(ride) && <Text variant="bodySmall">{t(scheduledPriceIsHigher(ride) ? 'schedule.free_price_cancel' : 'schedule.free_cancel')}</Text>}
       {unavailable || freeCancel === false ? (
         <Text variant="bodySmall" color="secondary" accessibilityRole="alert">
           {t('schedule.cancel_unavailable', {

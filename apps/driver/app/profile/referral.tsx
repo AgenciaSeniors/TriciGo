@@ -152,7 +152,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
             <Text variant="bodySmall" color="primary" numberOfLines={1}>
               {t('profile.referral_item', { id: item.id.substring(0, 8) })}
             </Text>
-            <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+            <Text variant="caption" color="secondary" className="mt-0.5">
               {new Date(item.created_at).toLocaleDateString('es-CU', {
                 day: 'numeric',
                 month: 'short',
@@ -211,7 +211,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
                   disabled={!myCode}
                 />
                 {invitation && (
-                  <Text variant="caption" color="primary" className="mt-3 text-center opacity-50">
+                  <Text variant="caption" color="secondary" className="mt-3 text-center">
                     {invitation}
                   </Text>
                 )}

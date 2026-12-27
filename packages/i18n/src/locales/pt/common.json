@@ -35,7 +35,8 @@
     "estimated_price": "Preço estimado: {{price}}",
     "final_price": "Preço: {{price}}",
     "updated_price": "Preço atualizado: {{price}} (antes {{previous}})",
-    "free_price_cancel": "O preço subiu. Você pode cancelar sem custo até a viagem começar."
+    "free_price_cancel": "O preço subiu. Você pode cancelar sem custo até a viagem começar.",
+    "free_cancel": "Você pode cancelar sem custo até a viagem começar."
   },
   "chat": {
     "in_chat": "O motorista está no chat",

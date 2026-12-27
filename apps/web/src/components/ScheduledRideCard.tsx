@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, serverNowMs } from '@tricigo/api';
-import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise,
+import { scheduledRidePriceMessage, formatRideAmount, canCancelScheduledPriceRise, scheduledPriceIsHigher,
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, SCHEDULED_DETAIL_REFRESH_MS,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
@@ -122,7 +122,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
               : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
         </p>
         {price && <p className="part-text">{t(price.key, { ...price })}</p>}
-        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</p>}
+        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t(scheduledPriceIsHigher(ride) ? 'schedule.free_price_cancel' : 'schedule.free_cancel')}</p>}
         <div className="part-buttons">
           <Link href={`/track/${ride.id}`} className="part-btn part-btn--primary">
             {t('schedule.open_live', { defaultValue: 'Ver viaje' })}
@@ -143,7 +143,7 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
         })}
       </p>
       {price && <p className="part-text">{t(price.key, { ...price })}</p>}
-        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t('schedule.free_price_cancel', { defaultValue: 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.' })}</p>}
+        {canCancelScheduledPriceRise(ride) && <p className="part-text">{t(scheduledPriceIsHigher(ride) ? 'schedule.free_price_cancel' : 'schedule.free_cancel')}</p>}
       {unavailable || freeCancel === false ? (
         <p role="alert" className="part-text" style={{ marginTop: '0.625rem' }}>
           {t('schedule.cancel_unavailable', {

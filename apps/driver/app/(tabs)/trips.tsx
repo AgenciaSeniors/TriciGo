@@ -86,8 +86,8 @@ const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nu
 // The status pill of a trip card. Completed and canceled keep the colors they
 // had; a disputed trip (completed, under review) gets amber.
 const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string; textDark: string }> = {
-  completed: { tint: '#22C55E', text: '#16A34A', textDark: '#16A34A' },
-  canceled: { tint: '#EF4444', text: '#DC2626', textDark: '#DC2626' },
+  completed: { tint: '#22C55E', text: '#166534', textDark: '#4ADE80' },
+  canceled: { tint: '#EF4444', text: '#B91C1C', textDark: '#FCA5A5' },
   disputed: { tint: '#F59E0B', text: '#B45309', textDark: '#FBBF24' },
 };
 
@@ -472,6 +472,8 @@ function NativeTripsScreen() {
     const charge = rideCharge(item);
     const chargedCup = isCompleted ? riderChargedTotal(item) : charge.cup;
     const primaryUsd = isUsableUsdCupRate(usdCupRate) ? chargedCup / usdCupRate : null;
+    // TG-109: a figure that is still an estimate says so.
+    const chargeLabel = !isCompleted && charge.kind === 'estimated' ? t('common:ride_charge.estimated') : null;
     const deduction = item.quota_deduction_amount ?? 0;
     // TG-102 R1-02: the trip's amounts in its unit, as the trip summary and the detail (driverRideUnit).
     const unpaidText = charge.kind === 'not_charged'
@@ -492,7 +494,7 @@ function NativeTripsScreen() {
         accessibilityLabel={`${statusLabel}, ${item.pickup_address} → ${item.dropoff_address}, ${
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + (netEarningsCup === null ? t('earnings.amount_unread') : driverRideAmount(item, netEarningsCup))
-            : unpaidText
+            : [chargeLabel, unpaidText].filter(Boolean).join(' ')
         }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
@@ -614,7 +616,7 @@ function NativeTripsScreen() {
                   {t('trips_history.charged_to_client', { defaultValue: 'Cobrado al cliente' })}: {driverRideAmount(item, chargedCup)}
                 </Text>
                 {(item.tip_amount ?? 0) > 0 && (
-                  <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
+                  <Text style={{ color: TRIP_STATUS_COLORS.completed[isDark ? 'textDark' : 'text'], fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                     {t('trips_history.tip_included', { defaultValue: 'Incluye propina' })} +{driverRideAmount(item, item.tip_amount ?? 0)}
                   </Text>
                 )}
@@ -626,6 +628,9 @@ function NativeTripsScreen() {
               </>
             ) : (
               <>
+                {chargeLabel && (
+                  <Text style={{ color: palette.ink.secondary, fontSize: 11, marginBottom: 2 }}>{chargeLabel}</Text>
+                )}
                 <Text
                   style={{
                     color: palette.ink.primary,

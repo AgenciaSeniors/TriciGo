@@ -35,7 +35,8 @@
     "estimated_price": "Estimated price: {{price}}",
     "final_price": "Price: {{price}}",
     "updated_price": "Updated price: {{price}} (previously {{previous}})",
-    "free_price_cancel": "The price increased. You can cancel for free until the trip starts."
+    "free_price_cancel": "The price increased. You can cancel for free until the trip starts.",
+    "free_cancel": "You can cancel for free until the trip starts."
   },
   "chat": {
     "in_chat": "The driver is in the chat",

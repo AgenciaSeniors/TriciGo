@@ -9,7 +9,7 @@
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -319,6 +319,18 @@ describe('trip detail fare lines (TG-332)', { timeout: 30_000 }, () => {
     const label = cardLabel();
     expect(label).toContain(`${tr('trip.promo_subsidy', { ns: 'driver' })}: +${formatCUP(850)}`);
     expect(label).toContain(`${tr('trip.you_keep', { ns: 'driver' })}: ${formatCUP(2684)}`);
+  });
+
+  // With large text its name and "+850 CUP" do not fit side by side, and the amount broke in two (TG-109).
+  it("the subsidy's amount never breaks: its name takes the second line", async () => {
+    backend.onPath(SUBSIDY_PATH, (req) => restRowsResponse(req, [{ id: 'tx-1', ledger_entries: [{ amount: 850 }] }]));
+    await openWith(PROMO_RIDE, PROMO_SNAPSHOT);
+    const amount = queryAllByText(`+${formatCUP(850)}`)[0]!;
+    const row = amount.parentElement!;
+    expect(row.firstElementChild!.textContent).toBe(tr('trip.promo_subsidy', { ns: 'driver' }));
+    expect(getComputedStyle(amount).flexShrink).toBe('0');
+    expect(getComputedStyle(row.firstElementChild!).flexShrink).toBe('1');
+    expect(getComputedStyle(row).flexWrap).toBe('wrap');
   });
 
   it('a promo whose subsidy was not paid adds nothing to what the driver keeps', async () => {

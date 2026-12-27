@@ -11,13 +11,18 @@ import { classifyRideFinishAnswerError } from '@/lib/rideFinishAnswer';
 interface RideFinishConfirmCardProps {
   rideId: string;
   driverName: string;
-  /** What is charged with a yes, in the ride's unit (formatRideAmount). */
-  amount: string;
+  /**
+   * The fare as the rider expects it, in the ride's unit (formatRideAmount); not final until the ride
+   * closes. Null when a yes may not end in that charge (finishCanCharge): the card then says no amount.
+   */
+  amount: string | null;
+  /** finishCashFallbackApplies: without an answer the driver may collect it in cash (00697). */
+  cashIfUnanswered: boolean;
   isDark: boolean;
   onAnswered: () => void;
 }
 
-export function RideFinishConfirmCard({ rideId, driverName, amount, isDark, onAnswered }: RideFinishConfirmCardProps) {
+export function RideFinishConfirmCard({ rideId, driverName, amount, cashIfUnanswered, isDark, onAnswered }: RideFinishConfirmCardProps) {
   const { t } = useTranslation('rider');
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const submitting = useRef(false);
@@ -31,7 +36,8 @@ export function RideFinishConfirmCard({ rideId, driverName, amount, isDark, onAn
       onAnswered();
       Toast.show({
         type: 'success',
-        text1: result === 'confirmed'
+        // Without an amount a yes does not close the ride: it only reaches the driver.
+        text1: result === 'confirmed' && amount !== null
           ? t('ride.finish_thanks_yes', { defaultValue: 'Listo, tu viaje se cierra en unos segundos' })
           : t('ride.finish_thanks_no', { defaultValue: 'Le avisamos a tu chofer' }),
       });
@@ -74,13 +80,20 @@ export function RideFinishConfirmCard({ rideId, driverName, amount, isDark, onAn
           {t('ride.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
         </Text>
       </View>
-      <Text variant="caption" color="secondary" style={{ marginBottom: 12 }}>
-        {t('ride.finish_body', {
-          defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
-          driverName,
-          amount,
-        })}
+      <Text variant="caption" color="secondary" style={{ marginBottom: cashIfUnanswered ? 6 : 12 }}>
+        {amount === null
+          ? t('ride.finish_body_no_amount', { driverName })
+          : t('ride.finish_body', {
+            defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
+            driverName,
+            amount,
+          })}
       </Text>
+      {cashIfUnanswered && (
+        <Text variant="caption" color="secondary" style={{ marginBottom: 12, fontWeight: '600' }}>
+          {t('ride.finish_cash_fallback')}
+        </Text>
+      )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button
           title={t('ride.finish_yes', { defaultValue: 'Sí, llegué' })}
