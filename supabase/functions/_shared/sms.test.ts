@@ -710,7 +710,7 @@ describe('only sms.ts talks to Digits Cloud', () => {
   });
 
   // The signer is the other way to Digits: with it, a send path built from parts would pass the
-  // check above. Only the sender and the balance reader sign.
+  // check above. The sender and the balance reader sign, and process-digits-dlr checks what Digits signed.
   const importsSigner = (source: string, fileRel: string): boolean =>
     [...source.matchAll(SPECIFIER_RE)].some(
       (match) => posix.normalize(posix.join(posix.dirname(fileRel), match[2])) === '_shared/digits-auth.ts',
@@ -724,11 +724,11 @@ describe('only sms.ts talks to Digits Cloud', () => {
     expect(importsSigner(source, fileRel)).toBe(expected);
   });
 
-  it('only the sender and the balance reader import the Digits signer', () => {
+  it('only the sender, the balance reader and the receipts import the Digits signer', () => {
     const importers = sources(functionsDir)
       .map((file) => relative(functionsDir, file).replaceAll('\\', '/'))
       .filter((fileRel) => importsSigner(readFileSync(join(functionsDir, fileRel), 'utf8'), fileRel))
       .sort();
-    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts']);
+    expect(importers).toEqual(['_shared/digits-balance.ts', '_shared/digits.ts', 'process-digits-dlr/index.ts']);
   });
 });

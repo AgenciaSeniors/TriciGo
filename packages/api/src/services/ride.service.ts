@@ -1349,6 +1349,10 @@ export const rideService = {
      */
     stillConfirmed?: () => boolean;
     /**
+     * Told before each write, or when an earlier write is recovered, with the ride id (TG-355).
+     */
+    onSend?: (rideId: string) => void;
+    /**
      * An earlier request of this same scheduled ride was saved, with another promotion than the one
      * sent now: the ride returned is that one, as it was confirmed the first time (TG-84).
      */
@@ -1559,10 +1563,12 @@ export const rideService = {
         if (recoveryKey && booking && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
         throw new AppError('booking_changed', 'BOOKING_CHANGED', 409);
       }
+      options?.onSend?.(bookingId);
     };
     // A ride that is already saved is followed, whatever changed meanwhile: forgetting it here booked
     // it a second time on the next tap.
     if (!recovered) confirmBeforeWrite();
+    else if (!draftChanged) options?.onSend?.(bookingId);
     let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
