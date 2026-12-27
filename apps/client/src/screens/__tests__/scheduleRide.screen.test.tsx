@@ -735,11 +735,14 @@ describe('scheduled estimate and updated price wording (TG-90)', () => {
   it.each([
     [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
     [{ status: 'accepted', estimated_fare_cup: 3400, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+    // Support changed it to a cheaper vehicle after the price rose.
+    [{ status: 'accepted', estimated_fare_cup: 1500, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 1,500 CUP (antes 2,000 CUP)'],
   ] as const)('the detail carries its payable price', async (fields, text) => {
     const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
       payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
     await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
     expect(screenText()).toContain(text);
     if (ride.scheduled_price_rose) expect(screenText()).toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    expect(screenText().includes('El precio subió')).toBe(ride.scheduled_price_rose === true && ride.estimated_fare_cup > 2000);
   });
 });
