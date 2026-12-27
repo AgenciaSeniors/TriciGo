@@ -60,7 +60,7 @@ BEGIN
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a8554a6b8bf183e1af7874da1c3163dc'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '00cc6064a7b5afcd829d02fa5920b206')) v(fn, before, after)
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', 'd8f9999b77d66d488f68b38c4a742ee6')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -224,13 +224,14 @@ BEGIN
     ) AS known(txn_id, cup, usd_cents)
     JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
    WHERE lt.id = known.txn_id::uuid AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL;
+  -- Every one that can be returned, also if it lost its movement: its refund would take the dollars of the card.
   SELECT pi.id INTO v_id
-    FROM public.payment_intents pi JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
-   WHERE pi.status = 'completed' AND lt.type = 'recharge' AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL
+    FROM public.payment_intents pi LEFT JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
+   WHERE pi.status = 'completed' AND NULLIF((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric, 0) IS NULL
    ORDER BY pi.created_at LIMIT 1;
   IF FOUND THEN
     RAISE EXCEPTION '00860: the dollars of the recharge % are not written, and it can still be returned', v_id
-      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above.';
+      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above. One without its movement has to be linked to it first.';
   END IF;
 END
 $credits$;
@@ -283,7 +284,8 @@ DECLARE
   v_txn_id  uuid;
 BEGIN
   SELECT pi.id, pi.user_id, pi.amount_cup, pi.recovers_cup,
-         (credit.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric AS usd_cents
+         (credit.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric AS usd_cents,
+         (credit.metadata ->> 'usd_cup_rate')::numeric AS usd_cup_rate
     INTO STRICT v_intent
     FROM payment_intents pi LEFT JOIN ledger_transactions credit ON credit.id = pi.transaction_id
    WHERE pi.id = p_payment_intent_id;
@@ -316,7 +318,7 @@ BEGIN
     -- The dollars that this part of the recharge put in, read from its credit: the rate can change in between, and at
     -- another one some dollars stayed behind a balance of 0. Never the unbacked part of the balance (gifts and
     -- promotions), which a plain debit spends first.
-    jsonb_build_object('covers', v_covered, 'anchor_directives', jsonb_build_array(jsonb_build_object(
+    jsonb_build_object('covers', v_covered, 'usd_cup_rate', v_intent.usd_cup_rate, 'anchor_directives', jsonb_build_array(jsonb_build_object(
       'account_id', v_wallet.id,
       'anchor_usd_cents_delta', COALESCE(-v_taken * v_intent.usd_cents / v_intent.amount_cup, 0)))),
     v_intent.user_id, clock_timestamp())  -- after the recharge in the history: now() is the same for both
@@ -329,7 +331,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._recover_recharge_shortfall(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'f109c6e00da71e3a33e6f8040144d41c', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', '8ae78ee0f56b2c6e6af4bb14e71fa42c', ARRAY[
 $p$  v_amount_delta NUMERIC;
 BEGIN
 $p$,
@@ -354,7 +356,7 @@ $p$'webhook_currency', NULLIF(v_webhook_currency, '')),
     v_intent.user_id$p$,
 $p$'webhook_currency', NULLIF(v_webhook_currency, ''))
       || CASE WHEN v_rate > 0 THEN jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object(
-           'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100))) ELSE '{}'::jsonb END
+           'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100)), 'usd_cup_rate', v_rate) ELSE '{}'::jsonb END
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00860
     v_intent.user_id$p$,
@@ -966,6 +968,7 @@ BEGIN
     'refund_debited_cup', v_debit_cup,
     'refund_original_usd_cents', v_usd,
     'refund_rate', v_rate,
+    'usd_cup_rate', v_rate,
     'anchor_directives', jsonb_build_array(jsonb_build_object(
       'account_id', v_account_id, 'anchor_usd_cents_delta', -v_usd, 'unbacked_cup_delta', -v_missing)));
   IF v_shortfall > 0 THEN

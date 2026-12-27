@@ -39,6 +39,14 @@ if [ "$MIG" != none ]; then
   crossed rises 1000 1010 1000 credit
   crossed "late falls" 1000 990 990 rate
   crossed "late rises" 1000 1010 1010 rate
+  # Whatever can be returned stops it, also one that lost its movement, one written with another type, and one whose dollars are there but say nothing.
+  for how in "UPDATE public.payment_intents SET transaction_id = NULL" "UPDATE public.ledger_transactions SET type = 'quota_recharge' WHERE type = 'recharge'" \
+             "UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": null}]}'" "UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": 0}]}'"; do
+    fresh; db -c "SELECT stub.wallet('odd'), stub.recharge('old odd', 'odd', 40), stub.paid('old odd')" -c "$how" >/dev/null || exit 2
+    err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 it ran with a recharge it knows nothing about: $how"; FAILED=1; }
+    case "$err" in *"dollars of the recharge"*) ;; *) echo "FAIL H8 it did not stop for the recharge: $how: $err"; FAILED=1;; esac
+    nothing_behind "H8 $how"
+  done
   # The ones of production are written in the file, each with its TriciCoin. With another amount it is not that one.
   KNOWN=$(grep -m 1 "'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000" "$MIG") || { echo "FAIL H6 the file does not have the recharges of production"; FAILED=1; }
   for cup in 40000 40001; do
