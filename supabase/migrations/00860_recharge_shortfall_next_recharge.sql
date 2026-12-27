@@ -52,32 +52,54 @@
 SET lock_timeout = '500ms';
 
 DO $guard$
-DECLARE r record; v_md5 text;
+DECLARE
+  r record; v_md5 text;
+  v_old integer := 0;    -- functions as they were
+  v_new integer := 0;    -- and as this file leaves them
+  v_there text;          -- everything else that it makes
+  c_whole constant text := '_lock_two_wallets, _recharge_shortfall, _recover_recharge_shortfall, _revalue_wallet, chk_debt_cup_nonneg, get_my_recharge_shortfall, gift_debt_payments, '
+    'payment_intents.recovers_cup integer, payment_intents.shortfall_cup integer, payment_intents.shortfall_recovered_cup integer NOT NULL DEFAULT 0, '
+    'payment_intents_recovers_check, payment_intents_shortfall_check, tg_ledger_says_its_rate, trg_ledger_says_its_rate, wallet_accounts.debt_cup integer NOT NULL DEFAULT 0';
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'corporate_account_id' AND NOT attisdropped) THEN
     RAISE EXCEPTION '00860: 00845 goes first';
   END IF;
-  -- All of it or nothing: its columns without tg_ledger_says_its_rate are not of a file that ended, and B and C
-  -- would take them as «already looked at» and forgive what a wallet owed.
-  IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NULL AND EXISTS (
-    SELECT 1 FROM pg_attribute WHERE NOT attisdropped
-       AND (attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup'
-         OR attrelid = 'public.payment_intents'::regclass AND attname IN ('shortfall_cup', 'shortfall_recovered_cup', 'recovers_cup'))) THEN
-    RAISE EXCEPTION '00860: some of its columns are already there and the rest of it is not'
-      USING HINT = 'Look at who made them. With nothing written in them, drop them and apply this file again.';
-  END IF;
-  -- The four that this file writes whole.
+  -- The four that this file writes whole, and the five that it patches.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
-    ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '2bac7d1dbba2cb70f56ab6f31bb7748a'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '69e9c73702b1988a98f7819939ed0515')) v(fn, before, after)
+    ('public.tg_ledger_maintain_usd_anchor()',                             '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
+    ('public.revalue_anchored_wallets()',                                  'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
+    ('public.admin_reverse_gift(uuid,uuid)',                               '87c784a97d0f98d6f08844fba76cb323', '2bac7d1dbba2cb70f56ab6f31bb7748a'),
+    ('public.process_recharge_refund(uuid,jsonb)',                         'f9a2baa4b88dd0d68c955725996c6f31', '69e9c73702b1988a98f7819939ed0515'),
+    ('public.process_recharge_payment(uuid,jsonb)',                        'c90291275944a2e4305c8742b66a511a', 'bc3818310f611dead10e7f2952e78996'),
+    ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)',  '48ee28b29ab142c705e61e30d6c4575c', '4921e9d23903ef491799936b671d78a7'),
+    ('public._alert_recharge_refund_shortfall(uuid,uuid,integer,integer)', '03ef5e2fe4d8d2d563ef762d86dfdaa2', '1ebbf6e6a47622a412d87e8f59fc953f'),
+    ('public._wallet_movement_kind(text,text,text)',                       'fde67ea42fda08b51276f085a39e3f65', '8ba2d7f9e9b38aee68bdb62d3346a3fd'),
+    ('public._wallet_movement_group(text)',                                '8f8e89492b08ce0087080b8267e7360e', '3a2dd0a39573a5241872f63626dc6a3b')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
       RAISE EXCEPTION '00860: unexpected body of % (md5 %): re-read it from production', r.fn, COALESCE(v_md5, 'missing');
     END IF;
+    IF v_md5 = r.after THEN v_new := v_new + 1; ELSE v_old := v_old + 1; END IF;
   END LOOP;
+  -- All of it or nothing. The wallets and the recharges of before are looked at once (B and C), and the second time it is taken
+  -- as done. With a part of it, made by hand or by a run that was cut, nobody knows if they were, nor what was written since:
+  -- the night would forgive what a wallet owes.
+  SELECT string_agg(x, ', ' ORDER BY x COLLATE "C") INTO v_there FROM (
+    SELECT c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '')
+      FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE NOT a.attisdropped AND (c.oid = 'public.wallet_accounts'::regclass AND a.attname = 'debt_cup'
+        OR c.oid = 'public.payment_intents'::regclass AND a.attname IN ('shortfall_cup', 'shortfall_recovered_cup', 'recovers_cup'))
+    UNION ALL SELECT conname FROM pg_constraint
+     WHERE conrelid IN ('public.wallet_accounts'::regclass, 'public.payment_intents'::regclass) AND conname IN ('chk_debt_cup_nonneg', 'payment_intents_shortfall_check', 'payment_intents_recovers_check')
+    UNION ALL SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+       AND proname IN ('_recharge_shortfall', 'get_my_recharge_shortfall', '_recover_recharge_shortfall', 'tg_ledger_says_its_rate', '_revalue_wallet', '_lock_two_wallets')
+    UNION ALL SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.ledger_transactions'::regclass AND tgname = 'trg_ledger_says_its_rate'
+    UNION ALL SELECT relname FROM pg_class WHERE oid = to_regclass('public.gift_debt_payments')) made(x);
+  IF NOT (v_new = 0 AND v_there IS NULL) AND NOT (v_old = 0 AND v_there IS NOT DISTINCT FROM c_whole) THEN
+    RAISE EXCEPTION '00860: a part of this file is already there and the rest is not: % of its 9 functions, and %', v_new, COALESCE(v_there, 'nothing else')
+      USING HINT = 'It is applied in one transaction. Look at who made that part and at what was written since, and undo it before applying this file.';
+  END IF;
 END
 $guard$;
 

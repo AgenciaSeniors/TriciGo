@@ -91,15 +91,32 @@ if [ "$MIG" != none ]; then
       INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after)
       SELECT t.id, w.id, CASE idempotency_key WHEN 'out H1' THEN -1500 ELSE 1500 END, CASE idempotency_key WHEN 'out H1' THEN 1500 ELSE 3000 END FROM t, w;"
   stops "a recharge returned untouched" "SELECT stub.recharge('H1', 'H1 r', 50); SELECT stub.returned('H1 r')"
-  # Half of the file, made by hand or by a run that was cut: its columns do not say that the wallets were looked at.
-  for half in "wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0 CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0)" "payment_intents ADD COLUMN shortfall_cup integer" \
-              "payment_intents ADD COLUMN shortfall_recovered_cup integer NOT NULL DEFAULT 0" "payment_intents ADD COLUMN recovers_cup integer"; do
-    fresh; db <<< "SELECT stub.open('H1'); SELECT stub.move('H1', -12000); ALTER TABLE public.$half;" >/dev/null || exit 2
-    was=$(value "SELECT md5(string_agg(proname || md5(prosrc), ',' ORDER BY proname, prosrc)) FROM pg_proc WHERE pronamespace = 'public'::regnamespace")
-    err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 it ran over half of itself: $half"; FAILED=1; }
-    case "$err" in *"some of its columns are already there"*) ;; *) echo "FAIL H8 it stopped for another reason: $err"; FAILED=1;; esac
-    check "H8 nothing changed" "$(value "SELECT stub.balance('H1') || ' ' || md5(string_agg(proname || md5(prosrc), ',' ORDER BY proname, prosrc)) FROM pg_proc WHERE pronamespace = 'public'::regnamespace")" "-12000 $was"
+  # A part of the file, made by hand or by a run that was cut, does not say that the wallets were looked at. Whatever it is,
+  # the file stops and changes nothing. H8: a column on its own; one that is not as the file makes it, with all the rest there;
+  # and the file cut at each of its sections, with a debt that comes after the cut.
+  owes="SELECT stub.open('H1'); SELECT stub.move('H1', -12000);"
+  state="SELECT stub.balance('H1') || ' ' || md5(string_agg(proname || md5(prosrc), ',' ORDER BY proname, prosrc)) || (SELECT string_agg(column_name || is_nullable || coalesce(column_default, ''), ',' ORDER BY table_name, ordinal_position)
+    FROM information_schema.columns WHERE table_schema = 'public') FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
+  half() { # <what there is>
+    was=$(value "$state") || exit 2
+    err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 it ran over a part of itself: $1"; FAILED=1; }
+    case "$err" in *"a part of this file is already there"*) ;; *) echo "FAIL H8 $1: it stopped for another reason: $err"; FAILED=1;; esac
+    check "H8 $1: nothing changed" "$(value "$state")" "$was"
+  }
+  for column in "wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0 CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0)" "payment_intents ADD COLUMN shortfall_cup integer" \
+                "payment_intents ADD COLUMN shortfall_recovered_cup integer NOT NULL DEFAULT 0" "payment_intents ADD COLUMN recovers_cup integer"; do
+    fresh; db <<< "$owes ALTER TABLE public.$column;" >/dev/null || exit 2; half "$column"
   done
+  fresh; apply "$MIG" >/dev/null 2>&1 || { echo "FAIL H8 the migration"; exit 1; }
+  db <<< "$owes ALTER TABLE public.wallet_accounts ALTER COLUMN debt_cup DROP NOT NULL, ALTER COLUMN debt_cup DROP DEFAULT;" >/dev/null || exit 2; half "debt_cup without NOT NULL"
+  cuts=0
+  while IFS=: read -r line title; do
+    case "$title" in *"── A."*|*"── Checks"*) continue;; esac  # before A there is nothing, and at the checks there is all
+    cuts=$((cuts + 1)); head -n "$((line - 1))" "$MIG" > "$TMP/cut.sql"
+    fresh; apply "$TMP/cut.sql" >/dev/null 2>"$TMP/err" || { echo "FAIL H8 the file cut at $title: $(tail -1 "$TMP/err")"; FAILED=1; continue; }
+    db <<< "$owes" >/dev/null || exit 2; half "cut at $title"
+  done < <(grep -n '^-- ── ' "$MIG" | tr -d '\r')
+  check "H8 the sections it was cut at" "$cuts" 9
   # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
   sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), 'infinity', /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
   for rate in 950 1050; do
