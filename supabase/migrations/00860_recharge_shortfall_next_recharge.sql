@@ -57,7 +57,7 @@ BEGIN
   END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '6d30550708a7f44307cef98e37bb7c54'),
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a8554a6b8bf183e1af7874da1c3163dc'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
     ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '00cc6064a7b5afcd829d02fa5920b206')) v(fn, before, after)
@@ -476,14 +476,17 @@ BEGIN
         v_balance := v_balance + (SELECT sum(amount) FROM public.ledger_entries WHERE transaction_id = NEW.transaction_id AND account_id = NEW.account_id);
       END IF;
       -- Who spends the balance they see owes nothing for what the dollar fell since the last night. That is forgiven, up to
-      -- the part of this movement that the balance they saw paid, as if the movement had taken that much less: from the
-      -- dollars, and from the pesos if it took no more dollars. What was owed before stays as it was, in pesos.
-      v_short := v_debt - ROUND(v_left);
+      -- the part of this movement that the balance they saw paid.
+      v_short := v_debt - v_left;
       v_forgiven := GREATEST(0, LEAST(v_short, v_short + v_balance, -NEW.amount, v_balance - NEW.amount));
-      v_back := GREATEST(0, LEAST(v_forgiven / v_rate * 100, -v_usd));
-      v_usd := v_usd + v_back;
-      v_cup := v_cup + ROUND(v_forgiven - v_back / 100 * v_rate);
       v_left := v_left + v_forgiven;
+      -- What was owed before stays as it was, in pesos, so what is behind it stays too: as if this had taken that much less from
+      -- the dollars, and from the pesos if it took no more dollars. Who owed nothing is left with nothing.
+      IF v_debt > 0 THEN
+        v_back := GREATEST(0, LEAST(v_forgiven / v_rate * 100, -v_usd));
+        v_usd := v_usd + v_back;
+        v_cup := v_cup + ROUND(v_forgiven - v_back / 100 * v_rate);
+      END IF;
       v_debt := v_debt + GREATEST(0, -ROUND(v_left));
     END IF;
     IF v_anchor + v_usd < 0 THEN
