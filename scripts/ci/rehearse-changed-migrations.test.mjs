@@ -230,7 +230,11 @@ done
 // another session shows in pg_stat_activity. 00798 also needs its racing delete refused to reach N1.
 // 00732 also checks its scaffold's two body hashes before it can run tests.sql.
 // 00816 reaches its CRLF copy (N2) only after the migration refuses a body it does not know (N1, kept
-// in FAKE_BODY_CHANGED) and a broken condition (N3, a statement in the same call).
+// in FAKE_BODY_CHANGED) and a broken condition (N3, a statement in the same call). 00828 reaches its copy
+// (R2) only if each of its P1 and P2 statements stops the migration with the message it looks for; and it
+// polls for the session it left in the background, so that poll waits here until that session came: the
+// copy is then always the same call. 00820 reads its function before and after it changes it, and stops with
+// exit 2 if the two are the same: each of those reads gives another answer here.
 // 00731 must refuse N1's late trigger to reach its CRLF checks; remember that setup for the next
 // migration call (matched without a slash: on Windows the path reaches bash with backslashes). 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
 // those failure labels for the final read (their other negative checks are outside this fake).
@@ -316,7 +320,19 @@ for a in "$@"; do
     *"SELECT count(*) FROM pg_stat_activity"*"wait_event = 'PgSleep'"*) echo 1 ;;
     *"SELECT count(*) FROM public.ride_waypoints WHERE ride_id"*) echo '3|3' ;;
     *"DELETE FROM public.promotions WHERE id"*) echo 'ERROR: todavía no salió' >&2; exit 3 ;;
+    *"concat_ws('|', proname, md5(prosrc)"*) echo "read in call $call" ;;
+    *"the second session never waited for the first"*) touch "$FAKE_SECOND_SESSION" ;;
+    *"SELECT count(*) FROM pg_stat_activity"*"query LIKE 'DO %'"*)
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -f "$FAKE_SECOND_SESSION" ] && break; sleep 0.05; done
+      if [ -f "$FAKE_SECOND_SESSION" ]; then rm -f "$FAKE_SECOND_SESSION"; echo 1; else echo 0; fi ;;
     *"SELECT promo_code_id FROM public.campaigns WHERE id"*) echo 91000000-0000-4000-8000-0000000000a2 ;;
+    *"proname = 'send_gift';"*"'BEGIN  -- another change'"*) broken='00828: send_gift has an unknown body' ;;
+    *"proname = 'recharge_driver_quota';"*"'BEGIN  -- another change'"*) broken='00828: recharge_driver_quota has an unknown body' ;;
+    "GRANT EXECUTE ON FUNCTION public.send_gift"*|"REVOKE EXECUTE ON FUNCTION public.send_gift"*|"GRANT EXECUTE ON FUNCTION public.recharge_driver_quota"*)
+      broken='00828 check: wrong grants' ;;
+    "CREATE FUNCTION public.send_gift(uuid)"*) broken='00828 check: another signature exists' ;;
+    "ALTER FUNCTION public.send_gift"*) broken='00828 check: unexpected function' ;;
+    *00828_*.sql) if [ -n "$broken" ]; then echo "$broken" >&2; exit 3; fi ;;
     *"EXECUTE replace(d, 'BEGIN' || chr(10), 'BEGIN  -- another change'"*) touch "$FAKE_BODY_CHANGED" ;;
     *"EXECUTE replace(d, 'BEGIN  -- another change'"*) rm -f "$FAKE_BODY_CHANGED" ;;
     *"SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname)"*)
@@ -351,10 +367,11 @@ const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc
   const failures = join(fake, 'failures');
   const lateTrigger = join(fake, 'late-trigger');
   const bodyChanged = join(fake, 'body-changed');
+  const secondSession = join(fake, 'second-session');
   const seq = join(fake, 'seq');
   const copies = join(fake, 'copies');
   for (const file of [calls, failures, seq, copies]) writeFileSync(file, '');
-  for (const file of [lateTrigger, bodyChanged]) rmSync(file, { force: true });
+  for (const file of [lateTrigger, bodyChanged, secondSession]) rmSync(file, { force: true });
   // An empty TMPDIR of its own, so a file the run leaves behind shows. Its name marks the copy.
   const tmp = mkdtempSync(join(fake, 'tmp-'));
   const r = spawnSync('bash', [join(ROOT, 'supabase/tests', folder, 'run.sh'), target], {
@@ -367,7 +384,7 @@ const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc
       FAKE_LOST_FROM: String(lostFrom),
       ...(old ? { PSQL: `${join(fake, 'psql')} -h 127.0.0.1 -p 5433 -U pgtest`,
         PATH: `${fake}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}` } : {}),
-      FAKE_LATE_TRIGGER: lateTrigger, FAKE_BODY_CHANGED: bodyChanged, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(old ? (OLD_SETUP_CALLS[folder] ?? 0) : passFirst) },
+      FAKE_LATE_TRIGGER: lateTrigger, FAKE_BODY_CHANGED: bodyChanged, FAKE_SECOND_SESSION: secondSession, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(old ? (OLD_SETUP_CALLS[folder] ?? 0) : passFirst) },
   });
   assert.ifError(r.error);
   const lines = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
@@ -462,7 +479,8 @@ test('the CRLF copy runners are found by the line that writes the copy', () => {
   const found = COPY_RUNNERS.map((c) => c.folder);
   for (const folder of ['00698', '00699', '00702', '00704', '00710', '00711', '00712', '00715', '00723', '00725',
     '00728', '00729', '00730', '00731', '00732', '00734', '00737', '00738', '00741', '00743', '00744', '00775',
-    '00777', '00778', '00784', '00794', '00798', '00799', '00813', '00816']) {
+    '00777', '00778', '00784', '00794', '00798', '00799', '00813', '00816', '00819', '00820', '00822', '00828',
+    '00829', '00854', '00861']) {
     assert.ok(found.includes(folder), `${folder} is not in ${found.join(' ')}`);
   }
   assert.deepEqual(COPY_RUNNERS.filter((c) => c.inFolder).map((c) => c.folder), ['00738', '00744']);

@@ -81,13 +81,13 @@ if [ "$MIG" != none ]; then
     "fare floor above a band minimum"
   # CRLF copy (a migration pasted from Windows): it must apply and land the same rates.
   if fresh; then
-    crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+    # Removed on every way out: the checks below can stop the script with exit 2.
+    crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
     if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
       db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null
     elif [ "$(ndb -c "SELECT string_agg(min_fare_cup::text, ',' ORDER BY time_window_start) FROM public.pricing_rules WHERE service_type = 'triciclo_basico' AND is_active")" != "3587,1701,1701,2930" ]; then
       db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same minimums', NULL)" >/dev/null
     fi
-    rm -f "$crlf"
   else
     echo "could not build $NDB"; exit 2
   fi

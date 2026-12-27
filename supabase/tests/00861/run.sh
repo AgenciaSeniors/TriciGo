@@ -43,7 +43,7 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+  NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP" "$TMP.out"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
   fresh() {
@@ -93,7 +93,6 @@ if [ "$MIG" != none ]; then
   apply "$TMP" || ko "X3 the CRLF copy does not apply"
   [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "X3 the CRLF copy leaves other bodies"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
-  rm -f "$TMP.out"
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }

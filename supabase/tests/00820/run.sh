@@ -59,7 +59,8 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same function.
   fresh
   before=$(state) || exit 2
@@ -141,7 +142,6 @@ if [ "$MIG" != none ]; then
   db -c "DROP FUNCTION public.$FN" >/dev/null || { echo "could not set up N5"; exit 2; }
   cp "$MIG" "$tmp"
   stops "N5 without the function of 00778 the migration stops" "does not exist" ""
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
