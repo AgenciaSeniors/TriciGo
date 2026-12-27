@@ -584,13 +584,14 @@ SELECT count(stub.recharge(w, w || ' r' || n, 10000)) FROM unnest(ARRAY['M1', 'M
 SELECT stub.returned('M1 covered'), stub.returned('M4 covered');
 SELECT pg_temp.is('M0 what they show', pg_temp.shows('M1') || ', ' || pg_temp.shows('M2') || ', ' || pg_temp.shows('M4'), '2058000000 49000000, 2107000000 0, 2058000000 49000000');
 SELECT stub.rate(5000); DELETE FROM public.rpc_attempt_log;
-DO $m$ BEGIN PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M1 the night stops for everybody', true, false); END $m$;
+CREATE FUNCTION pg_temp.night(p_name text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is(p_name, 'the night stops for everybody'::text, ''::text); END $$;
+SELECT pg_temp.night('M1');
 SELECT pg_temp.is('M1 the night leaves what it is worth, and the debt', pg_temp.shows('M1'), '2101000000 49000000'); SELECT pg_temp.is('M1 and does the others', stub.balance('M3'), 50000);
 SELECT pg_temp.is('M2 above the largest there can be: as it was, and written down', stub.balance('M2') || ' ' || (SELECT count(*) FROM public.rpc_attempt_log WHERE rpc_name = '_revalue_wallet' AND outcome = 'out_of_range' AND target_id = (stub.wallet('M2')).id), '2107000000 1');
 SELECT pg_temp.is('M3 a gift from it', pg_temp.tries('M1', 'M1 friend', 1000), 'sent'); SELECT pg_temp.is('M3 takes what it says', pg_temp.shows('M1'), '2100999000 49000000');
-SELECT stub.rate(5200); DO $m$ BEGIN PERFORM stub.returned('M4 r1'); PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M4 a refund stops', true, false); END $m$;
+SELECT stub.rate(5200); DO $m$ BEGIN PERFORM stub.returned('M4 r1'); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is('M4 a refund stops', true, false); END $m$; SELECT pg_temp.night('M4');
 SELECT pg_temp.is('M4 a recharge returned', pg_temp.shows('M4'), '2135000000 49000000');
-SELECT stub.rate(5000); SELECT stub.night();
+SELECT stub.rate(5000); SELECT pg_temp.night('M5');
 
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w
