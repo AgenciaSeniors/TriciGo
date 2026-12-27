@@ -24,7 +24,7 @@ We try to send a text message to your emergency contacts and to anyone with **Au
 
 ## Notices about your trips
 
-Your contacts get no notices about the trips you make as a driver. **Auto-share rides** applies when you ride as a passenger with this account: they get the tracking link and a notice at the end, by email if you entered one or by text message if you left it empty.
+Your contacts get no notices about the trips you make as a driver. **Auto-share rides** applies when you ride as a passenger with this account. They get the tracking link and a notice at the end, by email if you entered one or by text message if you left it empty.
 
 ## Change or remove a contact
 

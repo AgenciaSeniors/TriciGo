@@ -24,7 +24,7 @@
 
 ## Si no puedes conectarte
 
-- Si aparece **Recargar TriciCoin**, tu saldo está en negativo. Toca ese botón, recarga y vuelve al inicio.
+- Si el inicio dice que tu cuenta está suspendida, toca **Escribir a soporte** para que la revisen.
 - Si ves **Necesitas conexión para continuar.**, recupera el internet.
 - Si la app te pide elegir un vehículo, entra en **Mis vehículos** y toca **Trabajar con este** en uno aprobado.
 
