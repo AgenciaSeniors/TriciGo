@@ -70,7 +70,7 @@ Dead templates: **none strictly dead.** `wallet_receipt` has no send-email calle
 | SQL `alert_sms_insufficient_credit()` (label `sms-credit-alert`) | EF `process-sms-dlr` on an `insufficient_credit` DLR | business list | `[TriciGo] D7 se quedó sin saldo: los SMS se aceptan y no se entregan` | Raw HTML |
 | SQL `check_sms_login_flow()` (`sms-login-alert`) | Cron 100 (*/5) | business list | `[TriciGo] Nadie entra con el código por SMS: {n} números lo pidieron y 0 entraron en {m} min` / `[TriciGo] Se volvió a entrar con el código por SMS` | Raw HTML |
 | SQL `check_sms_delivery_health()` (`sms-outage-alert`) | Cron 43 (*/15) | business list | `[TriciGo] SMS CAÍDO — nadie puede iniciar sesión` / `[TriciGo] SMS recuperado` | Raw HTML |
-| SQL `check_sms_delivery_rate()` (`sms-delivery-alert`) | Cron 45 (*/15) | business list | `[TriciGo] Los SMS salen pero NO llegan — la ruta a Cuba no entrega` / `[TriciGo] Entrega de SMS recuperada` | Raw HTML |
+| SQL `check_sms_delivery_rate()` (`sms-delivery-alert`) | Cron 45 (*/15) | business list | `[TriciGo] Los SMS salen pero NO llegan — la ruta a Cuba no entrega` / `[TriciGo] Entrega de SMS recuperada` | Raw HTML; names D7, Digits Cloud or both (00869) |
 | SQL `check_exchange_rate_freshness()` (`fx-stale-alert`) | Cron 36 | business list | `[TriciGo] Tipo de cambio USD/CUP CONGELADO` / `… recuperado` | Raw HTML |
 | SQL `check_poi_sync_freshness()` (`poi-sync-stale-alert`) | Cron 50 | business list | `[TriciGo] El sync de POIs DEJO DE CORRER` / `… volvio a correr` | Raw HTML |
 | SQL `check_cron_http_failures()` (`cron-http-failure-alert`) | Cron 37 | business list | `[TriciGo] Cron -> Edge Function fallando` / `… recuperado` | Raw HTML |
