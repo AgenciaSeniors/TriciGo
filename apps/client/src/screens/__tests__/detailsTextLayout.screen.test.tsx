@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Dimensions } from 'react-native';
 import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
@@ -8,7 +9,19 @@ import { OpenedGift } from '@/components/OpenedGift';
 import { TripActionBar } from '@/components/TripActionBar';
 import { setThemeMode } from '@/stores/theme.store';
 
-afterEach(() => { vi.restoreAllMocks(); setThemeMode('light'); });
+// react-native-web drops maxFontSizeMultiplier: what each text was given is read here.
+const labelScales = vi.hoisted(() => [] as Array<{ words: unknown; max: unknown }>);
+vi.mock('@tricigo/ui/Text', async (importOriginal) => {
+  const { Text } = await importOriginal<typeof import('@tricigo/ui/Text')>();
+  return {
+    Text: (props: ComponentProps<typeof Text>) => {
+      labelScales.push({ words: props.children, max: props.maxFontSizeMultiplier });
+      return <Text {...props} />;
+    },
+  };
+});
+
+afterEach(() => { vi.restoreAllMocks(); setThemeMode('light'); labelScales.length = 0; });
 
 function phone(scale: number) {
   vi.spyOn(Dimensions, 'get').mockReturnValue({ width: scale === 1 ? 360 : 320, height: 640, fontScale: scale, scale: 2 });
@@ -47,10 +60,10 @@ for (const theme of ['light', 'dark'] as const) {
     const safety = vi.fn();
     await renderScreen(() => <TripActionBar unreadCount={0} callEnabled onChat={() => {}} onCall={() => {}} onSafety={safety} />);
     const button = getButton(tr('ride.safety_button', { ns: 'rider' }));
-    if (scale === 2) {
-      expect(button.parentElement!.style.flexWrap).toBe('wrap');
-      expect(parseFloat(button.style.minWidth)).toBeGreaterThanOrEqual(144);
-    } else expect(button.style.minWidth).toBe('');
+    // One row: a third each, and the word grows to 140 %, which is what fits there (Android, 320).
+    expect(button.parentElement!.style.flexWrap).not.toBe('wrap');
+    expect(button.style.minWidth).toBe('');
+    expect(labelScales.at(-1)).toEqual({ words: tr('ride.toolbar_safety', { ns: 'rider' }), max: 1.4 });
     await press(button);
     expect(safety).toHaveBeenCalledTimes(1);
   });

@@ -4915,6 +4915,12 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
       />
     </View>
   ) : null;
+  // TG-467: a code checked by itself that got no answer is in the field with no discount. Not where the
+  // sign-up code does not apply: «Aplicar» is off there. With large text its four lines left the list
+  // without one whole vehicle, so there it scrolls with the list.
+  const promoCheckNotice = selectedEstimate && !tooClose && !signupPromoBlocked
+    ? <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />
+    : null;
   const routePillBottom: number | `${number}%` =
     mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
   // What covers the map now, measured: the Mapbox logo and the "i" go in what is left free. The
@@ -5376,6 +5382,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
               the list may show nothing else, so its bar stays and says that there is more. */}
           <ScrollView ref={sheetListRef} testID="booking-sheet-list" style={fontScale > 1.3 ? { minHeight: sheetListMinHeight } : undefined} onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {noticeInList && walletNotice}
+            {scrollPassiveNotices && promoCheckNotice}
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5980,9 +5987,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
                   })}
             </Text>
           )}
-          {/* TG-467: a code checked by itself that got no answer is in the field with no discount. Not
-              where the sign-up code does not apply: «Aplicar» is off there. */}
-          {selectedEstimate && !tooClose && !signupPromoBlocked && <PromoCheckFailedLine waitsForTap={codeWaitsForTap} onPress={showPromoField} />}
+          {!scrollPassiveNotices && promoCheckNotice}
           {/* The name and price wrap onto separate lines when the text needs room.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}

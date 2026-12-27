@@ -34,7 +34,7 @@ const PLACE = {
 };
 const VEHICLES = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'];
 
-it.each(['light', 'dark'] as const)('%s: a four-line fixed promo notice leaves the handle below the addresses', async (theme) => {
+it.each(['light', 'dark'] as const)('%s: a promo notice and an error leave the handle below the addresses', async (theme) => {
   setThemeMode(theme);
   try {
     await openSheet(2, 320);
@@ -56,9 +56,23 @@ it.each(['light', 'dark'] as const)('%s: a four-line fixed promo notice leaves t
     expect(maximum).toBeLessThanOrEqual(356);
     expect(24 + 264 + parseFloat(sheet.style.paddingBottom) + parseFloat(list.style.minHeight)).toBeLessThanOrEqual(maximum);
     expect(footer.textContent).toContain('Test request refusal');
-    expect(footer.contains(document.querySelector('[data-testid="promo-check-failed-line"]'))).toBe(true);
+    expect(footer.contains(document.querySelector('[data-testid="promo-check-failed-line"]'))).toBe(false);
     expect(list.contains(footer)).toBe(false);
   } finally { setThemeMode('light'); }
+}, 30_000);
+
+// At 320 and 200 % its four lines left 59 of list, and a vehicle is 144 high (Android).
+it.each([[1.3, false], [2, true]] as const)('the notice of a code with no answer at scale %s scrolls with the list: %s', async (scale, scrolls) => {
+  await openSheet(scale, 320);
+  await waitFor(() => getButton(/^Solicitar viaje /));
+  await act(async () => {
+    useRideStore.getState().choosePromoCode('BIENVENIDA', 'link');
+    useRideStore.getState().failPromoAutoCheck(useRideStore.getState().promoEntry.id);
+  });
+  const notice = await waitFor(() => { const line = document.querySelector('[data-testid="promo-check-failed-line"]'); if (!line) throw new Error('not yet'); return line; });
+  expect(document.querySelectorAll('[data-testid="promo-check-failed-line"]')).toHaveLength(1);
+  expect(document.querySelector('[data-testid="booking-sheet-list"]')!.contains(notice)).toBe(scrolls);
+  expect(document.querySelector('[data-testid="booking-sheet-footer"]')!.contains(notice)).toBe(!scrolls);
 }, 30_000);
 
 it('keeps both lines of the request above the Android keyboard by shrinking the list', async () => {

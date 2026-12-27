@@ -14,7 +14,7 @@
  * the driver writes first.
  */
 import React from 'react';
-import { View, Pressable, useWindowDimensions } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -41,6 +41,9 @@ interface BarButtonProps {
   badgeCount?: number;
 }
 
+/** Of the person's text size, for the words under the icons: a third of the bar is about 88 wide. */
+const LABEL_MAX_SCALE = 1.4;
+
 function BarButton({
   icon,
   label,
@@ -51,14 +54,12 @@ function BarButton({
   badgeCount,
 }: BarButtonProps) {
   const showBadge = badgeCount != null && badgeCount > 0;
-  const { fontScale } = useWindowDimensions();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={{
         flex: 1,
-        ...(fontScale > 1.3 ? { minWidth: 72 * Math.min(fontScale, 2) } : null),
         minHeight: 60,
         paddingVertical: 8,
         alignItems: 'center',
@@ -98,6 +99,9 @@ function BarButton({
       </View>
       <Text
         variant="caption"
+        // The three fit in one row of a 320 phone: at 200 % «Seguridad» was cut in two, and each button
+        // on a row of its own left the bar (seen on Android).
+        maxFontSizeMultiplier={LABEL_MAX_SCALE}
         style={{ color, fontSize: 11, marginTop: 4, fontWeight: '600' }}
       >
         {label}
@@ -128,7 +132,6 @@ export function TripActionBar({
     <View
       style={{
         flexDirection: 'row',
-        flexWrap: 'wrap',
         alignItems: 'stretch',
         backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
         borderBottomWidth: 1,
