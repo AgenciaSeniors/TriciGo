@@ -51,6 +51,10 @@ describe('acceptErrorCode', () => {
   it('takes a PostgREST code when there is one', () => {
     expect(acceptErrorCode({ code: 'PGRST301', message: 'JWT expired' })).toBe('PGRST301');
   });
+
+  it('takes the reason a trigger gives when the vehicle no longer fits the ride (00861)', () => {
+    expect(acceptErrorCode({ code: 'P0001', message: 'En el vehículo elegido no caben…', details: 'vehicle_cannot_carry' })).toBe('vehicle_cannot_carry');
+  });
 });
 
 describe('isConnectionFailure', () => {

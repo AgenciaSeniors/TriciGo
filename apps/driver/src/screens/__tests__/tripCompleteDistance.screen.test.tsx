@@ -67,7 +67,11 @@ describe('trip summary: the distance', () => {
 
   it('with neither, it leaves the distance out', async () => {
     const text = await summary({ actual_distance_m: 0, estimated_distance_m: 0 });
-    expect(text).toContain('· 12 min');
+    // TG-109: the fare is said once, in the money block, so the line is the duration alone, with
+    // no separator left over.
+    const line = [...document.querySelectorAll('*')].find((el) => el.textContent?.trim() === '12 min');
+    expect(line).toBeTruthy();
+    expect(text).not.toContain('· 12 min');
     expect(text).not.toMatch(/\d km/);
   });
 });

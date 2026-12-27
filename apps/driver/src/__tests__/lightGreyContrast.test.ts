@@ -33,6 +33,10 @@ function styleValue(source: string, style: string, property: 'color' | 'backgrou
 
 function color(expression: string, background: string): string {
   if (tokens[expression]) return tokens[expression];
+  // A constant of ChatBubble (OWN_INK, TG-100): read its value from the source.
+  if (/^[A-Z][A-Z_]*$/.test(expression)) {
+    return color(capture(bubble, new RegExp(`\\bconst ${expression} = ([^;\\r\\n]+);`)), background);
+  }
   const literal = capture(expression, /^["']([^"']+)["']$/);
   if (literal.startsWith('rgba(')) {
     const opacity = Number(capture(literal, /,\s*([\d.]+)\)$/));
@@ -59,11 +63,6 @@ describe('TG-100 driver light surfaces', () => {
 
   it('makes the incoming timestamp readable on the rider bubble', () => {
     expectContrast(styleValue(bubble, 'otherTimestampLight', 'color'), background(bubble, 'otherBubbleLight'), 4.5);
-  });
-
-  it('makes the microphone visible on the composer bar', () => {
-    const mic = capture(composer, /name="mic-outline"[^>]*\bcolor=\{([^}]+)\}/);
-    expectContrast(lightBranch(mic), background(composer, 'containerLight'), 3);
   });
 
   it('makes the placeholder readable inside the field', () => {

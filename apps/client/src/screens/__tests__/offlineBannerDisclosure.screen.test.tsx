@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initOfflineQueue, setOnlineStatus, type QueuedMutation } from '@tricigo/api';
 import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -12,13 +13,9 @@ async function restore(...ids: string[]) {
   const rows: QueuedMutation[] = ids.map((id) => ({
     id, action: 'review.submit', timestamp: Date.now(), params: [], retries: 0,
   }));
-  await act(async () => {
-    await initOfflineQueue({
-      getItem: async () => JSON.stringify(rows),
-      setItem: async () => {},
-      removeItem: async () => {},
-    });
-  });
+  await AsyncStorage.clear();
+  await AsyncStorage.setItem('@tricigo/offline-queue', JSON.stringify(rows));
+  await act(async () => { await initOfflineQueue(AsyncStorage); });
 }
 
 function expectNoticeOnly() {

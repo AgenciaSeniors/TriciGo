@@ -5,14 +5,15 @@ import { useRideStore } from '@/stores/ride.store';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
-import { useRoutePolyline } from '@/hooks/useRoutePolyline';
-import { useDriverToPickupRoute } from '@/hooks/useDriverToPickupRoute';
+import { useRideActiveStops } from '@/hooks/useRideActiveStops';
+import { useRideLines } from '@/hooks/useRideLines';
 import { useETA } from '@/hooks/useETA';
+import { useTripProgress } from '@/hooks/useTripProgress';
 import { rideService } from '@tricigo/api/services/ride';
-import { WebMapView } from './WebMapView';
-import { buildShareUrl } from '@tricigo/utils';
+import { RideMapView } from './RideMapView';
+import { buildShareUrl, serviceMarkerType } from '@tricigo/utils';
 import { Avatar } from '@tricigo/ui/Avatar';
-import { colors } from '@tricigo/theme';
+import { colors, subtleText } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
 /* ── CSS keyframes for active ride animations ── */
@@ -64,28 +65,12 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
   const driverPosState = useDriverPositionWithCache(activeRideId);
   const driverPosition = driverPosState.position;
 
-  // Route polylines
-  const routeData = useRoutePolyline(
-    pickupLocation,
-    dropoffLocation,
-  );
-  const routeGeoPoints = routeData.coordinates;
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView
-  const routeCoords = routeGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
-
-  const driverToPickupGeoPoints = useDriverToPickupRoute(
-    driverPosition,
-    pickupLocation,
-    activeRide?.status ?? null,
-  );
-
-  // Convert GeoPoint[] to [lat, lng][] tuples for WebMapView driverRoute prop
-  const driverRoute = driverToPickupGeoPoints?.map(
-    (p) => [p.latitude, p.longitude] as [number, number],
-  );
+  // The same stops and lines as on the phone.
+  const { all: stops, pending: pendingStops, onMap: stopsOnMap } = useRideActiveStops(activeRideId);
+  const { trip, approach, plannedDistanceM } = useRideLines({
+    pickup: pickupLocation, dropoff: dropoffLocation, status: activeRide?.status ?? null, driver: driverPosition, stops, pendingStops,
+    service: activeRide?.service_type,
+  });
 
   // ETA
   const { etaMinutes } = useETA({
@@ -93,8 +78,22 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     pickupLocation: pickupLocation,
     dropoffLocation: dropoffLocation,
     rideStatus: activeRide?.status ?? null,
+    pendingStops,
     // TG-107: the vehicle's minutes, as at booking.
     serviceType: activeRide?.service_type ?? null,
+  });
+
+  // The share of the line behind the driver: it knows the stops, so on a street driven out and back
+  // the map draws the way that is left.
+  const progress = useTripProgress({
+    driverLocation: driverPosition,
+    routeCoordinates: trip?.coordinates ?? null,
+    routeStops: trip?.stops ?? null,
+    totalDistanceM: plannedDistanceM ?? activeRide?.estimated_distance_m ?? null,
+    etaMinutes,
+    rideStatus: activeRide?.status ?? null,
+    dropoffLocation,
+    pendingStops,
   });
 
   // Share handler
@@ -146,7 +145,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         elevated: '#18203A',
         text: '#F4F0EA',
         textMuted: '#B7C4CF',
-        textSubtle: '#6B7F8F',
+        textSubtle: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
       }
     : {
@@ -154,8 +153,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
         surface: '#fff',
         elevated: '#f9fafb',
         text: '#1a1a1a',
-        textMuted: '#6b7280',
-        textSubtle: '#9ca3af',
+        textMuted: colors.text.secondary,
+        textSubtle: subtleText.light,
         border: '#e5e5e5',
       };
 
@@ -168,13 +167,22 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
 
         {/* ═══ LEFT: Map ═══ */}
         <div style={{ flex: 1, position: 'relative', background: c.bg }}>
-          <WebMapView
-            pickup={pickupLocation}
-            dropoff={dropoffLocation}
-            routeCoords={routeCoords}
-            driverRoute={driverRoute}
-            style={{ width: '100%', height: '100%' }}
-          />
+          <View style={{ width: '100%', height: '100%' }}>
+            <RideMapView
+              fullscreen
+              pickupLocation={pickupLocation}
+              dropoffLocation={dropoffLocation}
+              driverLocation={driverPosition}
+              driverHeading={driverPosition?.heading ?? null}
+              driverMarkerOpacity={driverPosState.isCached ? 0.6 : 1}
+              routeCoordinates={trip?.coordinates ?? null}
+              driverToPickupRoute={approach}
+              routeProgress={progress.routeTravelledFraction}
+              {...stopsOnMap}
+              rideStatus={activeRide?.status ?? null}
+              vehicleType={serviceMarkerType(activeRide?.service_type)}
+            />
+          </View>
 
           {/* ETA floating badge on map */}
           {etaMinutes !== null && etaMinutes > 0 && (
@@ -252,7 +260,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                   <span style={{
                     fontSize: 13,
                     fontWeight: isCurrent ? 700 : 400,
-                    color: isActive ? c.text : c.textSubtle,
+                    color: isActive ? c.text : c.textMuted,
                     lineHeight: '24px',
                     transition: 'all 0.3s ease',
                   }}>

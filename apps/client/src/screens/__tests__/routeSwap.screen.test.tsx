@@ -90,6 +90,8 @@ beforeEach(async () => {
     restRowsResponse(req, req.path.includes('slug=eq.triciclo_basico') ? [TRICICLO_CONFIG] : []));
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // Seen before: the first time, the hint about moving a pin is in the place of the distance (TG-8).
+  await AsyncStorage.setItem('@tricigo/drag_hint_seen', '1');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);

@@ -122,6 +122,7 @@ function toMovement(raw: unknown, accountId: string | null): WalletMovement | nu
     ride_id: text(r.ride_id),
     payment_intent_id: kind === 'recharge' ? text(r.payment_intent_id) : null,
     gift_note: text(r.gift_note),
+    description: text(r.description),
     gift_reversed: typeof r.gift_reversed === 'boolean' ? r.gift_reversed : null,
   };
 }
@@ -162,6 +163,7 @@ function legacyToMovement(raw: unknown, accountId: string): WalletMovement | nul
     ride_id: ref === 'ride' ? ownRef : null,
     payment_intent_id: ref === 'payment_intent' && kind === 'recharge' ? ownRef : null,
     gift_note: kind === 'gift' && ref === 'wallet_transfer' ? text(r.description) : null,
+    description: null,
     gift_reversed: null,
   };
 }

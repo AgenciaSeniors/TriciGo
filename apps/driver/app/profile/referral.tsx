@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, FlatList, Alert, Share } from 'react-native';
+import { View, FlatList, Keyboard, Alert, Share } from 'react-native';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { usePageScheme } from '@/hooks/usePageScheme';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,9 +11,10 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SuccessOverlay } from '@tricigo/ui/motion';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { EmptyState } from '@tricigo/ui/EmptyState';
-import { cubanLight, cubanDark } from '@tricigo/theme';
+import { cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
 import { formatTriciCoinName, cubaTimeZone } from '@tricigo/utils';
@@ -55,6 +56,8 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [hasBeenReferred, setHasBeenReferred] = useState<boolean | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** The notice of the code just applied: the mark shows for a moment, then this (TG-457). */
+  const [applied, setApplied] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [rewards, setRewards] = useState<{ rider: number | null; driver: number | null; welcome: number | null; invited: number | null } | null>(null);
   const rider = rewards?.rider ?? 0;
@@ -123,15 +126,14 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
 
   const handleApplyCode = async () => {
     if (!userId || !inputCode.trim()) return;
+    Keyboard.dismiss();
     setSubmitting(true);
     try {
       await referralService.applyReferralCode(userId, inputCode.trim());
-      Alert.alert(
-        t('profile.referral_success_title'),
-        welcome > 0 ? t('profile.referral_success_message') : t('profile.referral_accepted_neutral_rider'),
-      );
       setInputCode('');
       setHasBeenReferred(true);
+      // Chosen now: the amounts are read again while the mark shows.
+      setApplied(welcome > 0 ? t('profile.referral_success_message') : t('profile.referral_accepted_neutral_rider'));
       fetchData();
     } catch (err) {
       const message = err instanceof Error ? err.message : t('profile.referral_error');
@@ -150,7 +152,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
             <Text variant="bodySmall" color="primary" numberOfLines={1}>
               {t('profile.referral_item', { id: item.id.substring(0, 8) })}
             </Text>
-            <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+            <Text variant="caption" color="secondary" className="mt-0.5">
               {new Date(item.created_at).toLocaleDateString('es-CU', {
                 day: 'numeric',
                 month: 'short',
@@ -170,15 +172,23 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
     );
   };
 
+  // After the mark, not over it: this notice waits for the person.
+  const showAppliedNotice = () => {
+    setApplied(null);
+    if (applied) Alert.alert(t('profile.referral_success_title'), applied);
+  };
+
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
+    <View style={{ flex: 1 }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader
           title={t('profile.referral_title')}
           onBack={() => router.back()}
         />
 
         <FlatList
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}
@@ -201,7 +211,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
                   disabled={!myCode}
                 />
                 {invitation && (
-                  <Text variant="caption" color="primary" className="mt-3 text-center opacity-50">
+                  <Text variant="caption" color="secondary" className="mt-3 text-center">
                     {invitation}
                   </Text>
                 )}
@@ -271,5 +281,7 @@ function ReferralContent({ userId }: { userId: string | undefined }) {
         />
       </View>
     </Screen>
+      {applied ? <SuccessOverlay title={t('profile.referral_applied', { defaultValue: '¡Código aplicado!' })} onDone={showAppliedNotice} /> : null}
+    </View>
   );
 }

@@ -7,14 +7,18 @@
     "test": "vitest run"
   },
   "exports": {
+    "./android-keyboard": "./src/androidKeyboard.ts",
     "./corporateRequest": "./src/corporateRequest.ts",
+    "./animated": "./src/animated.ts",
     "./dom": "./src/dom.ts",
     "./fare-backend": "./src/fareBackend.ts",
     "./fare-rides": "./src/fareRides.ts",
     "./fakeSupabase": "./src/fakeSupabase.ts",
+    "./payment-table": "./src/paymentTable.ts",
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
     "./layout": "./src/layout.ts",
+    "./brand-layout": "./src/brandLayout.ts",
     "./untranslated-text": "./src/untranslatedText.ts",
     "./network": "./src/noNetwork.ts",
     "./web-locks": "./src/webLocks.ts",
@@ -29,6 +33,7 @@
     "./expo-router": "./src/stubs/expo-router.ts",
     "./datetimepicker": "./src/stubs/datetimepicker.tsx",
     "./safetyHistory": "./src/safetyHistory.ts",
+    "./safetyLargeText": "./src/safetyLargeText.ts",
     "./safe-area": "./src/safeAreaInsets.ts",
     "./web": {
       "types": "./src/web.d.mts",

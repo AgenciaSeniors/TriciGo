@@ -11,6 +11,7 @@ import { makeTimeoutFetch } from './timeoutFetch';
 import { makeSessionRecovery } from './sessionRecovery';
 import { captureWebLockManager } from './webLockManager';
 import { PENDING_LOGIN_STORAGE_KEY, shouldAcceptUrlSession } from '@tricigo/utils/authCallback';
+import { setSearchClient } from '@tricigo/utils/searchRpc';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -26,6 +27,15 @@ function getClientInstance(): SupabaseClient | null {
 
 function setClientInstance(client: SupabaseClient): void {
   (globalThis as Record<string, unknown>)[GLOBAL_KEY] = client;
+  // The search box asks the database without this client: with the session of the person, the server
+  // gives it 8 s instead of 3 (P33). The address and the key are the ones of this client, never the ones
+  // of the variables, which are read here in another order: the token goes nowhere else.
+  const { supabaseUrl, supabaseKey } = client as unknown as { supabaseUrl?: string; supabaseKey?: string };
+  setSearchClient(supabaseUrl && supabaseKey ? {
+    url: supabaseUrl.trim().replace(/\/+$/, ''),
+    key: supabaseKey,
+    readToken: async () => (await client.auth.getSession()).data.session?.access_token,
+  } : null);
 }
 
 let storageAdapter: StorageAdapter | undefined =
@@ -76,6 +86,23 @@ function detectWebSessionInUrl(_url: URL, params: { [parameter: string]: string 
  */
 export function didAuthStorageReadFail(): boolean {
   return storageAdapter?.lastReadFailed?.(AUTH_STORAGE_KEY) ?? false;
+}
+
+/**
+ * The account of the session kept on this phone: null when there is none, undefined when it could
+ * not be read. GoTrue also says "no session" when the one it keeps expired and could not be renewed
+ * (the app opened without internet an hour later, after it gives up trying): the session is still
+ * there, and taking it for a sign-out sent people to the login (TG-501).
+ */
+export async function storedSessionUserId(): Promise<string | null | undefined> {
+  const raw = (await storageAdapter?.getItem(AUTH_STORAGE_KEY)) ?? null;
+  if (raw === null) return didAuthStorageReadFail() ? undefined : null;
+  try {
+    const id = (JSON.parse(raw) as { user?: { id?: unknown } } | null)?.user?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 // Static env references using dot notation so bundlers (webpack/metro)

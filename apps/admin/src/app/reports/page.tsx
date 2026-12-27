@@ -122,7 +122,7 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
+          <p className="font-mono text-10 uppercase tracking-widest text-ink-subtle">{t('reports.page_eyebrow')}</p>
           <h1 className="font-display text-page-md font-semibold text-ink">{t('reports.title')}</h1>
           <p className="mt-1 text-sm text-ink-muted">{t('reports.page_description')}</p>
         </div>

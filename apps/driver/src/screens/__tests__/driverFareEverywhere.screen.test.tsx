@@ -12,7 +12,7 @@ import { useColorScheme } from 'nativewind';
 import * as Print from 'expo-print';
 import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
-import { DRIVER_FARE_WORDS, FARE_WORDS, generateReceiptHTML, sayDriverFare } from '@tricigo/utils';
+import { DRIVER_FARE_WORDS, FARE_WORDS, driverRideUnit, generateReceiptHTML, sayDriverFare } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -46,6 +46,8 @@ import { useDriverRideStore } from '@/stores/ride.store';
 let backend: FakeSupabase;
 let current: FareRideCase;
 const named = (name: string) => FARE_RIDES.find((c) => c.name === name)!;
+/** An amount of the ride as the driver's trip screens say it (TG-102): in TriciCoin on a TriciCoin or company ride. */
+const ofRide = (c: FareRideCase, cup: string) => (['tricicoin', 'corporate'].includes(c.ride.payment_method) ? cup.replace(/CUP$/, 'TriciCoin') : cup);
 
 /** The amount next to a line's words, without its TriciCoin equivalent. Undefined when the line is not shown. */
 function amountOf(label: string): number | undefined {
@@ -54,6 +56,10 @@ function amountOf(label: string): number | undefined {
   const amount = el.parentElement!.children[1]?.textContent ?? '';
   return readCup(amount.replace(/ \(=.*$/, ''));
 }
+
+/** One of the three figures every trip screen shows (TG-109): the cash to collect, the commission, what stays. */
+const figure = (name: 'cash' | 'commission' | 'net') =>
+  document.querySelector<HTMLElement>(`[data-testid="driver-payment-${name}"]`)?.lastElementChild?.textContent ?? null;
 
 /** What the driver read on this screen, checked against what the server recorded, and added up. */
 function expectSameMoney(read: (label: string) => number | undefined, c: FareRideCase) {
@@ -108,15 +114,23 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     const detail = await renderScreen(TripDetailScreen);
     await waitFor(() => getByText('Te quedas con'));
     expectSameMoney(amountOf, c);
+    const cash = (c.ride.payment_method === 'cash' ? c.ride.final_fare_cup : c.ride.payment_method === 'mixed' ? c.ride.cash_amount_cup : 0) ?? 0;
+    // The figures of the close and of the detail are the ones of their lines and of the receipt.
+    const expectFigures = () => {
+      expect(readCup(figure('cash')!)).toBe(cash);
+      expect(readCup(figure('commission')!)).toBe(-readCup(c.driver!.commission[1]));
+      expect(readCup(figure('net')!)).toBe(readCup(c.driver!.keeps));
+      expect(document.body.textContent).not.toContain('~');
+    };
+    expectFigures();
     await detail.unmount();
 
     await renderScreen(TripCompleteView);
     await waitFor(() => getByText('Te quedas con'));
     expectSameMoney(amountOf, c);
-    // What the driver has to ask for in cash, and only when there is cash.
-    const cash = c.ride.payment_method === 'cash' ? c.ride.final_fare_cup : c.ride.payment_method === 'mixed' ? c.ride.cash_amount_cup : null;
-    if (cash) expect(screenText()).toContain(`Cobrar ${cash.toLocaleString('en-US')} CUP en efectivo`);
-    else expect(screenText()).not.toContain('en efectivo');
+    expectFigures();
+    // What the driver has to ask for in cash leads, and only when there is cash.
+    expect(screenText().includes('COBRAS EN EFECTIVO')).toBe(cash > 0);
     const company = 'Lo paga la empresa. No cobres efectivo.';
     const wallet = 'Ya se pagó con TriciCoin. No cobres efectivo.';
     const said = [company, wallet].filter((text) => screenText().includes(text));
@@ -133,8 +147,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     show(c);
     const keeps = c.driver!.keeps;
     const list = await renderScreen(TripsScreen);
-    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${keeps}`));
-    const subsidy = `Subsidio de la promoción: +${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`;
+    await waitFor(() => expect(screenText()).toContain(`${tr('trips_history.you_earned', { ns: 'driver' })}${ofRide(c, keeps)}`));
+    const subsidy = `Subsidio de la promoción: +${ofRide(c, `${c.driver!.subsidyCup.toLocaleString('en-US')} CUP`)}`;
     if (c.driver!.subsidyCup) expect(screenText()).toContain(subsidy);
     else expect(screenText()).not.toContain('Subsidio');
     await list.unmount();
@@ -144,9 +158,10 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
 
   // Codex R1-02: a fare of 800 with 120 of commission said 680, and the 170 TriciGo paid made it 850.
   it.each([
-    ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' })],
-    ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' })],
-  ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label) => {
+    // The list says the ride's currency; Ganancias adds up rides of every kind, in CUP.
+    ['Mis viajes', TripsScreen, tr('trips_history.you_earned', { ns: 'driver' }), 'TriciCoin'],
+    ['Ganancias', EarningsScreen, tr('earnings.breakdown_net', { ns: 'driver' }), 'CUP'],
+  ] as const)('%s: a subsidy that could not be read gives no smaller amount, and can be asked again', async (_, Screen, label, unit) => {
     const promo = named('with a promotion, in TriciCoin');
     const paid = { estimated_fare_cup: 1000, final_fare_cup: 800, discount_amount_cup: 200, wallet_amount_cup: 800 };
     show({
@@ -167,8 +182,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
 
     fails = false;
     await press(getButton('Reintentar'));
-    await waitFor(() => expect(screenText()).toContain(`${label}850 CUP`));
-    expect(screenText()).toContain('+170 CUP');
+    await waitFor(() => expect(screenText()).toContain(`${label}850 ${unit}`));
+    expect(screenText()).toContain(`+170 ${unit}`);
     expect(screenText()).not.toContain(tr('earnings.subsidy_unread', { ns: 'driver' }));
   });
 
@@ -198,7 +213,8 @@ describe("a charged ride's money, wherever the driver reads it (TG-36)", () => {
     await renderScreen(TripCompleteView);
     await flush();
     expect(screenText().includes('Ya se pagó con TriciCoin. No cobres efectivo.')).toBe(says);
-    expect(screenText()).not.toContain('Cobrar');
+    // No cash is said while its amount is not known. On a ride not charged yet it is an estimate.
+    expect(figure('cash')).toBe('payment_method' in over ? '~0 CUP' : says ? '0 CUP' : null);
   });
 
   it('Ganancias: a long label gives way to its amount instead of pushing it off the card', async () => {
@@ -252,8 +268,10 @@ describe('while the commission is not known', () => {
       await renderScreen(TripCompleteView);
       await flush();
       expect(amountOf('Tarifa total')).toBe(3800);
-      expect(getByText('Comisión TriciGo').parentElement!.textContent).toBe('Comisión TriciGoCargando...');
-      expect(screenText()).not.toMatch(/15 ?%|570|Te quedas con/);
+      expect(getByText('Comisión TriciGo').parentElement!.textContent).toBe('Comisión TriciGo—');
+      expect(getByText('Te quedas con').parentElement!.textContent).toBe('Te quedas con—');
+      expect(getByText('Reintentar')).toBeTruthy();
+      expect(screenText()).not.toMatch(/15 ?%|570|3,?230/);
       fails = false;
       await vi.advanceTimersByTimeAsync(2_100);
       await flush();
@@ -287,21 +305,20 @@ describe('the offer says what the driver will charge', () => {
     pickup_location: { latitude: 23.1352, longitude: -82.3597 }, dropoff_location: { latitude: 23.1436, longitude: -82.3828 },
     offer_expires_at: new Date(Date.now() + 60_000).toISOString(),
   }) as unknown as Ride;
-  const total = () => document.querySelector('[aria-label^="Tarifa total: "]')?.getAttribute('aria-label');
-
   it.each([
-    ['early morning, in cash', '2,460', null],
-    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part.
-    ['with a promotion, in TriciCoin', '1,500', '500'],
+    ['early morning, in cash', '~2,460 CUP', '~369 CUP', '~2,091 CUP', null],
+    // The passenger pays 1,500 of the 2,000 and the platform makes up the driver's part of the 500: 425,
+    // so 1,500 − 225 + 425 = 1,700.
+    ['with a promotion, in TriciCoin', '~0 CUP', '~225 TriciCoin', '~1,700 TriciCoin', '~425 TriciCoin'],
     // Nobody makes up the shared-ride discount: the driver finds other passengers.
-    ['shared ride', '1,738', null],
-  ])('%s: %s CUP', async (name, fare, covered) => {
+    ['shared ride', '~1,738 CUP', '~261 CUP', '~1,477 CUP', null],
+  ])('%s: %s in cash', async (name, cash, commission, net, covered) => {
     const c = named(name);
     current = c;
     await renderScreen(IncomingRideCard, { ride: offer(c), onAccept: () => {}, driverCustomRateCup: null, serviceConfig: null });
-    await waitFor(() => expect(total()).toBe(`Tarifa total: ${fare} CUP`));
-    if (covered) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: `${covered} CUP` }));
-    else expect(screenText()).not.toContain('Lo paga TriciGo');
+    await waitFor(() => expect([figure('cash'), figure('commission'), figure('net')]).toEqual([cash, commission, net]));
+    if (covered) expect(screenText()).toContain(tr('home.offer_discount_covered', { ns: 'driver', amount: covered }));
+    else expect(screenText()).not.toContain('paga TriciGo');
   });
 });
 

@@ -23,6 +23,7 @@ import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from 
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import EarningsScreen from '../../../app/(tabs)/earnings';
 
 const DRIVER = 'd0000000-0000-4000-8000-000000000097';
@@ -133,11 +134,11 @@ describe('driver Earnings tab', () => {
     const row = ratingButton.parentElement!;
     expect(metricsButton.parentElement).toBe(row);
 
-    // A Card is a <section>; it is the only child of each Pressable.
+    // The Card is the only child of each Pressable.
     expect(row.style.flexDirection).toBe('row');
     for (const button of [ratingButton, metricsButton]) {
       const card = button.firstElementChild as HTMLElement;
-      expect(card.tagName).toBe('SECTION');
+      expect(button.childElementCount).toBe(1);
       expect(card.style.flexGrow).toBe('1');
       expect(['0%', '0px', '0']).not.toContain(card.style.flexBasis);
     }
@@ -161,9 +162,9 @@ describe('driver Earnings tab', () => {
     }
     expect(svg.querySelectorAll('rect')).toHaveLength(7);
 
-    // The card's inner width: the phone less the scroll view's padding (16 each
-    // side), the card's padding (12 each side) and its border (1 each side).
-    const cardInner = phoneWidth - 2 * 16 - 2 * 12 - 2 * 1;
+    // The card's inner width: the phone less the tab's gutter (20 each side),
+    // the card's padding (12 each side) and its border (1 each side).
+    const cardInner = phoneWidth - 2 * SCREEN_GUTTER - 2 * 12 - 2 * 1;
     const svgWidth = Number(svg.getAttribute('width'));
     expect(svgWidth).toBeGreaterThan(0);
     expect(svgWidth).toBeLessThanOrEqual(cardInner);

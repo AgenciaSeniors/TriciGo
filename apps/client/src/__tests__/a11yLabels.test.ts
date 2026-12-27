@@ -57,7 +57,7 @@ export function unlabelledIconButtons(source: string, file: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const bad: string[] = [];
   const visit = (n: ts.Node) => {
-    if (ts.isJsxElement(n) && ['Pressable', 'TouchableOpacity'].includes(n.openingElement.tagName.getText())) {
+    if (ts.isJsxElement(n) && ['Pressable', 'PressSink', 'TouchableOpacity'].includes(n.openingElement.tagName.getText())) {
       const kids = n.children.filter((c) => !(ts.isJsxText(c) && c.containsOnlyTriviaWhiteSpaces));
       const onlyIcon = kids.length === 1 && ts.isJsxSelfClosingElement(kids[0]!)
         && kids[0]!.tagName.getText() === 'Ionicons';

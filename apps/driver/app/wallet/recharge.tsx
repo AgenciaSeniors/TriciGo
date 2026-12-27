@@ -1,27 +1,31 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Pressable, ScrollView, Linking, AppState } from 'react-native';
+import { View, Pressable, ScrollView, Linking, AppState, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Button } from '@tricigo/ui/Button';
+import { SuccessMark } from '@tricigo/ui/motion';
 import { Input } from '@tricigo/ui/Input';
+import { useAndroidKeyboardRoom } from '@tricigo/ui/useAndroidKeyboardRoom';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
   formatTRC,
   formatUSDWithCode,
   getErrorMessage,
+  isValidCubanPhone,
   logger,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
-import { paymentService } from '@tricigo/api/services/payment';
+import { colors, cubanDark, midnightEmber, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -51,10 +55,41 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
 // 7.6:1 on the page.
 const DARK_PAGE_TERTIARY = colors.neutral[400];
 
+// TG-104 R1-02 / R1-03: Screen already applies the top safe-area inset and the
+// 20 pt side margin. The scroll content only adds the space above the header line
+// (SCREEN_HEADER_TOP) and the bottom inset, so neither is counted twice.
+const RECHARGE_CONTENT = (bottomInset: number) => ({
+  paddingTop: SCREEN_HEADER_TOP,
+  paddingBottom: bottomInset + 16,
+});
+
+/** A link of the notice about cards. Two of them one over the other: what each one takes of the space between does not touch. */
+function NoticeLink({ text, onPress }: { text: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={onPress}
+      hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
+      style={{ marginTop: 20, alignSelf: 'flex-start' }}
+    >
+      <Text variant="caption" style={{ color: colors.brand.orange, fontWeight: '700', textDecorationLine: 'underline' }}>{text}</Text>
+    </Pressable>
+  );
+}
+
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const { keyboardRoom, revealField } = useAndroidKeyboardRoom(scrollRef, contentRef);
   const user = useAuthStore((s) => s.user);
+  // The payment of a relative goes to the work balance only of an account whose role is driver: the
+  // server picks the wallet by the role (create-*-recharge-intent). An admin who also drives would
+  // get it as a passenger, so that account is sent to support. So is one whose number that page cannot
+  // find (it only takes Cuban mobiles). The rest is for the server to say when they pay (the page off, its card
+  // provider off, this wallet frozen), so the texts say that a relative can try, and support is always there.
+  const relativesCanTry = user?.role === 'driver' && isValidCubanPhone(user.phone ?? '');
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
@@ -272,12 +307,19 @@ export default function RechargeScreen() {
       }
     } catch (err) {
       logger.error('netopia_driver_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog, as in the rider app.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), relativesCanTry
+          ? t('common:wallet.recharge_error_region_driver') : t('common:wallet.recharge_error_region_support'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setSubmitting(false);
     }
-  }, [user?.id, selectedAmount, t]);
+  }, [user?.id, selectedAmount, relativesCanTry, t]);
 
   // Track 2a: recover a recharge whose "Verificando…" poll was cut short by the
   // driver leaving the app. On mount + app-resume, re-check the persisted
@@ -329,51 +371,27 @@ export default function RechargeScreen() {
     return (
       <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
-          contentContainerStyle={{
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 16,
-            paddingHorizontal: 16,
-          }}
+          contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         >
           {/* Header */}
-          <View className="flex-row items-center mb-6">
-            <Pressable
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-              style={{ backgroundColor: '#252540' }}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-            >
-              <Ionicons name="arrow-back" size={20} color="#fff" />
-            </Pressable>
-            <Text variant="h2" color="inverse">
-              {t('wallet.recharge', { defaultValue: 'Recargar' })}
-            </Text>
-          </View>
+          <ScreenHeader
+            title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+            onBack={() => router.back()}
+            backLabel={t('common.back', { defaultValue: 'Volver' })}
+            light
+          />
 
           {/* Success card */}
           <View
             style={{
-              backgroundColor: '#1a1a2e',
+              backgroundColor: cubanDark.bg.elev1,
               borderRadius: 16,
               padding: 24,
               alignItems: 'center',
               marginTop: 24,
             }}
           >
-            <View
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 32,
-                backgroundColor: 'rgba(22,163,74,0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 16,
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={40} color="#16A34A" />
-            </View>
+            <SuccessMark style={{ marginBottom: 16 }} />
             <Text variant="h3" color="inverse" style={{ marginBottom: 8 }}>
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>
@@ -479,25 +497,20 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        ref={scrollRef}
+        contentContainerStyle={RECHARGE_CONTENT(insets.bottom + keyboardRoom)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        onFocus={revealField}
       >
+        <View ref={contentRef} collapsable={false}>
         {/* Header */}
-        <View className="flex-row items-center mb-6">
-          <Pressable
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-            style={{ backgroundColor: '#252540' }}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-          >
-            <Ionicons name="arrow-back" size={20} color="#fff" />
-          </Pressable>
-          <Text variant="h2" color="inverse">
-            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+          onBack={() => router.back()}
+          backLabel={t('common.back', { defaultValue: 'Volver' })}
+          light
+        />
 
         <Text variant="body" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
           {t('wallet.recharge_desc', { defaultValue: 'Selecciona o ingresa el monto que deseas recargar.' })}
@@ -537,16 +550,20 @@ export default function RechargeScreen() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       paddingVertical: 16,
-                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
+                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : cubanDark.bg.elev1,
                       borderWidth: isSelected ? 2 : 1.5,
                       borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
                       borderRadius: 16,
                       minHeight: 60,
+                      paddingHorizontal: 8,
                       transform: [{ scale: pressed ? 0.97 : 1 }],
                     }}
                   >
                     <Text
                       variant="metric"
+                      // One line: at 200 % text «100 USD» broke in two against the border.
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                       style={{ color: isSelected ? colors.brand.orange : '#fff' }}
                     >
                       {presetLabel}
@@ -574,6 +591,12 @@ export default function RechargeScreen() {
             );
           })}
         </View>
+        {/* elTOQUE's terms ask to be named: once, under the first amounts its rate gives (TG-489). */}
+        {rechargeRate.status === 'ready' && rechargeRate.fromElToque && (
+          <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: -12, marginBottom: 24 }}>
+            {t('common:wallet.rate_source', { defaultValue: 'Tasa informal de elTOQUE' })}
+          </Text>
+        )}
 
         {/* Custom amount (USD) */}
         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
@@ -593,7 +616,7 @@ export default function RechargeScreen() {
           const fee = computeRechargeFeeUsd(selectedAmount);
           const charge = computeRechargeChargeUsd(selectedAmount);
           return (
-            <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
+            <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {t('wallet.recharge_charge_note', {
                   defaultValue: 'Pagarás {{charge}} (incluye {{fee}} de comisión de servicio)',
@@ -626,6 +649,26 @@ export default function RechargeScreen() {
             </View>
           );
         })()}
+
+        {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+            "Pagar con tarjeta", not after it. A relative's payment credits this same balance. */}
+        <View style={{ backgroundColor: cubanDark.bg.elev1, borderRadius: 12, padding: 12, marginTop: 12 }}>
+          <Text variant="caption" style={{ color: midnightEmber.map.text.secondary }}>
+            {relativesCanTry ? t('common:wallet.recharge_cuba_notice_driver') : t('common:wallet.recharge_cuba_notice_support')}
+          </Text>
+          {relativesCanTry && (
+            <NoticeLink
+              text={t('common:wallet.recharge_cuba_link')}
+              // Without a browser the address stays in the notice, to open it by hand.
+              onPress={() => {
+                Linking.openURL('https://tricigo.com/recargar').catch(() => {
+                  Toast.show({ type: 'error', text1: t('common:wallet.recharge_page_open_failed'), visibilityTime: 6000 });
+                });
+              }}
+            />
+          )}
+          <NoticeLink text={t('common:wallet.recharge_support_link')} onPress={() => router.push('/profile/help')} />
+        </View>
 
         {/* Closed-loop notice — recharge credits pay platform commissions only */}
         <View
@@ -665,6 +708,7 @@ export default function RechargeScreen() {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}
         </Text>
+        </View>
       </ScrollView>
     </Screen>
   );

@@ -17,9 +17,11 @@ export const ALLOWED_TAGS = [
   'sub', 'sup', 'small',
 ];
 
+// No `style` or `class`: with either one a body can cover the whole page with a
+// link to another site (position: fixed, or our own .modal-overlay). The look
+// of a body comes from the CSS of its page.
 const ALLOWED_ATTR = [
   'href', 'src', 'alt', 'title',
-  'class', 'style',
   'target', 'rel',
   'width', 'height',
 ];

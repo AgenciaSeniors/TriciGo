@@ -39,6 +39,7 @@ describe('prepareAccountDeletion', () => {
     ['deletion_open_case', 409],
     ['deletion_debt', 409],
     ['deletion_payment_pending', 409],
+    ['deletion_business', 409],
     ['deletion_system_account', 403],
   ])('passes the Spanish message of %s through', async (detail, status) => {
     const { admin, calls } = client({

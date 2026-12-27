@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { BackToSettings } from '@/components/settings/BackToSettings';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { FeatureFlag } from '@tricigo/types';
@@ -10,6 +9,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { SettingsHeader, SettingsSkeleton } from '@/components/panel/SettingsHeader';
 import { announceFeatureFlagsChanged } from '@/lib/menuFlags';
 
 export default function FeatureFlagsPage() {
@@ -19,7 +19,8 @@ export default function FeatureFlagsPage() {
   // (KYC_ENABLED, RATE_LIMIT_ENABLED, etc). Mig 00292 requires
   // super_admin for INSERT/UPDATE/DELETE on this table.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const [flags, setFlags] = useState<FeatureFlag[]>([]);
+  // null until a read works: a failed one is not "no flags".
+  const [flags, setFlags] = useState<FeatureFlag[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -32,17 +33,37 @@ export default function FeatureFlagsPage() {
   // Extracted so the error banner's "Reintentar" can actually retry. It was
   // wired to `setError(null)` — the fetch lived inside the effect, so there
   // was nothing to call and the button only hid the error.
+  // Only the last read counts, and none that a write overlapped: its answer can be of before
+  // the write, and the switch went back to where it was. That one is asked again.
+  const reads = useRef({ last: 0, pending: false, writes: 0 });
   const fetchFlags = useCallback(async () => {
+    const mine = ++reads.current.last;
+    const counts = () => mine === reads.current.last && reads.current.writes === 0;
+    reads.current.pending = true;
     setLoading(true);
     setError(null);
+    let found: FeatureFlag[] | null = null;
+    let failure: string | null = null;
     try {
-      setFlags(await adminService.getFeatureFlags());
+      found = await adminService.getFeatureFlags();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
+      failure = getErrorMessage(err);
     }
+    if (!counts()) return;
+    reads.current.pending = false;
+    if (found) setFlags(found);
+    setError(failure);
+    setLoading(false);
   }, []);
+  const written = useCallback(async (write: () => Promise<void>) => {
+    reads.current.writes += 1;
+    try {
+      await write();
+    } finally {
+      reads.current.writes -= 1;
+      if (reads.current.writes === 0 && reads.current.pending) void fetchFlags();
+    }
+  }, [fetchFlags]);
 
   useEffect(() => { fetchFlags(); }, [fetchFlags]);
 
@@ -52,13 +73,13 @@ export default function FeatureFlagsPage() {
       return;
     }
     const newValue = !flag.value;
-    setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
+    setFlags((prev) => prev && prev.map((f) => f.id === flag.id ? { ...f, value: newValue } : f));
     try {
-      await adminService.updateFeatureFlag(flag.id, { value: newValue });
+      await written(() => adminService.updateFeatureFlag(flag.id, { value: newValue }));
       announceFeatureFlagsChanged();
     } catch (err) {
       showToast('error', getErrorMessage(err));
-      setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
+      setFlags((prev) => prev && prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
     }
   }
 
@@ -70,14 +91,15 @@ export default function FeatureFlagsPage() {
     }
     setCreating(true);
     try {
-      await adminService.createFeatureFlag({
+      await written(() => adminService.createFeatureFlag({
         key: newKey.trim().toLowerCase().replace(/\s+/g, '_'),
         value: false,
         description: newDesc.trim(),
-      });
+      }));
       announceFeatureFlagsChanged();
-      const data = await adminService.getFeatureFlags();
-      setFlags(data);
+      // There is one now, whatever the read that follows says.
+      setFlags((prev) => (prev?.length ? prev : null));
+      await fetchFlags();
       setNewKey('');
       setNewDesc('');
       setShowCreate(false);
@@ -91,25 +113,26 @@ export default function FeatureFlagsPage() {
 
   return (
     <div>
-      <BackToSettings />
+      <SettingsHeader
+        title={t('feature_flags.title')}
+        actions={(
+            <button
+              onClick={() => setShowCreate(!showCreate)}
+              disabled={!isSuperAdmin}
+              title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {t('feature_flags.add_flag')}
+            </button>
+        )}
+      />
       {error && (
         <AdminErrorBanner
           message={error}
           onRetry={fetchFlags}
-          onDismiss={() => setError(null)}
+          onDismiss={flags ? () => setError(null) : undefined}
         />
       )}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">{t('feature_flags.title')}</h1>
-        <button
-          onClick={() => setShowCreate(!showCreate)}
-          disabled={!isSuperAdmin}
-          title={!isSuperAdmin ? t('feature_flags.requires_super_admin') : undefined}
-          className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {t('feature_flags.add_flag')}
-        </button>
-      </div>
 
       {!superAdminLoading && !isSuperAdmin && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 mb-6 text-sm" role="status">
@@ -118,7 +141,7 @@ export default function FeatureFlagsPage() {
       )}
 
       {showCreate && (
-        <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line mb-6">
+        <div className="admin-card p-6 mb-6">
           <div className="flex gap-4 items-end">
             <div className="flex-1">
               <label className="block text-sm font-medium text-ink-muted mb-1">{t('feature_flags.label_key')}</label>
@@ -147,7 +170,7 @@ export default function FeatureFlagsPage() {
             </button>
             <button
               onClick={() => setShowCreate(false)}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink-muted hover:bg-neutral-200"
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-line bg-surface text-ink hover:bg-surface-sunken"
             >
               {t('common.cancel')}
             </button>
@@ -155,10 +178,10 @@ export default function FeatureFlagsPage() {
         </div>
       )}
 
-      {loading ? (
-        <p className="text-ink-subtle">{t('common.loading')}</p>
+      {flags === null ? (
+        loading && <SettingsSkeleton />
       ) : flags.length === 0 ? (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-8 text-center">
+        <div className="admin-card p-8 text-center">
           <p className="text-ink-subtle">{t('feature_flags.no_flags')}</p>
         </div>
       ) : (
@@ -166,7 +189,7 @@ export default function FeatureFlagsPage() {
           {flags.map((flag) => (
             <div
               key={flag.id}
-              className="bg-surface-elevated rounded-xl p-5 shadow-sm border border-line flex items-center justify-between"
+              className="admin-card p-5 flex items-center justify-between"
             >
               <div>
                 <p className="font-mono text-sm font-medium text-ink">{flag.key}</p>
@@ -184,7 +207,7 @@ export default function FeatureFlagsPage() {
                 }`}
               >
                 <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white dark:bg-neutral-100 rounded-full shadow transition-transform ${
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
                     flag.value ? 'translate-x-6' : 'translate-x-0'
                   }`}
                 />

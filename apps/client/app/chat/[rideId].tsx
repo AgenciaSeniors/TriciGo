@@ -27,15 +27,20 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { QuickReplyBar } from '@tricigo/ui/QuickReplyBar';
 import { getQuickRepliesForRole, triggerHaptic, cubaTimeZone, isRideChatOpen } from '@tricigo/utils';
-import { colors } from '@tricigo/theme';
-import NetInfo from '@react-native-community/netinfo';
+import { colors, cubanDark, SCREEN_HEADER_TOP } from '@tricigo/theme';
+import { useThemeStore } from '@/stores/theme.store';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
 import { ownMessageStatus } from '@/lib/chatMessageStatus';
 
+// The rider's own bubble is the brand orange in both themes, and white reaches only
+// 3.33:1 on it: the dark ink of the driver's chat (TG-100, Eduardo 23/12; #1923).
+const OWN_BUBBLE_INK = { color: colors.neutral[950] };
+
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('rider');
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const user = useAuthStore((s) => s.user);
   const messages = useChatStore((s) => s.messages);
   // Realtime presence: does the driver have THIS chat open right now?
@@ -43,7 +48,6 @@ export default function ChatScreen() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isOffline, setIsOffline] = useState(false);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
   const remoteTyping = useChatStore((s) => s.remoteTyping);
@@ -75,14 +79,6 @@ export default function ChatScreen() {
   useEffect(() => {
     if (messages.length > 0) setLoading(false);
   }, [messages]);
-
-  // Network connectivity monitor
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsOffline(!(state.isConnected ?? true));
-    });
-    return () => unsubscribe();
-  }, []);
 
   // Opening the chat IS reading it: stamp read_at server-side (00516). That
   // both clears this rider's unread badge and turns the driver's bubbles
@@ -161,12 +157,12 @@ export default function ChatScreen() {
       >
         <View
           className={`px-4 py-2 rounded-2xl ${
-            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-neutral-800 rounded-bl-sm'
+            isOwn ? 'bg-primary-500 rounded-br-sm' : 'bg-neutral-200 dark:bg-cuban-dark-elev2 rounded-bl-sm'
           }`}
         >
           <Text
             variant="body"
-            color={isOwn ? 'inverse' : 'primary'}
+            style={isOwn ? OWN_BUBBLE_INK : undefined}
           >
             {item.body}
           </Text>
@@ -286,7 +282,7 @@ export default function ChatScreen() {
              name + plate (we always do during an active ride) show them
              so the rider has instant certainty they're messaging the
              right person. Falls back to the generic label pre-match. */}
-        <View className="px-4 py-3 border-b border-neutral-100">
+        <View className="pb-3 border-b border-neutral-100 dark:border-cuban-dark-border" style={{ paddingTop: SCREEN_HEADER_TOP }}>
           <ScreenHeader
             // `string.split()[0]` is typed `string | undefined` under
             // noUncheckedIndexedAccess. It's unreachable in practice
@@ -303,7 +299,7 @@ export default function ChatScreen() {
                 : undefined
             }
             onBack={() => router.back()}
-            className="mb-0"
+            marginBottom={0}
             rightAction={
               driverUserId ? (
                 <Pressable
@@ -311,7 +307,7 @@ export default function ChatScreen() {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={t('chat.safety_menu_title', { defaultValue: 'Seguridad' })}
-                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-neutral-800 active:bg-neutral-200 dark:active:bg-neutral-700"
+                  className="w-10 h-10 rounded-full items-center justify-center bg-neutral-100 dark:bg-cuban-dark-elev1 active:bg-neutral-200 dark:active:bg-cuban-dark-elev2"
                 >
                   <Ionicons name="ellipsis-vertical" size={20} color={colors.neutral[500]} />
                 </Pressable>
@@ -331,19 +327,8 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {/* Offline banner. The previous copy told the rider to retry manually,
-             on the belief that nothing was buffered — but BUG-243 added an
-             auto-draining queue to this very screen's hook, and its own toast
-             already promises "se enviará cuando vuelva la conexión". The banner
-             and the toast contradicted each other two lines apart. The queue is
-             real, so the banner now says so. */}
-        {isOffline && (
-          <View className="bg-red-500 px-4 py-2">
-            <Text variant="caption" color="inverse" className="text-center">
-              {t('chat.offline_banner', { defaultValue: 'Sin conexión. Tus mensajes se enviarán solos al reconectar.' })}
-            </Text>
-          </View>
-        )}
+        {/* No offline strip of its own: OfflineBanner already says it above every
+             screen, and a message sent offline says that it waits (TG-471). */}
 
         {/* Messages */}
         {loading ? (
@@ -410,7 +395,7 @@ export default function ChatScreen() {
         )}
 
         {!chatOpen ? (
-          <View className="px-4 py-3 border-t border-neutral-100">
+          <View className="px-4 py-3 border-t border-neutral-100 dark:border-cuban-dark-border">
             <Text variant="bodySmall" color="secondary" className="text-center">
               {t('chat.closed', { defaultValue: 'El chat se cerró al terminar el viaje.' })}
             </Text>
@@ -425,15 +410,19 @@ export default function ChatScreen() {
         />
 
         {/* Input bar */}
-        <View className="px-4 py-2 border-t border-neutral-100">
+        <View className="px-4 py-2 border-t border-neutral-100 dark:border-cuban-dark-border">
           <View className="flex-row items-center">
             <TextInput
               value={text}
               onChangeText={(v) => { setText(v); notifyTyping(); }}
               placeholder={t('chat.placeholder')}
               accessibilityLabel={t('chat.placeholder')}
-              className="flex-1 bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 text-base text-neutral-900 dark:text-neutral-100"
-              placeholderTextColor={colors.neutral[400]}
+              className="flex-1 rounded-full px-4 py-2 text-base"
+              style={isDark
+                ? { backgroundColor: cubanDark.bg.elev1, color: colors.neutral[100] }
+                : { backgroundColor: colors.neutral[100], color: colors.neutral[900] }}
+              // 6.8:1 on the light field and 7:1 on the dark one; neutral 400 read at 2.2:1 on the light.
+              placeholderTextColor={isDark ? colors.neutral[400] : colors.neutral[600]}
               multiline
               maxLength={500}
             />

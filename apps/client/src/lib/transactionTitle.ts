@@ -2,8 +2,8 @@ import type { WalletMovement } from '@tricigo/types';
 
 /**
  * Title of a wallet history row: its kind, as the server classifies it (00778), and its direction,
- * because a gift is one transaction for both people. The server no longer sends its own description,
- * which was in Spanish in every language (QA R8-01); the note of a gift goes on a line of its own.
+ * because a gift is one transaction for both people. Never the text the server stores, which is in
+ * Spanish in every language (QA R8-01): that text and the note of a gift go under it (`movementNote`).
  *
  * The keys are in common.json and name it ("common:…"): `t` is the caller's, and its namespace could
  * be another one.

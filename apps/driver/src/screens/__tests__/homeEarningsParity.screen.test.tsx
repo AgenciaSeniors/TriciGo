@@ -1,10 +1,10 @@
 // TG-97: real Home and Ganancias reads with a fake HTTP backend. The final
 // snapshot must survive the home query, even when the estimate appears first.
-import { act } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '@tricigo/api';
 import { formatCUP } from '@tricigo/utils';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -13,6 +13,13 @@ import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import EarningsScreen from '../../../app/(tabs)/earnings';
+import { cubanLight } from '@tricigo/theme';
+import { hex, parseColor } from './support/nativewindColors';
+
+vi.mock('expo-linear-gradient', () => ({
+  LinearGradient: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-gradient': '' }, children),
+}));
 
 // Native map and Android overlay are outside the money read being exercised.
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
@@ -134,6 +141,8 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
           ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 225 }],
         }])
       : emptyRestResponse(req)));
+    // The home also shows the TriciCoin balance (TG-110): one that is not 0, so «0 CUP» can only be the day's.
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 7350, held_balance: 0 }]));
     let fails = true;
     const asked = vi.fn();
     backend.onPath('/rest/v1/ledger_transactions', () => {
@@ -153,4 +162,15 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
     await press(getButton('Reintentar'));
     await waitFor(() => expect(screenText()).toContain('1,700 CUP'));
   });
+});
+
+it.each([
+  [HomeScreen, 'home.today'],
+  [EarningsScreen, 'earnings.breakdown_net'],
+] as const)('paints %s earnings with one solid surface', async (Screen, labelKey) => {
+  await renderScreen(Screen);
+  const label = await waitFor(() => getByText(tr(labelKey, { ns: 'driver' })));
+  const card = label.parentElement!.parentElement!;
+  expect(card.querySelector('[data-gradient]')).toBeNull();
+  expect(hex(parseColor(getComputedStyle(card).backgroundColor)!)).toBe(cubanLight.bg.elev1);
 });

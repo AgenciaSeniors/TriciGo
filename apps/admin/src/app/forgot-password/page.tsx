@@ -96,7 +96,7 @@ export default function ForgotPasswordPage() {
   if (!checked) {
     return (
       <AuthShell>
-        <p role="status" className="flex items-center gap-2.5 text-[15px] text-ink-muted">
+        <p role="status" className="flex items-center gap-2.5 text-15 text-ink-muted">
           <Spinner />
           {t('no_access.checking')}
         </p>

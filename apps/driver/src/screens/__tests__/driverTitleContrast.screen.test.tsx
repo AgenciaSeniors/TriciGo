@@ -98,7 +98,7 @@ async function measureTitle(title: string, scheme: 'light' | 'dark', container: 
   const ink = textColor(heading, nw, scheme);
   if (!ink) throw new Error('The title has no text color');
   // The screen-test safe area drops the page background classes.
-  const page = parseColor(scheme === 'dark' ? '#0d0d1a' : '#ffffff')!;
+  const page = parseColor(scheme === 'dark' ? '#0a0e1a' : '#ffffff')!;
   const bg = backgroundBehind(heading, nw, scheme, page);
   const fg = over(ink.color, bg);
   return { ratio: contrast(fg, bg), label: `${hex(fg)} on ${hex(bg)}` };

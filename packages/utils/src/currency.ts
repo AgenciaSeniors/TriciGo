@@ -156,6 +156,43 @@ export function formatCUP(cupPesos: number): string {
 }
 
 // ──────────────────────────────────────────────
+// A ride's money: one unit on every screen (TG-102)
+// ──────────────────────────────────────────────
+
+/** What decides the unit a ride's amounts are shown in to its rider. */
+export interface RideAmountUnitInput {
+  payment_method?: string | null;
+  is_split?: boolean | null;
+}
+
+/**
+ * True when the rider reads a ride's amounts in TriciCoin: paid in full with
+ * TriciCoin and not split. Cash, mixed, corporate and split rides show CUP.
+ * The driver's rule is another one: driverRideUnit, farePresentation.ts.
+ */
+export function rideAmountsInTriciCoin(ride: RideAmountUnitInput): boolean {
+  return ride.payment_method === 'tricicoin' && ride.is_split !== true;
+}
+
+/**
+ * A ride's fare, discount, waiting charge, tip or total, in the ride's unit
+ * (`rideAmountsInTriciCoin`). The amount is always the CUP number the server
+ * keeps (`*_cup`, 1 TriciCoin = 1 CUP since 00379), never a `*_trc` field:
+ * rides completed before 00379 hold USD cents there (435 for 4,268 CUP).
+ *
+ *   formatRideAmount({ payment_method: 'tricicoin' }, 4308) → "4,308 TriciCoin"
+ *   formatRideAmount({ payment_method: 'cash' }, 4308)      → "4,308 CUP"
+ */
+export function formatRideAmount(ride: RideAmountUnitInput, cup: number): string {
+  return rideAmountsInTriciCoin(ride) ? formatTRC(cup) : formatCUP(cup);
+}
+
+/** `formatRideAmount` bound to one ride, for a screen that prints several amounts. */
+export function rideAmountFormatter(ride: RideAmountUnitInput): (cup: number) => string {
+  return (cup) => formatRideAmount(ride, cup);
+}
+
+// ──────────────────────────────────────────────
 // USD Formatting & Conversion (via exchange rate)
 // ──────────────────────────────────────────────
 

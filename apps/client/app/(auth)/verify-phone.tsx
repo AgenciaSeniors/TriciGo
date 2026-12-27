@@ -269,6 +269,7 @@ export default function VerifyPhoneScreen() {
               {DEMO_MODE && dialPickerOpen && (
                 <Modal transparent animationType="fade" onRequestClose={() => setDialPickerOpen(false)}>
                   <Pressable
+                    accessible={false}
                     style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', paddingHorizontal: 24 }}
                     onPress={() => setDialPickerOpen(false)}
                   >
@@ -354,7 +355,7 @@ export default function VerifyPhoneScreen() {
                 {t('auth.otp_subtitle', { phone: formatPhoneForDisplay(normalizedPhone) })}
               </Text>
 
-              <View className="bg-neutral-50 dark:bg-neutral-900 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
+              <View className="bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
                 <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
                 <Text variant="body" className="ml-2 font-semibold">{formatPhoneForDisplay(normalizedPhone)}</Text>
               </View>

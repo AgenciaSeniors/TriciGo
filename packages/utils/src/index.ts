@@ -3,7 +3,9 @@ export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './vehicleRequirements';
+export * from './vehicleSeats';
 export * from './ride-config';
+export * from './bayStops';
 export * from './cuba-geo';
 export * from './geo';
 export * from './rideLength';
@@ -11,8 +13,13 @@ export * from './rideLength';
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
 export * from './tripLeg';
+export * from './vehicleRoutes';
+export * from './vehicleRouteRules';
 export * from './fareCalculator';
 export * from './farePresentation';
+export * from './moneyFigure';
+export * from './ridePayment';
+export * from './serverRounding';
 export * from './ledger';
 export * from './signupPromo';
 export * from './campaignCode';
@@ -27,8 +34,9 @@ export {
 } from './receipt-template';
 export { escapeHtml, serializeJsonLd, safeInternalPath } from './htmlSafety';
 export { supportPanelLink } from './supportPanelLink';
+export { openedDispute, driverDisputeRoute, riderDisputeRoute, DISPUTE_OPENED_EVENT, type OpenedDispute } from './disputePush';
 export { supportTicketId, supportTicketRoute, SUPPORT_TICKET_PUSH_TYPE } from './supportTicketPush';
-export { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
+export { ticketAsksForRide, ticketRideLabel, ticketRidePlace, TICKET_RIDE_CATEGORIES, TICKET_RIDE_CHOICES } from './supportTicketForm';
 export { triggerHaptic, triggerSelection } from './haptics';
 export { playSound, triggerFeedback, registerSoundAssets } from './sounds';
 export type { SoundEvent } from './sounds';
@@ -134,7 +142,8 @@ export {
   nearText,
   withoutNearText,
 } from './addressText';
-export { addChatMessage, isRideChatOpen, RIDE_CHAT_OPEN_STATUSES, shouldRefreshRideChatStatus } from './rideChat';
+export { addChatMessage, isRideChatOpen, pendingChatBubble, RIDE_CHAT_OPEN_STATUSES, settlePendingBubble, shouldRefreshRideChatStatus, withPendingBubbles } from './rideChat';
+export type { PendingChatBubble } from './rideChat';
 export { QUICK_REPLIES, getQuickRepliesForRole } from './chatQuickReplies';
 export type { QuickReply } from './chatQuickReplies';
 export { getErrorMessage } from './errors';
@@ -157,12 +166,12 @@ export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuest
 export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
-export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText } from './corporatePolicy';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide, CORPORATE_REQUEST_COMMENT_MAX, corporateRequestCommentTooLong, corporateRequestRidesText, corporateRequestRidesTooMany, CORPORATE_REQUEST_RIDES_MAX } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
-export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
+export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M, finishCanCharge, finishCashFallbackApplies, FINISH_CASH_FALLBACK_AFTER_S } from './finishRide';
 export {
   riderArrivalPrompt,
   riderArrivalPromptKey,
@@ -172,16 +181,17 @@ export {
   ARRIVAL_REQUEST_STATUS,
 } from './arrivalRequest';
 export type { ArrivalTarget, ArrivalRequestRide, RiderArrivalPrompt, ArrivalAnswerResult } from './arrivalRequest';
-export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
+export type { FinishRideOfferInput, FinishRideRequestState, FinishRideSplits, FinishCashFallbackInput } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
 export { OVERLAY_PROMPT_COOLDOWN_MS, isXiaomiFamily, isPromptDue, nextOverlayStep } from './overlayPermission';
 export type { OverlayStepInput, OverlayStep } from './overlayPermission';
-export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
 export { maxSharedOccupied, shareRideDiscount, type ShareRideTerms, type ShareRideDiscount } from './sharedRideDiscount';
 export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export { mapboxOrnaments, mapboxWebOrnaments, placeMapOrnaments, MAP_ORNAMENT_STRIP, type MapOrnamentCovers, MAP_ORNAMENT_MARGIN, MAP_ORNAMENT_HEIGHT, MAPBOX_LOGO_WIDTH, MAP_ORNAMENT_ROW_WIDTH, coverFromTops, homeMapCovers, sheetMaxForFreeStrip, type HomeSheetPlace, createMapboxWebMap, setWebMapOrnamentsInset } from './mapOrnaments';
+export type { MapOrnamentPosition, NativeMapOrnaments, MapCorner, WebMapOrnaments, WebMapboxConstructor, WebMapWithContainer, WebOrnamentCorners } from './mapOrnaments';
 export {
   MAP_THEME, MAP_ROUTE, MAP_PICKUP_SIZE, VEHICLE_MARKER_LENGTH, VEHICLE_ARTWORK_LENGTH,
   mapStyleFor, mapBasePaint, camelPaint, routeDashArray, vehicleIconSize,
@@ -276,6 +286,7 @@ export {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,
+  isChargedSplit,
   canInviteToSplit,
   canWithdrawSplit,
   completedSplitBreakdown,
@@ -288,6 +299,8 @@ export type {
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
   InviteeFareInput,
+  OwnPaymentRide,
+  OwnPaymentSplit,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
@@ -341,6 +354,7 @@ export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress
 export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM, LEG_MATCH_M } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
+export * from './companyOpenRides';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';
 export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
@@ -353,6 +367,9 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
+export { ASSISTANT_CHARACTERS, assistantHeadline, isAssistantCharacter } from './assistant';
+export { soundsLikeDanger } from './danger';
+export type { AssistantHeadline, AssistantHeadlineKind, AssistantQuestionKey } from './assistant';
 export * from './rideDetailRoute';
 
 export { SEARCH_CATEGORIES } from './searchCategories';

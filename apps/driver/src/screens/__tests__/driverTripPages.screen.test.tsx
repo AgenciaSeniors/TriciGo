@@ -2,7 +2,9 @@ import { act, useImperativeHandle } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { sideMargin } from '@tricigo/screen-test/brand-layout';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { SCREEN_GUTTER } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { writeAsStringAsync } from 'expo-file-system/legacy';
@@ -337,7 +339,6 @@ it('keeps the trips after a failed append, and retries that same page', async ()
   expect(getButton(/Origen 1\b/)).toBeTruthy();
   expect(getButton(/Origen 20\b/)).toBeTruthy();
   expect(getButton(label('export_csv'))).toBeTruthy();
-  expect(screenText()).not.toContain(label('error_title'));
   expect(screenText()).toContain(tr('ui.error_state.description'));
   expect(screenText()).not.toContain('schema cache');
   // One button for the next page, not two.
@@ -351,6 +352,23 @@ it('keeps the trips after a failed append, and retries that same page', async ()
   expect(getButton(/Origen 21\b/)).toBeTruthy();
   expect(queryAllButtons(tr('common.retry', { ns: 'driver' }))).toHaveLength(0);
   expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('draws the same notice for the first page and for the next one', async () => {
+  const box = () => getByText(label('error_title')).parentElement!;
+  const notice = () => [box().outerHTML, sideMargin(box())];
+  backend.onPath(path, schemaCache);
+  await renderScreen(TripsScreen);
+  await waitFor(() => getByText(label('error_title')));
+  const first = notice();
+  expect(first[1]).toBe(SCREEN_GUTTER);
+  backend.onPath(path, () => json(page()));
+  await press(getButton(tr('common.retry', { ns: 'driver' })));
+  await waitFor(() => getButton(label('load_more')));
+  backend.onPath(path, schemaCache);
+  await press(getButton(label('load_more')));
+  await waitFor(() => getByText(label('error_title')));
+  expect(notice()).toEqual(first);
 });
 
 // Seen on the emulator: the notice is taller than the button it replaces, and the tab bar covered "Reintentar".

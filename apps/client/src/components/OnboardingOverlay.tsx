@@ -9,11 +9,12 @@ import {
   PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Motion } from '@tricigo/ui/motion';
 import { useTokens } from '@/hooks/useTokens';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -66,7 +67,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
       // STEPS.map so the index is always present, but satisfy TS.
       const dot = dotWidths[i];
       if (!dot) return;
-      Animated.spring(dot, {
+      Motion.spring(dot, {
         toValue: i === currentStep ? 24 : 8,
         damping: 20,
         stiffness: 200,
@@ -76,7 +77,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
 
     // Icon entrance bounce on step change
     iconScaleAnim.setValue(0.5);
-    Animated.spring(iconScaleAnim, {
+    Motion.spring(iconScaleAnim, {
       toValue: 1,
       damping: 20,
       stiffness: 200,
@@ -92,7 +93,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
     (nextStep: number, reverse = false) => {
       changing.current = setTimeout(() => { changing.current = null; }, STEP_GUARD_MS);
       // Fade out current step
-      Animated.timing(fadeAnim, {
+      Motion.timing(fadeAnim, {
         toValue: 0,
         duration: 150,
         useNativeDriver: true,
@@ -101,8 +102,8 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
         // Slide in new step from left (reverse) or right (forward)
         slideAnim.setValue(reverse ? -300 : 300);
         Animated.parallel([
-          Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-          Animated.spring(slideAnim, { toValue: 0, friction: 8, useNativeDriver: true }),
+          Motion.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+          Motion.spring(slideAnim, { toValue: 0, friction: 8, useNativeDriver: true }),
         ]).start();
       });
     },
@@ -195,7 +196,7 @@ export function OnboardingOverlay({ onComplete }: OnboardingOverlayProps) {
               accessibilityRole="button"
               accessibilityLabel={t('onboarding.skip')}
             >
-              <Text style={[styles.skipText, { color: isDark ? darkColors.text.tertiary : '#9ca3af' }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
+              <Text style={[styles.skipText, { color: tokens.ink.secondary }]}>{t('onboarding.skip', { defaultValue: 'Omitir' })}</Text>
             </Pressable>
           )}
 
@@ -284,7 +285,6 @@ const styles = StyleSheet.create({
   },
   skipText: {
     fontSize: 14,
-    color: '#9ca3af',
     fontWeight: '500',
   },
   content: {

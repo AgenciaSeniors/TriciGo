@@ -8,10 +8,40 @@ import {
   formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, scheduledRideMayMove, SCHEDULED_DETAIL_REFRESH_MS,
 } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
 import { useReadAgain } from '@/hooks/useReadAgain';
 import { trackRideCanceled } from '@/lib/rideEvents';
+import './part-card.css';
 
-const BOX = { padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--primary)', background: 'var(--bg-card)' } as const;
+/**
+ * The free cancel, with its question. Apart from the card, so the question goes away with it when a
+ * driver takes the ride: from then on canceling may not be free.
+ */
+function FreeCancel({ canceling, onCancel }: { canceling: boolean; onCancel: () => void }) {
+  const { t } = useTranslation('common');
+  const { confirm, dialog } = useConfirmDialog();
+  // The page may have read the ride again while the question was open.
+  const latestCancel = useRef(onCancel);
+  latestCancel.current = onCancel;
+  async function ask() {
+    if (canceling) return;
+    const yes = await confirm({
+      title: t('schedule.cancel_ask', { defaultValue: '¿Cancelar este viaje programado? Es gratis.' }),
+      confirmLabel: t('schedule.cancel', { defaultValue: 'Cancelar viaje' }),
+      cancelLabel: t('schedule.cancel_keep', { defaultValue: 'No, dejarlo' }),
+      destructive: true,
+    });
+    if (yes) latestCancel.current();
+  }
+  return (
+    <div className="part-buttons">
+      {dialog}
+      <button type="button" className="part-btn" onClick={ask} disabled={canceling}>
+        {canceling ? t('schedule.canceling', { defaultValue: 'Cancelando...' }) : t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
+      </button>
+    </div>
+  );
+}
 
 /**
  * On the detail of a ride booked for later (TG-90): its hour and the way to cancel it for free, until
@@ -56,7 +86,6 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
   }, [ride, waiting, live, onRefresh]);
 
   async function cancel() {
-    if (!window.confirm(t('schedule.cancel_ask', { defaultValue: '¿Cancelar este viaje programado? Es gratis.' }))) return;
     setCanceling(true);
     setFailed(false);
     try {
@@ -82,61 +111,42 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
     const searching = live && ride.status === 'searching';
     const refused = taken && !searching;
     return (
-      <div style={BOX}>
-        <p role={refused ? 'alert' : undefined} style={{ margin: '0 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+      <div className="part-card">
+        <p role={refused ? 'alert' : undefined} style={{ fontSize: '1rem' }}>
           {refused
             ? t('schedule.cancel_refused', { defaultValue: 'No cancelamos nada: un conductor ya tomó tu viaje. Ábrelo para verlo o cancelarlo.' })
             : searching
               ? t('schedule.live_searching', { defaultValue: 'Ya estamos buscando conductor para tu viaje.' })
               : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
         </p>
-        <Link
-          href={`/track/${ride.id}`}
-          style={{
-            display: 'block', padding: '0.7rem', borderRadius: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
-            fontWeight: 600, fontSize: '0.875rem', textAlign: 'center', textDecoration: 'none',
-          }}
-        >
-          {t('schedule.open_live', { defaultValue: 'Ver viaje' })}
-        </Link>
+        <div className="part-buttons">
+          <Link href={`/track/${ride.id}`} className="part-btn part-btn--primary">
+            {t('schedule.open_live', { defaultValue: 'Ver viaje' })}
+          </Link>
+        </div>
       </div>
     );
   }
   if (!waiting || !ride.scheduled_at) return null;
 
   return (
-    <div style={BOX}>
-      <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-        {t('schedule.done_title', { defaultValue: 'Viaje programado' })}
-      </p>
-      <p style={{ margin: '0.25rem 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+    <div className="part-card">
+      <p className="part-title">{t('schedule.done_title', { defaultValue: 'Viaje programado' })}</p>
+      <p className="part-text">
         {t('schedule.detail_body', {
           when: formatScheduledAt(ride.scheduled_at, i18n.language),
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </p>
       {unavailable || freeCancel === false ? (
-        <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+        <p role="alert" className="part-text" style={{ marginTop: '0.625rem' }}>
           {t('schedule.cancel_unavailable', {
             defaultValue: 'Todavía no puedes cancelar este viaje desde aquí. Escríbenos desde Soporte y lo cancelamos.',
           })}
         </p>
-      ) : freeCancel === true ? (
-        <button
-          type="button"
-          onClick={cancel}
-          disabled={canceling}
-          style={{
-            width: '100%', padding: '0.7rem', borderRadius: '0.75rem', border: '1px solid var(--error)',
-            background: 'transparent', color: 'var(--error)', fontWeight: 600, fontSize: '0.875rem',
-            cursor: canceling ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {canceling ? t('schedule.canceling', { defaultValue: 'Cancelando...' }) : t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
-        </button>
-      ) : null}
+      ) : freeCancel === true ? <FreeCancel canceling={canceling} onCancel={cancel} /> : null}
       {failed && (
-        <p role="alert" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
+        <p role="alert" className="part-error">
           {t('schedule.cancel_failed', { defaultValue: 'No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.' })}
         </p>
       )}

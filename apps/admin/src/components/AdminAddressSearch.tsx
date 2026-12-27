@@ -69,10 +69,7 @@ export default function AdminAddressSearch({ proximity, onSelect, inputClassName
     const [unified, pois, streets] = await Promise.all([
       searchAddressUnified(q, supabase, proximity, signal, 8).catch(() => [] as SearchBoxResult[]),
       searchPoisSupabase(q, proximity, 5, signal).catch(() => [] as SearchBoxResult[]),
-      // NOTE: searchStreetsSupabase takes no AbortSignal (verified). Its result
-      // cannot be cancelled, so the lastQueryRef guard below — not the abort —
-      // is what keeps a slow reply from overwriting a newer search.
-      searchStreetsSupabase(q, proximity, 5).catch(() => [] as SearchBoxResult[]),
+      searchStreetsSupabase(q, proximity, 5, undefined, signal).catch(() => [] as SearchBoxResult[]),
     ]);
 
     // Google rows win; suppress cuba_pois/street rows that duplicate them.

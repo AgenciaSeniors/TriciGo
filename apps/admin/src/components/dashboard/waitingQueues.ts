@@ -1,9 +1,9 @@
-import { AlertTriangle, Building2, CarFront, Headphones, MapPin, UserCheck, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Building2, CarFront, Headphones, MapPin, Scale, UserCheck, type LucideIcon } from 'lucide-react';
 import type { DashboardMetrics } from '@tricigo/api/services/admin';
 import { canOpenPanelPath, type PanelRole } from '@tricigo/utils/adminPanelAccess';
 
 export interface WaitingQueue {
-  id: 'incidents' | 'drivers' | 'vehicles' | 'tickets' | 'businesses' | 'places';
+  id: 'incidents' | 'disputes' | 'drivers' | 'vehicles' | 'tickets' | 'businesses' | 'places';
   /** null: not known (the read failed, or 00737, or 00745 for the vehicles, is not applied yet). */
   count: number | null;
   /** The list that explains the number, with the same filter. */
@@ -23,6 +23,10 @@ export function waitingQueues(metrics: DashboardMetrics | null, role: PanelRole 
     {
       id: 'incidents', count: metrics?.open_incidents ?? null, href: '/incidents?status=open', icon: AlertTriangle, tone: 'danger',
       labelKey: 'notifications_bell.incidents', bodyKey: 'notifications_bell.incidents_body',
+    },
+    {
+      id: 'disputes', count: metrics?.open_disputes ?? null, href: '/disputes?status=open', icon: Scale, tone: 'warning',
+      labelKey: 'notifications_bell.disputes', bodyKey: 'notifications_bell.disputes_body',
     },
     {
       id: 'drivers', count: metrics?.drivers_to_review ?? null, href: '/drivers?status=under_review', icon: UserCheck, tone: 'warning',

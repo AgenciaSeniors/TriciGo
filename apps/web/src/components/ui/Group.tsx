@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type Ref } from 'react';
 import Link from 'next/link';
 import { Icon, type IconName } from './Icon';
 import styles from './ui.module.css';
@@ -105,10 +105,12 @@ interface RowProps {
   /** The text is a button of its own, apart from what is in `end`. */
   onPress?: () => void;
   pressed?: boolean;
+  /** To put the focus on the row when what had it left the page. Only for a row without `href`. */
+  ref?: Ref<HTMLLIElement>;
 }
 
 /** One row of a List. The whole row is the link, at least 56px tall. */
-export function Row({ title, detail, state, icon, danger, meter, href, newTab, photo, end, onPress, pressed }: RowProps) {
+export function Row({ title, detail, state, icon, danger, meter, href, newTab, photo, end, onPress, pressed, ref }: RowProps) {
   const body = (
     <>
       {photo
@@ -128,7 +130,7 @@ export function Row({ title, detail, state, icon, danger, meter, href, newTab, p
   );
   if (!href) {
     return (
-      <li className={styles.item}>
+      <li ref={ref} tabIndex={ref ? -1 : undefined} className={styles.item}>
         <div className={end ? `${styles.row} ${styles.rowWrap}` : styles.row}>
           {onPress ? <button type="button" aria-pressed={pressed} className={styles.rowPress} onClick={onPress}>{body}</button> : body}
           {end}

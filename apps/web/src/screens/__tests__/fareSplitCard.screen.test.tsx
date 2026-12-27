@@ -28,7 +28,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc } from '@tricigo/utils';
+import { canInviteToSplit, riderExpectedFareCup, requesterShareFigure } from '@tricigo/utils';
 import type { Ride, RideSplit } from '@tricigo/types';
 import { FareSplitCard } from '@/app/track/[id]/FareSplitCard';
 
@@ -72,7 +72,8 @@ async function openCard(r: ReturnType<typeof ride>) {
     rideId: r.id,
     rideStatus: r.status,
     userId: REQUESTER_ID,
-    estimatedFareTrc: riderExpectedFareTrc(r) ?? riderExpectedFareCup(r),
+    estimatedFareCup: riderExpectedFareCup(r),
+    yourShare: requesterShareFigure(r, splits as unknown as RideSplit[]),
     canInvite: canInviteToSplit(r),
     splits: splits.map((split) => ({ ...split, user_name: 'QA Pasajero' })) as unknown as RideSplit[],
     reload: () => {},
@@ -97,7 +98,7 @@ describe('web fare split card: the amounts (TG-84)', () => {
 
     expect(screenText()).toContain('Aceptado');
     expect(screenText()).toContain('~851 CUP');
-    expect(screenText()).toContain('Tu parte estimada 850 CUP');
+    expect(screenText()).toContain('Tu parte estimada ~850 CUP');
   });
 
   it('works the parts out on the fare the rider pays, with the promo taken off', async () => {
@@ -105,7 +106,7 @@ describe('web fare split card: the amounts (TG-84)', () => {
     await openCard(ride('accepted', { estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 299 }));
 
     expect(screenText()).toContain('~851 CUP');
-    expect(screenText()).toContain('Tu parte estimada 850 CUP');
+    expect(screenText()).toContain('Tu parte estimada ~850 CUP');
   });
 });
 

@@ -99,14 +99,14 @@ describe('broadcast-emergency: the plate in the passenger SOS (00713)', () => {
     const r = await sos();
     expect(r.status).toBe(200);
     expect(r.body.contacts_notified).toBe(1);
-    expect(smsBodies[0]).toContain('Carlos H. / A222222.');
+    expect(smsBodies[0]).toContain('Carlos H. / A222222');
   });
 
   it('before 00713 (the column does not exist) names the driver active vehicle', async () => {
     mode = 'missing_column';
     const r = await sos();
     expect(r.status).toBe(200);
-    expect(smsBodies[0]).toContain('Carlos H. / M111111.');
+    expect(smsBodies[0]).toContain('Carlos H. / M111111');
   });
 
   it('names no plate when the ride records no vehicle', async () => {

@@ -10,23 +10,28 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
-import { driverService, supportService, useSupportPhones } from '@tricigo/api';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
+import { driverService, supportService, useSupportPhones, onQueuedWorkSent, sendTicketOrQueue } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useAssistantEntry } from '@/hooks/useAssistant';
+import { AssistantStreetCard } from '@/components/assistant/AssistantEntry';
+import { HelpFaqs } from '@/components/HelpFaqs';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
-import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
-import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { ticketAsksForRide, ticketRideLabel, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
+import { cubaTimeZone, formatPhoneForDisplay, orderSupportPhones, readErrorKey, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
 const SUPPORT_EMAIL = 'soporte@tricigo.com';
 
-const FAQ_KEYS = ['faq_q1', 'faq_q2', 'faq_q3'] as const;
+/** A contact row: 44 points in a plain style. From a style function, iOS dropped them (19 points tall). */
+const CONTACT_TOUCH = { minHeight: 44, justifyContent: 'center' } as const;
 
 const CATEGORY_KEYS: { value: TicketCategory; key: string }[] = [
   { value: 'ride_issue', key: 'profile.help_category_ride_issue' },
@@ -47,7 +52,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function DriverHelpScreen() {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -55,11 +60,14 @@ export default function DriverHelpScreen() {
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const assistant = useAssistantEntry();
 
   // Tickets state
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  // The key of why the list could not be read. The rest of Help stays: a ticket can be written
+  // without a connection (TG-334).
+  const [readError, setReadError] = useState<string | null>(null);
 
   // Create ticket state
   const [sheetVisible, setSheetVisible] = useState(false);
@@ -79,8 +87,9 @@ export default function DriverHelpScreen() {
     try {
       const data = await supportService.getUserTickets(userId);
       setTickets(data);
+      setReadError(null);
     } catch (err) {
-      console.warn('[Help] Failed to load tickets:', err);
+      setReadError(readErrorKey(err, 'driver/help tickets'));
     } finally {
       setLoadingTickets(false);
     }
@@ -89,6 +98,8 @@ export default function DriverHelpScreen() {
   // Again on every return to the screen and to the app: support changes a ticket's status from
   // the panel, and a list loaded once kept saying "Abierto" (TG-94).
   useRefreshOnFocus(fetchTickets);
+  // One that waited for a connection shows up when it goes out (TG-334).
+  useEffect(() => onQueuedWorkSent('support.createTicket', fetchTickets), [fetchTickets]);
 
   useEffect(() => {
     if (!sheetVisible || !driverProfileId) return;
@@ -119,7 +130,7 @@ export default function DriverHelpScreen() {
     if (!userId || !subject.trim()) return;
     setSubmitting(true);
     try {
-      await supportService.createTicket({
+      const delivery = await sendTicketOrQueue({
         user_id: userId,
         ride_id: ticketAsksForRide(category) ? rideId ?? undefined : undefined,
         category,
@@ -127,8 +138,12 @@ export default function DriverHelpScreen() {
         description: description.trim() || undefined,
       });
       setSheetVisible(false);
-      Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
-      fetchTickets();
+      if (delivery === 'sent') {
+        Alert.alert(t('profile.help_title'), t('profile.help_ticket_created'));
+        fetchTickets();
+      } else {
+        Alert.alert(t('offline_banner.ticket_queued'), t('offline_banner.queued_note'));
+      }
     } catch (err) {
       console.warn('[Help] Failed to create ticket:', err);
       Alert.alert(t('error'), t('profile.help_ticket_error'));
@@ -147,7 +162,7 @@ export default function DriverHelpScreen() {
               <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
                 {item.subject}
               </Text>
-              <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+              <Text variant="caption" color="secondary" className="mt-0.5">
                 {new Date(item.created_at).toLocaleDateString('es-CU', {
                   day: 'numeric',
                   month: 'short',
@@ -167,8 +182,8 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
           title={t('profile.help_title')}
@@ -182,66 +197,42 @@ export default function DriverHelpScreen() {
           renderItem={renderTicket}
           ListHeaderComponent={
             <View>
-              {/* FAQ Section */}
-              {FAQ_KEYS.map((key, idx) => {
-                const answerKey = key.replace('_q', '_a') as `faq_a${1 | 2 | 3}`;
-                const isExpanded = expandedIdx === idx;
-                return (
-                  // The card follows the theme like its text. It is not one element for a screen
-                  // reader: the question is a button that says if it is open, and then the answer.
-                  <Card accessible={false} key={key} variant="outlined" padding="md" className="mb-3">
-                    <Pressable
-                      onPress={() => setExpandedIdx(isExpanded ? null : idx)}
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isExpanded }}
-                      className="flex-row items-center justify-between"
-                      style={{ minHeight: 44 }}
-                    >
-                      <Text variant="body" color="primary" className="flex-1 mr-2">
-                        {t(`profile.${key}`)}
-                      </Text>
-                      <Ionicons
-                        name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={20}
-                        color={palette.ink.secondary}
-                      />
-                    </Pressable>
-                    {isExpanded && (
-                      <Text variant="bodySmall" color="primary" className="mt-2 opacity-60">
-                        {t(`profile.${answerKey}`)}
-                      </Text>
-                    )}
-                  </Card>
-                );
-              })}
+              {assistant ? <AssistantStreetCard style={{ marginBottom: 20 }} /> : null}
+              <HelpFaqs />
 
               {/* Contact info */}
-              <Card accessible={false} variant="outlined" padding="md" className="mt-1 mb-6">
+              <Card variant="outlined" padding="md" className="mt-1 mb-6">
                 <Text variant="body" color="primary" className="font-semibold mb-2">{t('profile.help_contact')}</Text>
                 {/* Both rows were plain <Text>: the contact details were
                     shown but could not be tapped, so reaching support meant
                     copying them by hand. */}
                 <Pressable
-                  className="flex-row items-center mb-1"
                   onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Soporte%20TriciGo`)}
                   accessibilityRole="link"
                   accessibilityLabel={SUPPORT_EMAIL}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                  style={CONTACT_TOUCH}
                 >
-                  <Ionicons name="mail-outline" size={18} color={midnightEmber.screen.text.tertiary} />
-                  <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{SUPPORT_EMAIL}</Text>
+                  {({ pressed }) => (
+                    <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                      <Ionicons name="mail-outline" size={18} color={midnightEmber.screen.text.tertiary} />
+                      <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{SUPPORT_EMAIL}</Text>
+                    </View>
+                  )}
                 </Pressable>
                 {supportPhones.map((phone) => (
                   <Pressable
                     key={phone}
-                    className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
                     accessibilityLabel={formatPhoneForDisplay(phone)}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
+                    style={CONTACT_TOUCH}
                   >
-                    <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
-                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
+                    {({ pressed }) => (
+                      <View className="flex-row items-center" style={{ opacity: pressed ? 0.6 : 1 }}>
+                        <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
+                        <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
+                      </View>
+                    )}
                   </Pressable>
                 ))}
               </Card>
@@ -268,9 +259,11 @@ export default function DriverHelpScreen() {
             </Text>
           }
           ListEmptyComponent={
-            !loadingTickets ? (
+            readError ? (
+              <ErrorState description={t(readError)} onRetry={fetchTickets} retrying={loadingTickets} />
+            ) : !loadingTickets ? (
               <View className="items-center py-6">
-                <Text variant="bodySmall" color="primary" className="opacity-50">
+                <Text variant="bodySmall" color="secondary">
                   {t('profile.help_no_tickets')}
                 </Text>
               </View>
@@ -314,7 +307,7 @@ export default function DriverHelpScreen() {
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  const label = ticketRideLabel(ride.created_at, ride.dropoff_address, i18n.language);
                   return (
                     <Pressable
                       key={ride.id}

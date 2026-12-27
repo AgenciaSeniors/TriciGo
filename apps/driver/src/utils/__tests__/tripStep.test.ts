@@ -49,6 +49,16 @@ describe('finishHasAnswer', () => {
 });
 
 describe('stepButtonLook', () => {
+  it('is brand orange with a black label at full weight, and has neither when it steps back (TG-103)', () => {
+    expect(stepButtonLook('primary', colors.brand.orange)).toEqual({
+      variant: 'primary', forceDark: false, labelColor: colors.brand.black,
+      style: { backgroundColor: colors.brand.orange, minHeight: 56 },
+    });
+    expect(stepButtonLook('secondary', colors.brand.orange)).toEqual({
+      variant: 'outline', forceDark: true, style: { minHeight: 56 },
+    });
+  });
+
   it('is the full button in the phase\'s color at full weight', () => {
     expect(stepButtonLook('primary', '#f97316')).toEqual({
       variant: 'primary', forceDark: false, labelColor: colors.neutral[950], style: { backgroundColor: '#f97316', minHeight: 56 },

@@ -154,20 +154,21 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
     expect(calls(rel)).toEqual([expected]);
   });
 
-  it('the web chat reads the status again while the ride is open', () => {
-    const web = parse('apps/web/src/app/chat/[rideId]/page.tsx').getText();
-    expect(web).toContain('setInterval(');
-    // While searching too: the chat opens when a driver accepts (TG-131).
-    expect(web).toContain("!(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))");
-    // Only the status column: getRideWithDriver also fetches the driver's phone.
-    expect(web).toContain(".select('status')");
-  });
+  // When the web chat reads the status again is seen in the page itself, state by state:
+  // apps/web/src/screens/__tests__/chatDriver.screen.test.tsx, «the status of the ride».
 });
 
 describe('R8-09: the stop surcharge is in the ride currency', () => {
+  // TG-102 R1-02: the app uses the shared rule for a ride's amounts (formatRideAmount), the same one
+  // as the fare line above it, so the two add up on screen.
+  it('apps/client/src/components/RideActiveView.tsx', () => {
+    const code = parse('apps/client/src/components/RideActiveView.tsx').getText();
+    expect(code).toMatch(/formatRideAmount\(activeRide, pendingStop\.extraFareCup\)/);
+    expect(code).toMatch(/formatRideAmount\(activeRide, riderExpectedFareCup\(activeRide\)\)/);
+    expect(code).not.toContain('según la ruta real');
+  });
   it.each([
-    ['apps/client/src/components/RideActiveView.tsx', "activeRide?.payment_method === 'tricicoin'"],
-    ['apps/web/src/app/track/[id]/page.tsx', "ride?.payment_method === 'tricicoin'"],
+    ['apps/web/src/app/track/[id]/page.tsx', "ride.payment_method === 'tricicoin'"],
   ])('%s', (rel, condition) => {
     const code = parse(rel).getText();
     expect(code).toContain(`${condition}\n`.trimEnd());

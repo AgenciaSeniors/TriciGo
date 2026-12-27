@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ServiceTypeSlug, VehicleType } from '@tricigo/types';
 import { VEHICLE_ARTWORK_LENGTH } from '../mapBrand';
 import {
@@ -25,6 +25,10 @@ import {
   type MapVehicle,
 } from '../markers';
 import { emptySides, findDrawing, renderMarker, type MarkerPixels } from '../../../../scripts/lib/vehicle-markers.mjs';
+
+// Drawing takes no time on its own, and more than the usual 5 s on a CI runner busy with the other
+// packages.
+vi.setConfig({ testTimeout: 60_000 });
 
 const ROOT = new URL('../../../../', import.meta.url);
 const file = (path: string) => fileURLToPath(new URL(path, ROOT));

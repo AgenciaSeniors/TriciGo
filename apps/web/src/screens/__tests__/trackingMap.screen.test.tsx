@@ -8,12 +8,14 @@
 // answer when the test says so.
 // ============================================================
 
-import { act, useState } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { MAP_ROUTE, MAP_THEME, mapStyleFor, type MapThemeName } from '@tricigo/utils';
 import { advance, cleanupScreens, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
+import { routeFixture, routePlace } from '../../../../../packages/utils/src/__tests__/fixtures/vehicleRoutes';
 
 interface Point { lat: number; lng: number }
 const routes = vi.hoisted(() => ({
@@ -33,6 +35,9 @@ vi.mock('@tricigo/utils', async (original) => {
 });
 
 import TrackingMap, { type TrackingMapProps } from '@/app/track/TrackingMap';
+import { resetVehicleRoutes } from '@tricigo/api';
+import { SosButton } from '@/app/track/[id]/SosButton';
+import type { RideWithDriver } from '@tricigo/types';
 import { setThemePreference } from '@/lib/webTheme';
 import { finishImages, finishStyle, gl, layoutChanged, lineOn, mapSize, markersOf, onMap, placeOf, resetMapbox, theMap } from './support/fakeMapbox';
 import { finishDownloads, stubVehicleImages } from './support/vehicleImages';
@@ -362,7 +367,7 @@ describe('on a phone, under the header and the sheet', () => {
     });
   });
 
-  function Page() {
+  function Page({ inPanel }: { inPanel?: ReactNode }) {
     return (
       <>
         <header className="header-glass" />
@@ -371,7 +376,7 @@ describe('on a phone, under the header and the sheet', () => {
             <Ride rideStatus="driver_en_route" {...driverAt(WEST)} />
             <div className="track-eta-badge" data-covers-map />
           </div>
-          <div className="track-panel" />
+          <div className="track-panel">{inPanel}</div>
         </div>
       </>
     );
@@ -413,6 +418,30 @@ describe('on a phone, under the header and the sheet', () => {
     await drag(429);
     expect(hero().classList.contains('track-map-hero--covered')).toBe(false);
     expect([WEST, PICKUP].every((p) => shows(p, [69, 377]))).toBe(true);
+  });
+
+  // The SOS comes with the driver, in the corner of the zoom buttons: it was drawn on top of them.
+  it('the buttons of the map and what it shows go under the SOS, from when there is one until it goes', async () => {
+    vi.useFakeTimers();
+    boxes['track-sos'] = [80, 48];
+    let setDriver: (there: boolean) => void;
+    await renderScreen(function WithSos() {
+      const [there, set] = useState(false);
+      setDriver = set;
+      return (
+        <Page inPanel={<SosButton available={there} ride={{ id: 'r1' } as RideWithDriver} userId="u1" driverLocation={null} onOutcome={() => {}} />} />
+      );
+    });
+    await finishStyle();
+    const top = () => document.querySelector<HTMLElement>('.map-frame')!.style.getPropertyValue('--map-covered-top');
+    expect(top()).toBe('69px');
+    await act(async () => setDriver(true));
+    await advance(200);
+    expect(top()).toBe('128px');
+    expect([WEST, PICKUP].every((p) => shows(p, [128, 377]))).toBe(true);
+    await act(async () => setDriver(false));
+    await advance(200);
+    expect(top()).toBe('69px');
   });
 });
 
@@ -691,5 +720,40 @@ describe('what a ride does to its map', () => {
     expect(theMap().cooperative).toBe(cooperative);
     await act(async () => { await i18n.changeLanguage('en'); });
     expect(document.querySelector('.mapboxgl-touch-pan-blocker')!.textContent).toBe('Use two fingers to move the map');
+  });
+});
+
+describe('a ride across the bay (TG-89)', () => {
+  const EAST = routePlace('habana-del-este');
+  const CITY = routePlace('vedado');
+  const ends = { pickupLat: EAST.lat, pickupLng: EAST.lng, dropoffLat: CITY.lat, dropoffLng: CITY.lng };
+  /** South of the water: only the way round goes there. */
+  const goesRound = () => lineOn('route').some((point) => point[1]! < 23.121);
+  const reply = (request: (typeof routes.requests)[number], path: string) =>
+    act(async () => request.answer(routeFixture('habana-del-este', 'vedado', path)));
+
+  beforeEach(() => {
+    resetVehicleRoutes();
+    installFakeSupabase().onPath('/rest/v1/feature_flags', (req) => restRowsResponse(req, [{ value: true }]));
+  });
+  afterEach(() => resetVehicleRoutes());
+
+  it.each([['searching', {}], ['in_progress', driverAt(EAST)]] as const)(
+    '%s: a tricycle goes round it',
+    async (rideStatus, driver) => {
+      await openRide({ ...ends, ...driver, rideStatus, service: 'triciclo_basico' });
+      await reply(asked(EAST, CITY), 'today');
+      await vi.waitFor(() => expect(asked(EAST, CITY).through.length).toBeGreaterThan(2));
+      await reply(asked(EAST, CITY), 'allowed');
+      await vi.waitFor(() => expect(goesRound()).toBe(true));
+    },
+  );
+
+  it('a car goes through the tunnel, and nobody asks for another route', async () => {
+    await openRide({ ...ends, rideStatus: 'searching', service: 'auto_standard' });
+    await reply(asked(EAST, CITY), 'today');
+    expect(lineOn('route').length).toBeGreaterThan(2);
+    expect(goesRound()).toBe(false);
+    expect(routes.requests).toHaveLength(1);
   });
 });

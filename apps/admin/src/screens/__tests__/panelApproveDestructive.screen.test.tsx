@@ -131,7 +131,7 @@ describe('driver page header', () => {
   it('keeps reject and delete in their own menu, and the wallet button out of it', async () => {
     serve('under_review');
     await open();
-    expect(visibleOutsideMenu(/Ajustar saldo TC$/)).toHaveLength(1);
+    expect(visibleOutsideMenu(/Ajustar saldo TriciCoin$/)).toHaveLength(1);
     await press(getButton(MORE()));
     const items = Array.from(menu()!.querySelectorAll('button')).map((b) => b.textContent);
     expect(items).toEqual([at('drivers.action_reject'), at('users.delete_account_btn')]);
@@ -149,6 +149,20 @@ describe('driver page header', () => {
     expect(menu()).toBeNull();
     expect(getField(/motivo/i)).toBeTruthy();
     expect(sent('ops_set_driver_status')).toHaveLength(0);
+  });
+
+  // TG-3: the driver reads what is written here, in the app and by e-mail. The operator has to know.
+  it.each([
+    ['reject', 'under_review', 'drivers.action_reject'],
+    ['suspend', 'approved', 'drivers.action_suspend'],
+  ] as const)('to %s, says that the driver reads the reason, and ties it to the field', async (_, status, action) => {
+    serve(status);
+    await open();
+    await press(getButton(MORE()));
+    await press(getButton(at(action)));
+    const field = getField(/motivo/i);
+    const hint = document.getElementById(field.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(at('drivers.reason_read_by_driver'));
   });
 
   it('a suspended driver: "Volver a aprobar" is visible and still asks before approving', async () => {
@@ -180,7 +194,7 @@ describe('user page header', () => {
   it('the wallet button is visible; blocking and deleting wait in the menu', async () => {
     serve(true);
     await open();
-    expect(visibleOutsideMenu(/Ajustar saldo TC$/)).toHaveLength(1);
+    expect(visibleOutsideMenu(/Ajustar saldo TriciCoin$/)).toHaveLength(1);
     expect(queryAllButtons(at('users.block_user'))).toHaveLength(0);
     expect(queryAllButtons(at('users.delete_account_btn'))).toHaveLength(0);
     await press(getButton(MORE()));
@@ -250,6 +264,12 @@ describe('places', () => {
 
 // ── /pois/submissions ─────────────────────────────────────────
 describe('suggested places', () => {
+  // DataTable draws each row twice: the table (md and up) and the phone card. Press the table's.
+  const rowButton = (name: string) => {
+    const hits = queryAllButtons(name).filter((b) => b.closest('table'));
+    expect(hits).toHaveLength(1);
+    return hits[0]!;
+  };
   const serve = () => {
     rpc('list_poi_submissions', () => [{
       id: ID, submitted_by: USER_ID, name: 'Paladar Nuevo', tricigo_category: 'restaurant', lat: 23.1, lng: -82.3,
@@ -266,7 +286,7 @@ describe('suggested places', () => {
     serve();
     rpc('approve_poi_submission', () => ({ success: true, promoted_poi_id: 42 }));
     await open();
-    await press(getButton(at('poi_submissions.approve')));
+    await press(rowButton(at('poi_submissions.approve')));
     expect(sent('approve_poi_submission')).toHaveLength(0);
     expect(dialog()!.textContent).toContain(at('poi_submissions.approve_message', { name: 'Paladar Nuevo' }));
     await press(dialog()!.querySelectorAll('button')[1]!);
@@ -276,7 +296,7 @@ describe('suggested places', () => {
   it('canceling the approval sends nothing', async () => {
     serve();
     await open();
-    await press(getButton(at('poi_submissions.approve')));
+    await press(rowButton(at('poi_submissions.approve')));
     await press(getButton('Cancelar'));
     expect(dialog()).toBeNull();
     expect(sent('approve_poi_submission')).toHaveLength(0);
@@ -286,7 +306,7 @@ describe('suggested places', () => {
     serve();
     rpc('reject_poi_submission', () => ({ success: true }));
     await open();
-    await press(getButton(at('poi_submissions.reject')));
+    await press(rowButton(at('poi_submissions.reject')));
     const confirm = dialog()!.querySelectorAll('button')[1] as HTMLElement;
     expect(isDisabled(confirm)).toBe(true);
     await typeInto(getField(at('poi_submissions.reject_reason')), '   ');
@@ -300,8 +320,8 @@ describe('suggested places', () => {
   it('approve is the main button and reject is not its twin', async () => {
     serve();
     await open();
-    const approve = getButton(at('poi_submissions.approve'));
-    const reject = getButton(at('poi_submissions.reject'));
+    const approve = rowButton(at('poi_submissions.approve'));
+    const reject = rowButton(at('poi_submissions.reject'));
     expect(approve.className).toContain('bg-green-700');
     expect(approve.className).not.toContain('bg-green-500');
     // No solid red fill (the hover: tint does not count).

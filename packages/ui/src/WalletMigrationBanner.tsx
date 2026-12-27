@@ -10,8 +10,6 @@ import { View, Text, Pressable } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 
 export interface WalletMigrationBannerProps {
-  /** USD-cents balance after migration (drives the bonus copy). */
-  balanceUsdCents: number;
   /** Bonus % applied during migration (5 for passenger/corporate, 0 for driver). */
   bonusPct: number;
   /**
@@ -26,7 +24,6 @@ export interface WalletMigrationBannerProps {
 }
 
 export function WalletMigrationBanner({
-  balanceUsdCents,
   bonusPct,
   card,
   onDismiss,
@@ -36,7 +33,9 @@ export function WalletMigrationBanner({
   // Driver accounts (bonus=0) get a different message — same migration but
   // we don't claim a "regalo" since they didn't pay for the TC.
   const showsBonus = bonusPct > 0;
-  const bonusUsd = (balanceUsdCents / 100 / (1 + bonusPct / 100)) * (bonusPct / 100);
+  // TG-102 R1-04: only the percentage granted. The dollars were rebuilt from the current balance,
+  // which the 00285 trigger recomputes on every movement, so the announced gift shrank after a
+  // debit. The amount actually granted is not stored (only migration_bonus_pct).
   // What the card next to the notice shows, so the notice describes that card.
   const notice =
     card === 'usd'
@@ -52,37 +51,40 @@ export function WalletMigrationBanner({
   return (
     <View
       className={`mb-3 rounded-2xl border border-orange-200 bg-orange-50 p-4 dark:border-orange-900/40 dark:bg-orange-950/30 ${className ?? ''}`}
-      accessible
-      accessibilityRole="alert"
-      accessibilityLabel={
-        showsBonus
-          ? t('ui.wallet_migration_banner.a11y_bonus', {
-              defaultValue: 'TriciCoin actualizado. Te regalamos un bono del {{pct}} por ciento de bienvenida.',
-              pct: bonusPct.toFixed(0),
-            })
-          : t('ui.wallet_migration_banner.a11y', {
-              defaultValue: 'TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.',
-            })
-      }
     >
-      <Text className="text-[13px] font-bold text-orange-900 dark:text-orange-200">
-        {showsBonus
-          ? t('ui.wallet_migration_banner.title_bonus', { defaultValue: '🎁 ¡Nuevo TriciCoin con bono!' })
-          : t('ui.wallet_migration_banner.title', { defaultValue: 'TriciCoin actualizado' })}
-      </Text>
-      <Text
-        className="mt-1 text-[12.5px] leading-[18px] text-orange-900/80 dark:text-orange-100/80"
-        style={{ fontVariant: ['tabular-nums'] }}
+      {/* The notice is one piece for a screen reader. The button stays out of it, or VoiceOver cannot reach it. */}
+      <View
+        accessible
+        accessibilityRole="alert"
+        accessibilityLabel={
+          showsBonus
+            ? t('ui.wallet_migration_banner.a11y_bonus', {
+                defaultValue: 'TriciCoin actualizado. Te regalamos un bono del {{pct}} por ciento de bienvenida.',
+                pct: bonusPct.toFixed(0),
+              })
+            : t('ui.wallet_migration_banner.a11y', {
+                defaultValue: 'TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.',
+              })
+        }
       >
-        {/* 1 TriciCoin = 1 CUP. It said "1 TriciCoin ≡ 1 USD" until cross-review R1-01. */}
-        {showsBonus
-          ? `${notice} ${t('ui.wallet_migration_banner.bonus_gift', {
-              defaultValue: 'Te regalamos ~${{usd}} ({{pct}}%) como bienvenida al nuevo modelo.',
-              usd: bonusUsd.toFixed(2),
-              pct: bonusPct.toFixed(0),
-            })}`
-          : notice}
-      </Text>
+        <Text className="text-[13px] font-bold text-orange-900 dark:text-orange-200">
+          {showsBonus
+            ? t('ui.wallet_migration_banner.title_bonus', { defaultValue: '🎁 ¡Nuevo TriciCoin con bono!' })
+            : t('ui.wallet_migration_banner.title', { defaultValue: 'TriciCoin actualizado' })}
+        </Text>
+        <Text
+          className="mt-1 text-[12.5px] leading-[18px] text-orange-900/80 dark:text-orange-100/80"
+          style={{ fontVariant: ['tabular-nums'] }}
+        >
+          {/* 1 TriciCoin = 1 CUP. It said "1 TriciCoin ≡ 1 USD" until cross-review R1-01. */}
+          {showsBonus
+            ? `${notice} ${t('ui.wallet_migration_banner.bonus_gift', {
+                defaultValue: 'Te regalamos un bono del {{pct}}% como bienvenida al nuevo modelo.',
+                pct: bonusPct.toFixed(0),
+              })}`
+            : notice}
+        </Text>
+      </View>
       <Pressable
         onPress={onDismiss}
         className="mt-3 self-start rounded-full bg-orange-600 px-4 py-1.5 active:bg-orange-700"

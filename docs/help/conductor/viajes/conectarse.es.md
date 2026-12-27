@@ -12,7 +12,7 @@
 }
 ---
 
-1. En el inicio de la app, mira debajo de **Conectarme** con qué vehículo trabajas. Si hoy vas a usar otro, toca **Cambiar** antes de conectarte.
+1. En el inicio de la app, desliza el panel hacia arriba para ver con qué vehículo trabajas. Si hoy vas a usar otro, toca **Cambiar** antes de conectarte.
 2. Con internet, toca **Conectarme**. Si el teléfono te pide la ubicación, dale permiso, porque sin ella no puedes conectarte. Si antes la negaste, toca **Abrir Ajustes** cuando aparezca, activa el permiso y vuelve a la app.
 3. Espera a ver **Estás en línea**. Si aparece **Sin conexión · reintentando**, recupera el internet antes de contar con nuevas ofertas.
 
@@ -24,7 +24,7 @@
 
 ## Si no puedes conectarte
 
-- Si aparece **Recargar TriciCoin**, tu saldo está en negativo. Toca ese botón, recarga y vuelve al inicio.
+- Si el inicio dice que tu cuenta está suspendida, toca **Escribir a soporte** para que la revisen.
 - Si ves **Necesitas conexión para continuar.**, recupera el internet.
 - Si la app te pide elegir un vehículo, entra en **Mis vehículos** y toca **Trabajar con este** en uno aprobado.
 

@@ -1,0 +1,99 @@
+/* Under the booking form: the last ride, places with a discount, promotions and news. */
+.home-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  margin-top: 1.75rem;
+}
+
+.home-dash h2 {
+  margin: 0 0 0.625rem;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.home-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.home-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: left;
+  text-decoration: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+:is(a, button).home-card {
+  cursor: pointer;
+}
+
+:is(a, button).home-card:hover {
+  background: var(--bg-hover);
+}
+
+.home-card img {
+  display: block;
+  width: 100%;
+  height: 7.5rem;
+  object-fit: cover;
+}
+
+.home-card-body {
+  display: block;
+  padding: 0.875rem min(1rem, 5vw);
+}
+
+.home-card-body > span {
+  display: block;
+}
+
+.home-card-title {
+  font-weight: 700;
+}
+
+.home-card-text {
+  margin-top: 0.125rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.home-card-action {
+  margin-top: 0.5rem;
+  color: var(--primary-text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.home-again .home-card-body {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.home-again .home-card-body > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-again svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+/* The promotions side by side; on a phone they are one under the other, so none hides past the edge. */
+.home-promos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+  gap: 0.75rem;
+}

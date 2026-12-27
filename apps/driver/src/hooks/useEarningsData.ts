@@ -41,7 +41,7 @@ const TX_PAGE_SIZE = 10;
 export type TransactionWithAmount = DriverMovement;
 
 export interface DriverStats {
-  acceptanceRate: number;
+  acceptanceRate: number | null;
   cancellationRate: number;
   completionRate: number;
   ridesThisWeek: number;

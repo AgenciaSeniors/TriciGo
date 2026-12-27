@@ -12,7 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER, colors } from '@tricigo/theme';
 import { incidentService, trustedContactService, useIncidentHistory } from '@tricigo/api';
 import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -141,14 +141,20 @@ export default function DriverSafetyCenterScreen() {
     return t(key, { defaultValue: type });
   };
 
+  // The report still open calls; green says it is closed. Orange is for the main button.
+  const reportStatusStyle = (status: string) =>
+    status === 'resolved' ? { color: colors.success.dark }
+    : status === 'dismissed' ? { color: midnightEmber.screen.text.secondary }
+    : { color: midnightEmber.screen.text.primary, fontWeight: '700' as const };
+
   const getReportStatusLabel = (status: string) => {
     const key = `safety.report_status_${status}` as const;
     return t(key, { defaultValue: status });
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('safety.title')}
@@ -162,14 +168,14 @@ export default function DriverSafetyCenterScreen() {
         {/* Emergency Services */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <View className="flex-row items-center mb-3">
-            <View className="w-10 h-10 rounded-full bg-error items-center justify-center mr-3">
+            <View className="w-10 h-10 rounded-full bg-red-600 items-center justify-center mr-3">
               <Ionicons name="warning" size={20} color="white" />
             </View>
             <View className="flex-1">
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.emergency_call')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.emergency_call_desc')}
               </Text>
             </View>
@@ -203,7 +209,7 @@ export default function DriverSafetyCenterScreen() {
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.report')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.report_desc')}
               </Text>
             </View>
@@ -214,17 +220,16 @@ export default function DriverSafetyCenterScreen() {
         {/* Safety Tips for Drivers */}
         <Card theme="light" variant="filled" padding="md" className="mb-3 bg-white">
           <Pressable
-            className="flex-row items-center justify-between"
+            className="flex-row items-center"
             onPress={() => setTipsExpanded(!tipsExpanded)}
           >
-            <View className="flex-row items-center">
-              <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
-                <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
-              </View>
-              <Text variant="body" color="primary" className="font-semibold">
-                {t('safety.tips_title')}
-              </Text>
+            <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
+              <Ionicons name="bulb-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
+            {/* TG-480: takes what is left and goes down a line, or large text pushes the arrow out of the card. */}
+            <Text variant="body" color="primary" className="font-semibold" style={{ flex: 1 }}>
+              {t('safety.tips_title')}
+            </Text>
             <Ionicons
               name={tipsExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
@@ -235,7 +240,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="mt-3 pt-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
               {DRIVER_TIPS.map((tipKey, idx) => (
                 <View key={tipKey} className="flex-row items-start mb-2">
-                  <Text variant="caption" color="primary" className="mr-2 opacity-50">
+                  <Text variant="caption" color="secondary" className="mr-2">
                     {idx + 1}.
                   </Text>
                   <Text variant="bodySmall" color="primary" className="flex-1">
@@ -253,7 +258,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="w-10 h-10 rounded-full bg-neutral-100 items-center justify-center mr-3">
               <Ionicons name="document-text-outline" size={20} color={midnightEmber.screen.text.tertiary} />
             </View>
-            <Text variant="body" color="primary" className="font-semibold">
+            <Text variant="body" className="font-semibold" style={{ flex: 1, color: midnightEmber.screen.text.primary }}>
               {t('safety.my_reports')}
             </Text>
           </View>
@@ -265,19 +270,19 @@ export default function DriverSafetyCenterScreen() {
             </View>
           )}
           {history.status === 'loaded' && (history.rows.length === 0 ? (
-            <Text variant="caption" color="primary" className="text-center py-2 opacity-50">
+            <Text variant="caption" className="text-center py-2" style={{ color: midnightEmber.screen.text.secondary }}>
               {t('safety.no_reports')}
             </Text>
           ) : (
             history.rows.slice(0, 5).map((incident) => (
               <View key={incident.id} className="flex-row items-center justify-between py-2 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
                 <View className="flex-1">
-                  <Text variant="bodySmall" color="primary">{getReportTypeLabel(incident.type)}</Text>
-                  <Text variant="caption" color="primary" className="opacity-50">
+                  <Text variant="bodySmall" style={{ color: midnightEmber.screen.text.primary }}>{getReportTypeLabel(incident.type)}</Text>
+                  <Text variant="caption" style={{ color: midnightEmber.screen.text.secondary }}>
                     {new Date(incident.created_at).toLocaleDateString('es-CU', { timeZone: cubaTimeZone(incident.created_at) })}
                   </Text>
                 </View>
-                <Text variant="caption" color={incident.status === 'resolved' ? 'accent' : 'secondary'}>
+                <Text variant="caption" style={reportStatusStyle(incident.status)}>
                   {getReportStatusLabel(incident.status)}
                 </Text>
               </View>

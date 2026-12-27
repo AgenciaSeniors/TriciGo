@@ -56,7 +56,9 @@ function layOut(scrolled: number, fields: { top: number; height: number }[]) {
   const box = list();
   box.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP, 360, LIST_HEIGHT);
   (box as { scrollTo: unknown }).scrollTo = scrollTo;
-  content().measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 360, 1200);
+  for (const view of [content(), box.firstElementChild as unknown as Measured]) {
+    view.measureInWindow = (cb: (...n: number[]) => void) => cb(0, LIST_TOP - scrolled, 360, 1200);
+  }
   fields.forEach(({ top, height }, n) => {
     field(n).measureLayout = (_to: unknown, ok: (...n: number[]) => void) => ok(16, top, 328, height);
   });

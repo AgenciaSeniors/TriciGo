@@ -41,6 +41,7 @@ export const ROUTES = [
   '/conductores',
   '/contact',
   '/cookies',
+  '/correos/baja',
   '/delivery-policy',
   '/driver-profile/[userId]',
   '/empresas',
