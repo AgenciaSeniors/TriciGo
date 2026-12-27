@@ -3,6 +3,7 @@ import { Pressable, Text as NativeText, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { useTranslation } from '@tricigo/i18n';
+import { colors } from '@tricigo/theme';
 import { cardCountryName, searchCardCountries } from '@tricigo/utils/cardCountry';
 import { Button } from './Button';
 import { Input } from './Input';
@@ -113,7 +114,7 @@ export function CardCountryPicker({ value, onChoose, onCancel, variant }: CardCo
           >
             <View className={`flex-row items-center border-b py-3 px-1 ${lineColor}`}>
               <NativeText className={`flex-1 text-base ${selected ? 'font-bold' : ''} ${isDark ? 'text-white' : 'text-neutral-900'}`}>{name}</NativeText>
-              {selected ? <Ionicons name="checkmark" size={20} color={isDark ? '#FFFFFF' : '#171717'} /> : null}
+              {selected ? <Ionicons name="checkmark" size={20} color={isDark ? '#FFFFFF' : colors.neutral[900]} /> : null}
             </View>
           </Pressable>
         );

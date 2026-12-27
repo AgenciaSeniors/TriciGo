@@ -21,7 +21,8 @@ export interface OfferReceivedProps {
 export interface OfferShownProps {
   seconds_left: number;
   distance_km: number | null;
-  net_earnings: number;
+  /** Null when the card did not say it (a company's shipment). */
+  net_earnings: number | null;
 }
 
 export function offerReceivedProps(

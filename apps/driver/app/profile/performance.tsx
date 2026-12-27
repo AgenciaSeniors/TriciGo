@@ -30,7 +30,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
@@ -113,8 +113,8 @@ interface MetricCardProps {
 // The surface Card follows the phone (#F5F5F5 light, #262626 dark): its text has to as well. The light
 // tokens (#0F172A, #5E6D82) fall to 1.3:1 and 2.9:1 on the dark card (TG-100).
 const METRIC_TEXT = {
-  light: { primary: midnightEmber.screen.text.primary, tertiary: midnightEmber.screen.text.tertiary },
-  dark: { primary: cubanDark.ink.primary, tertiary: colors.neutral[400] },
+  light: { primary: midnightEmber.screen.text.primary, secondary: midnightEmber.screen.text.secondary, tertiary: midnightEmber.screen.text.tertiary, warning: colors.warning.dark, info: colors.info.dark },
+  dark: { primary: cubanDark.ink.primary, secondary: cubanDark.ink.secondary, tertiary: colors.neutral[400], warning: midnightEmber.state.warning, info: colors.info.light },
 } as const;
 
 function MetricCard({ label, value, hint, warning }: MetricCardProps) {
@@ -136,7 +136,7 @@ function MetricCard({ label, value, hint, warning }: MetricCardProps) {
         style={{
           fontSize: 24,
           fontWeight: '700',
-          color: warning ? midnightEmber.state.warning : text.primary,
+          color: warning ? text.warning : text.primary,
           marginTop: 4,
         }}
       >
@@ -163,6 +163,7 @@ export default function PerformanceScreen() {
   const colorScheme = usePageScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
+  const ink = METRIC_TEXT[isDark ? 'dark' : 'light'];
   const driverProfile = useDriverStore((s) => s.profile);
   const driverId = driverProfile?.id ?? null;
 
@@ -227,8 +228,8 @@ export default function PerformanceScreen() {
 
   if (!driverId) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -248,8 +249,8 @@ export default function PerformanceScreen() {
 
   if (!current || current.status === 'loading') {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -264,8 +265,8 @@ export default function PerformanceScreen() {
 
   if (current.status === 'error') {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -289,8 +290,8 @@ export default function PerformanceScreen() {
 
   if (!snapshot) {
     return (
-      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-        <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+        <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
           onBack={() => router.back()}
@@ -308,8 +309,8 @@ export default function PerformanceScreen() {
   const cancellationOverPolicy = snapshot.cancellationRate > 0.15;
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      <View style={[styles.page, { backgroundColor: palette.bg.paper }]}>
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}
         onBack={() => router.back()}
@@ -321,12 +322,12 @@ export default function PerformanceScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
               <Ionicons name="warning-outline" size={18} color={midnightEmber.state.warning} style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
-                <RNText style={[styles.alertTitle, { color: midnightEmber.state.warning }]}>
+                <RNText style={[styles.alertTitle, { color: ink.warning }]}>
                   {t('performance.alert_cancellation_title', {
                     pct: Math.round(snapshot.cancellationRate * 100),
                   })}
                 </RNText>
-                <RNText style={styles.alertBody}>
+                <RNText style={[styles.alertBody, { color: ink.secondary }]}>
                   {t('performance.alert_cancellation_body', {
                     defaultValue: 'Cancelaciones repetidas bajan tu puntuación y tus ofertas. Si pasó algo puntual, ignora este aviso.',
                   })}
@@ -341,12 +342,12 @@ export default function PerformanceScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
               <Ionicons name="trending-down-outline" size={18} color={midnightEmber.state.info} style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
-                <RNText style={[styles.alertTitle, { color: midnightEmber.state.info }]}>
+                <RNText style={[styles.alertTitle, { color: ink.info }]}>
                   {t('performance.alert_acceptance_title', {
                     points: acceptanceDrop,
                   })}
                 </RNText>
-                <RNText style={styles.alertBody}>
+                <RNText style={[styles.alertBody, { color: ink.secondary }]}>
                   {t('performance.alert_acceptance_body', {
                     defaultValue: 'Es la comparación con la semana anterior. No cuentan los viajes que tomó otro conductor.',
                   })}
@@ -424,7 +425,7 @@ export default function PerformanceScreen() {
 
         {trend.length === 0 && !loadingTrend && (
           <Card variant="outlined" padding="md" style={{ marginTop: 16 }}>
-            <RNText style={[styles.alertBody, { textAlign: 'center' }]}>
+            <RNText style={[styles.alertBody, { textAlign: 'center', color: ink.secondary }]}>
               {t('performance.trend_unavailable', {
                 defaultValue: 'Tendencia diaria no disponible aún. Vuelve en unos días.',
               })}
@@ -438,8 +439,15 @@ export default function PerformanceScreen() {
 }
 
 const styles = StyleSheet.create({
+  // TG-104: the cream page runs to the edges; the 20 pt gutter and the header's
+  // top space are inside it, the same in every state of the screen.
+  page: {
+    flex: 1,
+    paddingHorizontal: SCREEN_GUTTER,
+    paddingTop: SCREEN_HEADER_TOP,
+  },
   body: {
-    padding: 16,
+    paddingTop: 16,
     paddingBottom: 40,
   },
   centered: {
@@ -461,7 +469,6 @@ const styles = StyleSheet.create({
   },
   alertBody: {
     fontSize: 13,
-    color: midnightEmber.screen.text.secondary,
     lineHeight: 18,
   },
   cardGrid: {

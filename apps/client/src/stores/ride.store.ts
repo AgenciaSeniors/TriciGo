@@ -22,7 +22,7 @@ import { mergeRideDetail, rideVehicleKey, withoutVehicle } from '@tricigo/api/ri
 import { logger, deliveryVehicleToSlug, discountBaseCup, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { clearDriverPositionCache } from '@/services/driverPositionCache';
-import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
+import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip, type SplitsRead } from './rideSplits';
 
 export type RideFlowStep =
   | 'idle'
@@ -396,6 +396,8 @@ interface RideState {
 
   // Fare splitting
   splits: RideSplit[];
+  /** The last read of `splits` that landed, or null when this list was not read. */
+  splitsRead: SplitsRead | null;
 
   // ── Interactive searching state ──
   searchingDrivers: SearchingDriverPresence[];
@@ -474,7 +476,7 @@ interface RideState {
   setPrefetchedPickup: (pickup: LocationDraft | null) => void;
   swapPickupDropoff: () => void;
   setSplits: (splits: RideSplit[]) => void;
-  refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<void>;
+  refreshSplits: (rideId: string, fetch: () => Promise<RideSplit[]>) => Promise<boolean>;
   addConfirmedTip: (rideId: string, amount: number) => void;
   addSplit: (split: RideSplit) => void;
   /** addSplit, only while `rideId` is still the active ride (an invite answer can land late). */
@@ -531,7 +533,7 @@ function withHomeHistory(s: RideState, userId: string | null, read: FirstBooking
 }
 
 export const useRideStore = create<RideState>((set, get) => {
-  const splitReader = createSplitReader(get, (splits) => set({ splits }));
+  const splitReader = createSplitReader(get, (splits, splitsRead) => set({ splits, splitsRead }));
   return {
   flowStep: 'idle',
   draft: { ...defaultDraft },
@@ -563,7 +565,7 @@ export const useRideStore = create<RideState>((set, get) => {
   signupPromoKnown: false,
 
   allFareEstimates: null,
-  splits: [],
+  splits: [], splitsRead: null,
   searchingDrivers: [],
   acceptedDriverBroadcast: null,
   isAcceptAnimating: false,
@@ -827,7 +829,7 @@ export const useRideStore = create<RideState>((set, get) => {
         selectedRideId: activeRide?.id ?? null,
         rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
         ...(s.activeRide?.id !== activeRide?.id && {
-          splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+          splits: [], splitsRead: null, searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
         }),
         activeRidesById: activeRide && activeRide.status !== 'completed'
           && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
@@ -996,7 +998,7 @@ export const useRideStore = create<RideState>((set, get) => {
         ...writePromoField('', null),
         promoBooking: s.promoBooking + 1,
 
-        splits: [],
+        splits: [], splitsRead: null,
         activeRide: null,
         rideWithDriver: null,
         error: null,
@@ -1127,7 +1129,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setSplits: (splits) => {
     splitReader.invalidate();
-    set({ splits });
+    set({ splits, splitsRead: null });
   },
   refreshSplits: splitReader.read,
   addSplit: (split) => set((s) => ({ splits: upsertSplit(s.splits, split) })),
@@ -1181,7 +1183,7 @@ export const useRideStore = create<RideState>((set, get) => {
       ...writePromoField('', null),
       promoBooking: s.promoBooking + 1,
 
-      splits: [],
+      splits: [], splitsRead: null,
       prefetchedPickup: null,
     }));
   },
@@ -1217,7 +1219,7 @@ export const useRideStore = create<RideState>((set, get) => {
       signupPromoKnown: false,
       homeHistory: { userId: null, proof: 'pending' },
 
-      splits: [],
+      splits: [], splitsRead: null,
       prefetchedPickup: null,
       searchingDrivers: [],
       acceptedDriverBroadcast: null,

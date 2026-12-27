@@ -144,8 +144,9 @@ describe('what it says instead', () => {
 
   it('in cash, that the driver asks whoever travels for it', async () => {
     await open({ status: 'accepted', payment_method: 'cash' });
-    await waitFor(() => getByText(web('guest_ride.payer_cash', { price: '1,250 CUP' })));
-    getByText(web('rides.payment_cash'));
+    await waitFor(() => getByText(web('guest_ride.payer_cash', { price: '~1,250 CUP' })));
+    // How it is paid is the payment line's (TG-109), an estimate like the price.
+    getByText(tr('ride_payment.before_cash', { ns: 'rider', amount: '~1,250 CUP' }));
   });
 
   it('without the name yet, it still says that the ride is for someone else', async () => {

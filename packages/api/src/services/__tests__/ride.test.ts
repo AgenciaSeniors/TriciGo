@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideRefusedByCompany, isRideTooFarError } from '../../errors';
+import { AppError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -143,6 +143,35 @@ describe('rideService.getLocalFareEstimate', () => {
     }).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
     expect(isRideTooFarError(err)).toBe(true);
+  });
+
+  it('a price configuration that could not be read is a passing failure, not a service without a price', async () => {
+    const failed = { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } };
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue(failed);
+    chain.maybeSingle.mockResolvedValue(failed);
+    mockFrom.mockImplementation(() => chain);
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: '57014' });
+    expect(isServiceNotPricedError(err)).toBe(false);
+  });
+
+  // TG-100: a service with no active configuration is not a passing failure, and the app tells them apart.
+  it('refuses a service with no active price configuration with SERVICE_NOT_PRICED', async () => {
+    const chain = createMockQueryChain();
+    // What PostgREST answers with no row: an error for .single(), nothing for .maybeSingle().
+    chain.single.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: 'The result contains 0 rows', hint: null } });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'SERVICE_NOT_PRICED' });
+    expect(isServiceNotPricedError(err)).toBe(true);
+    expect(isRideTooFarError(err)).toBe(false);
+    expect(isServiceNotPricedError(new TypeError('Failed to fetch'))).toBe(false);
   });
 
   // TG-397: Capitolio to Hotel Nacional is 4 km, but not through Varadero. Before, it was priced.
@@ -3885,36 +3914,49 @@ describe('createRide — other rides the server refuses (00655)', () => {
   });
 });
 
-describe('estimateWaypointAddition — the local estimate, when the server preview fails', () => {
+// Review of #2128, third round, B1: when the preview failed, the phone made its own sum with the stops
+// it knew. With none loaded yet it said 163 CUP for a stop that adds 3,085.
+describe('estimateWaypointAddition: only the server says what a stop costs', () => {
+  const WHOLE = { extra_distance_km: 5.2, extra_fare_cup: 3085, new_total_cup: 19000 };
+  const catedral = () => rideService.estimateWaypointAddition('ride-1', 23.14118, -82.35193);
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('prices the detour of a ride whose service was turned off (00816)', async () => {
-    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not found' } });
-    const ride = { service_type: 'moto_standard', pickup_lat: 23.1352, pickup_lng: -82.3597, dropoff_lat: 23.1415, dropoff_lng: -82.383 };
-    // The row is there with is_active = false: a read that asks for active services gets nothing.
-    const rows: Record<string, Record<string, unknown>> = {
-      rides: ride,
-      service_type_configs: { slug: 'moto_standard', is_active: false, per_km_rate_cup: 120 },
+    // Everything a sum on the phone would need is there to be read.
+    const rows: Record<string, unknown> = {
+      rides: { service_type: 'triciclo_basico', pickup_lat: 23.14555, pickup_lng: -82.35868, dropoff_lat: 23.115, dropoff_lng: -82.35 },
+      service_type_configs: { per_km_rate_cup: 295 },
     };
     mockFrom.mockImplementation((table?: string) => {
-      let row: Record<string, unknown> | null = rows[table ?? ''] ?? null;
-      const chain = {
-        select: () => chain,
-        eq: (column: string, value: unknown) => {
-          if (row && column in row && row[column] !== value) row = null;
-          return chain;
-        },
-        maybeSingle: async () => ({ data: row, error: null }),
-      };
+      const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: rows[table ?? ''] ?? null, error: null }) };
       return chain;
     });
+  });
 
-    const { extraDistanceKm, extraFareCup } = await rideService.estimateWaypointAddition('ride-1', 23.12, -82.41);
+  it('gives its numbers as they come, 0 included', async () => {
+    mockRpc.mockResolvedValue({ data: WHOLE, error: null });
+    await expect(catedral()).resolves.toEqual({ extraDistanceKm: 5.2, extraFareCup: 3085, newTotalCup: 19000 });
+    mockRpc.mockResolvedValue({ data: { ...WHOLE, extra_distance_km: 0, extra_fare_cup: 0 }, error: null });
+    await expect(catedral()).resolves.toMatchObject({ extraDistanceKm: 0, extraFareCup: 0 });
+  });
 
-    expect(extraDistanceKm).toBeGreaterThan(1);
-    expect(Math.abs(extraFareCup - extraDistanceKm * 120)).toBeLessThan(2);
+  it.each([
+    ['an error', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['no such function', { data: null, error: { code: 'PGRST202', message: 'not found' } }],
+    ['a refusal', { data: { error: 'unauthorized' }, error: null }],
+    ['nothing', { data: null, error: null }],
+    ['no distance', { data: { ...WHOLE, extra_distance_km: undefined }, error: null }],
+    ['a null cost', { data: { ...WHOLE, extra_fare_cup: null }, error: null }],
+    ['a total that is not a number', { data: { ...WHOLE, new_total_cup: NaN }, error: null }],
+    ['an infinite cost', { data: { ...WHOLE, extra_fare_cup: Infinity }, error: null }],
+  ])('has no price with %s, and reads nothing to make one up', async (_, answer) => {
+    mockRpc.mockResolvedValue(answer);
+    await expect(catedral()).rejects.toMatchObject({ code: 'STOPS_PRICE_UNAVAILABLE' });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it('has no price when the call itself fails', async () => {
+    mockRpc.mockRejectedValue(new TypeError('Network request failed'));
+    await expect(catedral()).rejects.toMatchObject({ code: 'STOPS_PRICE_UNAVAILABLE' });
   });
 });
 
@@ -4094,6 +4136,24 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
     expect(expected).toBeGreaterThan(0);
     expect(withStop.stops_surcharge_cup).toBe(expected);
     expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + expected);
+  });
+
+  // TG-89: the fallback in a straight line is the price of the tunnel, which a motorcycle may not take.
+  it.each([
+    ['the server does not know the function', { code: 'PGRST202', message: 'Could not find the function' }],
+    ['the server does not answer', { code: '', message: 'TypeError: Network request failed' }],
+  ])('has no price for a stop across the bay for a tricycle when %s, and has it on the next try', async (_name, error) => {
+    const MORRO = { lat: 23.1503, lng: -82.3569 };
+    const REGLA = { lat: 23.1246, lng: -82.3333 };
+    mockRpc.mockImplementation((fn: string) => Promise.resolve({ data: null, error: fn === 'preview_stops_surcharge' ? error : null }));
+    for (const stop of [MORRO, REGLA]) {
+      await expect(rideService.getLocalFareEstimate({ ...base, waypoints: [stop] })).rejects.toMatchObject({ code: 'STOPS_PRICE_UNAVAILABLE' });
+    }
+    // Without a stop, and with one on this shore, the ride keeps its price.
+    await expect(rideService.getLocalFareEstimate(base)).resolves.toMatchObject({ stops_surcharge_cup: 0 });
+
+    mockRpc.mockImplementation((fn: string) => Promise.resolve({ data: fn === 'preview_stops_surcharge' ? 17481 : null, error: null }));
+    await expect(rideService.getLocalFareEstimate({ ...base, waypoints: [REGLA] })).resolves.toMatchObject({ stops_surcharge_cup: 17481 });
   });
 
   it('does not ask for a surcharge when there are no stops', async () => {

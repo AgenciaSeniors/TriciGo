@@ -38,7 +38,7 @@ import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
-import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, midnightEmber, SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -220,10 +220,10 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
         });
 
   return (
-    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: SCREEN_HEADER_TOP, paddingBottom: 32 }}
           // TG-326: a first tap on "Guardar meta" reaches the button with the keyboard open.
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -267,10 +267,12 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
               {!loading && !tripsUnread && (
                 <View style={{ marginTop: 12, gap: 4 }}>
                   {breakdown.map(({ label, amount }) => (
-                    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                      {/* The label wraps: at 360 dp a long one pushed its amount off the card. */}
-                      <Text style={{ color: palette.ink.secondary, flexShrink: 1 }}>{label}</Text>
-                      <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
+                    // The label wraps: at 360 dp a long one pushed its amount off the card. The amount
+                    // never breaks: with large text, when not even that is enough, the whole amount goes
+                    // below (TG-109). A one-word label has no second line to take, so it keeps its width.
+                    <View key={label} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: label.includes(' ') ? '45%' : 'auto', color: palette.ink.secondary }}>{label}</Text>
+                      <Text style={{ flexShrink: 0, marginLeft: 'auto', textAlign: 'right', color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
                     </View>
                   ))}
                 </View>
@@ -293,7 +295,7 @@ function NativeEarningsScreen({ userId }: { userId?: string }) {
                     style={{
                       fontSize: 14,
                       fontWeight: '600',
-                      color: palette.accent.warm,
+                      color: palette.accent.warmText,
                       ...TABULAR,
                     }}
                   >

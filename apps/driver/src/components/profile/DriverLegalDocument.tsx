@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark, spacing } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { cmsService, type CmsContent } from '@tricigo/api/services/cms';
 
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -65,12 +65,12 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
   return (
     <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: cmsBody ? 0 : insets.bottom }}>
-        <View className="pt-4" style={{ paddingHorizontal: spacing[5] }}>
+        <View className="pt-4" style={{ paddingHorizontal: SCREEN_GUTTER }}>
           <ProfileScreenHeader
             title={headerTitle}
             onBack={() => router.back()}
             backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
-            className="mb-4"
+            marginBottom={14}
           />
         </View>
 
@@ -84,7 +84,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
           <ScrollView
             className="flex-1"
             // The same margin as the header: the text started 3.5 dp to its right.
-            contentContainerStyle={{ paddingHorizontal: spacing[5], paddingBottom: 48 + insets.bottom }}
+            contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingBottom: 48 + insets.bottom }}
             showsVerticalScrollIndicator={false}
           >
             {cmsBody.split(/\n\s*\n/).map((paragraph, idx) => (
@@ -117,7 +117,7 @@ export function DriverLegalDocument({ slug, defaultTitle }: DriverLegalDocumentP
           // It scrolls: with large text on a small phone the link and Retry covered the message.
           <ScrollView
             className="flex-1"
-            contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing[5], paddingBottom: spacing[5] }}
+            contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SCREEN_GUTTER, paddingBottom: SCREEN_GUTTER }}
           >
             <Ionicons name="cloud-offline-outline" size={48} color={midnightEmber.screen.text.tertiary} />
             <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">

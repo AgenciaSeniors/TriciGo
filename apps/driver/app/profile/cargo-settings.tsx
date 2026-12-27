@@ -11,7 +11,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { colors, midnightEmber, cubanLight, cubanDark, SCREEN_GUTTER } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
@@ -139,8 +139,8 @@ export default function CargoSettingsScreen() {
   };
 
   return (
-    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
+    <Screen scroll bg="cuban" statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         {/* Header */}
         <ProfileScreenHeader
@@ -150,7 +150,7 @@ export default function CargoSettingsScreen() {
 
         {loadState === 'loading' ? (
           <View className="items-center py-20">
-            <Text variant="body" color="primary" className="opacity-50">...</Text>
+            <Text variant="body" color="secondary">...</Text>
           </View>
         ) : loadState === 'error' ? (
           <View className="items-center py-16 px-4">
@@ -189,7 +189,7 @@ export default function CargoSettingsScreen() {
                 variant="light"
               />
               {weightError ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-1">{weightError}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">{weightError}</Text>
               ) : null}
             </Card>
 
@@ -201,7 +201,7 @@ export default function CargoSettingsScreen() {
                   {t('onboarding.cargo_dimensions', { defaultValue: 'Dimensiones máx. carga (cm)' })}
                 </Text>
               </View>
-              <Text variant="caption" color="primary" className="opacity-40 mb-2">
+              <Text variant="caption" color="secondary" className="mb-2">
                 {t('profile.dimensions_optional', { defaultValue: 'Opcional — ayuda a asignar envíos compatibles' })}
               </Text>
               <View className="flex-row gap-2">
@@ -268,7 +268,7 @@ export default function CargoSettingsScreen() {
                 })}
               </View>
               {categoriesError ? (
-                <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="mt-2">{categoriesError}</Text>
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-2">{categoriesError}</Text>
               ) : null}
             </Card>
 

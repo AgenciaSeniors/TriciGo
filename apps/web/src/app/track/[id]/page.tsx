@@ -9,12 +9,13 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, isRideRefusedByCompany, isRideTooFarError, rideService, deliveryService, nearbyService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
+import { addedTripMinutes, cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, getErrorMessage, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideFareBreakdown, canInviteToSplit, riderExpectedFareCup, settledSplitFare, rideDriverMarkerType, formatPhoneForDisplay, searchElapsedSeconds, searchStartedAtMs, rideWithArrivalAnswer, rideShortCode, searchingDriverCount, usablePosition } from '@tricigo/utils';
 import { serviceMarkerType } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { useRideFareRecord } from '@tricigo/api/hooks/useRideFareRecord';
 import { mergeRideDetail, unresolvedDetailGroups } from '@tricigo/api/rideDetail';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
+import { estimatedFigure, fareFigure, finishCanCharge, finishCashFallbackApplies, formatRideAmount, isCompanyChargeUnknown, requesterShareFigure, sayFigure } from '@tricigo/utils';
 import { FareLines } from '@/components/FareLines';
 import type { RideWithDriver, Waypoint } from '@tricigo/types';
 import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
@@ -39,6 +40,7 @@ import { AlertIcon, BackIcon, ChatIcon, CheckIcon, CloseCircleIcon, LinkIcon, Ma
 import { AddStopDialog } from './AddStopDialog';
 import { CancelRideDialog } from './CancelRideDialog';
 import { FareSplitCard } from './FareSplitCard';
+import { RidePaymentLine } from './RidePaymentLine';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { ArrivalRequestCard } from './ArrivalRequestCard';
@@ -105,11 +107,10 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const guest = useRideGuestLabel(ride, userId, true);
   const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
   const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
-    && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
+    && (ride.is_split || canInvite || (ride.payment_method === 'tricicoin' && (ride.status === 'in_progress' || ride.status === 'arrived_at_destination')))
     ? ride.id
     : undefined;
-  const splitPollMs = ride?.status === 'completed' || ride?.status === 'disputed' ? undefined : 20_000;
-  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, splitPollMs);
+  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, ride?.status, 20_000);
   const fareRecord = useRideFareRecord(ride);
   const [loading, setLoading] = useState(true);
   // Which notice to show, translated while rendering: a change of language does not read again.
@@ -473,13 +474,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
     setEstimatingStop(false);
   };
 
-  const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }) => {
+  const handleSelectStop = async (result: { address: string; latitude: number; longitude: number }, knownId?: string) => {
     setMaxStopsReached(false);
     setAddStopFailure(null);
     setStopTooFar(null);
     setEstimatingStop(true);
     // The id of its row, the same in every try: one whose answer was lost cannot leave a second stop.
-    const id = rideService.newStopId();
+    const id = knownId ?? rideService.newStopId();
     let chooseAnother = false;
     const quote = ++stopQuoteRef.current;
     const dropped = () => quote !== stopQuoteRef.current;
@@ -496,13 +497,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
       // TG-397: with this stop the ride is longer than the longest one we do.
       if (isRideTooFarError(err)) {
         setStopTooFar(getErrorMessage(err, t));
+        setPendingStop(null);
         chooseAnother = true;
         return;
       }
-      // Fall back to adding without preview rather than blocking the feature —
-      // but flag it so the modal says "estimate unavailable" instead of
-      // rendering misleading "+$0 / +0.0 km" as if it were real data (the
-      // server still charges the actual detour).
+      // Without the server's amount the dialog says so, never "+0", and does not add the stop.
       setPendingStop({ id, address: result.address, latitude: result.latitude, longitude: result.longitude, extraDistanceKm: 0, extraFareCup: 0, extraDurationMin: 0, estimateFailed: true });
     } finally {
       if (!dropped()) {
@@ -739,6 +738,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
     pickup: ride?.pickup_location,
     dropoff: ride?.dropoff_location,
     stops: tripStops,
+    service: ride?.service_type,
   });
 
   // Driver "stuck" detection — flips on when the driver's coordinates have
@@ -883,10 +883,6 @@ function TrackedRide({ rideId, userId, authLoading }: {
   // TG-123: "charged" only for a ride that was charged; TG-36: and what the price is made of.
   const fare = rideFareBreakdown(ride, fareRecord);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
-  // The wallet and cash the requester paid: with invitees, their own part only (TG-111).
-  const ownPayment = fare.kind === 'charged' && ride.payment_method === 'mixed'
-    ? requesterOwnPayment(ride, splitRows ?? null)
-    : null;
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -924,6 +920,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   const rideNow: RideCancelExpectation = { status: ride.status, driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null };
   const finishRequest = !isTerminal && isFinishAwaitingRider(ride) && !dismissedFinishRequests.has(`${ride.id}:${ride.finish_requested_at}`);
+  const finishDriverName = ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'El conductor' });
   const signalLost = driverActive && (driverStuck || driverPos.isStale || !driverPos.position);
   const otp = !isTerminal ? deliveryDetails?.delivery_otp : null;
 
@@ -942,6 +939,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
             driverHeading={driverLocation ? driverPos.position?.heading ?? undefined : undefined}
             // The ride does not say its driver's vehicle (vehicle_type comes empty): its service does.
             vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type) ?? serviceMarkerType(ride.service_type)}
+            service={ride.service_type}
             etaMinutes={left?.min ?? null}
             nearbyVehicles={nearbyVehicles}
             waypoints={waypoints.map((w) => ({
@@ -1023,12 +1021,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
               )}
             >
               <p>
-                {t('track.finish_body', {
-                  driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'El conductor' }),
-                  amount: formatCUP(riderChargedTotal(ride)),
-                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}, más la espera si la hubo.',
-                })}
+                {finishCanCharge(ride, splitRows ?? null)
+                  ? t('track.finish_body', {
+                    driverName: finishDriverName,
+                    // TG-109: an estimate until the ride closes, in the ride's own unit.
+                    amount: formatRideAmount(ride, riderExpectedFareCup(ride)),
+                    defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}, más la espera si la hubo.',
+                  })
+                  : t('track.finish_body_no_amount', { driverName: finishDriverName })}
               </p>
+              {finishCashFallbackApplies(ride, splitRows ?? null) && <p><strong>{t('track.finish_cash_fallback')}</strong></p>}
               {finishFailed && <p role="alert" className="track-error">{t('track.finish_error', { defaultValue: 'No se pudo enviar tu respuesta. Prueba de nuevo.' })}</p>}
             </TrackNotice>
           )}
@@ -1063,6 +1065,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
               {gpsAnswer === 'failed' && <p role="alert" className="track-error">{t('track.gps_answer_failed')}</p>}
             </TrackNotice>
           )}
+
+          {/* What the rider pays and how, while the ride is on (TG-109): the requester's line. What it
+              says, and when it says nothing, is ridePaymentView's. Under the questions, so their
+              answers stay in view. */}
+          {isRequester && !isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? null} />}
 
           {/* ── While it searches ── */}
           {ride.status === 'searching' && !ride.driver_id && ride.driver_redispatch_at && (
@@ -1306,7 +1313,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
                   </p>
                   {stopTooFar && <p role="alert" className="track-error" style={{ marginTop: '0.5rem' }}>{stopTooFar}</p>}
                   <div className="track-buttons">
-                    <button type="button" className="track-btn" onClick={() => setShowStopMap(true)}>
+                    <button type="button" className="track-btn" onClick={() => { dropStopQuote(); setShowStopMap(true); }}>
                       <PinIcon size={18} /> {t('track.pick_on_map', { defaultValue: 'Marcar en el mapa' })}
                     </button>
                     <button type="button" className="track-btn" onClick={() => { dropStopQuote(); setAddStopOpen(false); }}>
@@ -1328,13 +1335,14 @@ function TrackedRide({ rideId, userId, authLoading }: {
                 {fare.kind === 'not_charged' ? t('common:ride_charge.not_charged')
                   : fare.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
                   : splitFare ? t('rider:ride.split_your_share')
-                  : fare.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
+                  // TG-109: the price of a company's shipment is not what the company was charged for it.
+                  : fare.kind === 'charged' && (ride.is_split || isCompanyChargeUnknown(ride)) ? t('rider:ride.split_ride_total')
                   : fare.kind === 'charged' ? t('common:fare_detail.total_charged')
                   : t('common:fare_detail.total_estimated')}
               </span>
               {/* The charged amount includes the tip (parity with rides/[id]). */}
               {fare.kind !== 'not_charged' && (
-                <span className="track-fare-amount" aria-live="polite">{formatCUP(splitFare?.requesterTrc ?? fare.totalCup)}</span>
+                <span className="track-fare-amount" aria-live="polite">{sayFigure(fareFigure(fare.kind, splitFare?.requesterTrc ?? fare.totalCup), formatCUP)}</span>
               )}
             </div>
             {splitFare && (
@@ -1343,21 +1351,17 @@ function TrackedRide({ rideId, userId, authLoading }: {
             {fare.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
             {/* TG-36: what the price is made of and why, in the words of the receipt. */}
             <FareLines fare={fare} />
-            {/* How it is paid, and by whom when the ride is for someone else: in cash, the driver asks
-                whoever travels for it. */}
-            {!isTerminal && paymentLabel && (
+            {/* Who pays when the ride is for someone else: in cash, the driver asks whoever travels
+                for it. How it is paid is the payment line's, above, for whoever asked for the ride. */}
+            {!isTerminal && !isRequester && paymentLabel && (
               <p className="track-row"><span>{t('book.payment_method', { defaultValue: 'Método de pago' })}</span><strong>{paymentLabel}</strong></p>
             )}
             {!isTerminal && guest.isGuest && ride.payment_method === 'cash' && (
-              <p className="track-text">{t('guest_ride.payer_cash', { price: formatCUP(riderExpectedFareCup(ride)) })}</p>
+              <p className="track-text">{t('guest_ride.payer_cash', { price: sayFigure(estimatedFigure(riderExpectedFareCup(ride)), formatCUP) })}</p>
             )}
-            {/* Wallet and cash: the server fixes them when it charges, so before there is nothing to
-                split. On a split ride it is what the requester paid, without the guests' cash. */}
-            {ownPayment && (
-              <p className="track-text">
-                {t('rider:ride.paid_mixed', { wallet: formatCUP(ownPayment.walletCup), cash: formatCUP(ownPayment.cashCup) })}
-              </p>
-            )}
+            {/* How it was paid, once closed (TG-109): what the server recorded, with the mixed split
+                that complete_ride_and_pay computes. On a split ride it is the requester's own part. */}
+            {isRequester && isTerminal && <RidePaymentLine ride={ride} splits={splitRows ?? null} />}
             {/* Distance and time of the ride that was made. The distance is capped at 1.3 times the
                 estimate (or 100 km), so a corrupt GPS sample never shows "24.000 km" (BUG-291). */}
             {isCompleted && ride.actual_distance_m != null && (() => {
@@ -1376,7 +1380,8 @@ function TrackedRide({ rideId, userId, authLoading }: {
               rideId={ride.id}
               rideStatus={ride.status}
               userId={userId}
-              estimatedFareTrc={riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride)}
+              estimatedFareCup={riderExpectedFareCup(ride)}
+              yourShare={requesterShareFigure(ride, splitRows ?? null)}
               canInvite={canInvite}
               splits={splitRows ?? []}
               reload={reloadSplits}
@@ -1487,7 +1492,9 @@ function TrackedRide({ rideId, userId, authLoading }: {
             fare: ride.payment_method === 'tricicoin' ? formatTRC(pendingStop.extraFareCup) : formatCUP(pendingStop.extraFareCup),
           }}
           busy={addingStop}
+          estimating={estimatingStop}
           failure={addStopFailure}
+          onRetry={() => { void handleSelectStop(pendingStop, pendingStop.id); }}
           onConfirm={() => { void confirmAddStop(); }}
           onClose={() => setPendingStop(null)}
         />
@@ -1499,7 +1506,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
           center={driverLocation ? { latitude: driverLocation.lat, longitude: driverLocation.lng } : { latitude: pickupLat, longitude: pickupLng }}
           number={waypoints.length + 1}
           onConfirm={handleSelectStop}
-          onClose={() => setShowStopMap(false)}
+          onClose={() => { dropStopQuote(); setShowStopMap(false); }}
         />
       )}
     </main>

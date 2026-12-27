@@ -53,7 +53,7 @@ import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { CardCountryField, CardCountryPicker } from '@tricigo/ui/CardCountry';
 import { useCardCountry } from '@tricigo/utils/cardCountry';
-import { colors, darkColors } from '@tricigo/theme';
+import { colors, darkColors, SCREEN_GUTTER } from '@tricigo/theme';
 import { Platform, useColorScheme, Linking, AppState, Alert, Keyboard } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
@@ -141,8 +141,8 @@ const NO_MOVEMENTS: WalletMovement[] = [];
 /** What scrolls in the recharge sheet: as tall as its content, or as the room over "Pagar con tarjeta". */
 const SHEET_LIST = { flexGrow: 0, flexShrink: 1 } as const;
 
-/** The margin of `Screen padded` (px-4) on a phone, where NativeWind counts 14 points to the rem. */
-const GUTTER = 14;
+/** The margin of `Screen padded`: it goes inside the list, so nothing cuts the shadow of a card (P30). */
+const GUTTER = SCREEN_GUTTER;
 
 /** Trici Black over the orange and the amber (TG-399): 5.7:1 or more; white was 1.8 to 3.3:1. */
 const ON_ORANGE = colors.brand.black;
@@ -1705,7 +1705,7 @@ function NativeWalletScreen() {
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
                           />
-                          <Text style={{ fontSize: 15, fontWeight: '600', color: isDark ? tokens.accent.warm : colors.warning.dark, ...TABULAR }}>
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warmText, ...TABULAR }}>
                             {heroSubtitle}
                           </Text>
                         </View>

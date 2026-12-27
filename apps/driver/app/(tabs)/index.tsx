@@ -67,6 +67,8 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MAP_BUTTON_SURFACE, MapRoundButton } from '@/components/MapRoundButton';
 import { MapStatusBar } from '@/components/map/MapStatusBar';
+import { AssistantPill } from '@/components/assistant/AssistantEntry';
+import { useAssistantEntry } from '@/hooks/useAssistant';
 import { HomeMap } from '@/components/map/HomeMap';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
 import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
@@ -739,6 +741,7 @@ function NativeDriverHomeScreen() {
   // Drives the top banner; re-checks on foreground so it clears itself when the
   // driver comes back from system Settings.
   const notificationsBlocked = useNotificationsBlocked();
+  const assistant = useAssistantEntry();
 
   const { acceptRide } = useDriverRideActions();
 
@@ -1429,6 +1432,13 @@ function NativeDriverHomeScreen() {
   // ── Idle / online / offline — Map + HomeBottomSheet ─────────────────────
   const firstRide = incomingRequests[0] ?? null;
   const demandNoticeShown = isOnline && !simpleMapMode && demandHotspots.length > 0;
+  // The map places its Mapbox logo with these (TG-8), and the button of the assistant goes over it (TG-38).
+  const homeMapSizes = {
+    height: SCREEN_HEIGHT,
+    screenHeight: homeContainerH,
+    sheetHeight: homeSheetH,
+    topCover: Math.max(headerBottom, demandNoticeShown ? demandBottom : 0),
+  };
 
   return (
     <StepEnter key="home" shift={0} skip={!hadTripRef.current} style={styles.container}>
@@ -1449,16 +1459,13 @@ function NativeDriverHomeScreen() {
           nearbyDrivers={vehiclePreview ? previewVehicles : (simpleMapMode ? [] : nearbyDrivers)}
           demandHotspots={simpleMapMode ? [] : demandHotspots}
           popularLocations={visiblePopularLocations}
-          height={SCREEN_HEIGHT}
           onRecenter={handleRecenter}
           // Float the recenter button bottom-right, just above the sheet's real height, and keep
           // the driver's own marker in the map the sheet leaves (TG-110: both assumed a 45 % sheet).
           recenterBottom={homeMap.recenterBottom}
           recenterSide={homeMap.recenterSide}
           idleCameraPadding={homeSheetH > 0 ? { paddingTop: homeMap.paddingTop, paddingBottom: homeMap.paddingBottom } : undefined}
-          screenHeight={homeContainerH}
-          sheetHeight={homeSheetH}
-          topCover={Math.max(headerBottom, demandNoticeShown ? demandBottom : 0)}
+          {...homeMapSizes}
           // The state itself is said by the sheet and the header.
           veil={isOnline ? null : mapLand}
           onTheme={setMapTheme}
@@ -1614,6 +1621,11 @@ function NativeDriverHomeScreen() {
         </View>
       )}
 
+      {/* La Piquera (TG-38): never over an offer; with a trip this whole branch is not drawn. */}
+      {assistant && !firstRide && (
+        <AssistantPill character={assistant.character} theme={mapTheme} {...homeMapSizes} recenterBottom={homeMap.recenterBottom} recenterSide={homeMap.recenterSide} />
+      )}
+
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
       <HomeBottomSheet
         onSheetCover={useHomeSheetStore.getState().setCover}
@@ -1716,7 +1728,8 @@ function NativeDriverHomeScreen() {
                 renderItem={renderRequest}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                style={{ marginTop: 8, maxHeight: 160 }}
+                // On a short screen the other offers give way before the first one does (TG-109).
+                style={{ marginTop: 8, maxHeight: 160, flexShrink: 1000 }}
               />
             )}
           </View>
@@ -1926,7 +1939,7 @@ const styles = StyleSheet.create({
   },
   statCardLabel: {
     fontSize: 11,
-    color: '#6b7280',
+    color: '#9ca3af',
     fontFamily: 'Inter',
     fontWeight: '500',
     marginTop: 6,

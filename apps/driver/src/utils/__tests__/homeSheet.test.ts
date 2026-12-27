@@ -129,7 +129,9 @@ describe('the auto-navigation countdown in the footer (m2 B5)', () => {
 // outer margin), and the sheet's lowest height always holds the summary and the action.
 // ============================================================
 import {
+  HOME_ACTION,
   HOME_SHEET_CONTENT_TOP,
+  homeActionsStacked,
   homeFooterHeight,
   homeSheetMustShow,
   homeSummaryHeight,
@@ -230,5 +232,35 @@ describe('two heights always, and never the same', () => {
         expect(points[1], what).toBeLessThanOrEqual(Math.max(room - HOME_SHEET_MIN_MAP_H, keep + 1, 2));
       }
     }
+  });
+});
+
+// TG-100: with large text "Pausar" and "Desconectar" go one under the other. The sheet opened with
+// the height of one row and changed while it opened, and 4 of 5 times it stayed below the screen.
+describe('the two pinned actions with large text', () => {
+  const online = { isOnline: true, isOnBreak: false, reachable: true, compact: true } as const;
+  it.each([
+    [360, 1, false], [320, 1.15, false],
+    [360, 1.3, false], [360, 1.6, true],
+    [320, 1.2, false], [320, 1.3, true], [320, 2, true],
+    [430, 1.8, false], [430, 2, true],
+  ])('%i wide, text %f: stacked %s', (windowW, fontScale, stacked) => {
+    expect(homeActionsStacked({ windowW, fontScale })).toBe(stacked);
+    const row = homeFooterHeight(online);
+    const button = Math.max(48, Math.ceil(HOME_ACTION.line * fontScale) + 12);
+    expect(homeFooterHeight({ ...online, text: { windowW, fontScale } })).toBe(stacked ? row - 48 + 2 * button + 10 : row);
+  });
+
+  it('on a break "Reanudar trabajo" does not share its row with any large text', () => {
+    expect(homeActionsStacked({ windowW: 430, fontScale: 1.2 }, true)).toBe(true);
+    expect(homeFooterHeight({ ...online, isOnBreak: true, text: { windowW: 430, fontScale: 1.2 } })).toBe(16 + 48 + 10 + 48);
+  });
+
+  it('the lowest height does not change when the footer is measured', () => {
+    const text = { windowW: 320, fontScale: 2 };
+    const phone = { containerH: 576, topInset: 84 };
+    const estimated = homeFooterHeight({ ...online, text });
+    const at = (footerH: number) => homeSheetSnapPoints({ ...phone, peekH: 420, footerH, mustShowH: homeSheetMustShow({ summaryH: 170, footerH }) });
+    expect(at(estimated)).toEqual(at(16 + 48 + 10 + 48));
   });
 });
