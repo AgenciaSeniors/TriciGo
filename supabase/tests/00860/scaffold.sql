@@ -158,11 +158,12 @@ CREATE FUNCTION stub.rate(p numeric, p_hours integer DEFAULT 0) RETURNS void LAN
 CREATE FUNCTION stub.earlier(p interval DEFAULT '1 hour') RETURNS void LANGUAGE sql AS $$
   UPDATE public.exchange_rates SET created_at = created_at - p; UPDATE public.ledger_transactions SET created_at = created_at - p;
   UPDATE public.ledger_entries SET created_at = created_at - p $$;
--- What somebody writes by hand for the recharges credited before 00860, after looking at each wallet: the dollars that each one put in.
+-- What somebody writes by hand in the list of 00860 for the recharges credited before it, after looking at each wallet: the dollars
+-- that each one put in. run.sh writes them there (listed).
+CREATE TABLE stub.looked (txn_id uuid PRIMARY KEY, cup integer NOT NULL, usd_cents numeric NOT NULL);
 CREATE FUNCTION stub.looked_at() RETURNS void LANGUAGE sql AS $$
-  UPDATE public.ledger_transactions t SET metadata = t.metadata || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta',
-         pi.amount_cup / (SELECT r.usd_cup_rate FROM public.exchange_rates r WHERE r.created_at < t.created_at ORDER BY r.created_at DESC LIMIT 1) * 100)))
-    FROM public.payment_intents pi WHERE pi.transaction_id = t.id AND t.type = 'recharge' $$;
+  INSERT INTO stub.looked SELECT t.id, pi.amount_cup, pi.amount_cup / (SELECT r.usd_cup_rate FROM public.exchange_rates r WHERE r.created_at < t.created_at ORDER BY r.created_at DESC LIMIT 1) * 100
+    FROM public.payment_intents pi JOIN public.ledger_transactions t ON pi.transaction_id = t.id AND t.type = 'recharge' $$;
 SELECT stub.rate(1000), stub.earlier();
 RESET ROLE;
 

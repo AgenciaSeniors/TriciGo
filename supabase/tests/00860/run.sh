@@ -20,8 +20,14 @@ fresh() {
   db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 }
+# The migration with the recharges that somebody looked at in this database (stub.looked) written in its list.
+listed() { # <file>
+  local rows; rows=$(db -c "SELECT format('      (''%s'', %s, %s),', txn_id, cup, usd_cents) FROM stub.looked") || exit 2
+  printf '%s\n' "${rows//$'\r'/}" > "$TMP/rows"
+  sed "/^      LEFT JOIN (VALUES\r*$/r $TMP/rows" "$1" > "$TMP/listed.sql"; echo "$TMP/listed.sql"
+}
 # As postgres, the scaffold's owner, which is not a superuser (as in production).
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$(listed "$1")"; }
 # A value from the database, without carriage returns. A failed read stops the script.
 value() { local out; out=$(db -c "$1") || { echo "could not read: $1" >&2; exit 2; }; printf '%s' "${out//$'\r'/}"; }
 check() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; FAILED=1; }; }
@@ -44,7 +50,8 @@ unknown_body() { # <function>
 # The migration arrives while two calls are being made: both wait for it, with the functions of before in their hands. What each one said is in
 # $TMP/caught1 and $TMP/caught2.
 arrives_during() { # <call> <call>
-  PGAPPNAME=arrives db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" -c "RESET SESSION AUTHORIZATION" -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
+  local mig; mig=$(listed "$MIG")
+  PGAPPNAME=arrives db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$mig" -c "RESET SESSION AUTHORIZATION" -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'caught' AND wait_event_type = 'Lock') = 2;
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$" >/dev/null 2>"$TMP/arrives" & local arrives=$! pids="" n=0 call
   for call in "$1" "$2"; do
