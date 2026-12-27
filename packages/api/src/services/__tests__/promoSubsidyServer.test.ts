@@ -16,6 +16,9 @@ import { describe, expect, it } from 'vitest';
 
 const DIR = fileURLToPath(new URL('../../../../../supabase/migrations/', import.meta.url));
 
+/** A migration that looks the transaction up by its key (00801) writes nothing. */
+const ONLY_READS = /idempotency_key\s*=\s*'promo_subsidy:'/g;
+
 /** Split on commas outside parentheses and quotes. */
 function topLevelList(text: string): string[] {
   const parts: string[] = [];
@@ -53,7 +56,7 @@ describe("the server writes the promotion subsidy as the driver's own transactio
   const files = readdirSync(DIR)
     .filter((f) => /^\d+_.*\.sql$/.test(f))
     .sort()
-    .filter((f) => readFileSync(DIR + f, 'utf8').includes("'promo_subsidy:'"));
+    .filter((f) => readFileSync(DIR + f, 'utf8').replace(ONLY_READS, '').includes("'promo_subsidy:'"));
 
   it('a migration writes the subsidy transaction', () => {
     expect(files.length).toBeGreaterThan(0);
