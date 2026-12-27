@@ -12,6 +12,7 @@ import type { AssistantAction, AssistantCharacter, AssistantLocale, AssistantPro
 import { assistantService } from '@tricigo/api';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { HEADER_TITLE_INSET, ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { ScreenTitle } from '@tricigo/ui/ScreenTitle';
 import { Text } from '@tricigo/ui/Text';
 import { SCREEN_GUTTER, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { MAX_QUESTION, useAssistant, useAssistantCharacter, type Assistant, type Exchange } from '@/hooks/useAssistant';
@@ -174,18 +175,24 @@ function Talk({ character, userId, registering, onChange }: { character: Assista
           style={{ flex: 1, marginTop: typing ? insets.top : -22, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: palette.bg.elev1 }}
           contentContainerStyle={{ paddingTop: typing ? SCREEN_HEADER_TOP : 18, paddingBottom: 18, paddingHorizontal: SCREEN_GUTTER, gap: 12 }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: typing ? HEADER_TITLE_INSET : 0 }}>
-            {typing ? <CharacterFace character={character} size={40} /> : null}
-            <View style={{ flex: 1 }}>
-              <Text variant="displayMd" accessibilityRole="header" style={{ color: palette.ink.primary }}>{name}</Text>
+          {/* With big letters both do not fit, and "Cambiar" goes down a line: the name is never broken. There the name
+              does not shrink: Yoga gives no width of its own to the only child that grows and shrinks, and the row
+              would never wrap. A browser does wrap it. */}
+          <View style={{ flexDirection: 'row', flexWrap: typing ? 'nowrap' : 'wrap', alignItems: typing ? 'flex-start' : 'center', columnGap: 10, paddingLeft: typing ? HEADER_TITLE_INSET : 0 }}>
+            {typing ? <View style={{ marginTop: 2 }}><CharacterFace character={character} size={40} /></View> : null}
+            <View style={typing ? { flex: 1 } : { flexGrow: 1, maxWidth: '100%' }}>
+              <ScreenTitle style={{ color: palette.ink.primary }}>{name}</ScreenTitle>
               <Text variant="bodySmall" style={{ color: palette.ink.secondary }}>{t('assistant.automatic')}</Text>
             </View>
-            <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={t('assistant.change_label')} hitSlop={8} testID="assistant-change">
-              <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="swap-horizontal" size={20} color={palette.ink.primary} />
-                <Text variant="bodySmall" style={{ color: palette.ink.primary, fontWeight: '600' }}>{t('assistant.change')}</Text>
-              </View>
-            </Pressable>
+            {/* Nobody changes in the middle of a question. */}
+            {typing ? null : (
+              <Pressable onPress={onChange} accessibilityRole="button" accessibilityLabel={t('assistant.change_label')} hitSlop={8} testID="assistant-change">
+                <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="swap-horizontal" size={20} color={palette.ink.primary} />
+                  <Text variant="bodySmall" style={{ color: palette.ink.primary, fontWeight: '600' }}>{t('assistant.change')}</Text>
+                </View>
+              </Pressable>
+            )}
           </View>
 
           {exchange ? (

@@ -17,6 +17,7 @@ import { i18n } from '@tricigo/i18n';
 import type { AssistantAction, AssistantAnswer, AssistantApproval, AssistantCharacter } from '@tricigo/types';
 import { getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { fakeKeyboard } from '@tricigo/screen-test/android-keyboard';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr as text } from '@tricigo/screen-test/i18n';
@@ -993,6 +994,25 @@ describe('the picture', () => {
     expect(await heightAt(1)).toBeGreaterThan(300);
     expect(await heightAt(2)).toBeLessThan(200);
     size.mockRestore();
+  });
+  it('never breaks the name in two with big letters: "Cambiar" goes down a line, and is not there while the driver writes', async () => {
+    const keyboard = fakeKeyboard();
+    try {
+      await open();
+      const change = byId('assistant-change')!;
+      expect(getComputedStyle(change.parentElement!).flexWrap).toBe('wrap');
+      // On a phone a row does not wrap when the only child that grows can shrink too. In a browser it does.
+      const { flexGrow, flexShrink } = getComputedStyle(change.previousElementSibling!);
+      expect([flexGrow, flexShrink]).toEqual(['1', '0']);
+      await keyboard.open(getField(/^Tu pregunta para/));
+      expect(document.querySelector('[role="heading"]')!.textContent).toBe('Pancho');
+      expect(screenText()).toContain(tr('assistant.automatic'));
+      expect(byId('assistant-change')).toBeNull();
+      await keyboard.close();
+      expect(byId('assistant-change')).not.toBeNull();
+    } finally {
+      keyboard.restore();
+    }
   });
   it('has a name for who does not see it, and the street is said once', async () => {
     await open({ character: 'rafa' });
