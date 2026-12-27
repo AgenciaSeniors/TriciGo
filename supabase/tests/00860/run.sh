@@ -58,7 +58,7 @@ arrives_during() { # <call> <call>
   for n in 1 2; do grep -q began_before_00860 "$TMP/caught$n" || { echo "FAIL $1, $2: call $n ended with the function of before: $(cat "$TMP/caught$n")"; FAILED=1; }; done
 }
 nothing_behind() {
-  check "$1: it left nothing behind" "$(value "SELECT count(*) FROM information_schema.columns WHERE table_name IN ('payment_intents', 'wallet_accounts') AND column_name ~ 'shortfall|recovers|debt_cup'")" 0
+  check "$1: it left nothing behind" "$(value "SELECT count(*) FROM information_schema.columns WHERE table_name IN ('payment_intents', 'wallet_accounts') AND column_name ~ 'shortfall|recovers|debt_cup' OR table_name = 'gift_debt_payments'")" 0
 }
 
 code=0

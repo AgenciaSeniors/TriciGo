@@ -57,12 +57,21 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'corporate_account_id' AND NOT attisdropped) THEN
     RAISE EXCEPTION '00860: 00845 goes first';
   END IF;
+  -- All of it or nothing: its columns without tg_ledger_says_its_rate are not of a file that ended, and B and C
+  -- would take them as «already looked at» and forgive what a wallet owed.
+  IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NULL AND EXISTS (
+    SELECT 1 FROM pg_attribute WHERE NOT attisdropped
+       AND (attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup'
+         OR attrelid = 'public.payment_intents'::regclass AND attname IN ('shortfall_cup', 'shortfall_recovered_cup', 'recovers_cup'))) THEN
+    RAISE EXCEPTION '00860: some of its columns are already there and the rest of it is not'
+      USING HINT = 'Look at who made them. With nothing written in them, drop them and apply this file again.';
+  END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
-    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '2141f7e918280073b24ca2a9b8278689')) v(fn, before, after)
+    ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '2bac7d1dbba2cb70f56ab6f31bb7748a'),
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '69e9c73702b1988a98f7819939ed0515')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -165,6 +174,7 @@ DECLARE
     -- balance_after. Since then it was never below 10,000, and its dollars are worth its balance.
     '33aadd2c-1cef-4f31-9296-85bc84bb1068', '2026-06-29 06:07:50.819479+00');
 BEGIN
+  -- The second time: whole, or the first block would have stopped.
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.wallet_accounts'::regclass AND attname = 'debt_cup' AND NOT attisdropped) THEN RETURN; END IF;
   ALTER TABLE public.wallet_accounts ADD COLUMN debt_cup integer NOT NULL DEFAULT 0
     CONSTRAINT chk_debt_cup_nonneg CHECK (debt_cup >= 0);
@@ -671,7 +681,18 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._lock_two_wallets(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'd5b2d26e2d1a5f517b5cc439516beb6f', ARRAY[
+-- How much of a debt a gift paid. Only the server reads it: neither who sent the gift nor who got it can see what the other owes.
+CREATE TABLE IF NOT EXISTS public.gift_debt_payments (
+  transaction_id uuid PRIMARY KEY REFERENCES public.ledger_transactions (id),
+  debt_paid_cup  integer NOT NULL CHECK (debt_paid_cup > 0)
+);
+ALTER TABLE public.gift_debt_payments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.gift_debt_payments FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.gift_debt_payments TO service_role;
+COMMENT ON TABLE public.gift_debt_payments IS
+  '00860: the gifts that paid a debt of who got them, and how much. admin_reverse_gift does not take those back.';
+
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '4921e9d23903ef491799936b671d78a7', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
@@ -706,8 +727,14 @@ $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_u
   ));
 $p$,
 $p$'unbacked_cup_delta',  v_unbacked_used, 'anchor_usd_cents_delta',  v_backed_usd_cents)
-  ), 'usd_cup_rate', v_rate) || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, p_amount)) FROM wallet_accounts
-                   WHERE id = v_to_account_id AND debt_cup > 0), '{}'::jsonb);  -- 00860: such a gift is not taken back
+  ), 'usd_cup_rate', v_rate);  -- 00860
+$p$,
+$p$  RETURNING id INTO v_txn_id;
+$p$,
+$p$  RETURNING id INTO v_txn_id;
+  -- 00860: a gift that pays a debt is not taken back. Not in its metadata: who sent it reads them.
+  INSERT INTO gift_debt_payments (transaction_id, debt_paid_cup)
+    SELECT v_txn_id, LEAST(debt_cup, p_amount) FROM wallet_accounts WHERE id = v_to_account_id AND debt_cup > 0;
 $p$]);
 
 -- Taking it back gave the pesos of that day at another rate: with the dollar lower, the other person paid the difference
@@ -790,7 +817,7 @@ BEGIN
   END IF;
 
   SELECT metadata INTO v_gift FROM ledger_transactions WHERE id = v_orig.transaction_id;
-  IF COALESCE((v_gift ->> 'debt_paid_cup')::integer, 0) > 0 THEN
+  IF EXISTS (SELECT 1 FROM gift_debt_payments WHERE transaction_id = v_orig.transaction_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'gift_paid_debt',
       MESSAGE = 'Ese regalo pagó una deuda y no se puede revertir. Ajusta las dos billeteras a mano.';
   END IF;
@@ -1037,7 +1064,9 @@ BEGIN
         v_used := v_used - v_other.usd_cents;
       END LOOP;
     END IF;
-    IF v_debt > 0 THEN v_anchor := 0; END IF;  -- less than half a peso
+    -- What is left is worth less than half a peso, so nothing is behind the wallet, whatever the balance still showed for it:
+    -- without a fresh rate it could show some hundreds, and who owes could take rides with them until the next night.
+    IF v_debt > 0 THEN v_anchor := 0; v_backed := 0; END IF;
   END IF;
   v_debit_cup := GREATEST(v_balance - v_backed - v_unbacked + v_debt, 0);
 
@@ -1155,6 +1184,10 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.payment_intents', 'UPDATE')
      OR has_any_column_privilege('authenticated', 'public.payment_intents', 'UPDATE') THEN
     RAISE EXCEPTION '00860: a client can write payment_intents';
+  END IF;
+  IF has_any_column_privilege('anon', 'public.gift_debt_payments', 'SELECT') OR has_any_column_privilege('authenticated', 'public.gift_debt_payments', 'SELECT')
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.gift_debt_payments'::regclass) THEN
+    RAISE EXCEPTION '00860: a client can read what somebody owed when they got a gift';
   END IF;
 END
 $check$;
