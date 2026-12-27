@@ -665,7 +665,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._lock_two_wallets(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', '01f4562301c26b8b78eb6a81a2753898', ARRAY[
+SELECT pg_temp.m00860_patch('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)', '48ee28b29ab142c705e61e30d6c4575c', 'd5b2d26e2d1a5f517b5cc439516beb6f', ARRAY[
 $p$  v_metadata jsonb;
 BEGIN
 $p$,
@@ -685,7 +685,7 @@ $p$    RAISE EXCEPTION 'Insufficient balance. Available: %, Required: %', v_from
   END IF;
   -- 00860: nor more than what is behind it at the rate of now.
   v_rate := public.get_current_exchange_rate();
-  SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate) + v_from_unbacked - debt_cup INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
+  SELECT ROUND(COALESCE(anchor_usd_cents, 0) / 100 * v_rate) + v_from_unbacked INTO v_worth FROM wallet_accounts WHERE id = v_from_account_id;
   IF v_worth < 1 OR p_amount > v_worth + 1 THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', DETAIL = 'Insufficient balance',
       MESSAGE = format('Tu saldo vale hoy %s TriciCoin. Escribe un monto menor.', to_char(GREATEST(v_worth, 0), 'FM9,999,999,990'));
