@@ -1028,7 +1028,9 @@ export const rideService = {
         baseFare = matchingRule.base_fare_cup;
         perKmRate = matchingRule.per_km_rate_cup;
         perMinRate = matchingRule.per_minute_rate_cup;
-        minFare = matchingRule.min_fare_cup;
+        // The server refuses a ride under the minimum of the service (tg_rides_validate_estimated_fare),
+        // so a band with a lower one, which the panel no longer saves, is quoted at that one.
+        minFare = Math.max(matchingRule.min_fare_cup, svcConfig.min_fare_cup);
         ruleId = matchingRule.id;
         if (matchingRule.time_window_start && matchingRule.time_window_end) {
           pricingBand = { from: matchingRule.time_window_start.slice(0, 5), to: matchingRule.time_window_end.slice(0, 5) };
@@ -2028,7 +2030,6 @@ export const rideService = {
       vehicle_photo_url: null,
       vehicle_year: null,
       vehicle_type: null,
-      vehicle_is_sport: null,
     };
 
     // If driver assigned, fetch details
@@ -2129,13 +2130,12 @@ export const rideService = {
         const hasVehicleColumn = Object.prototype.hasOwnProperty.call(ride, 'vehicle_id');
         const rideVehicleId = rideData.vehicle_id ?? null;
         if (!hasVehicleColumn || rideVehicleId) {
-          // '*': sport_status (00856) is read when the column exists, without failing before it.
           const vehicleQuery = supabase
             .from('vehicles')
-            .select('*');
+            .select('make, model, color, plate_number, photo_url, year');
           const vehicleRead = await settleRead<{
             make: string; model: string; color: string; plate_number: string;
-            photo_url: string | null; year: number | null; sport_status?: string | null;
+            photo_url: string | null; year: number | null;
           }>(() => (rideVehicleId
             ? vehicleQuery.eq('id', rideVehicleId)
             : vehicleQuery.eq('driver_id', rideData.driver_id).eq('is_active', true)
@@ -2152,7 +2152,6 @@ export const rideService = {
             result.vehicle_plate = vehicle.plate_number;
             result.vehicle_photo_url = vehicle.photo_url ?? null;
             result.vehicle_year = vehicle.year ?? null;
-            result.vehicle_is_sport = vehicle.sport_status === 'approved';
           }
         }
       } else {

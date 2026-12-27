@@ -1186,7 +1186,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               plate={ride.vehicle_plate}
               profileHref={ride.driver_user_id ? `/driver-profile/${ride.driver_user_id}` : null}
             >
-              {showsSportMotoNotice(ride) && (
+              {!isTerminal && showsSportMotoNotice(ride) && (
                 <div className="track-driver-sport" data-testid="sport-moto-notice">
                   {guest.isGuest
                     ? t('track.sport_moto_notice_guest', { defaultValue: 'El conductor viene en una moto deportiva.' })

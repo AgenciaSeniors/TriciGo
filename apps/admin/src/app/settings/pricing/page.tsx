@@ -224,6 +224,15 @@ export default function PricingPage() {
     });
   }
 
+  /**
+   * The server refuses every ride under the minimum of the service (tg_rides_validate_estimated_fare), so a
+   * band in use never has a lower one. Read when it is saved: null, or what to say.
+   */
+  async function minimumRefused(service: string, minimum: number): Promise<string | null> {
+    const floor = (await adminService.getServiceTypeConfigs()).find((s) => s.slug === service)?.min_fare_cup;
+    return floor != null && minimum < floor ? t('pricing.min_below_service', { min: formatCUP(floor) }) : null;
+  }
+
   async function handleSave() {
     if (!editingId) return;
     // The create form validates negatives (validatePricingForm); the edit
@@ -244,6 +253,12 @@ export default function PricingPage() {
       for (const field of fareFields) {
         if (original && updates[field] === original[field]) delete updates[field];
       }
+      const refused = original?.is_active
+        ? await minimumRefused(original.service_type, updates.min_fare_cup ?? original.min_fare_cup) : null;
+      if (refused) {
+        showToast('error', refused);
+        return;
+      }
       await adminService.updatePricingRule(editingId, updates);
       reread(editingId, (rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
@@ -257,6 +272,11 @@ export default function PricingPage() {
 
   async function toggleActive(rule: PricingRule) {
     try {
+      const refused = rule.is_active ? null : await minimumRefused(rule.service_type, rule.min_fare_cup);
+      if (refused) {
+        showToast('error', refused);
+        return;
+      }
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
       reread(rule.id, (rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
@@ -283,6 +303,11 @@ export default function PricingPage() {
     if (!validatePricingForm()) return;
     setCreating(true);
     try {
+      const refused = await minimumRefused(createForm.service_type, createForm.min_fare_cup);
+      if (refused) {
+        setFormErrors({ min_fare_cup: refused });
+        return;
+      }
       await adminService.createPricingRule({
         service_type: createForm.service_type as ServiceTypeSlug,
         // 00725: a pricing rule never carries a zone (pricing_rules_zone_id_unused):

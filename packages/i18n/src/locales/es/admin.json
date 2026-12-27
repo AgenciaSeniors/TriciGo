@@ -1577,6 +1577,7 @@
   },
   "pricing": {
     "follows_moto": "Sigue el precio de la moto",
+    "min_below_service": "El mínimo no puede ser menor que {{min}}. Por debajo de ese precio, el servidor no deja pedir el viaje.",
     "rate_unavailable": "No pudimos confirmar la tasa de cambio. No se guardaron los cambios. Inténtalo de nuevo.",
     "usd_anchor_note": "Los precios están anclados en USD. Editas el valor en CUP de hoy y queda guardado su equivalente en dólares; el CUP se recalcula solo con la tasa de ElToque para que la inflación no afecte nuestro ingreso.",
     "title": "Reglas de precio",

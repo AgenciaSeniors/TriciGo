@@ -1577,6 +1577,7 @@
   },
   "pricing": {
     "follows_moto": "Follows the moto price",
+    "min_below_service": "The minimum cannot be lower than {{min}}. Under that price, the server refuses the ride.",
     "rate_unavailable": "We couldn't confirm the exchange rate. Your changes weren't saved. Try again.",
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",

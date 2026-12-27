@@ -360,13 +360,24 @@ describe('panel: vehicle review queue', () => {
     });
 
     it('without a photo it can only be refused, and says why', async () => {
-      queue = [{ ...sportCard(), photo_url: null, documents: [] }];
+      // photo_url is a column nothing writes or shows here: it does not count as a photo.
+      queue = [{ ...sportCard(), photo_url: 'https://old.example/moto.jpg', documents: [] }];
       await renderScreen(Page);
       await settle(() => cardOf('Moto M900900'));
       const card = cardOf('Moto M900900');
       expect(card.textContent).toContain(a('vehicle_review.sport_photo_missing'));
       expect(buttonIn(card, a('vehicle_review.sport_approve'))!.hasAttribute('disabled')).toBe(true);
       expect(buttonIn(card, a('vehicle_review.sport_reject'))!.hasAttribute('disabled')).toBe(false);
+    });
+
+    it('a photo that could not be opened is not approved', async () => {
+      queue = [sportCard()];
+      backend.onPath('/storage/v1/object/sign/driver-documents', (req) =>
+        json((req.body as { paths: string[] }).paths.map((path) => ({ error: 'Object not found', path, signedURL: null }))));
+      await renderScreen(Page);
+      await settle(() => expect(cardOf('Moto M900900').textContent).toContain(a('vehicle_review.doc_load_error')));
+      expect(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_approve'))!.hasAttribute('disabled')).toBe(true);
+      expect(buttonIn(cardOf('Moto M900900'), a('vehicle_review.sport_reject'))!.hasAttribute('disabled')).toBe(false);
     });
 
     it('says what the server answers when the photo went away', async () => {

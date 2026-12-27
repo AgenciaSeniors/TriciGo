@@ -50,7 +50,9 @@ request is searching. Many drivers have asked to join, so it stops being occasio
   condition is now true by construction.
 - Losing the mark with an offer on the screen: `_chosen_vehicle_carries` (00861) asks for it, so the
   sport offers are withdrawn and a ride is not assigned. A new photo (a document) reviews the mark
-  again. An approval needs a photo.
+  again. An approval needs a photo the reviewer can open.
+- A price band in use never has a minimum under the one of its service: the panel refuses to save it, and
+  the quote never goes under it, because the server refuses the ride.
 - The waitlist notice is of a real driver, to real accounts (`_moto_deportiva_send_notice`).
 - Backfill: each current pilot's chosen moto gets `sport_status = 'approved'`; a pilot without one
   stops the migration. The pilot table stays
@@ -73,9 +75,10 @@ request is searching. Many drivers have asked to join, so it stops being occasio
 - Panel: the vehicle review card shows the sport mark with approve/reject; `/moto-deportiva` lists
   sport motos (approved and pending) instead of add/remove by phone; Pricing gets the tab and the
   option. `ops_vehicles_to_review` counts pending sport marks.
-- Rider app and web: the active-ride driver card (app `RideActiveView`, web `/track/[id]`) reads the
-  ride's own vehicle (`rides.vehicle_id`, 00713; the rider already reads the vehicles of his rides)
-  and shows the sport line when `sport_status = 'approved'` and the ride is not `moto_deportiva`.
+- Rider app and web: the active-ride driver card (app `RideActiveView`, web `/track/[id]`) shows the
+  sport line when `rides.vehicle_is_sport` and the ride is not `moto_deportiva` nor a delivery. The
+  column is written when the ride gets its vehicle and stays with that assignment: read from the mark
+  of today, the line went away when the moto lost it a minute after the driver took the ride.
   The Moto Deportiva card already handles the statuses.
 - Server: `notify_ride_status_change` adds the sport line to the `accepted` push in that same case
   (md5-guarded, keeps its `-- 00699`/`-- 00702`/`-- 00739`/`-- 00815` lines).

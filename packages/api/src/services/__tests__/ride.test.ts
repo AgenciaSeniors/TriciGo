@@ -329,6 +329,12 @@ describe('rideService.getLocalFareEstimate', () => {
         expect(sport.estimated_fare_cup).toBeGreaterThanOrEqual(MIN);
       });
 
+      // Codex, third round, B01: a band of 500 with a floor of 569 was quoted at 500, and the server refused the ride.
+      it.each([[FLOOR - 69, FLOOR], [FLOOR - 1, FLOOR], [FLOOR, FLOOR], [FLOOR + 12, FLOOR + 12]])('with a band of %s it is never under what the server takes', async (band, fare) => {
+        bands = (rates) => ({ data: [{ ...rates, id: 'band', base_fare_cup: 0, per_km_rate_cup: 1, per_minute_rate_cup: 0, min_fare_cup: band }], error: null });
+        expect((await quote()).estimated_fare_cup).toBe(fare);
+      });
+
       it('the read fails: the error of that read, which can be tried again', async () => {
         bands = () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
         await expect(quote()).rejects.toMatchObject({ code: '57014' });

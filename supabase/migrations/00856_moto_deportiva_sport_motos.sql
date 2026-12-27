@@ -25,7 +25,10 @@
 --    (requestable while one is online, fresh and free); the waitlist notice when a sport moto goes
 --    online or is approved while online: of a real driver who can take a ride, to real accounts (00685).
 -- D. The review queue and the panel's count include pending sport marks; the card shows the mark.
--- E. The rider is told: the "Conductor asignado" push of a passenger ride taken by a sport moto says so.
+-- E. The rider is told: the "Conductor asignado" push of a passenger ride taken by a sport moto says so,
+--    and so do the ride's screens. rides.vehicle_is_sport is written when the ride gets its vehicle and
+--    stays with that assignment: the mark can go away a minute later and the driver is still coming on
+--    that moto. A new assignment writes it again, and a ride back to searching has none.
 -- F. Price: Moto Deportiva gets exactly the moto's rates (minimum included), from its own rules, editable
 --    like any service. The offset that installed apps add to the moto fare goes to 0. The minimum of
 --    service_type_configs stays as it was: the server refuses a ride under it
@@ -54,8 +57,9 @@ BEGIN
     -- Ours: not there yet, or as this file leaves them.
     ('public.tg_vehicles_sport()', NULL, 'd311acf32da4dc98609642146f6a1984'),
     ('public.tg_driver_documents_sport_photo()', NULL, '1f82ff8beb2426565ec2f88b587bc5c7'),
+    ('public.tg_rides_vehicle_is_sport()', NULL, '450f85e6007b30fb2c209a80090a2cc9'),
     ('public._moto_deportiva_has_sport_motos()', NULL, '1b77558cdf1f963d69f5c5d60bdf9c0b'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, 'b95687e7555bcd7290b8227863934c71')
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, 'db540d5281c01cb3680869363743edab')
   ) AS t(fn, old_md5, new_md5)
   LOOP
     v := NULL;
@@ -330,8 +334,8 @@ BEGIN
     RETURN jsonb_build_object('error', 'invalid_transition', 'sport_status', v_vehicle.sport_status,
                               'review_status', v_vehicle.review_status);
   END IF;
-  IF p_decision = 'approve' AND v_vehicle.photo_url IS NULL
-     AND NOT EXISTS (SELECT 1 FROM driver_documents d
+  -- The document, which is what the reviewer sees: vehicles.photo_url is empty in every vehicle.
+  IF p_decision = 'approve' AND NOT EXISTS (SELECT 1 FROM driver_documents d
                       WHERE d.vehicle_id = v_vehicle.id AND d.document_type::text = 'vehicle_photo') THEN
     RETURN jsonb_build_object('error', 'vehicle_photo_missing');
   END IF;
@@ -384,6 +388,27 @@ REVOKE ALL ON FUNCTION public.ops_review_vehicle_sport(uuid, text, text, text) F
 GRANT EXECUTE ON FUNCTION public.ops_review_vehicle_sport(uuid, text, text, text) TO authenticated, service_role;
 
 -- ── C, D, E. In-place patches of live bodies (md5-guarded, idempotent) ─────
+
+ALTER TABLE public.rides ADD COLUMN IF NOT EXISTS vehicle_is_sport boolean;
+COMMENT ON COLUMN public.rides.vehicle_is_sport IS
+  '00856: the vehicle was an approved sport moto when this driver got the ride. NULL: no vehicle, or a ride from before 00856.';
+
+CREATE OR REPLACE FUNCTION public.tg_rides_vehicle_is_sport()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  -- 00856: what the rider was told when the driver took the ride stays with that assignment.
+  IF TG_OP = 'UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id AND NEW.vehicle_id IS NOT DISTINCT FROM OLD.vehicle_id THEN
+    NEW.vehicle_is_sport := OLD.vehicle_is_sport;
+    RETURN NEW;
+  END IF;
+  NEW.vehicle_is_sport := CASE WHEN NEW.vehicle_id IS NOT NULL
+    THEN EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.sport_status = 'approved') END;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.tg_rides_vehicle_is_sport() FROM PUBLIC, anon, authenticated;
+
 DO $patch$
 DECLARE
   r record;
@@ -482,23 +507,21 @@ $r$, '{}'::text[]),
            'sport_status', v.sport_status,  -- 00856
            'sport_reason', CASE WHEN v.sport_status = 'rejected'
                                 THEN (SELECT n.sport_review_reason FROM vehicle_review_notes n WHERE n.vehicle_id = v.id) END,$r$, '{}'::text[]),
-    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', '5b5cf3de09a5febb400780e99982f509',
+    ('public.notify_ride_status_change()', '5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c',
      $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
      $r$      v_body := 'Un conductor aceptó tu viaje';
       -- 00856: a sport moto took a regular passenger ride: the rider is told.
-      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false)
-         AND EXISTS (SELECT 1 FROM public.vehicles sv WHERE sv.id = NEW.vehicle_id AND sv.sport_status = 'approved') THEN
+      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false) AND NEW.vehicle_is_sport THEN
         v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
-      END IF;$r$, ARRAY['80550451c12466cc2f26f65c1c4e2280', '2cb65dad72e2c51b21f51505d66b68e8']),
+      END IF;$r$, ARRAY['80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4']),
     -- The same patch over the body PR #2160 (TG-492, company stops paying) leaves, if it goes first.
-    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '2cb65dad72e2c51b21f51505d66b68e8',
+    ('public.notify_ride_status_change()', '80550451c12466cc2f26f65c1c4e2280', '826f99877182c295ae5fc494a558e9c4',
      $f$      v_body := 'Un conductor aceptó tu viaje';$f$,
      $r$      v_body := 'Un conductor aceptó tu viaje';
       -- 00856: a sport moto took a regular passenger ride: the rider is told.
-      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false)
-         AND EXISTS (SELECT 1 FROM public.vehicles sv WHERE sv.id = NEW.vehicle_id AND sv.sport_status = 'approved') THEN
+      IF NEW.service_type <> 'moto_deportiva' AND NOT COALESCE(v_is_delivery, false) AND NEW.vehicle_is_sport THEN
         v_body := 'Un conductor aceptó tu viaje. Viene en una moto deportiva.';
-      END IF;$r$, ARRAY['5c674aa03360086d2ed4979e3213aaff', '5b5cf3de09a5febb400780e99982f509'])
+      END IF;$r$, ARRAY['5c674aa03360086d2ed4979e3213aaff', 'bba29993baa739211154805f0ecb5f8c'])
   ) AS t(fn, old_md5, new_md5, find, repl, handled_by_other_row)
   LOOP
     -- A copy pasted with CRLF line ends: the texts are compared as LF, like the live bodies.
@@ -524,6 +547,12 @@ $r$, '{}'::text[]),
   END LOOP;
 END
 $patch$;
+
+-- After rides_set_vehicle (00713), which gives the ride its vehicle: the triggers of one event run in the
+-- order of their names.
+CREATE OR REPLACE TRIGGER rides_set_vehicle_is_sport
+  BEFORE INSERT OR UPDATE OF driver_id, vehicle_id ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_vehicle_is_sport();
 
 -- The trigger of 00861, with the mark. No other change.
 CREATE OR REPLACE TRIGGER vehicles_withdraw_offers
@@ -599,7 +628,8 @@ BEGIN
                             'public.admin_remove_moto_deportiva_pilot(uuid)'::regprocedure,
                             'public.ops_review_vehicle_sport(uuid,text,text,text)'::regprocedure,
                             'public.tg_vehicles_sport()'::regprocedure,
-                            'public.tg_driver_documents_sport_photo()'::regprocedure)
+                            'public.tg_driver_documents_sport_photo()'::regprocedure,
+                            'public.tg_rides_vehicle_is_sport()'::regprocedure)
               AND position(chr(13) IN p.prosrc) > 0
   LOOP
     EXECUTE replace(pg_get_functiondef(r.oid), chr(13), '');
@@ -616,15 +646,16 @@ BEGIN
     ('public._moto_deportiva_has_sport_motos()', '1b77558cdf1f963d69f5c5d60bdf9c0b'),
     ('public._moto_deportiva_raw_status()', 'b8713a82e056b08fa50708763fbf74c4'),
     ('public.admin_moto_deportiva_overview()', '20d2c999f11722de42b262542c4fc436'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', 'b95687e7555bcd7290b8227863934c71'),
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', 'db540d5281c01cb3680869363743edab'),
     ('public.tg_vehicles_sport()', 'd311acf32da4dc98609642146f6a1984'),
+    ('public.tg_rides_vehicle_is_sport()', '450f85e6007b30fb2c209a80090a2cc9'),
     ('public.tg_driver_documents_sport_photo()', '1f82ff8beb2426565ec2f88b587bc5c7')) AS t(fn, m)
   LOOP
     SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = r.fn::regprocedure;
     IF v IS DISTINCT FROM r.m THEN RAISE EXCEPTION '00856: % has md5 %, expected %', r.fn, v, r.m; END IF;
   END LOOP;
   SELECT md5(prosrc) INTO v FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure;
-  IF v NOT IN ('5b5cf3de09a5febb400780e99982f509', '2cb65dad72e2c51b21f51505d66b68e8') THEN
+  IF v NOT IN ('bba29993baa739211154805f0ecb5f8c', '826f99877182c295ae5fc494a558e9c4') THEN
     RAISE EXCEPTION '00856: notify_ride_status_change has md5 %, without the sport notice', v;
   END IF;
   IF EXISTS (SELECT 1 FROM public.moto_deportiva_pilots) THEN
@@ -643,7 +674,7 @@ BEGIN
   SELECT string_agg(e.name, ', ') INTO v
     FROM (VALUES ('public.vehicles', 'vehicles_withdraw_offers', '%sport_status%'), ('public.vehicles', 'trg_vehicles_sport', '%'),
                  ('public.driver_documents', 'driver_documents_sport_photo', '%'),
-                 ('public.rides', 'rides_driver_mode_check', '%'), ('public.ride_offers', 'ride_offers_withdraw_check', '%')) AS e(tab, name, def)
+                 ('public.rides', 'rides_driver_mode_check', '%'), ('public.rides', 'rides_set_vehicle_is_sport', '%'), ('public.ride_offers', 'ride_offers_withdraw_check', '%')) AS e(tab, name, def)
    WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = e.tab::regclass AND t.tgname = e.name AND t.tgenabled = 'O'
                       AND pg_get_triggerdef(t.oid) LIKE e.def);
   IF v IS NOT NULL THEN
@@ -653,6 +684,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.service_type_configs s JOIN public.pricing_rules d ON d.service_type = s.slug AND d.is_active
               WHERE s.slug = 'moto_deportiva' AND s.min_fare_cup > d.min_fare_cup) THEN
     RAISE EXCEPTION '00856: the floor of Moto Deportiva is over the minimum of a band';
+  END IF;
+  -- Between the one that gives the ride its vehicle and the one that numbers the row (00731), and never before the client guard (00634).
+  IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.rides'::regclass AND NOT t.tgisinternal
+              AND ((t.tgname IN ('rides_client_write_guard', 'rides_set_vehicle') AND t.tgname COLLATE "C" >= 'rides_set_vehicle_is_sport')
+                OR (t.tgname = 'zz_rides_version' AND t.tgname COLLATE "C" <= 'rides_set_vehicle_is_sport'))) THEN
+    RAISE EXCEPTION '00856: order of the triggers of rides';
   END IF;
   -- trg_vehicles_sport must run after the client guard, which may send the vehicle back to review.
   IF 'trg_vehicles_sport' COLLATE "C" <= 'trg_vehicles_client_guard' COLLATE "C" THEN

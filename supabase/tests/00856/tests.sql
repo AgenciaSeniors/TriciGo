@@ -178,26 +178,76 @@ SELECT pg_temp.as_user(NULL);
 
 -- P1. The rider of a regular moto ride taken by a sport moto is told; the others are not.
 DO $$
-DECLARE r1 uuid; r2 uuid; r3 uuid; f text[] := '{}';
+DECLARE r1 uuid; r2 uuid; r3 uuid; r4 uuid; f text[] := '{}';
 BEGIN
-  INSERT INTO public.rides (customer_id, service_type, vehicle_id) VALUES
-    ('00000000-0000-0000-0000-0000000000c1', 'moto_standard', '00000000-0000-0000-0000-0000000000e3') RETURNING id INTO r1;
-  INSERT INTO public.rides (customer_id, service_type, vehicle_id) VALUES
-    ('00000000-0000-0000-0000-0000000000c1', 'moto_standard', '00000000-0000-0000-0000-0000000000e2') RETURNING id INTO r2;
-  INSERT INTO public.rides (customer_id, service_type, vehicle_id) VALUES
-    ('00000000-0000-0000-0000-0000000000c1', 'moto_deportiva', '00000000-0000-0000-0000-0000000000e3') RETURNING id INTO r3;
-  UPDATE public.rides SET status = 'accepted' WHERE id IN (r1, r2, r3);
+  INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard') RETURNING id INTO r1;
+  INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard') RETURNING id INTO r2;
+  INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_deportiva') RETURNING id INTO r3;
+  INSERT INTO public.rides (customer_id, service_type, ride_mode) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard', 'cargo') RETURNING id INTO r4;
+  UPDATE public.vehicles SET accepts_cargo = true, accepted_cargo_categories = ARRAY['documentos'] WHERE id = '00000000-0000-0000-0000-0000000000e3';
+  INSERT INTO public.delivery_details (ride_id, package_category) VALUES (r4, 'documentos');
+  UPDATE public.rides SET status = 'accepted', driver_id = CASE WHEN id = r2 THEN '00000000-0000-0000-0000-0000000000d2' ELSE '00000000-0000-0000-0000-0000000000d3' END::uuid
+   WHERE id IN (r1, r2, r3, r4);
   f := f || pg_temp.chk('P1 sport moto named', (SELECT body->>'body' FROM net.http_calls WHERE body->'data'->>'ride_id' = r1::text)
     = 'Un conductor aceptó tu viaje. Viene en una moto deportiva.');
   f := f || pg_temp.chk('P1 regular moto plain', (SELECT body->>'body' FROM net.http_calls WHERE body->'data'->>'ride_id' = r2::text)
     = 'Un conductor aceptó tu viaje');
   f := f || pg_temp.chk('P1 deportiva ride plain', (SELECT body->>'body' FROM net.http_calls WHERE body->'data'->>'ride_id' = r3::text)
     = 'Un conductor aceptó tu viaje');
+  f := f || pg_temp.chk('P1 a delivery is not told of the moto', (SELECT body->>'body' FROM net.http_calls WHERE body->'data'->>'ride_id' = r4::text)
+    NOT LIKE '%moto deportiva%');
   RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
 EXCEPTION
   WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
   WHEN OTHERS THEN PERFORM pg_temp.t('P1', false, SQLERRM);
 END $$;
+
+-- P3. What the rider was told stays with the assignment, whatever happens to the mark afterwards.
+DO $$
+DECLARE r uuid; c uuid; b boolean; v text; f text[] := '{}';
+  c_d3 constant uuid := '00000000-0000-0000-0000-0000000000d3'; c_e3 constant uuid := '00000000-0000-0000-0000-0000000000e3';
+BEGIN
+  INSERT INTO public.rides (customer_id, service_type) VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard') RETURNING id INTO r;
+  f := f || pg_temp.chk('P3 none while it searches', (SELECT vehicle_is_sport IS NULL FROM public.rides WHERE id = r));
+  UPDATE public.rides SET status = 'accepted', driver_id = c_d3 WHERE id = r;
+  f := f || pg_temp.chk('P3 written when a sport moto takes it', (SELECT vehicle_is_sport AND vehicle_id = c_e3 FROM public.rides WHERE id = r));
+  UPDATE public.vehicles SET sport_status = NULL WHERE id = c_e3;
+  f := f || pg_temp.chk('P3 stays when the mark goes away', (SELECT vehicle_is_sport FROM public.rides WHERE id = r));
+  UPDATE public.vehicles SET sport_status = 'pending', model = 'Otro' WHERE id = c_e3;
+  UPDATE public.rides SET status = 'driver_en_route' WHERE id = r;
+  UPDATE public.rides SET driver_id = driver_id, vehicle_id = vehicle_id WHERE id = r;
+  f := f || pg_temp.chk('P3 stays with another model, another step and a write that changes nothing', (SELECT vehicle_is_sport FROM public.rides WHERE id = r));
+  UPDATE public.rides SET status = 'searching', driver_id = NULL WHERE id = r;
+  f := f || pg_temp.chk('P3 none when it searches again', (SELECT vehicle_is_sport IS NULL FROM public.rides WHERE id = r));
+  UPDATE public.rides SET status = 'accepted', driver_id = c_d3 WHERE id = r;
+  f := f || pg_temp.chk('P3 the same driver without the mark: written again', (SELECT vehicle_is_sport IS FALSE FROM public.rides WHERE id = r));
+  UPDATE public.vehicles SET sport_status = 'approved' WHERE id = c_e3;
+  f := f || pg_temp.chk('P3 a mark that comes later says nothing of this one', (SELECT vehicle_is_sport IS FALSE FROM public.rides WHERE id = r));
+  UPDATE public.rides SET driver_id = '00000000-0000-0000-0000-0000000000d2' WHERE id = r;
+  f := f || pg_temp.chk('P3 a regular moto of another driver', (SELECT vehicle_is_sport IS FALSE FROM public.rides WHERE id = r));
+  UPDATE public.rides SET driver_id = c_d3 WHERE id = r;
+  f := f || pg_temp.chk('P3 and a sport one after it', (SELECT vehicle_is_sport FROM public.rides WHERE id = r));
+  -- No client writes it.
+  GRANT SELECT, INSERT, UPDATE ON public.rides TO authenticated;
+  PERFORM pg_temp.as_user('00000000-0000-0000-0000-0000000000c1');
+  SET LOCAL ROLE authenticated;
+  INSERT INTO public.rides (customer_id, service_type, vehicle_id, vehicle_is_sport)
+  VALUES ('00000000-0000-0000-0000-0000000000c1', 'moto_standard', c_e3, true) RETURNING id, vehicle_is_sport INTO c, b;
+  f := f || pg_temp.chk('P3 a client creates it with none', b IS NULL, b::text);
+  BEGIN
+    UPDATE public.rides SET vehicle_is_sport = false WHERE id = r;
+    f := f || pg_temp.chk('P3 a client cannot change it', false, 'written');
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS v = PG_EXCEPTION_DETAIL;
+    f := f || pg_temp.chk('P3 a client cannot change it', v = 'ride_column_via_rpc', v);
+  END;
+  RESET ROLE;
+  RAISE EXCEPTION 'undo' USING ERRCODE = 'P0099';
+EXCEPTION
+  WHEN SQLSTATE 'P0099' THEN PERFORM pg_temp.record(f);
+  WHEN OTHERS THEN PERFORM pg_temp.t('P3', false, SQLERRM);
+END $$;
+SELECT pg_temp.as_user(NULL);
 
 -- P2. A new photo, which the app saves as a document, reviews the mark again and nothing else.
 DO $$

@@ -89,6 +89,11 @@ export interface Ride {
   driver_id: string | null;
   /** 00713: the vehicle that serves the ride (null without a driver). Absent before 00713. */
   vehicle_id?: string | null;
+  /**
+   * 00856: that vehicle was an approved sport moto when this driver got the ride (the rider of a
+   * regular moto ride is told). It stays when the mark goes away. Absent before 00856.
+   */
+  vehicle_is_sport?: boolean | null;
   service_type: ServiceTypeSlug;
   status: RideStatus;
   payment_method: PaymentMethod;
@@ -640,8 +645,6 @@ export interface RideWithDriver extends Ride {
   vehicle_year: number | null;
   /** Vehicle type slug (triciclo, moto, auto, confort) */
   vehicle_type: string | null;
-  /** 00856: the vehicle is an approved sport moto (the rider of a regular moto ride is told). null: no vehicle read. */
-  vehicle_is_sport?: boolean | null;
 }
 
 /**

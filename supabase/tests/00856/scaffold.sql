@@ -57,7 +57,7 @@ CREATE TABLE public.delivery_details (ride_id uuid PRIMARY KEY, package_category
   package_length_cm int, package_width_cm int, package_height_cm int);
 CREATE TABLE public.ride_offers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ride_id uuid NOT NULL REFERENCES public.rides(id),
   driver_profile_id uuid NOT NULL REFERENCES public.driver_profiles(id), status text NOT NULL DEFAULT 'pending',
-  expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes', withdrawn_at timestamptz,
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes', withdrawn_at timestamptz, vehicle_id uuid,
   UNIQUE (ride_id, driver_profile_id));
 CREATE TABLE public.pricing_experiments (service_type text, status text, variant_a_multiplier numeric, variant_b_multiplier numeric);
 CREATE TABLE public.platform_config (key text PRIMARY KEY, value jsonb);
@@ -1032,6 +1032,166 @@ CREATE OR REPLACE TRIGGER vehicles_withdraw_offers
     (NEW.is_active, NEW.capacity, NEW.accepts_cargo, NEW.accepted_cargo_categories, NEW.max_cargo_weight_kg,
      NEW.max_cargo_length_cm, NEW.max_cargo_width_cm, NEW.max_cargo_height_cm))
   EXECUTE FUNCTION public.tg_vehicles_withdraw_offers();
+-- What gives a ride its vehicle (00713) and what a client may write on a ride (00634): the live bodies of 2026-12-27.
+CREATE OR REPLACE FUNCTION public._vehicle_types_for_service(p_service_type text)
+ RETURNS vehicle_type[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  SELECT CASE
+    WHEN p_service_type LIKE 'triciclo%' THEN ARRAY['triciclo'::public.vehicle_type]
+    WHEN p_service_type LIKE 'moto%'     THEN ARRAY['moto'::public.vehicle_type]
+    -- Confort only to Confort, as find_best_drivers does since 00650.
+    WHEN p_service_type = 'auto_confort' THEN ARRAY['confort'::public.vehicle_type]
+    WHEN p_service_type LIKE 'auto%'     THEN ARRAY['auto'::public.vehicle_type, 'confort'::public.vehicle_type]
+    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::public.vehicle_type]  -- 00781
+    WHEN p_service_type = 'mensajeria'   THEN NULL
+    ELSE ARRAY['triciclo'::public.vehicle_type]
+  END
+$function$;
+CREATE OR REPLACE FUNCTION public._driver_vehicle_for_service(p_driver_id uuid, p_service_type text)
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $fn$
+  -- 00713: the vehicle a driver uses for a service. Exact type first (the order of
+  -- _vehicle_types_for_service), then any other active vehicle, newest first, so a ride always
+  -- shows the vehicle the driver has. Delivery 2 of the multi-vehicle design replaces "active"
+  -- with "in service".
+  SELECT v.id
+  FROM public.vehicles v
+  WHERE v.driver_id = p_driver_id AND v.is_active
+  ORDER BY coalesce(array_position(public._vehicle_types_for_service(p_service_type), v.type), 2147483647),
+           v.created_at DESC, v.id
+  LIMIT 1
+$fn$;
+CREATE OR REPLACE FUNCTION public._vehicle_serves_ride(p_vehicle_id uuid, p_driver_id uuid, p_service_type text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $fn$
+  -- 00713: an active vehicle of this driver whose type serves the service
+  -- (_vehicle_types_for_service; NULL, as for mensajeria, means any type).
+  SELECT EXISTS (
+    SELECT 1 FROM public.vehicles v
+    WHERE v.id = p_vehicle_id AND v.driver_id = p_driver_id AND v.is_active
+      AND (public._vehicle_types_for_service(p_service_type) IS NULL
+           OR v.type = ANY (public._vehicle_types_for_service(p_service_type))))
+$fn$;
+CREATE OR REPLACE FUNCTION public.tg_rides_set_vehicle()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_offer_vehicle uuid;
+BEGIN
+  -- 00713: a ride records the vehicle of its driver. Fires on INSERT and when driver_id or
+  -- vehicle_id is written, so accept_ride_v2, support assignments, the 00686 reclaim and the
+  -- releases are all covered. Named rides_set_vehicle so it sorts after rides_client_write_guard,
+  -- which must stay the first BEFORE UPDATE trigger (00634) and does not let clients write
+  -- vehicle_id.
+  IF NEW.driver_id IS NULL THEN
+    NEW.vehicle_id := NULL;
+    RETURN NEW;
+  END IF;
+  -- A ride created with a user's JWT (an app, or an RPC on its behalf) starts without a vehicle,
+  -- whatever the INSERT says: v_select lets a passenger read the vehicle of their own rides, so
+  -- this column must never come from a client. rides_normalize_scheduling also clears driver_id
+  -- for those callers; this does not depend on the two triggers' order.
+  IF TG_OP = 'INSERT' AND auth.uid() IS NOT NULL THEN
+    NEW.vehicle_id := NULL;
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN
+    -- Same driver: this branch never picks a vehicle. What the ride recorded stays, also once
+    -- that vehicle is no longer active (history), and none once it is deleted (ON DELETE SET NULL
+    -- lands here). A vehicle of this driver written explicitly (the backfill, an admin) is kept.
+    -- Picking one here let a passenger's no-op UPDATE (SET vehicle_id = NULL, or
+    -- SET driver_id = driver_id, which the 00634 guard lets through because nothing changes)
+    -- tie an old ride to a vehicle it never used, whose plate v_select would then show them.
+    IF EXISTS (SELECT 1 FROM public.vehicles v WHERE v.id = NEW.vehicle_id AND v.driver_id = NEW.driver_id) THEN
+      RETURN NEW;
+    END IF;
+    NEW.vehicle_id := CASE WHEN EXISTS (SELECT 1 FROM public.vehicles v
+                                        WHERE v.id = OLD.vehicle_id AND v.driver_id = NEW.driver_id)
+                           THEN OLD.vehicle_id END;
+    RETURN NEW;
+  ELSIF TG_OP = 'UPDATE' AND public._vehicle_serves_ride(NEW.vehicle_id, NEW.driver_id, NEW.service_type) THEN
+    -- A new driver with a vehicle of his that serves the ride, written explicitly (an admin).
+    RETURN NEW;
+  END IF;
+  -- A new driver (or an INSERT without a JWT): the vehicle of his offer while it still serves the
+  -- ride, else the helper. A stale offer never puts a replaced vehicle on the ride.
+  SELECT o.vehicle_id INTO v_offer_vehicle
+  FROM public.ride_offers o
+  WHERE o.ride_id = NEW.id AND o.driver_profile_id = NEW.driver_id
+    AND public._vehicle_serves_ride(o.vehicle_id, NEW.driver_id, NEW.service_type);
+  NEW.vehicle_id := coalesce(v_offer_vehicle,
+                             public._driver_vehicle_for_service(NEW.driver_id, NEW.service_type));
+  RETURN NEW;
+END
+$fn$;
+CREATE OR REPLACE FUNCTION public.tg_rides_client_write_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  -- The only columns the apps write on a ride directly: the share link, chained
+  -- rides and the fare split. Everything else belongs to the ride RPCs.
+  c_client_columns CONSTANT text[] := ARRAY[
+    'share_token', 'share_token_expires_at', 'next_ride_id', 'is_chained',
+    'is_split', 'status', 'updated_at'];
+BEGIN
+  -- Inside a SECURITY DEFINER RPC current_user is the function's owner, and the
+  -- service role, cron and SQL sessions are other roles: only a raw PostgREST
+  -- write from an app arrives here as anon or authenticated.
+  IF current_user NOT IN ('anon', 'authenticated') OR is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND NOT (OLD.status = 'completed' AND NEW.status = 'disputed'
+              AND EXISTS (SELECT 1 FROM ride_disputes d
+                          WHERE d.ride_id = NEW.id
+                            AND d.opened_by = auth.uid()
+                            AND d.status IN ('open', 'under_review', 'escalated'))) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'El estado del viaje solo cambia desde la app: aceptar, llegar, iniciar, terminar o cancelar.',
+      DETAIL  = 'ride_status_via_rpc';
+  END IF;
+
+  IF (to_jsonb(NEW) - c_client_columns) IS DISTINCT FROM (to_jsonb(OLD) - c_client_columns) THEN
+    RAISE EXCEPTION USING
+      MESSAGE = 'Ese dato del viaje no se puede cambiar desde la app.',
+      DETAIL  = 'ride_column_via_rpc';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER rides_set_vehicle BEFORE INSERT OR UPDATE OF driver_id, vehicle_id ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_set_vehicle();
+CREATE TABLE public.ride_disputes (ride_id uuid, opened_by uuid, status text);
+CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON public.rides
+  FOR EACH ROW EXECUTE FUNCTION public.tg_rides_client_write_guard();
+DO $live$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('public._vehicle_types_for_service(text)', 'ad83eb63bb375786412e724ce12dc4a8'),
+      ('public._driver_vehicle_for_service(uuid,text)', '252a04d0859a7ea6098da33dd88411b0'), ('public._vehicle_serves_ride(uuid,uuid,text)', 'fd1d451a191f074d12a0d0de0bc81f6c'),
+      ('public.tg_rides_set_vehicle()', '944ab8e747d2bd483559a3480428d791'), ('public.tg_rides_client_write_guard()', 'dadf42ea83ba7ee425208128543162b0')) AS t(fn, m) LOOP
+    IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc WHERE oid = r.fn::regprocedure) IS DISTINCT FROM r.m THEN
+      RAISE EXCEPTION '% is not the production body', r.fn;
+    END IF;
+  END LOOP;
+END
+$live$;
 CREATE OR REPLACE TRIGGER rides_driver_mode_check
   BEFORE UPDATE OF driver_id ON public.rides
   FOR EACH ROW WHEN (NEW.driver_id IS NOT NULL AND NEW.driver_id IS DISTINCT FROM OLD.driver_id
