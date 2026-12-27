@@ -47,6 +47,7 @@ import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNoti
 import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
+import { ScheduledRidePriceNotice } from '@/components/ScheduledRidePriceNotice';
 import { HomeLoadingState } from '@/components/HomeLoadingState';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { PromoCheckFailedLine } from '@/components/PromoCheckFailedLine';
@@ -81,7 +82,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { FareEstimate, SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
+import type { Ride, FareEstimate, SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType, Waypoint } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -248,12 +249,13 @@ function knownPoint(point: { latitude: number; longitude: number } | null | unde
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
   pickup, dropoff, pickupAddress, dropoffAddress,
-  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod, isSplit,
+  selectedEstimate, serviceType, onReset, onSwitchToMoto, font, paymentMethod, isSplit, ride,
 }: {
   pickup: LocationPreset | null;
   dropoff: LocationPreset | null;
   pickupAddress: string;
   dropoffAddress: string;
+  ride: Ride | null;
   selectedEstimate: any;
   serviceType: string;
   onReset: () => void;
@@ -341,7 +343,7 @@ function WebSearchingState({
       <style dangerouslySetInnerHTML={{ __html: WEB_SEARCHING_CSS }} />
 
       {/* ═══ LEFT: Map ═══ */}
-      <div style={{ flex: 1, position: 'relative', background: c.mapBg }}>
+      <div style={{ flex: 1, minWidth: 0, position: 'relative', background: c.mapBg }}>
         {pickup && dropoff && (
           <View style={{ width: '100%', height: '100%' }}>
             <RideMapView
@@ -375,12 +377,13 @@ function WebSearchingState({
 
       {/* ═══ RIGHT: Searching Panel ═══ */}
       <div style={{
-        width: 440, minWidth: 380, maxWidth: 480,
+        width: 'min(440px, 100%)', flexShrink: 0, boxSizing: 'border-box',
         display: 'flex', flexDirection: 'column',
         backgroundColor: c.panel, borderLeft: `1px solid ${c.border}`,
-        overflowY: 'auto', padding: '32px 28px',
-        gap: 20, ...font,
+        overflow: 'hidden', ...font,
       }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <div style={{ padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: 20 }}>
         {/* Header */}
         <div style={{ animation: 'ws-fadeIn 0.3s ease both' }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 4 }}>
@@ -642,7 +645,7 @@ function WebSearchingState({
         {selectedEstimate && (
           <div style={{
             background: c.surface, border: `1px solid ${c.borderFaint}`, borderRadius: 12,
-            padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            padding: 16, display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center',
             animation: 'ws-fadeIn 0.4s ease both 0.2s',
           }}>
             <div>
@@ -658,6 +661,7 @@ function WebSearchingState({
             <div style={{ fontSize: 24, fontWeight: 800, color: colors.brand.orange, letterSpacing: '-0.02em' }}>
               {sayFigure(estimatedFigure(selectedEstimate.estimated_fare_cup), money)}
             </div>
+            {ride?.status === 'searching' && ride.scheduled_repriced_fare_cup != null && <ScheduledRidePriceNotice ride={ride} textColor={c.text} />}
           </div>
         )}
 
@@ -681,6 +685,9 @@ function WebSearchingState({
           </div>
         )}
 
+        </div>
+        </div>
+        <div style={{ flexShrink: 0, padding: '12px 28px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {/* Cancel button */}
         <button onClick={onReset} style={{
           width: '100%', padding: '14px 24px', borderRadius: 12,
@@ -707,6 +714,7 @@ function WebSearchingState({
             animation: 'ws-pulse 2s ease-in-out infinite',
           }} />
           {t('home.web_live_search', { defaultValue: 'Búsqueda en tiempo real' })}
+        </div>
         </div>
       </div>
     </div>
@@ -1794,6 +1802,7 @@ function WebHomeScreen() {
     // cancel button cancels, never the form (TG-10 review v6, B1).
     const booked = bookedRoutesRef.current[displayedRide.id];
     return <WebSearchingState key={activeRideId}
+      ride={displayedRide}
       pickup={knownPoint(displayedRide.pickup_location) ?? booked?.pickup ?? null}
       dropoff={knownPoint(displayedRide.dropoff_location) ?? booked?.dropoff ?? null}
       pickupAddress={displayedRide.pickup_address ?? ''}
@@ -1814,6 +1823,7 @@ function WebHomeScreen() {
   }
   if ((trackingSlots || guestRidesEnabled) ? flowStep === 'searching' : requestSuccess) {
     return <WebSearchingState key={activeRideId}
+      ride={displayedRide}
       pickup={pickup}
       dropoff={dropoff}
       pickupAddress={pickupAddress}
@@ -6425,6 +6435,12 @@ function SearchingView() {
           />
         );
       })()}
+
+      {activeRide?.status === 'searching' && activeRide.scheduled_repriced_fare_cup != null && (
+        <View style={{ width: '100%', paddingHorizontal: 16 }}>
+          <ScheduledRidePriceNotice ride={activeRide} />
+        </View>
+      )}
 
       {/* TG-109: how much and how the rider pays, from the search on. */}
       {activeRide && <RidePaymentLine ride={activeRide} splits={splitsRead ? splits : null} />}

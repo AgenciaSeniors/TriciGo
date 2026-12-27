@@ -14,7 +14,7 @@ import { ScheduleRideField } from '@/components/ScheduleRideField';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { fareReasonsOnScreen, fareWaitOnScreen } from '@tricigo/screen-test/fare-backend';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { scheduleToField } from '@tricigo/utils';
@@ -479,5 +479,19 @@ describe('scheduled estimate and updated price wording (TG-90)', () => {
     expect(screenText()).toContain(text);
     if (ride.scheduled_price_rose) expect(screenText()).toContain('Puedes cancelar gratis hasta que empiece el viaje.');
     expect(screenText().includes('El precio subió')).toBe(ride.scheduled_price_rose === true && ride.estimated_fare_cup > 2000);
+  });
+});
+
+
+describe('scheduled free cancellation spacing (TG-90)', () => {
+  it.each([false, true])('separates the notice from the next action (search open: %s)', async (scheduled_notified) => {
+    const ride = { id: RIDE_ID, is_scheduled: true, status: 'searching', driver_id: null,
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(), scheduled_notified,
+      payment_method: 'cash', estimated_fare_cup: 3400, discount_amount_cup: 0,
+      scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true,
+    } as Ride;
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    const note = getByText('El precio subió. Puedes cancelar gratis hasta que empiece el viaje.');
+    expect(parseFloat(getComputedStyle(note).marginBottom)).toBeGreaterThanOrEqual(0.75);
   });
 });

@@ -10,7 +10,8 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { scheduledRidePriceMessage, canCancelScheduledPriceRise, scheduledPriceIsHigher, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { canCancelScheduledPriceRise, formatCUP, getErrorMessage, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, formatRideAmount, isFinishAwaitingRider, canInviteToSplit, estimatedFigure, requesterShareFigure, sayFigure, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { ScheduledRidePriceNotice } from '@/components/ScheduledRidePriceNotice';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -1597,13 +1598,9 @@ export function RideActiveView() {
         </View>
       )}
 
-      {activeRide.is_scheduled && ['searching','accepted','driver_en_route','arrived_at_pickup'].includes(activeRide.status) && (() => {
-        const price = scheduledRidePriceMessage(activeRide, (cup) => formatRideAmount(activeRide, cup));
-        return <View className="mb-3 px-2">
-          {price && <Text variant="bodySmall">{t('common:' + price.key, { ...price })}</Text>}
-          {canCancelScheduledPriceRise(activeRide) && <Text variant="bodySmall">{t(scheduledPriceIsHigher(activeRide) ? 'common:schedule.free_price_cancel' : 'common:schedule.free_cancel')}</Text>}
-        </View>;
-      })()}
+      {['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status) && (
+        <ScheduledRidePriceNotice ride={activeRide} />
+      )}
       {/* Fare.
           BUG-293 (Round 3): cash and corporate rides settle in CUP, only
           payment_method='tricicoin' actually denominates in TRC. The
