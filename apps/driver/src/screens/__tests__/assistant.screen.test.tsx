@@ -634,9 +634,32 @@ describe('the cards', () => {
     expect(screenText()).not.toContain('Toca el botón');
     await screen.unmount();
     // An answer that said nothing else leaves its place to the card.
-    await answered({ type: 'ticket' }, { text: 'Toca el botón de abajo.', withoutButton: '' });
+    const alone = await answered({ type: 'ticket' }, { text: 'Toca el botón de abajo.', withoutButton: '' });
     await press(byId(button)!);
     await waitFor(() => expect(byId('assistant-answer')).toBeNull());
+    await alone.unmount();
+    // "No me sirvió" brings another card in the place of the button.
+    for (const action of [{ type: 'ticket' }, { type: 'navigate', screen: 'recharge' }] as const) {
+      const other = await answered(action, about);
+      await press(byId('assistant-not-helped')!);
+      expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton);
+      await press(byId(button)!);
+      await waitFor(() => expect(byId(button)).toBeNull());
+      expect(byId('assistant-answer')!.textContent).toBe(about.withoutButton);
+      await other.unmount();
+    }
+  });
+  it.each([
+    [{ type: 'navigate', screen: 'recharge' }, 'Recargar TriciCoin'], [{ type: 'ticket' }, 'Escribirle a una persona'],
+    [{ type: 'review' }, 'Pedir que la revisen'], [{ type: 'incident', rideId: 'r-1' }, 'Reportar un problema'],
+  ] as const)('among what was said before, an answer that was only its button says what it offered: %j', async (action, offered) => {
+    await answered(action, { text: 'Toca el botón de abajo.', withoutButton: '' });
+    backend.onFunction('driver-assistant', () => reply({ text: 'Desde la app.' }, 't-2'));
+    await ask('¿Y dónde recargo?');
+    await waitFor(() => expect(byId('assistant-answer')!.textContent).toBe('Desde la app.'));
+    await press(byId('assistant-earlier')!);
+    expect(screenText()).toContain(`Pancho: ${offered}`);
+    expect(screenText()).not.toContain('Toca el botón');
   });
   it('what was already sent stays sent when the answer did not help, and is not offered twice', async () => {
     for (const type of ['ticket', 'review'] as const) {

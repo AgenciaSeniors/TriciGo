@@ -23,7 +23,7 @@ import { pauseDuration } from '@/utils/cancelConsequence';
 import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { ActionCard, factsOutsideTheCard, type CardStep } from './ActionCard';
 import { CharacterStage, type StageMode } from './CharacterStage';
-import { HEADLINE_KEYS, LOOKS, QUESTION_KEYS, SCREEN_KEYS } from './looks';
+import { HEADLINE_KEYS, LOOKS, offeredKey, QUESTION_KEYS, SCREEN_KEYS } from './looks';
 import { BackButton, CharacterFace, Choice, Line, ON_ORANGE, ORANGE, SoftBox, usePalette } from './parts';
 import { StreetPicker } from './StreetPicker';
 
@@ -330,10 +330,11 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
   // The card of the answer. Once the driver confirms it the team has it or may have it, also when it failed:
   // it stays, and goes again as the same one, until the server refuses it or the driver leaves it aside.
   const [card, setCard] = useState<'open' | 'confirmed' | 'refused'>('open');
-  // Sent, refused or left aside, it has no button any more, and what the answer said about it goes too.
-  const [buttonGone, setButtonGone] = useState(false);
+  const [cardEnded, setCardEnded] = useState(false);
   // An answer that did not help ends in a ticket, unless something of the driver's is on its way.
   const toPerson = helped === false && card !== 'confirmed';
+  // What the answer says about its button goes with the button: the card ended, or another one takes its place.
+  const buttonGone = cardEnded || toPerson;
   const asked = (
     <Text variant="body" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 22 }}>
       <Text variant="body" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 22, fontWeight: '700' }}>{t('assistant.you')} </Text>{question}
@@ -384,7 +385,7 @@ function ExchangeView({ exchange, closed, waitText, registering, userId, canOpen
     if (offered.type !== 'review' && registering) return <Choice primary title={t('assistant.go_ticket')} onPress={() => { outcome('confirmed'); onPerson(question); }} testID="assistant-person" />;
     const step = (now: CardStep) => {
       if (ofTheAnswer) setCard(now === 'cancelled' ? 'open' : now === 'refused' ? now : 'confirmed');
-      if (ofTheAnswer && now !== 'sending') setButtonGone(true);
+      if (ofTheAnswer && now !== 'sending') setCardEnded(true);
       if (now === 'sent' || now === 'cancelled') outcome(now === 'sent' ? 'confirmed' : now);
     };
     return <ActionCard action={offered} facts={answer.facts} message={message} onMessage={setMessage} userId={userId} onStep={step} onSeeTicket={registering ? undefined : openTicket} />;
@@ -446,7 +447,7 @@ function Earlier({ turns, name }: { turns: Assistant['earlier']; name: string })
       {shown ? turns.map((turn) => (
         <View key={turn.id} style={{ gap: 4 }}>
           <Text variant="bodySmall" style={{ color: palette.ink.secondary, fontSize: 15, lineHeight: 21 }}>{t('assistant.you')} {turn.question}</Text>
-          <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>{name}: {turn.text}</Text>
+          <Text variant="bodySmall" style={{ color: palette.ink.primary, fontSize: 15, lineHeight: 21 }}>{name}: {turn.text || (turn.action ? t(offeredKey(turn.action)) : '')}</Text>
         </View>
       )) : null}
     </View>
