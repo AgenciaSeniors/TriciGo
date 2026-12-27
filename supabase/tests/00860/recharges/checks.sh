@@ -12,15 +12,15 @@ if [ "$MIG" != none ]; then
     # The credit begins; the rate begins and ends; the credit reads the new one. Or: the rate begins, the credit begins and
     # ends with the old one, and the rate ends.
     if [ "$5" = rate ]; then
-      PGAPPNAME=credit db -c "BEGIN; SELECT now(); DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      PGAPPNAME=credit db -c "BEGIN; SELECT now(); DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN (SELECT usd_cup_rate FROM public.exchange_rates WHERE is_current) = $3; PERFORM pg_sleep(0.05); END LOOP; END \$\$; SELECT stub.paid('old $1'); COMMIT;" >/dev/null 2>"$TMP/credit" & local credit=$!
-      PGAPPNAME=rate db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      PGAPPNAME=rate db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'credit' AND wait_event = 'PgSleep');
         PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT public.upsert_exchange_rate('eltoque_api', $3, now())" >/dev/null 2>"$TMP/rate" & local rate=$!
     else
-      PGAPPNAME=rate db -c "BEGIN; SELECT public.upsert_exchange_rate('eltoque_api', $3, now()); DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      PGAPPNAME=rate db -c "BEGIN; SELECT public.upsert_exchange_rate('eltoque_api', $3, now()); DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN EXISTS (SELECT 1 FROM public.payment_intents WHERE status = 'completed'); PERFORM pg_sleep(0.05); END LOOP; END \$\$; COMMIT;" >/dev/null 2>"$TMP/rate" & local rate=$!
-      PGAPPNAME=credit db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      PGAPPNAME=credit db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
         EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'rate' AND wait_event = 'PgSleep');
         PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT stub.paid('old $1')" >/dev/null 2>"$TMP/credit" & local credit=$!
     fi
@@ -76,6 +76,18 @@ if [ "$MIG" != none ]; then
     db -c "SELECT stub.returned('old known')" >/dev/null || FAILED=1
     check "H6 one that the file knows, returned untouched" "$ran $(value "SELECT stub.balance('known') || ' ' || public._recharge_shortfall(stub.id('known'))")" "0 0 0"
   done
+  # And with its dollars already written, by hand: the same ones are left as they are, and any other stops the file.
+  for usd in 4000 3000; do
+    fresh; db -c "SELECT stub.wallet('known'), stub.recharge('old known', 'known', 40), stub.paid('old known')" >/dev/null || exit 2
+    id=$(value "SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('old known')")
+    db -c "UPDATE public.ledger_transactions SET metadata = COALESCE(metadata, '{}') || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": $usd}]}' WHERE id = '$id'" >/dev/null || exit 2
+    sed "s/'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000/'$id', 40000, 4000/" "$MIG" > "$TMP/known.sql"
+    err=$(apply "$TMP/known.sql" 2>&1); ran=$?
+    case "$usd $ran $err" in
+      "4000 0 "*|"3000 "[1-9]*"says other dollars than the 4000 cents"*) ;;
+      *) echo "FAIL H7 one that the file knows, with $usd cents written: exit $ran $err"; FAILED=1;;
+    esac
+  done
 fi
 
 fresh
@@ -105,10 +117,10 @@ if [ "$MIG" != none ]; then
   db -c "SELECT stub.owes('race', 'old race', 50), stub.recharge('race 1', 'race', 60), stub.recharge('race 2', 'race', 60);
          UPDATE public.payment_intents SET recovers_cup = 50000 WHERE id IN (stub.id('race 1'), stub.id('race 2'))" >/dev/null || exit 2
   PGAPPNAME=race_first db -c "BEGIN; SELECT stub.paid('race 1');
-    DO \$\$ BEGIN FOR i IN 1..200 LOOP
+    DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'race_second' AND wait_event_type = 'Lock');
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; COMMIT;" >/dev/null 2>"$TMP/first" & first=$!
-  PGAPPNAME=race_second db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+  PGAPPNAME=race_second db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'race_first' AND l.relation = 'public.wallet_accounts'::regclass AND l.mode = 'RowExclusiveLock');
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; SELECT stub.paid('race 2');" >/dev/null 2>"$TMP/second" & second=$!
   wait "$first" && wait "$second" || { echo "FAIL C1 a session failed: $(cat "$TMP/first" "$TMP/second")"; FAILED=1; }
@@ -119,13 +131,15 @@ if [ "$MIG" != none ]; then
   # Somebody else holds what is owed: the payment does not wait for ever, and is credited whole.
   db -c "SELECT stub.owes('held', 'old held', 20), stub.recharge('new held', 'held', 30); UPDATE public.payment_intents SET recovers_cup = 20000 WHERE id = stub.id('new held')" >/dev/null || exit 2
   PGAPPNAME=holder db -c "BEGIN; SELECT 1 FROM public.payment_intents WHERE id = stub.id('old held') FOR UPDATE;
-    DO \$\$ BEGIN FOR i IN 1..200 LOOP
-      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'payer' AND state = 'idle in transaction');
+    DO \$\$ BEGIN FOR i IN 1..1200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'payer' AND query LIKE '%/* paid */%');
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; COMMIT;" >/dev/null 2>"$TMP/holder" & holder=$!
-  # The payer stays open until the holder is gone: it finished paying while the row was still held.
-  PGAPPNAME=payer db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+  # The holder lets go when it sees the payer after its payment, waiting for the holder to go: it paid while the row was held.
+  PGAPPNAME=payer db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder' AND state = 'active' AND wait_event = 'PgSleep');
-      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "BEGIN" -c "SET LOCAL statement_timeout = '8s'" -c "SELECT stub.paid('new held')" -c "SELECT 1" -c "COMMIT" >/dev/null 2>"$TMP/payer" || { echo "FAIL C3 the payment failed: $(cat "$TMP/payer")"; FAILED=1; }
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "BEGIN" -c "SET LOCAL statement_timeout = '8s'" -c "SELECT stub.paid('new held')" -c "DO \$\$ /* paid */ BEGIN FOR i IN 1..1200 LOOP
+      EXIT WHEN NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'holder' AND state = 'active');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "COMMIT" >/dev/null 2>"$TMP/payer" || { echo "FAIL C3 the payment failed: $(cat "$TMP/payer")"; FAILED=1; }
   wait "$holder" || { echo "FAIL C3 the other session failed: $(cat "$TMP/holder")"; FAILED=1; }
   check "C3 what is owed is locked by another session: credited whole, still owed, and written down" "$(value "SELECT stub.balance('held') || ' ' || public._recharge_shortfall(stub.id('held')) || ' ' || (SELECT string_agg(metadata ->> 'sqlstate', ' ') FROM public.rpc_attempt_log)")" "30000 20000 55P03"
 
@@ -133,10 +147,10 @@ if [ "$MIG" != none ]; then
   # the refund waits for the night and neither is undone.
   db -c "SELECT stub.wallet('dawn'), stub.recharge('one dawn', 'dawn', 40), stub.paid('one dawn'), stub.recharge('two dawn', 'dawn', 40), stub.paid('two dawn')" -c "SELECT stub.rate(1010)" >/dev/null || exit 2
   PGAPPNAME=night db -c "BEGIN; SELECT 1 FROM public.wallet_accounts WHERE account_type = 'platform_fx_reserve' FOR UPDATE;
-    DO \$\$ BEGIN FOR i IN 1..200 LOOP
+    DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'refund' AND wait_event_type = 'Lock');
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$; SELECT public.revalue_anchored_wallets(); COMMIT;" >/dev/null 2>"$TMP/night" & night=$!
-  PGAPPNAME=refund db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+  PGAPPNAME=refund db -c "DO \$\$ BEGIN FOR i IN 1..1200 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'night' AND state = 'active' AND wait_event = 'PgSleep');
       PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$;" -c "SELECT stub.returned('one dawn')" >/dev/null 2>"$TMP/refund" & refund=$!
   wait "$night" && wait "$refund" || { echo "FAIL C4 a session failed: $(cat "$TMP/night" "$TMP/refund")"; FAILED=1; }

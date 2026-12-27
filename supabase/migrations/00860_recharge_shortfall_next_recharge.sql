@@ -62,7 +62,7 @@ BEGIN
     ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
-    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '12938d5458f4c3d38d6d3444675cc386')) v(fn, before, after)
+    ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', '2141f7e918280073b24ca2a9b8278689')) v(fn, before, after)
   LOOP
     SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc WHERE oid = to_regprocedure(r.fn);
     IF v_md5 IS NULL OR v_md5 NOT IN (r.before, r.after) THEN
@@ -209,13 +209,12 @@ COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
 -- exchange_rates keeps all of them with the time when each change began, not when it could be seen. So each credit is
 -- looked at and written here, and one that is not here stops this file.
 DO $credits$
-DECLARE v_id uuid;
+DECLARE v_id uuid; v_known record;
 BEGIN
   -- The second time, the functions of this file credited what came after.
   IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NOT NULL THEN RETURN; END IF;
-  UPDATE public.ledger_transactions lt
-     SET metadata = COALESCE(lt.metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', known.usd_cents)))
-    FROM (VALUES
+  FOR v_known IN
+    SELECT lt.id, known.usd_cents, lt.metadata -> 'anchor_directives' AS written FROM (VALUES
       -- The 5 there were on 2026-12-26: transaction, TriciCoin, cents of a dollar. In each one, the server had read that rate
       -- in another transaction when the payment opened, 22 to 119 seconds before; the change that brought it was the last one
       -- to begin before the payment, or the ones before it brought the same; and the next one began after the credit, by
@@ -227,7 +226,14 @@ BEGIN
       ('5206b178-7c01-400d-8ff6-1dc80dbc35c9', 64, 10)        -- at 640
     ) AS known(txn_id, cup, usd_cents)
     JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
-   WHERE lt.id = known.txn_id::uuid AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL;
+    JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
+  LOOP
+    IF v_known.written #>> '{0,anchor_usd_cents_delta}' <> v_known.usd_cents::text THEN
+      RAISE EXCEPTION '00860: the credit % says other dollars than the % cents that it put in', v_known.id, v_known.usd_cents;
+    END IF;
+    UPDATE public.ledger_transactions SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', v_known.usd_cents)))
+     WHERE id = v_known.id AND v_known.written IS NULL;
+  END LOOP;
   -- Every one that can be returned has to point to its own credit, in the wallet that its refund will take from, with the
   -- dollars it put in. Without that its refund takes the dollars of the card, or the ones of something else.
   SELECT pi.id INTO v_id
@@ -879,7 +885,8 @@ $function$;
 --     dollars leave at that rate. What stays is, to the peso, what is behind the wallet. Without that, a recharge returned
 --     untouched left some TriciCoin that nothing backed, or took them from a promotion or from another recharge;
 --   * without a fresh rate the balance is not brought up to date: the night does not either (00466). The dollars that leave
---     take their share of what the balance shows for all of them, and the rest of it waits for that night;
+--     take their share of what the balance shows for all of them, and the rest of it waits for that night. Only what is owed
+--     does not wait: the dollars that are left pay it at the rate that every movement uses, read today or not;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
 CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb)
@@ -908,7 +915,8 @@ DECLARE
   v_missing integer;    -- what the recharge put in and is not behind the wallet any more, in pesos
   v_shortfall integer;
   v_debit_cup integer;
-  v_pay integer;        -- the debt that the dollars that are left pay, and those dollars
+  v_worth numeric;      -- what the dollars that are left are worth now, the debt that they pay, and those dollars
+  v_pay integer;
   v_used numeric;
   v_part integer;
   v_other record;
@@ -999,12 +1007,15 @@ BEGIN
     v_debt := v_debt + v_shortfall;
     v_shortfall := 0;
     -- Nobody owes and has dollars: with both, the dollar moved what they owed. The dollars that are left pay the debt now, at the
-    -- rate of now, and each recharge that brought them keeps how much of it it paid. What was earned pays the rest.
-    v_pay := LEAST(v_debt, v_backed);
+    -- rate that every movement uses, and each recharge that brought them keeps how much of it it paid. What was earned pays the
+    -- rest. Not what the balance shows for them: without a fresh rate it is the one of an earlier night, and who had spent all
+    -- that it showed after the dollar rose lost the dollars that were still there.
+    v_worth := COALESCE(ROUND(v_anchor / 100.0 * v_rate), v_backed);
+    v_pay := LEAST(v_debt, v_worth);
     IF v_pay > 0 THEN
-      v_used := v_anchor * v_pay / v_backed;
+      v_used := v_anchor * v_pay / v_worth;
+      v_backed := ROUND(v_backed * (1 - v_pay / v_worth));
       v_anchor := v_anchor - v_used;
-      v_backed := v_backed - v_pay;
       v_debt := v_debt - v_pay;
       FOR v_other IN
         SELECT pi.id, (lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric

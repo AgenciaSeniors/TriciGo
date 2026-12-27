@@ -683,6 +683,29 @@ UPDATE public.wallet_accounts w SET balance = r.balance FROM reserve_m r WHERE w
 SELECT pg_temp.is('M7 and the night after puts it up to date, and not the one that cannot', stub.balance('M7') || ' ' || stub.balance('M6'), '330000 1960000000');
 SELECT stub.rate(5000); SELECT pg_temp.night('M8');
 
+-- Y: a recharge that paid a debt is returned, and the wallet still has dollars of another one. They pay the debt that came back at
+-- the rate that every movement uses, read today or not: without a rate of today they were dropped, and nobody got them back. The
+-- same wallet twice, with a rate of now and with one of two days ago; what it spent in between; and then the other recharge too.
+DO $y$
+DECLARE c record; h integer; w text; v text[];
+BEGIN
+  FOR c IN SELECT * FROM (VALUES (1, 1100, 50000), (2, 1100, 49999), (3, 1100, 30000), (4, 900, 10000), (5, 900, 40000), (6, 1000, 45000)) x(n, rate, spent) LOOP
+    v := '{}';
+    FOREACH h IN ARRAY ARRAY[0, 48] LOOP
+      w := 'Y' || c.n || ' ' || h;
+      PERFORM stub.rate(1000), stub.open(w); PERFORM stub.move(w, -20000); PERFORM stub.recharge(w, w || ' r1', 20); PERFORM stub.recharge(w, w || ' r2', 50);
+      PERFORM stub.rate(c.rate, h); PERFORM stub.move(w, -c.spent); PERFORM stub.returned(w || ' r1');
+      PERFORM stub.rate(c.rate); PERFORM pg_temp.night(w); v := v || (pg_temp.shows(w) || ' | ' || pg_temp.behind(w));
+      PERFORM stub.returned(w || ' r2'); PERFORM pg_temp.night(w); v := v || (pg_temp.shows(w) || ' | ' || pg_temp.behind(w));
+    END LOOP;
+    PERFORM pg_temp.is('Y' || c.n || ' the rate of two days ago leaves the same as the one of now', v[3], v[1]);
+    PERFORM pg_temp.is('Y' || c.n || ' and the other recharge returned too', v[4], v[2]);
+    IF c.n = 1 THEN PERFORM pg_temp.is('Y1 the 5,000 that were left paid', v[3], '-15000 15000 | 0.000000 0 15000'); END IF;
+    IF c.n = 3 THEN PERFORM pg_temp.is('Y3 all of it, and the rest stays', v[3], '5000 0 | 454.545455 0 0'); END IF;
+  END LOOP;
+END $y$;
+SELECT stub.rate(5000);
+
 -- Z: nothing lost, nothing made up. Money only entered or left with a movement, and each night is a transfer.
 SELECT pg_temp.is('Z1 every balance is the sum of its movements', (SELECT count(*) FROM public.wallet_accounts w
   WHERE balance <> COALESCE((SELECT sum(amount) FROM public.ledger_entries WHERE account_id = w.id), 0)), 0::bigint);
