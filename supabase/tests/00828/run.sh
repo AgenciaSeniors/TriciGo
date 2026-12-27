@@ -58,7 +58,7 @@ PAID="SELECT rehearsal.balance('ana') || '/' || rehearsal.balance('carla') || '/
 # one, with the same key, is seen waiting for it; then it commits. FILE is a migration applied in
 # between, with the first still open. One gift has to be made and paid, and both have to return it.
 two_sessions() {
-  local name="$1" run="$2" first second
+  local name="$1" run="$2" first second seen
   "$run" -c "SELECT rehearsal.fresh()" >/dev/null || { echo "could not prepare $name"; exit 2; }
   "$run" -c "BEGIN" -c "$ONE" -c "DO \$w\$ BEGIN
       FOR i IN 1..200 LOOP
@@ -70,7 +70,9 @@ two_sessions() {
     END \$w\$" -c "COMMIT" >"$TMP" 2>&1 &
   first=$!
   for _ in $(seq 1 100); do
-    [ "$("$run" -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'DO %' AND state = 'active'")" = 1 ] && break
+    seen=$("$run" -c "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'DO %' AND state = 'active'") || { echo "could not see the first session of $name" >&2; exit 2; }
+    [ "$seen" = 1 ] && break
+    kill -0 "$first" 2>/dev/null || break  # it ended on its own: the wait below says why
     sleep 0.05
   done
   if [ $# -eq 3 ]; then
@@ -99,12 +101,16 @@ if [ "$MIG" != none ]; then
   applied=0
   refuses() {
     [ "$applied" = 0 ] || return 0
-    if neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1; then
+    local rc=0 now
+    neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
+    if [ "$rc" -eq 0 ]; then
       ko "$1 does not stop the migration"; applied=1
     elif ! grep -q "$3" "$TMP"; then
       ko "$1 stops it for another reason"
     fi
-    [ "$applied" = 1 ] || [ "$(neg -c "$BODIES")" = "$before" ] || ko "$1: the refused migration left something behind"
+    now=$(neg -c "$BODIES") || { echo "could not read what $1 left" >&2; exit 2; }
+    [ "$applied" = 1 ] || [ "$now" = "$before" ] || ko "$1: the refused migration left something behind"
   }
   for fn in send_gift recharge_driver_quota; do
     refuses "P1 an unknown body of $fn" "DO \$d\$ DECLARE d text; BEGIN

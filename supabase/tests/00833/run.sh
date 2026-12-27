@@ -53,12 +53,16 @@ if [ "$MIG" != none ]; then
   neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   # Each case breaks one condition in the transaction of the migration, so a refusal undoes both.
   refuses() {
-    if neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1; then
+    local rc=0 left
+    neg -1 -c "$2" -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >"$TMP" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
+    if [ "$rc" -eq 0 ]; then
       ko "$1 does not stop the migration"
     elif ! grep -q "$3" "$TMP"; then
       ko "$1 stops it for another reason"
     fi
-    [ "$(there)" = 1 ] || { ko "$1: the rule is gone after a refusal"; }
+    left=$(there) || { echo "could not read what $1 left" >&2; exit 2; }
+    [ "$left" = 1 ] || ko "$1: the rule is gone after a refusal"
   }
   refuses "N1 an unknown body" "DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.check_driver_eligibility(uuid)'::regprocedure), '-5000', '-9000'); END \$d\$" \
     "has a body nobody reviewed"

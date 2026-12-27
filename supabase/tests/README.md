@@ -53,10 +53,11 @@ What else CI runs:
   (`scripts/ci/rehearse-changed-migrations.test.mjs`, no server needed): psql failing to run
   `tests.sql` (1, 2, 137) is exit 2 with no `FAIL` line, an error raised by `tests.sql` (3) is a
   `FAIL`. Every script from 00698 on that writes a CRLF copy, by any name and in any file of its
-  folder, must check `mktemp` and set the trap above. The ones that define `run_tests` also run
-  with no place for a temporary file, and with the connection lost just before, at and after the
-  call that gets the copy, for good or for that call only: exit 2, no `FAIL` nor `PASS` line, and
-  nothing left behind.
+  folder, must check `mktemp` and set the trap above. The trap has to be in that script,
+  or in one it loads or that loads it. They also run with no place for a temporary file, and with
+  the connection lost just before, at and after the call that gets the copy, for good or for that
+  call only: exit 2, no `FAIL` nor `PASS` line of its own, and nothing left behind. 00814, 00834,
+  00844, 00851, 00852 and 00855 do not: they need the answers of a real server to get to their copy.
 
 A file under `supabase/migrations/` whose name is not `<number>_<name>.sql` fails the check: no
 other check would see it.

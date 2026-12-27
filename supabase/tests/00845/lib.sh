@@ -36,7 +36,8 @@ green() { fresh
 crlf() { sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP/crlf.sql"
   fresh; apply "$TMP/crlf.sql" || { echo "FAIL a CRLF copy does not apply"; cat "$TMP/apply.err"; exit 1; }
   check; report "CRLF copy: " && echo "PASS a CRLF copy" || bad=1
-  [ "$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0")" = 0 ] \
+  local crs; crs=$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  [ "${crs//$'\r'/}" = 0 ] \
     || { echo "FAIL a CRLF copy leaves carriage returns in a function"; bad=1; }; }
 # broken NAME EXPECTED SED -> the copy with that line broken has to fail the check EXPECTED, or the
 # migration has to refuse it with that text. A copy sed did not change is a mistake of the caller.

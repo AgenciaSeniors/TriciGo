@@ -15,7 +15,13 @@ fresh() {
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
   db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
 }
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
+# As suite: psql exits 3 when the migration raised an error; any other failure is of the connection or of the machine.
+apply() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 # The database and the CRLF copy go away on every exit, an early one included.
 TMP=
 trap '[ -z "$TMP" ] || rm -rf "$TMP"; "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
@@ -61,12 +67,12 @@ if [ "$MIG" != none ]; then
   fresh
   if apply "$TMP/crlf.sql" && apply "$TMP/crlf.sql"; then
     got=$(db -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE oid IN
-                 ('public.notify_driver_new_offer()'::regprocedure, 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure)")
+                 ('public.notify_driver_new_offer()'::regprocedure, 'public.admin_assign_ride_to_driver(uuid,uuid,text)'::regprocedure)") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
     want=$(grep -oE '^  -> [0-9a-f]{32}|^--     -> [0-9a-f]{32}' "$MIG" | grep -oE '[0-9a-f]{32}' | paste -sd, -)
     # notify (n...) sorts after admin (a...): reverse the header's order.
     want="$(echo "$want" | cut -d, -f2),$(echo "$want" | cut -d, -f1)"
     [ "$got" = "$want" ] || fails+=$'\n'"CRLF copy: bodies $got, want $want"
-    crs=$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0")
+    crs=$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
     [ "$crs" = 0 ] || fails+=$'\n'"CRLF copy: $crs functions keep a carriage return"
   else
     fails+=$'\n'"CRLF copy: the migration failed"

@@ -13,7 +13,13 @@ DB="rehearsal_$(basename "$DIR")_x"
 TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$TMP"; "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
-migrate() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>"$TMP/err"; }
+# psql exits 3 when the migration raised an error; any other failure is of the connection or of the machine.
+migrate() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>"$TMP/err" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 fresh() {
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
     -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null 2>&1 || { echo "could not create $DB"; exit 2; }
@@ -143,6 +149,8 @@ migrate "$MIG"; check "X24 and the file runs whole afterwards" "$?" 0
 # ── The file with Windows line ends ──
 fresh; sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
 migrate "$TMP/crlf.sql"; check "X10 a CRLF copy runs" "$?" 0
-check "X11 with the same result" "$(rates)" "$RIGHT"
-check "X12 and no carriage return in a body" "$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0")" 0
+got=$(rates) || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+check "X11 with the same result" "$got" "$RIGHT"
+got=$(db -c "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND position(chr(13) IN prosrc) > 0") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+check "X12 and no carriage return in a body" "$got" 0
 exit "$bad"

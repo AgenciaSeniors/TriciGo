@@ -32,7 +32,15 @@ new_db() {
      GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || stop "could not create rehearsal._t_fail"
 }
 # As postgres, the scaffold's owner, which is not a superuser (as in production), in one transaction.
-migrate() { on "$1" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$2" >/dev/null 2>"$ERR"; }
+# psql exits 3 when the migration raised an error; any other failure is of the connection or of the machine.
+migrate() {
+  local rc=0
+  on "$1" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$2" >/dev/null 2>"$ERR" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { cat "$ERR" >&2; stop "could not apply $(basename "$2") (psql exited $rc)"; }
+  return "$rc"
+}
+# What the two functions are on a database, in $now.
+bodies() { now=$(on "$1" -c "$BODIES") || stop "could not read the bodies"; }
 # The failures of tests.sql, in $fails. psql exits 3 when a statement raised an error: that is a result.
 tests() {
   local rc=0
@@ -50,7 +58,7 @@ if [ "$MIG" != none ]; then
   for pass in 1 2; do migrate "$DB" "$MIG" || { cat "$ERR" >&2; echo "FAIL migration (pass $pass)"; exit 1; }; done
 fi
 on "$DB" -c "SELECT 1" >/dev/null || stop "the connection was lost"
-[ "$MIG" = none ] || done_bodies=$(on "$DB" -c "$BODIES") || stop "could not read the bodies"
+[ "$MIG" = none ] || { bodies "$DB"; done_bodies=$now; }
 tests "$DB"
 if [ -n "$fails" ]; then while IFS= read -r line; do ko "$line"; done <<< "$fails"; fi
 if [ "$MIG" = none ] || [ "$bad" = 1 ]; then
@@ -64,14 +72,15 @@ T="${DB}_t"
 new_db "$T"
 sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
 migrate "$T" "$TMP" || { cat "$ERR" >&2; ko "a CRLF copy does not apply"; }
-[ "$(on "$T" -c "$BODIES")" = "$done_bodies" ] && echo "PASS a CRLF copy" || ko "a CRLF copy leaves other bodies"
+bodies "$T"; [ "$now" = "$done_bodies" ] && echo "PASS a CRLF copy" || ko "a CRLF copy leaves other bodies"
 refuses() {  # what, the statement that breaks it, the message
   new_db "$T"
   on "$T" -c "$2" >/dev/null || stop "could not break: $1"
-  local before; before=$(on "$T" -c "$BODIES")
-  if migrate "$T" "$MIG"; then ko "$1 does not stop the migration"
+  local before rc=0; bodies "$T"; before=$now
+  migrate "$T" "$MIG" || rc=$?; bodies "$T"
+  if [ "$rc" = 0 ]; then ko "$1 does not stop the migration"
   elif ! grep -q "$3" "$ERR"; then cat "$ERR" >&2; ko "$1 stops it for another reason"
-  elif [ "$(on "$T" -c "$BODIES")" != "$before" ]; then ko "$1: the refused migration left something behind"
+  elif [ "$now" != "$before" ]; then ko "$1: the refused migration left something behind"
   else echo "PASS $1 stops the migration"; fi
 }
 edit() {  # function, text, the one that replaces it, which time it appears (the first)

@@ -176,7 +176,8 @@ if [ "$MIG" != "none" ]; then
     ok "N1 a CRLF copy applies twice"
   else ko "N1 a CRLF copy applies twice" "it did not"; fi
   rm -f "$CRLF"
-  GOT=$($N -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._campaign_segment_user_ids(text,text,uuid)'::regprocedure")
+  rc=0; GOT=$($N -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public._campaign_segment_user_ids(text,text,uuid)'::regprocedure") || rc=$?
+  check_rc "$rc" "what the CRLF copy left"
   [ "$GOT" = "$WANT" ] && ok "N2 a CRLF copy leaves the same body" || ko "N2 a CRLF copy leaves the same body" "$GOT <> $WANT"
 
   build "$NEG" no777

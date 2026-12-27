@@ -19,6 +19,7 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 LIVE_MD5=96a9eb2e83ff763cc1b9067765589fd2
 NEW_MD5=fae9a2d6d5279c09776b7f383d3e5520
 PASS=0; FAIL=0
+HELD=""  # the output of the session that holds the ride, removed on every way out
 # Keep transport/process failures separate from SQL errors expected by checks.
 check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
   echo "could not run check $2 (psql exited $1)" >&2; exit 2
@@ -171,7 +172,7 @@ photo_checks $DB
 
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
-  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF" "${HELD:-}"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF" "$HELD"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
   fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
   r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi

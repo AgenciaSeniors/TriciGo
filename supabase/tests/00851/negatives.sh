@@ -10,6 +10,7 @@ want=$(db -c "$DEFS") || { echo "could not read the triggers"; exit 2; }
 refuses() {
   local out rc=0
   out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -c "$2" -c "SELECT 'changed'" -f "$MIG" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run $1 (psql exited $rc)" >&2; exit 2; }
   [ "$rc" -eq 3 ] || ko "$1: it must stop" "psql exited $rc"
   case "$out" in *changed*"$3"*) ;; *) ko "$1: it must say why" "$out" ;; esac
 }
@@ -45,7 +46,12 @@ case "$out" in *'apply 00834 first'*) ;; *) ko 'N6 and says why' "$out" ;; esac
 single_trigger after-00834.sql
 TMP="$(mktemp -d)" || { echo "no temporary folder"; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
-[ "$(db -c "$DEFS")" != "$want" ] || { echo "it did not go back to production's trigger"; exit 2; }
+now=$(db -c "$DEFS") || { echo "could not read the triggers"; exit 2; }
+[ "$now" != "$want" ] || { echo "it did not go back to production's trigger"; exit 2; }
 sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
-db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || ko 'N7 a CRLF copy applies' "$(cat "$TMP/err")"
-[ "$(db -c "$DEFS")" = "$want" ] || ko 'N7 a CRLF copy leaves the same triggers'
+# psql exits 3 when the copy raised an error; any other failure is of the connection or of the machine.
+rc=0; db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP/crlf.sql" >/dev/null 2>"$TMP/err" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { cat "$TMP/err" >&2; echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+[ "$rc" -eq 0 ] || ko 'N7 a CRLF copy applies' "$(cat "$TMP/err")"
+now=$(db -c "$DEFS") || { echo "could not read what the CRLF copy left"; exit 2; }
+[ "$now" = "$want" ] || ko 'N7 a CRLF copy leaves the same triggers'
