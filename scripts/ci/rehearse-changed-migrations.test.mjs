@@ -550,7 +550,8 @@ test('the runners copied from the template are among them', () => {
 
 for (const folder of COPY_RUNNERS) {
   // The call that got the copy is found on a run where psql succeeds at everything. Then the server goes
-  // away just before it, at it and just after it, and for one call only: exit 2, no FAIL, nothing left.
+  // away just before it, at it and just after it, or for one call only: that one or one of the next three,
+  // which read what the copy left. Exit 2, no FAIL, nothing left.
   test(`${folder}/run.sh: a lost connection around the CRLF copy is exit 2, and nothing is left`, () => {
     const migration = migrationOf(folder);
     const full = realRunner(folder, migration, { rc: 0 });
@@ -558,13 +559,14 @@ for (const folder of COPY_RUNNERS) {
     assert.ok([0, 1].includes(full.status), `exit ${full.status}\n${full.stdout}${full.stderr}`);
     assertNothingLeft(full);
     const [given] = full.copies[0];
-    for (const how of [{ lostFrom: given - 1 }, { lostFrom: given }, { lostFrom: given + 1 }, { lostOnly: given }, { lostOnly: given + 1 }]) {
+    for (const how of [{ lostFrom: given - 1 }, { lostFrom: given }, { lostFrom: given + 1 },
+      { lostOnly: given }, { lostOnly: given + 1 }, { lostOnly: given + 2 }, { lostOnly: given + 3 }]) {
       const said = JSON.stringify(how);
       const lost = realRunner(folder, migration, { rc: 0, ...how });
       if (how.lostFrom !== given - 1) assert.equal(lost.copies[0]?.[0], given, `the call that got the copy moved\n${lost.stdout}${lost.stderr}`);
       assertNothingLeft(lost);
-      // The call after the copy can be the drop of its database: then nothing was lost.
-      if (how.lostOnly === given + 1 && lost.lost === 0) {
+      // A call after the copy can be the drop of its database, or there is none: then nothing was lost.
+      if (how.lostOnly > given && lost.lost === 0) {
         assert.equal(lost.status, full.status, said);
         continue;
       }

@@ -80,8 +80,10 @@ two_sessions() {
   fi
   second=$(PGAPPNAME=second "$run" -c "$ONE") || { echo "could not run the second session of $name"; exit 2; }
   wait "$first" || { echo "could not run the first session of $name: $(cat "$TMP")"; exit 2; }
-  [ "$("$run" -c "$PAID")" = 0/10000/1 ] || ko "$name: it is paid once"
-  [ "$second" = "$("$run" -c "SELECT min(id::text) FROM public.wallet_transfers")" ] || ko "$name: the second call returns the gift of the first"
+  local paid gift
+  paid=$("$run" -c "$PAID") && gift=$("$run" -c "SELECT min(id::text) FROM public.wallet_transfers") || { echo "could not read what $name left" >&2; exit 2; }
+  [ "$paid" = 0/10000/1 ] || ko "$name: it is paid once"
+  [ "$second" = "$gift" ] || ko "$name: the second call returns the gift of the first"
 }
 two_sessions "R1 two calls at once with the same key" db
 
@@ -129,7 +131,8 @@ if [ "$MIG" != none ]; then
     neg -c "CREATE SCHEMA rehearsal; GRANT USAGE ON SCHEMA rehearsal TO PUBLIC" -f "$DIR/helpers.sql" >/dev/null || { echo "could not prepare R2"; exit 2; }
     sed 's/\r$//; s/$/\r/' "$MIG" > "$CRLF"
     two_sessions "R2 the migration lands while the first call is open" neg "$CRLF"
-    [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "P3 the CRLF copy leaves other bodies"
+    got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+    [ "$got" = "$want" ] || ko "P3 the CRLF copy leaves other bodies"
   fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi

@@ -57,7 +57,7 @@ if [ "$MIG" != none ]; then
       -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" -c "CREATE DATABASE \"$NEG\"" >/dev/null || { echo "could not create $NEG"; exit 2; }
     neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   }
-  fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null; }
+  fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
   # Only an error the server raised counts as refused (psql exits 3): anything else, and the check could not run.
   applies() {
     local rc=0

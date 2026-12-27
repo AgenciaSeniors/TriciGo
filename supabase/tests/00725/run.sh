@@ -57,7 +57,7 @@ if [ "$MIG" != none ]; then
       && ndb -f "$DIR/scaffold.sql" >/dev/null
   }
   apply() { ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" 2>&1; }
-  record() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '$2')" >/dev/null; }
+  record() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', '$2')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
   neg() { # name, sabotage SQL (as postgres), expected error fragment
     fresh || { echo "could not build $NDB"; exit 2; }
     ndb -c "SET ROLE postgres; $2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }

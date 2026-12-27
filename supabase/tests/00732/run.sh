@@ -108,10 +108,10 @@ if [ "$MIG" != none ]; then
   CR="$COPIES/crlf.sql"; sed 's/$/\r/' "$MIG" > "$CR"
   mkdb rehearsal_00732_crlf
   r=$(apply rehearsal_00732_crlf "$CR") || exit 2; [ "$r" = applied ] || fail "crlf: $r"
-  a=$(db -c "$BODIES"); b=$(psqlq -d rehearsal_00732_crlf -c "$BODIES")
+  a=$(db -c "$BODIES") && b=$(psqlq -d rehearsal_00732_crlf -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
   [ "$a" = "$b" ] || fail "crlf: bodies differ ($b)"
   n=$(psqlq -d rehearsal_00732_crlf -c "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0
-                                         AND proname IN ('ops_reply_ticket', 'ops_update_ticket', '_support_ticket_push', '_support_ticket_staff_alert')")
+                                         AND proname IN ('ops_reply_ticket', 'ops_update_ticket', '_support_ticket_push', '_support_ticket_staff_alert')") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
   [ "$n" = 0 ] || fail "crlf: $n bodies keep carriage returns"
 
   # Negative proofs: each guard of the file stops the migration.

@@ -67,7 +67,8 @@ if [ "$MIG" != none ]; then
     [ "$rc" -eq 0 ] || ko "N1 a CRLF copy applies (pass $pass)"
   done
   rm -f "$CRLF"
-  [ "$(neg -c "$VIEWDEF")" = "$want" ] || ko 'N1 a CRLF copy leaves the same view'
+  got=$(neg -c "$VIEWDEF") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+  [ "$got" = "$want" ] || ko 'N1 a CRLF copy leaves the same view'
 
   fresh
   neg -c "SET search_path = pg_catalog; CREATE OR REPLACE VIEW public.panel_ride_search WITH (security_invoker = true, security_barrier = true) AS $(neg -c "SET search_path = pg_catalog; SELECT replace(pg_get_viewdef('public.panel_ride_search'::regclass), 'c.id = r.customer_id', 'c.id = r.customer_id AND true')")" >/dev/null || { echo "could not change the view ($NEG)"; exit 2; }
