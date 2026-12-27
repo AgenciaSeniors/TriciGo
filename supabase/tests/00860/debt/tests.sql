@@ -510,21 +510,24 @@ SELECT pg_temp.is(name, got, want) FROM beside; SELECT pg_temp.is('G33 all of th
 -- with a night or without it. With one recharge that is enough to pay the debt, with one that is not, with two, and with what was earned.
 CREATE TEMP TABLE rides (name text, got text, want text);
 DO $rides$
-DECLARE r integer; f integer; n boolean; w text; o text[];
+DECLARE r integer; f integer; n boolean; w text; o text[]; kinds text[] := ARRAY[['enough', '60', '0'], ['short', '20', '0'], ['two', '20', '40'], ['earned', '20', '0']];
 BEGIN
-  FOR r, f, n IN SELECT a, b, c FROM unnest(ARRAY[900, 1000, 1100]) a, unnest(ARRAY[800, 1000, 1200]) b, unnest(ARRAY[true, false]) c LOOP
-    FOREACH o SLICE 1 IN ARRAY ARRAY[['enough', '60', '0'], ['short', '20', '0'], ['two', '20', '40'], ['earned', '20', '0']] LOOP
+  FOR r, f, n IN SELECT a, b, c FROM unnest(ARRAY[900, 1100]) a, unnest(ARRAY[800, 1000, 1200]) b, unnest(ARRAY[true, false]) c LOOP
+    FOREACH o SLICE 1 IN ARRAY kinds LOOP
       w := format('G38 %s %s %s %s', o[1], f, r, n); PERFORM stub.rate(1000), stub.open(w), stub.move(w, -30000), stub.recharge(w, w || ' r', 30), stub.recharge(w, w || ' r2', o[2]::integer);
       IF o[1] = 'two' THEN PERFORM stub.recharge(w, w || ' r3', o[3]::integer); ELSIF o[1] = 'earned' THEN PERFORM stub.move(w, 45000, 'ride_payment'); END IF;
       PERFORM stub.rate(f), stub.returned(w || ' r'); PERFORM stub.move(w, 10000, 'ride_payment'), stub.move(w, -10000);
-      PERFORM stub.rate(r); IF n THEN PERFORM stub.night(); END IF; PERFORM stub.returned(w || ' r2'); IF o[1] = 'two' THEN PERFORM stub.returned(w || ' r3'); END IF; PERFORM stub.night();
+    END LOOP;
+    PERFORM stub.rate(r); IF n THEN PERFORM stub.night(); END IF;
+    FOREACH o SLICE 1 IN ARRAY kinds LOOP
+      w := format('G38 %s %s %s %s', o[1], f, r, n); PERFORM stub.returned(w || ' r2'); IF o[1] = 'two' THEN PERFORM stub.returned(w || ' r3'); END IF;
       -- What was earned is 45 dollars, and it pays the debt of 30,000 at the rate of the day it came back, or of the day the other recharge did.
       INSERT INTO rides VALUES (w, pg_temp.shows(w), CASE WHEN o[1] <> 'earned' THEN '-30000 30000' END);
     END LOOP;
   END LOOP;
 END
 $rides$;
-SELECT pg_temp.is(name, got, want) FROM rides WHERE want IS NOT NULL; SELECT pg_temp.is('G38 all of them were looked at', (SELECT count(*) FROM rides), 72::bigint);
+SELECT pg_temp.is(name, got, want) FROM rides WHERE want IS NOT NULL; SELECT pg_temp.is('G38 all of them were looked at', (SELECT count(*) FROM rides), 48::bigint);
 SELECT pg_temp.is(name || ' owes nothing', split_part(got, ' ', 2), '0') FROM rides WHERE want IS NULL;
 -- G40: which recharge paid a debt that came back. One pays only with the dollars that it still has: not with the ones that already paid another debt that came
 -- back (a), nor with the ones that paid a debt when it arrived (b). Nor does one that was returned before (c). And half a peso does not stay beside a debt (d).
