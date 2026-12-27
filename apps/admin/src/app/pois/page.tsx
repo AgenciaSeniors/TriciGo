@@ -255,14 +255,14 @@ export default function PoisAdminPage() {
       id: 'flags',
       header: 'Estado',
       cell: (p) => (
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {p.is_admin && (
-            <span title="La actualización automática no lo cambia" className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
+            <span title="La actualización automática no lo cambia" className="px-1.5 py-0.5 rounded text-10 font-semibold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
               EDITADO
             </span>
           )}
           {!p.is_active && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+            <span className="px-1.5 py-0.5 rounded text-10 font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
               CERRADO
             </span>
           )}
@@ -278,7 +278,7 @@ export default function PoisAdminPage() {
       id: 'actions',
       header: '',
       cell: (p) => (
-        <div className="flex items-center gap-1 justify-end">
+        <div className="flex flex-wrap items-center gap-1 justify-end">
           {canAct && (
             <>
               <button
@@ -350,7 +350,7 @@ export default function PoisAdminPage() {
 
       {/* Filters */}
       <div className="admin-card p-4 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(min(100%,max(9rem,20%)),1fr))] gap-3">
           <input
             type="search"
             placeholder="Buscar por nombre..."
@@ -378,7 +378,7 @@ export default function PoisAdminPage() {
               <option key={s} value={s}>{labelFor(t, POI_SOURCE_LABEL, s)}</option>
             ))}
           </select>
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -414,7 +414,7 @@ export default function PoisAdminPage() {
 
       {/* Pagination. It stays while the next page loads: the button keeps its place and the focus. */}
       {!error && total > PAGE_SIZE && (
-        <div className="flex items-center justify-between mt-4 text-sm">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
           <button
             onClick={() => setPage(Math.max(0, page - 1))}
             disabled={loading || page === 0}

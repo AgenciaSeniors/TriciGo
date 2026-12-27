@@ -315,13 +315,13 @@ export default function SegmentsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+        <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
           {t('segments.page_eyebrow', { defaultValue: 'Crecimiento · segmentos' })}
         </p>
         <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
           {t('segments.title', { defaultValue: 'Segmentos' })}
         </h1>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">
+        <p className="mt-0.5 text-12.5 text-ink-muted">
           {t('segments.page_description', {
             defaultValue: 'Los mismos grupos de pasajeros que puedes elegir en Campañas. El CSV trae el segmento completo.',
           })}
@@ -353,14 +353,14 @@ export default function SegmentsPage() {
                 icon={Icon}
               />
 
-              <p className="text-[12px] leading-snug text-ink-muted">{segmentDescription(type)}</p>
+              <p className="text-12 leading-snug text-ink-muted">{segmentDescription(type)}</p>
 
               {type === 'by_province' && (
                 <select
                   value={selectedProvince}
                   onChange={(e) => handleProvinceChange(e.target.value)}
                   aria-label={t('campaigns.field_province', { defaultValue: 'Provincia de la última recogida' })}
-                  className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+                  className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
                 >
                   <option value="">{t('campaigns.placeholder_province', { defaultValue: 'Elige una provincia' })}</option>
                   {pickupProvinceOptions(t).map((o) => (
@@ -375,7 +375,7 @@ export default function SegmentsPage() {
                 disabled={type === 'by_province' && !selectedProvince}
                 // Eight buttons say «Ver usuarios»: the name adds whose.
                 aria-label={`${t('segments.view_users', { defaultValue: 'Ver usuarios' })}: ${segmentLabel(type)}`}
-                className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+                className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-11.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {t('segments.view_users', { defaultValue: 'Ver usuarios' })}
               </button>
@@ -406,7 +406,7 @@ export default function SegmentsPage() {
               onClick={() => void handleExportCSV()}
               disabled={!canExport || exporting}
               aria-busy={exporting}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
             >
               {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               {exporting
@@ -445,7 +445,7 @@ export default function SegmentsPage() {
           title={t('segments.start_title', { defaultValue: 'Elige un segmento arriba' })}
           description={t('segments.start_description', { defaultValue: 'Cada tarjeta abre la lista detallada de quiénes lo componen.' })}
         >
-          <div className="flex items-center gap-3 text-[12.5px] text-ink-muted">
+          <div className="flex items-center gap-3 text-12.5 text-ink-muted">
             <UserCog className="h-4 w-4" />
             {t('segments.start_hint', { defaultValue: 'Los segmentos se calculan sobre la última actividad registrada.' })}
           </div>

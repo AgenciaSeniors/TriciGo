@@ -207,7 +207,7 @@ export default function RidesPage() {
             <span className="truncate font-medium text-ink">{r.pickup_address || '-'}</span>
             {(r.customer_is_test === true || r.driver_is_test === true) && <TestChip />}
           </span>
-          <span className="truncate text-[11.5px] text-ink-muted">
+          <span className="truncate text-11.5 text-ink-muted">
             → {r.dropoff_address || '-'}
           </span>
           {/* Between md and lg the table hides the distance column: the warning shows here instead. */}
@@ -237,7 +237,7 @@ export default function RidesPage() {
           <div className="flex flex-col gap-0.5">
             <StatusBadge domain="ride" status={r.status} />
             {cancelNote && (
-              <span className="line-clamp-2 text-[11px] text-ink-subtle" title={cancelNote}>
+              <span className="line-clamp-2 text-11 text-ink-subtle" title={cancelNote}>
                 {cancelNote}
               </span>
             )}
@@ -257,7 +257,7 @@ export default function RidesPage() {
             <span className="inline-flex items-baseline gap-1.5">
               <span className="font-medium text-ink">{formatCUP(r.final_fare_cup)}</span>
               {r.final_fare_cup !== r.estimated_fare_cup && (
-                <span className="text-[10px] text-ink-subtle line-through">
+                <span className="text-10 text-ink-subtle line-through">
                   {formatCUP(r.estimated_fare_cup)}
                 </span>
               )}
@@ -267,7 +267,7 @@ export default function RidesPage() {
         const estimate = (
           <span className="text-ink-muted">
             {formatCUP(r.estimated_fare_cup)}{' '}
-            <span className="text-[10px] text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
+            <span className="text-10 text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
           </span>
         );
         if (kind !== 'not_charged') return estimate;
@@ -302,7 +302,7 @@ export default function RidesPage() {
           return (
             <span className="text-ink-muted">
               {(r.estimated_distance_m / 1000).toFixed(1)} km{' '}
-              <span className="text-[10px] text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
+              <span className="text-10 text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
             </span>
           );
         return '—';
@@ -335,24 +335,24 @@ export default function RidesPage() {
       {/* Page header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          <p className="font-mono text-10 font-semibold uppercase tracking-[0.18em] text-ink-subtle">
             {t('rides.page_eyebrow', { defaultValue: 'Operación · viajes' })}
           </p>
           <h1 className="font-display text-page font-semibold tracking-[-0.02em] text-ink md:text-page-lg">
             {t('rides.title', { defaultValue: 'Viajes' })}
           </h1>
-          <p className="mt-0.5 text-[12.5px] text-ink-muted">
+          <p className="mt-0.5 text-12.5 text-ink-muted">
             {t('rides.page_description', { defaultValue: 'Todas las solicitudes de viaje, en cualquier estado, en toda Cuba.' })}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <select
             value={selectedCity}
             onChange={(e) => {
               filter({ cityId: e.target.value });
             }}
             aria-label={t('rides.filter_by_city_aria', { defaultValue: 'Filtrar por ciudad' })}
-            className="h-9 rounded-lg border border-line bg-surface px-3 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+            className="h-9 rounded-lg border border-line bg-surface px-3 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
           >
             <option value="">{t('rides.all_cities', { defaultValue: 'Todas las ciudades' })}</option>
             {cities.map((c) => (
@@ -365,7 +365,7 @@ export default function RidesPage() {
             type="button"
             onClick={handleExportCsv}
             disabled={rides.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-12.5 font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             {t('rides.export_csv', { defaultValue: 'Exportar CSV' })}
@@ -388,13 +388,13 @@ export default function RidesPage() {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('filters.service_type', { defaultValue: 'Tipo de servicio' })}
             </span>
             <select
               value={filters.serviceType}
               onChange={(e) => updateFilter('serviceType', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('rides.type_all', { defaultValue: 'Todos' })}</option>
               {Object.keys(SERVICE_TYPE_LABEL).map((slug) => (
@@ -403,13 +403,13 @@ export default function RidesPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('filters.ride_mode', { defaultValue: 'Modo' })}
             </span>
             <select
               value={filters.rideMode ?? ''}
               onChange={(e) => updateFilter('rideMode', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('rides.type_all', { defaultValue: 'Todos' })}</option>
               <option value="passenger">{t('rides.mode_passenger', { defaultValue: 'Pasajero' })}</option>
@@ -417,13 +417,13 @@ export default function RidesPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('filters.payment_method', { defaultValue: 'Método de pago' })}
             </span>
             <select
               value={filters.paymentMethods?.join(',') ?? filters.paymentMethod}
               onChange={(e) => updateFilter('paymentMethod', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('rides.type_all', { defaultValue: 'Todos' })}</option>
               {PAYMENT_OPTIONS.map((o) => (
@@ -432,38 +432,38 @@ export default function RidesPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('test_accounts.filter_label')}
             </span>
             <select
               value={query.tests ?? ''}
               onChange={(e) => filter({ tests: e.target.value === 'hide' ? 'hide' : undefined })}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             >
               <option value="">{t('test_accounts.filter_show')}</option>
               <option value="hide">{t('test_accounts.filter_hide')}</option>
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('rides.filter_desde', { defaultValue: 'Desde' })}
             </span>
             <input
               type="date"
               value={filters.dateFrom}
               onChange={(e) => updateFilter('dateFrom', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
+            <span className="font-mono text-10 uppercase tracking-[0.14em] text-ink-subtle">
               {t('rides.filter_hasta', { defaultValue: 'Hasta' })}
             </span>
             <input
               type="date"
               value={filters.dateTo}
               onChange={(e) => updateFilter('dateTo', e.target.value)}
-              className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
+              className="h-9 rounded-lg border border-line bg-surface px-2 text-12.5 text-ink focus:border-primary-500 focus:outline-none"
             />
           </label>
         </div>
@@ -472,7 +472,7 @@ export default function RidesPage() {
             <button
               type="button"
               onClick={clearFilters}
-              className="text-[11.5px] font-medium text-ink-muted hover:text-ink"
+              className="text-11.5 font-medium text-ink-muted hover:text-ink"
             >
               {t('rides.clear_all', { defaultValue: 'Limpiar todo' })}
             </button>
@@ -481,13 +481,13 @@ export default function RidesPage() {
       </FilterBar>
 
       {limitedSearch && (
-        <p role="status" className="rounded-lg border border-line bg-surface-sunken px-3 py-2 text-[12.5px] text-ink-muted">
+        <p role="status" className="rounded-lg border border-line bg-surface-sunken px-3 py-2 text-12.5 text-ink-muted">
           {t('rides.search_limited')}
         </p>
       )}
 
       {testFilterUnavailable ? (
-        <div role="status" data-testid="test-filter-unavailable" className="rounded-xl border border-line bg-surface p-5 text-[13px] text-ink">
+        <div role="status" data-testid="test-filter-unavailable" className="rounded-xl border border-line bg-surface p-5 text-13 text-ink">
           <p>{t('test_accounts.filter_unavailable')}</p>
           <a href={fullListHref} className="mt-2 inline-block font-medium text-primary-700 underline dark:text-primary-400">
             {t('test_accounts.filter_unavailable_link')}
@@ -545,7 +545,7 @@ export default function RidesPage() {
 /** The visible warning beside a suspect distance, with its reason in words (not only in a tooltip). */
 function DistanceWarning({ warning, reason }: { warning: string; reason: string }) {
   return (
-    <span className="mt-0.5 inline-flex flex-col items-end text-right font-sans text-[10.5px] text-amber-800 dark:text-amber-400">
+    <span className="mt-0.5 inline-flex flex-col items-end text-right font-sans text-10.5 text-amber-800 dark:text-amber-400">
       <span className="font-semibold">⚠ {warning}</span>
       <span className="text-ink-muted">{reason}</span>
     </span>

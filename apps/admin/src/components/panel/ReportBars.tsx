@@ -30,7 +30,7 @@ export function ReportBars({ name, label, bars, hours = false }: {
           </div>
         ))}
       </div>
-      <div className="mt-2 flex justify-between gap-1 text-[10px] text-ink-subtle">
+      <div className="mt-2 flex justify-between gap-1 text-10 text-ink-subtle">
         {bars.map((bar, i) => (
           (hours ? i % 6 === 0 || i === 23 : i === 0 || i === bars.length - 1)
             ? <span key={bar.label}>{bar.label}</span> : null

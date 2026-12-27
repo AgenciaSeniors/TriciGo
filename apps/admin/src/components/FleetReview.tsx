@@ -247,7 +247,7 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
                     {m.license_doc_path && (
                       <button
                         type="button"
-                        className="ml-2 text-[10px] uppercase tracking-wide text-green-700 underline underline-offset-2 hover:text-green-800 disabled:opacity-50"
+                        className="ml-2 text-10 uppercase tracking-wide text-green-700 underline underline-offset-2 hover:text-green-800 disabled:opacity-50"
                         aria-label={`Abrir la licencia de ${m.driver_name}`}
                         onClick={() => openLicense(m.license_doc_path as string)}
                       >
@@ -260,7 +260,7 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
                       {STATUS_LABELS[m.status]}
                     </span>
                     {m.rejected_reason && (
-                      <div className="text-[11px] text-red-600 mt-1">{m.rejected_reason}</div>
+                      <div className="text-11 text-red-600 mt-1">{m.rejected_reason}</div>
                     )}
                     <ChangeNotice shown={changedRows.get(m.id)} current={m} />
                   </td>
@@ -327,13 +327,13 @@ export function FleetReview({ corporateAccountId, canReview = true }: Props) {
 
 function ChangeNotice({ shown, current }: { shown: FleetMember | undefined; current: FleetMember }) {
   if (!shown) return null;
-  return <div className="text-[11px] text-amber-700 mt-1">{changeNotice(shown, current)}</div>;
+  return <div className="text-11 text-amber-700 mt-1">{changeNotice(shown, current)}</div>;
 }
 
 function Meta({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="bg-surface-sunken border rounded-lg p-3">
-      <div className="text-[11px] uppercase tracking-wide text-ink-muted">{label}</div>
+      <div className="text-11 uppercase tracking-wide text-ink-muted">{label}</div>
       <div className="font-medium text-ink mt-0.5">{value}</div>
     </div>
   );
