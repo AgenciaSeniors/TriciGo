@@ -63,6 +63,10 @@ beforeEach(async () => {
   window.history.replaceState(null, '', '/book');
   configs = async (req) => answerConfig(req);
   backend.onPath('/rest/v1/service_type_configs', (req) => configs(req));
+  // The Moto Deportiva has no price without its band (00856).
+  backend.onPath('/rest/v1/pricing_rules', (req) => (req.path.includes('moto_deportiva')
+    ? json([{ id: 'band', service_type: 'moto_deportiva', base_fare_cup: 1, per_km_rate_cup: 1, per_minute_rate_cup: 1, min_fare_cup: MIN_FARE.moto_deportiva }])
+    : emptyRestResponse(req)));
   await backend.signIn(RIDER);
   sessionStorage.setItem('tricigo_book_draft', JSON.stringify(DRAFT));
   localStorage.setItem('tricigo_payment_method', 'cash');

@@ -65,6 +65,7 @@ vi.mock('../client', () => ({
 
 // Mock utilities used by ride service
 vi.mock('@tricigo/utils', () => ({
+  MOTO_DEPORTIVA_SLUG: 'moto_deportiva',
   cubaTimeZone: vi.fn().mockReturnValue('America/Santo_Domingo'),
   haversineDistance: vi.fn().mockReturnValue(3000),
   estimateRoadDistance: vi.fn().mockReturnValue(3900),

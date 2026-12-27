@@ -68,6 +68,7 @@ import {
   trimNotes,
   guestRideFields,
   isLiveActiveRide,
+  MOTO_DEPORTIVA_SLUG,
   RIDE_CONFIG,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
@@ -1013,6 +1014,7 @@ export const rideService = {
     let ruleId = svcConfig.id;
     let pricingBand: FareEstimate['pricing_band'];
     let waitRate = svcConfig.per_wait_minute_rate_cup;
+    let hasBand = false;
 
     if (pricingRules && pricingRules.length > 0) {
       const orderedRules = orderPricingRules(pricingRules as PricingRule[]);
@@ -1022,6 +1024,7 @@ export const rideService = {
         ?.per_wait_minute_rate_cup ?? waitRate;
 
       if (matchingRule) {
+        hasBand = true;
         baseFare = matchingRule.base_fare_cup;
         perKmRate = matchingRule.per_km_rate_cup;
         perMinRate = matchingRule.per_minute_rate_cup;
@@ -1031,6 +1034,11 @@ export const rideService = {
           pricingBand = { from: matchingRule.time_window_start.slice(0, 5), to: matchingRule.time_window_end.slice(0, 5) };
         }
       }
+    }
+    // 00856: the minimum of its config is the floor of the server, kept low for installed apps, and not
+    // a price. Without its band there is no fare to give: one read again beats one lower than the moto's.
+    if (params.service_type === MOTO_DEPORTIVA_SLUG && !hasBand) {
+      throw rulesResult.error ?? new AppError('Moto Deportiva has no price band for this hour', 'SERVICE_NOT_PRICED', 404);
     }
     const waitTerms: FareEstimate['wait_terms'] = Number(waitRate) > 0 && waitCap !== 0
       ? { free_minutes: svcConfig.free_wait_minutes ?? WAIT_DEFAULTS.freeMinutes, per_minute_cup: Number(waitRate), max_minutes: waitCap }

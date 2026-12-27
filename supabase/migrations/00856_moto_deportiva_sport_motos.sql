@@ -18,10 +18,12 @@
 --    call it (00679) are unchanged. The mark can go away with an offer on the driver's screen, so
 --    _chosen_vehicle_carries (00861) asks it too: the offers that no longer fit are taken back, and a
 --    ride is not given to a moto that lost its mark (accepting, support's assignment, a ride given
---    back). Same triggers and same locks as the seats and the cargo.
+--    back). Same triggers and same locks as the seats and the cargo. An offer that is being accepted at
+--    that moment is skipped by those triggers, and stayed on the screen until its time ran out, which
+--    counts as one he missed: accept_ride_v2 now takes it back itself, for the seats and the cargo too.
 -- C. The card: hidden while no approved sport moto is chosen by an approved driver; no "busy" any more
 --    (requestable while one is online, fresh and free); the waitlist notice when a sport moto goes
---    online or is approved while online: of a real driver, to real accounts (00685).
+--    online or is approved while online: of a real driver who can take a ride, to real accounts (00685).
 -- D. The review queue and the panel's count include pending sport marks; the card shows the mark.
 -- E. The rider is told: the "Conductor asignado" push of a passenger ride taken by a sport moto says so.
 -- F. Price: Moto Deportiva gets exactly the moto's rates (minimum included), from its own rules, editable
@@ -53,7 +55,7 @@ BEGIN
     ('public.tg_vehicles_sport()', NULL, 'd311acf32da4dc98609642146f6a1984'),
     ('public.tg_driver_documents_sport_photo()', NULL, '1f82ff8beb2426565ec2f88b587bc5c7'),
     ('public._moto_deportiva_has_sport_motos()', NULL, '1b77558cdf1f963d69f5c5d60bdf9c0b'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, '7daebed27d69a380c23e006ccc639000')
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', NULL, 'b95687e7555bcd7290b8227863934c71')
   ) AS t(fn, old_md5, new_md5)
   LOOP
     v := NULL;
@@ -364,7 +366,9 @@ BEGIN
                        'sport_status', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END));
 
   -- Approved while he works with it online: the subscribers hear it now (the cooldown still applies).
-  IF p_decision = 'approve' AND v_vehicle.is_active AND v_dp.is_online THEN
+  -- Not for a test driver: another one, real, may be online, and this approval says nothing of him.
+  IF p_decision = 'approve' AND v_vehicle.is_active AND v_dp.is_online
+     AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = v_dp.user_id AND u.is_test) THEN
     BEGIN
       PERFORM public._moto_deportiva_send_notice('pilot_online');
     EXCEPTION WHEN OTHERS THEN
@@ -417,14 +421,40 @@ $f$,
       -- 00856: Moto Deportiva, only in an approved sport moto. The mark can go away after the offer.
       AND public._md_driver_allowed(p_driver_id, p_ride.service_type::text)
 $r$, '{}'::text[]),
-    ('public._moto_deportiva_send_notice(text)', '5dc8024a840071e107285829c081ec72', '6e6762f9876e4c1178b10c8c2d06b59b',
+    ('public.accept_ride_v2(uuid,uuid)', 'e99d4ae15154ade38ec905228cc012f3', '70a36a7f0b156834a5810d384ec51805',
+     $f$  SELECT * INTO v_driver FROM driver_profiles WHERE id = p_driver_id;
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_not_found', v_log_meta);
+    RETURN jsonb_build_object('error','driver_not_found');
+  END IF;
+$f$,
+     $r$  -- 00856: with his profile, which a change of his vehicle takes first. That change skips an offer that is
+  -- held here (00861): if his vehicle no longer takes the ride, it goes away now, and is not one he missed.
+  SELECT * INTO v_driver FROM driver_profiles WHERE id = p_driver_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'driver_not_found', v_log_meta);
+    RETURN jsonb_build_object('error','driver_not_found');
+  END IF;
+  IF NOT public._chosen_vehicle_carries(v_ride, p_driver_id) THEN
+    UPDATE ride_offers SET status = 'expired', withdrawn_at = clock_timestamp(), expires_at = LEAST(expires_at, now())
+     WHERE id = v_offer.id;
+    PERFORM log_rpc_attempt('accept_ride_v2', v_caller_uid, p_ride_id, 'vehicle_cannot_carry', v_log_meta);
+    RETURN jsonb_build_object('error','offer_not_found_or_expired');
+  END IF;
+$r$, '{}'::text[]),
+    ('public._moto_deportiva_send_notice(text)', '5dc8024a840071e107285829c081ec72', 'a52bffecde7bca2f403f6a433abe69bf',
      $f$  SELECT array_agg(user_id) INTO v_ids FROM public.moto_deportiva_waitlist;
 $f$,
      $r$  -- 00856: of a real driver, to real accounts (00685). Here, so that no caller can forget it, and
   -- before the notice that starts the cooldown.
   IF NOT EXISTS (SELECT 1 FROM public.driver_profiles dp JOIN public.users u ON u.id = dp.user_id
                   WHERE dp.is_online AND dp.status = 'approved' AND u.is_test IS NOT TRUE
-                    AND public._md_driver_allowed(dp.id, 'moto_deportiva')) THEN
+                    -- As the card says it, but for his last signal: he may be going online right now.
+                    AND NOT dp.is_on_break AND NOT dp.cargo_only AND NOT public._driver_offers_paused(dp.id)
+                    AND dp.is_financially_eligible AND dp.match_score > 10
+                    AND public._md_driver_allowed(dp.id, 'moto_deportiva')
+                    AND NOT EXISTS (SELECT 1 FROM public.rides r WHERE r.driver_id = dp.id
+                                     AND r.status IN ('accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination'))) THEN
     RETURN 0;
   END IF;
   SELECT array_agg(w.user_id) INTO v_ids FROM public.moto_deportiva_waitlist w
@@ -586,7 +616,7 @@ BEGIN
     ('public._moto_deportiva_has_sport_motos()', '1b77558cdf1f963d69f5c5d60bdf9c0b'),
     ('public._moto_deportiva_raw_status()', 'b8713a82e056b08fa50708763fbf74c4'),
     ('public.admin_moto_deportiva_overview()', '20d2c999f11722de42b262542c4fc436'),
-    ('public.ops_review_vehicle_sport(uuid,text,text,text)', '7daebed27d69a380c23e006ccc639000'),
+    ('public.ops_review_vehicle_sport(uuid,text,text,text)', 'b95687e7555bcd7290b8227863934c71'),
     ('public.tg_vehicles_sport()', 'd311acf32da4dc98609642146f6a1984'),
     ('public.tg_driver_documents_sport_photo()', '1f82ff8beb2426565ec2f88b587bc5c7')) AS t(fn, m)
   LOOP
@@ -602,8 +632,12 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', 'public.ops_review_vehicle_sport(uuid,text,text,text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._moto_deportiva_has_sport_motos()', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._md_driver_allowed(uuid,text)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public._md_driver_allowed(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.accept_ride_v2(uuid,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION '00856: a client can execute an internal function';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.accept_ride_v2(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00856: drivers cannot accept a ride';
   END IF;
   -- What takes back an offer, refuses a ride and reviews a new photo: there, on and with the mark.
   SELECT string_agg(e.name, ', ') INTO v
