@@ -492,6 +492,49 @@ describe('an answer that is not enough to say where the rider is', () => {
     expect(store.forgetLatestPosition).not.toHaveBeenCalled();
   });
 
+  // Codex, 16th review: the vaguer one took the place of the one that had denied the position.
+  describe('with a question of before still on its way', () => {
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+    beforeEach(() => {
+      store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });
+      phone.current.mockReturnValue(new Promise(() => undefined));
+    });
+
+    it.each([['a vaguer one from there', 445], ['a vague one from the pickup', 0]])('%s does not bring back what was denied', async (_, metres) => {
+      knownBefore();
+      const old = await askNow();
+      await wait();
+      noteNewFix(at(445, 200), await askNow());
+      noteNewFix(at(metres, 2_000), await askNow());
+      noteNewFix(at(0, 20), old);
+      expect(store.noteLatestPosition).not.toHaveBeenCalled();
+      expect(store.latestPosition).toBeNull();
+    });
+
+    it('nor does a precise one that something vague denied later', async () => {
+      const old = await askNow();
+      await wait();
+      const precise = await askNow();
+      noteNewFix(at(445, 20), precise);
+      expect(noted()).toHaveLength(1);
+      store.latestPosition = noted()[0];
+      await wait();
+      noteNewFix(at(0, 200), await askNow());
+      expect(store.latestPosition).toBeNull();
+      noteNewFix(at(0, 20), old);
+      expect(noted()).toHaveLength(1);
+    });
+
+    it('one asked after all of them counts', async () => {
+      knownBefore();
+      noteNewFix(at(445, 200), await askNow());
+      noteNewFix(at(445, 2_000), await askNow());
+      await wait();
+      noteNewFix(at(0, 20), await askNow());
+      expect(noted()).toHaveLength(1);
+    });
+  });
+
   it('a phone that only gives its approximate location is asked again once, not forever', async () => {
     knownBefore();
     store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });

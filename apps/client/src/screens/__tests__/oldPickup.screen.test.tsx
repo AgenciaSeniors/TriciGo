@@ -1688,6 +1688,23 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
       else await expectRequested();
     });
 
+  // Codex, 16th review.
+  it('two imprecise answers from far, the second vaguer, and then the first question answers the pickup: it asks', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    const answers: Array<(pos: Fix) => void> = [];
+    phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+    await book();
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(2));
+    const far = (accuracy: number): Fix => ({ coords: { ...CAPITOLIO, latitude: CAPITOLIO.latitude + 0.004, accuracy }, timestamp: Date.now() });
+    act(() => { useRideStore.getState().noteLatestPosition({ ...CAPITOLIO, askedAt: performance.now() - 60_000 }); });
+    await act(async () => { answers[1]!(far(200)); });
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(3));
+    await act(async () => { answers[2]!(far(2_000)); });
+    await act(async () => { answers[0]!(fix(CAPITOLIO)); });
+    await request();
+    await expectQuestion();
+  });
+
   it('reads it again when the app comes back to the front, and never asks for permission then', async () => {
     const listeners: Array<(state: string) => void> = [];
     vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {

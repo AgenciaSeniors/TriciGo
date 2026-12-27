@@ -139,40 +139,54 @@ const MOVED_M = 50;
 const isAwayFrom = (place: { latitude: number; longitude: number }, said: Coords): boolean =>
   haversineDistance(place, said) > Math.max(MOVED_M, said.accuracy ?? 0);
 
-/**
- * The last thing the phone said that is not enough to know where the rider is: nobody knows how old it is, or it
- * can be off by too much. It is enough to know where they may no longer be. `at`: when it was asked, or arrived.
- */
-let hint: { coords: Coords; at: number } | null = null;
+/** Something the phone said about where the rider is. `at`: when it was asked, or arrived when nobody asked. */
+interface Statement { coords: Coords; at: number }
 
-/** Away from the position the app knows, and not older than it, that one is not sure either: asked again. */
-function noteHint(coords: Coords, at: number): void {
-  if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude) || (hint && hint.at > at)) return;
-  hint = { coords, at };
+/**
+ * All it said while a position can still be recent, precise or not, of a known age or not. A position counts only
+ * while nothing said after it is away from it: one of them alone, the last, can be too vague to deny what the one
+ * before it denied.
+ */
+let said: Statement[] = [];
+
+function remember(statement: Statement): void {
+  const now = performance.now();
+  // An age that cannot be is not a young one, as in isRecentReading.
+  said = [...said.filter(({ at }) => at <= now && now - at <= POSITION_RECENT_MS), statement];
+}
+
+const isPlace = ({ latitude, longitude }: Coords): boolean => Number.isFinite(latitude) && Number.isFinite(longitude);
+const denies = ({ coords, at }: Statement, reading: PositionReading): boolean => at > reading.askedAt && isAwayFrom(reading, coords);
+
+/** What is not enough to say where the rider is can deny the position the app knows: it goes, and is asked again. */
+function doubt(statement: Statement): void {
   const { latestPosition, forgetLatestPosition } = useRideStore.getState();
-  if (!latestPosition || latestPosition.askedAt > at || !isAwayFrom(latestPosition, coords)) return;
+  if (!latestPosition || !denies(statement, latestPosition)) return;
   forgetLatestPosition();
   void refreshLatestPosition();
 }
 
 /** Tells "Solicitar" what the phone answered: where the rider is, or only where they may no longer be. */
 export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
-  if (!fix) return;
+  if (!fix || !isPlace(fix.coords)) return;
   const isNew = isNewFix(fix, question);
   const { askedAt } = firstTime(fix, question).question;
+  const statement = { coords: fix.coords, at: askedAt };
+  remember(statement);
   const reading = isNew ? positionReading(fix, askedAt) : null;
   if (!reading) {
-    noteHint(fix.coords, askedAt);
+    doubt(statement);
     return;
   }
   const { latestPosition, noteLatestPosition } = useRideStore.getState();
-  // Asked before the hint, it can have been measured before the rider moved. Asked again only for a question of
-  // before, or an iPhone that repeats its answer would be asked forever.
-  if (hint && askedAt < hint.at && isAwayFrom(reading, hint.coords)) {
-    if (!latestPosition && question.askedAt < hint.at) void refreshLatestPosition();
+  const denied = said.filter((later) => denies(later, reading));
+  if (denied.length === 0) {
+    noteLatestPosition(reading);
     return;
   }
-  noteLatestPosition(reading);
+  // Asked before something else said the rider is away from there. Asked again only for a question of before, or
+  // an iPhone that repeats its answer would be asked forever.
+  if (!latestPosition && denied.some(({ at }) => question.askedAt < at)) void refreshLatestPosition();
 }
 
 /**
@@ -189,7 +203,10 @@ export function isDatedLongAgo(fix: Location.LocationObject, askedOn: number): b
  * Nobody knows how old it is, so it does not say where the rider is.
  */
 export function noteUnaskedFix({ coords }: Pick<Location.LocationObject, 'coords'>): void {
-  noteHint(coords, performance.now());
+  if (!isPlace(coords)) return;
+  const statement = { coords, at: performance.now() };
+  remember(statement);
+  doubt(statement);
 }
 
 /** Where the phone was in the last two minutes, if the app knows. */
