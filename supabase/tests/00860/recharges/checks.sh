@@ -76,6 +76,20 @@ if [ "$MIG" != none ]; then
     db -c "SELECT stub.returned('old known')" >/dev/null || FAILED=1
     check "H6 one that the file knows, returned untouched" "$ran $(value "SELECT stub.balance('known') || ' ' || public._recharge_shortfall(stub.id('known'))")" "0 0 0"
   done
+  # One that the file knows, and its movement already says something else. Or the same, and then it runs.
+  for how in "the same|[{\"anchor_usd_cents_delta\": 4000}]" "more dollars|[{\"anchor_usd_cents_delta\": 6000}]" "fewer dollars|[{\"anchor_usd_cents_delta\": 3999.9}]" \
+             "two, the first without dollars|[{\"unbacked_cup_delta\": 40000}, {\"anchor_usd_cents_delta\": 6000}]" "none|[]" "null|null" "not a list|{\"anchor_usd_cents_delta\": 4000}"; do
+    fresh; db -c "SELECT stub.wallet('known'), stub.recharge('old known', 'known', 40), stub.paid('old known')" >/dev/null || exit 2
+    id=$(value "SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('old known')")
+    sed "s/'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000/'$id', 40000, 4000/" "$MIG" > "$TMP/known.sql"
+    db -c "UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": ${how#*|}}' WHERE id = '$id'" >/dev/null || exit 2
+    err=$(apply "$TMP/known.sql" 2>&1); ran=$?
+    if [ "${how%%|*}" = "the same" ]; then check "H9 ${how%%|*}" "$ran" 0; continue; fi
+    [ "$ran" != 0 ] || { echo "FAIL H9 ${how%%|*}: it ran with a recharge that says something else"; FAILED=1; }
+    case "$err" in *"dollars of the recharge"*) ;; *) echo "FAIL H9 ${how%%|*}: it did not stop for the recharge: $err"; FAILED=1;; esac
+    nothing_behind "H9 ${how%%|*}"
+    check "H9 ${how%%|*}: the movement stays as it was" "$(value "SELECT metadata -> 'anchor_directives' = '${how#*|}'::jsonb FROM public.ledger_transactions WHERE id = '$id'")" t
+  done
 fi
 
 fresh
