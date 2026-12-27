@@ -126,14 +126,14 @@ describe.concurrent('the pages with small text', () => {
     },
   );
 
-  it.for([['vehicles', 360, 2], ['vehicles', 1280, 3], ['faqs', 1024, 1], ['faqs', 1280, 3], ['pois', 768, 4], ['pois', 1280, 4]] as const)(
+  it.for([['vehicles', 360, 2], ['vehicles', 1280, 3], ['faqs', 1024, 1], ['faqs', 1280, 3], ['pois', 768, 4], ['pois', 1280, 4], ['reports', 320, 2], ['reports', 1280, 2]] as const)(
     'at the normal text size %s keeps its columns at %s px: %s',
     async ([show, width, columns], { open }) => {
       const { press, ready, answers } = FORMS[show]!;
       const page = await open({ show, width, height: 6000, answers: { ...answers } });
       const main = page.locator('main');
       if (press) await main.locator('button').filter({ hasText: press }).first().click();
-      const inside = main.getByText(show === 'pois' ? 'Solo activos' : ready, { exact: true }).first();
+      const inside = main.getByText({ pois: 'Solo activos', reports: 'Operativa' }[show as string] ?? ready, { exact: true }).first();
       await inside.waitFor({ state: 'attached' });
       expect(await inside.evaluate((el) => getComputedStyle(el.closest('.grid')!).gridTemplateColumns.split(' ').filter((track) => track !== '0px').length)).toBe(columns);
     },

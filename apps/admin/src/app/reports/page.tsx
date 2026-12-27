@@ -177,7 +177,7 @@ export default function ReportsPage() {
             const total = value.busy + value.idle + value.offline;
             return <div className="space-y-3">
               <div className="flex h-6 overflow-hidden rounded-full">{(['busy', 'idle', 'offline'] as const).map((key, i) => <div key={key} className={COLORS[i]} style={{ width: `${total > 0 ? value[key] / total * 100 : 0}%` }} title={`${t(`reports.util_${key}`)}: ${value[key]}`} />)}</div>
-              <dl className="grid grid-cols-3 gap-3 text-sm">{(['busy', 'idle', 'offline'] as const).map(key => <div key={key}><dt className="text-ink-muted">{t(`reports.util_${key}`)}</dt><dd>{value[key]}</dd></div>)}</dl>
+              <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(4.5rem,30%)),1fr))] gap-3 text-sm">{(['busy', 'idle', 'offline'] as const).map(key => <div key={key}><dt className="text-ink-muted">{t(`reports.util_${key}`)}</dt><dd>{value[key]}</dd></div>)}</dl>
             </div>;
           })()}
         </SectionCard>
@@ -191,7 +191,7 @@ export default function ReportsPage() {
           </dl>}
         </SectionCard>
         <SectionCard title={t('reports.section_health_title')} description={t('reports.section_health_description')}>
-          <dl className="grid grid-cols-2 gap-3 text-sm">{(['apiOk', 'dbOk'] as const).map(key => <div key={key}><dt className="text-ink-muted">{t(key === 'apiOk' ? 'reports.health_api' : 'reports.health_db')}</dt><dd>{!health ? t('metrics.unavailable') : t(health[key] ? 'reports.health_ok' : 'reports.health_down')}</dd></div>)}</dl>
+          <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(6rem,40%)),1fr))] gap-3 text-sm">{(['apiOk', 'dbOk'] as const).map(key => <div key={key}><dt className="text-ink-muted">{t(key === 'apiOk' ? 'reports.health_api' : 'reports.health_db')}</dt><dd>{!health ? t('metrics.unavailable') : t(health[key] ? 'reports.health_ok' : 'reports.health_down')}</dd></div>)}</dl>
         </SectionCard>
       </section>
       {role && !roleLoading && <ProductFailuresSection key={role} days={period.days} />}
