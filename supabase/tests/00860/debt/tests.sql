@@ -685,6 +685,7 @@ SELECT count(stub.recharge(w, w || ' r' || n, 10000)) FROM unnest(ARRAY['M1', 'M
 SELECT stub.returned('M1 covered'), stub.returned('M4 covered');
 SELECT pg_temp.is('M0 what they show', pg_temp.shows('M1') || ', ' || pg_temp.shows('M2') || ', ' || pg_temp.shows('M4'), '2058000000 0, 2107000000 0, 2058000000 0');
 SELECT stub.rate(5000); DELETE FROM public.rpc_attempt_log;
+SELECT stub.open('M2 friend', 'customer_cash'); SELECT pg_temp.is('M2 worth more than that, and a gift from it', pg_temp.tries('M2', 'M2 friend', 100000) || ' ' || pg_temp.shows('M2 friend') || ' ' || round((stub.wallet('M2')).anchor_usd_cents), 'sent 100000 0 42998000'); SELECT stub.move('M2', 100000, 'transfer_in', 2000, 0);
 CREATE FUNCTION pg_temp.night(p_name text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM stub.night(); EXCEPTION WHEN numeric_value_out_of_range THEN PERFORM pg_temp.is(p_name, 'the night stops for everybody'::text, ''::text); END $$;
 SELECT pg_temp.night('M1');
 SELECT pg_temp.is('M1 the night leaves what it is worth', pg_temp.shows('M1'), '2100000000 0'); SELECT pg_temp.is('M1 and does the others', stub.balance('M3'), 50000);

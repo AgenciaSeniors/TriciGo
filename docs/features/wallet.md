@@ -34,11 +34,10 @@ and what comes in afterwards pays it first. A balance below zero with no debt is
 the exchange rate of that day: the revaluation of the night corrects it. The
 wallet of a passenger stops at zero.
 
-When a recharge that paid part of a debt is taken back, that part is owed again.
-If the wallet still has dollars of another recharge, they pay it at once, at the
-rate that every movement uses, and the refund writes which recharge brought them
-(`debt_paid_with`): when that one is taken back too, what it paid is owed again in
-the same pesos. So a wallet never owes and has dollars at the same time.
+When the bank takes back a recharge, the dollars that it brought leave the wallet.
+The ones that are not there any more are owed in pesos, at the rate of that day,
+whether they went to rides or to a debt. So a wallet never owes and has dollars at
+the same time.
 
 A gift is not taken back when it paid a debt or when one of the two people owes
 something: the panel says so and an administrator adjusts the two wallets. How

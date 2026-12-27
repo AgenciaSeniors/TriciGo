@@ -117,13 +117,13 @@ if [ "$MIG" != none ]; then
     db <<< "$owes" >/dev/null || exit 2; half "cut at $title"
   done < <(grep -n '^-- ── ' "$MIG" | tr -d '\r')
   check "H8 the sections it was cut at" "$cuts" 9
-  # The same debt once somebody looked at it: the file says what backs the wallet and what the recharge paid.
-  sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), 'infinity', /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet'); UPDATE public.ledger_transactions SET metadata = metadata || '{\"debt_paid_cup\": 1500}' WHERE id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('H1 r'));/" "$MIG" > "$TMP/settled.sql"
+  # The same debt once somebody looked at it: the file says what backs the wallet.
+  sed "s/c_settled constant jsonb := jsonb_build_object(/&stub.id('H1 wallet'), 'infinity', /; s/^  -- settled: nothing/  UPDATE public.wallet_accounts SET anchor_usd_cents = anchor_usd_cents - 150 WHERE id = stub.id('H1 wallet');/" "$MIG" > "$TMP/settled.sql"
   for rate in 950 1050; do
     fresh; db <<< "SELECT stub.open('H1'); UPDATE public.wallet_accounts SET id = stub.id('H1 wallet') WHERE user_id = stub.id('H1'); SELECT stub.move('H1', 1500, 'recharge'); $stale SELECT stub.recharge('H1', 'H1 r', 60); SELECT stub.looked_at()" >/dev/null || exit 2
     apply "$TMP/settled.sql" >/dev/null || { echo "FAIL H1 the settled wallet still stops it"; FAILED=1; }
     db -c "SELECT stub.night()" >/dev/null; check "H1 settled, and the night leaves it so ($rate)" "$(value "SELECT stub.balance('H1')")" 58500
     db -c "SELECT stub.rate($rate); SELECT stub.returned('H1 r'); SELECT stub.night()" >/dev/null
-    check "H1 and the recharge returned at $rate leaves the debt it paid" "$(value "SELECT balance || ' ' || debt_cup FROM public.wallet_accounts WHERE user_id = stub.id('H1')")" "-1500 1500"
+    check "H1 and the recharge returned at $rate leaves the dollar and a half that paid the debt" "$(value "SELECT balance || ' ' || debt_cup FROM public.wallet_accounts WHERE user_id = stub.id('H1')")" "-$((rate * 3 / 2)) $((rate * 3 / 2))"
   done
 fi
