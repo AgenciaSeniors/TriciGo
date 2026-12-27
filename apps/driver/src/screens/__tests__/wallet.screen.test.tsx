@@ -17,7 +17,7 @@ import { SCREEN_GUTTER } from '@tricigo/theme';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
-import { colors, cubanLight } from '@tricigo/theme';
+import { colors, cubanDark, cubanLight } from '@tricigo/theme';
 import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
@@ -31,7 +31,8 @@ import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
 import { contrast, hex, over, parseColor } from './support/nativewindColors';
 
-const theme = vi.hoisted(() => ({ scheme: 'light', text: 1 }));
+// The theme and the text size the screen reads.
+const theme = vi.hoisted(() => ({ scheme: 'light' as 'light' | 'dark', text: 1 }));
 vi.mock('react-native', async (importOriginal) => {
   const real = await importOriginal<typeof import('react-native')>();
   return { ...real, useColorScheme: () => theme.scheme, useWindowDimensions: () => ({ ...real.useWindowDimensions(), fontScale: theme.text }) };
@@ -356,6 +357,25 @@ describe('driver Credit tab: the dollar line under the balance', () => {
     await waitFor(() => expect(screenText()).toContain('+5,000'));
     expect(screenText()).toContain('Bono');
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rpc/get_my_wallet_transactions'))).toBe(true);
+  });
+});
+
+// TG-100 round 2 (R3): the dollar line, measured on what renders: its painted colour over the card, which is
+// one solid surface since #1520.
+describe.each(['light', 'dark'] as const)('driver Credit tab: the dollar line on the card, %s theme', (mode) => {
+  afterEach(() => { theme.scheme = 'light'; });
+
+  it('reads at 4.5:1 or more', async () => {
+    theme.scheme = mode;
+    wallet({ anchorUsdCents: '148.0000', unbackedCup: 3925 });
+    await renderScreen(WalletScreen);
+    const line = await waitFor(() => getByText('≈ 5.48 USD · 1.48 USD con valor protegido'));
+    const card = getByText(tr('wallet.balance_label', { ns: 'driver' })).parentElement!.parentElement!;
+    expect(card.contains(line)).toBe(true);
+    const fill = parseColor(getComputedStyle(card).backgroundColor)!;
+    expect(hex(fill)).toBe((mode === 'dark' ? cubanDark : cubanLight).bg.elev1);
+    const color = parseColor(getComputedStyle(line).color)!;
+    expect(contrast(over(color, fill), fill)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

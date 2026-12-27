@@ -176,7 +176,7 @@ export default function DriverTicketDetailScreen() {
             {item.message}
           </Text>
         </View>
-        <Text variant="caption" color="primary" className="mt-0.5 mx-1 opacity-40">
+        <Text variant="caption" color="secondary" className="mt-0.5 mx-1">
           {new Date(item.created_at).toLocaleTimeString('es-CU', {
             hour: '2-digit',
             minute: '2-digit',
@@ -241,7 +241,7 @@ export default function DriverTicketDetailScreen() {
             ListEmptyComponent={
               ready ? (
                 <View className="flex-1 items-center justify-center">
-                  <Text variant="bodySmall" color="primary" className="opacity-50">
+                  <Text variant="bodySmall" color="secondary">
                     {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
                   </Text>
                 </View>
@@ -289,7 +289,7 @@ export default function DriverTicketDetailScreen() {
             </View>
           ) : (
             <View className="py-3 border-t" style={{ paddingHorizontal: SCREEN_GUTTER, borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
-              <Text variant="bodySmall" color="primary" className="text-center opacity-50">
+              <Text variant="bodySmall" color="secondary" className="text-center">
                 {ticket?.status === 'resolved'
                   ? td('profile.ticket_resolved_notice', { defaultValue: 'Este ticket está resuelto' })
                   : td('profile.ticket_closed_notice', { defaultValue: 'Este ticket está cerrado' })}

@@ -1671,7 +1671,7 @@ function NativeWalletScreen() {
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
                           />
-                          <Text style={{ fontSize: 15, fontWeight: '600', color: isDark ? tokens.accent.warm : colors.warning.dark, ...TABULAR }}>
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: tokens.accent.warmText, ...TABULAR }}>
                             {heroSubtitle}
                           </Text>
                         </View>

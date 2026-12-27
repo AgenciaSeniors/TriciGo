@@ -12,6 +12,8 @@
  *  - the camera's bottom padding and the recenter button follow the sheet's real height.
  */
 
+import { isLargeText } from '@tricigo/ui/largeText';
+
 /** gorhom's handle. */
 export const HOME_SHEET_HANDLE_H = 24;
 /**
@@ -225,17 +227,44 @@ export function homeSummaryHeight(
 /** The line under "Conectarme" when the server is out of reach (TG-113): its gap and line height. */
 export const HOME_CONNECTION_LINE = { gap: 8, line: 20 } as const;
 
+/** A button of the pinned actions, and the gap between two of them. */
+export const HOME_ACTION = { minH: 48, line: 18, padV: 6, gap: 10 } as const;
+/** The window's width and the person's text size (`useWindowDimensions`). */
+export interface HomeTextSize { windowW: number; fontScale: number }
+const NORMAL_TEXT: HomeTextSize = { windowW: 0, fontScale: 1 };
+
+/**
+ * Whether the two pinned actions go one under the other. The answer comes from the window and the
+ * text size, never from how the row wrapped: the sheet needs its height before it is laid out, and
+ * a height that changes while the sheet opens leaves it below the screen (reanimated 4.3.0).
+ *
+ * In a row each button has half the sheet (its 40 of padding and the gap out), less the icon (22)
+ * and 8 on each side. "Desconectar" is 80 pt wide at 14, and "Reanudar trabajo" never fits large.
+ */
+export function homeActionsStacked({ windowW, fontScale }: HomeTextSize, isOnBreak = false): boolean {
+  if (!isLargeText(fontScale)) return false;
+  return isOnBreak || (windowW - 40 - HOME_ACTION.gap) / 2 - 22 - 16 < 80 * fontScale;
+}
+
+/** The two pinned actions: one row of 48, or two buttons whose line grows with the text. */
+function homeActionsHeight(text: HomeTextSize, isOnBreak: boolean): number {
+  if (!homeActionsStacked(text, isOnBreak)) return HOME_ACTION.minH;
+  const button = Math.max(HOME_ACTION.minH, Math.ceil(HOME_ACTION.line * text.fontScale) + 2 * HOME_ACTION.padV);
+  return 2 * button + HOME_ACTION.gap;
+}
+
 /**
  * The pinned footer's height in each state, with DraggableSheet's padding: "Conectarme" (60) and,
  * out of reach, the line under it; "Pausar · Desconectar" (48); on a break "Reanudar trabajo" (56)
- * above "Desconectar completamente" (4 + 44), or both in one row (48) in the compact form.
+ * above "Desconectar completamente" (4 + 44), or both in one row (48) in the compact form. The two
+ * that share a row go one under the other with large text (homeActionsStacked).
  */
 export function homeFooterHeight({
-  isOnline, isOnBreak, reachable, compact,
-}: { isOnline: boolean; isOnBreak: boolean; reachable: boolean; compact: boolean }): number {
+  isOnline, isOnBreak, reachable, compact, text = NORMAL_TEXT,
+}: { isOnline: boolean; isOnBreak: boolean; reachable: boolean; compact: boolean; text?: HomeTextSize }): number {
   if (!isOnline) return FOOTER_PAD + 60 + (reachable ? 0 : HOME_CONNECTION_LINE.gap + HOME_CONNECTION_LINE.line);
-  if (isOnBreak) return FOOTER_PAD + (compact ? 48 : 56 + 4 + 44);
-  return FOOTER_PAD + 48;
+  if (isOnBreak) return FOOTER_PAD + (compact ? homeActionsHeight(text, true) : 56 + 4 + 44);
+  return FOOTER_PAD + homeActionsHeight(text, false);
 }
 
 /**
@@ -246,15 +275,15 @@ export function homeFooterHeight({
  * covered. An unknown window height (0) keeps the full form.
  */
 export function homeSummaryVariant({
-  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false, unread = null,
+  containerH, topInset, isOnline, isOnBreak, reachable, withLastRide, withComparison = false, unread = null, text,
 }: {
   containerH: number; topInset: number; isOnline: boolean; isOnBreak: boolean; reachable: boolean; withLastRide: boolean;
-  withComparison?: boolean; unread?: HomeUnread;
+  withComparison?: boolean; unread?: HomeUnread; text?: HomeTextSize;
 }): HomeSummaryVariant {
   if (containerH <= 0) return 'full';
   const cap = Math.max(0, containerH - topInset) - HOME_SHEET_MIN_MAP_H;
   const full = HOME_SHEET_CONTENT_TOP + homeSummaryHeight('full', withLastRide, withComparison, unread)
-    + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false });
+    + homeFooterHeight({ isOnline, isOnBreak, reachable, compact: false, text });
   return full <= cap ? 'full' : 'compact';
 }
 

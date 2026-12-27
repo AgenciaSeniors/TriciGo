@@ -1716,7 +1716,8 @@ function NativeDriverHomeScreen() {
                 renderItem={renderRequest}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                style={{ marginTop: 8, maxHeight: 160 }}
+                // On a short screen the other offers give way before the first one does (TG-109).
+                style={{ marginTop: 8, maxHeight: 160, flexShrink: 1000 }}
               />
             )}
           </View>
@@ -1926,7 +1927,7 @@ const styles = StyleSheet.create({
   },
   statCardLabel: {
     fontSize: 11,
-    color: '#6b7280',
+    color: '#9ca3af',
     fontFamily: 'Inter',
     fontWeight: '500',
     marginTop: 6,

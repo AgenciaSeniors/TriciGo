@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FareEstimate } from '@tricigo/types';
-import { scheduledForecastMessage, scheduledRidePriceMessage, canCancelScheduledPriceRise } from '../scheduledPrice';
+import { scheduledForecastMessage, scheduledRidePriceMessage, canCancelScheduledPriceRise, scheduledPriceIsHigher } from '../scheduledPrice';
 import { cancelPenaltyNotice } from '../cancelPenaltyNotice';
 const format = (cup: number) => `${cup} CUP`;
 const forecast = (values: Partial<FareEstimate>) => ({ is_forecast: true, forecast_source: 'forecast', estimated_fare_cup: 2000,
@@ -27,6 +27,13 @@ describe('scheduled prices (TG-90)', () => {
   expect(scheduledRidePriceMessage({ is_scheduled: true, scheduled_quoted_fare_cup: 1800,
    scheduled_repriced_fare_cup: 3060, estimated_fare_cup: 4000, discount_amount_cup: 400 }, format))
    .toMatchObject({ key: 'schedule.updated_price', price: '3600 CUP', previous: '1800 CUP' });
+ });
+ it('a cheaper vehicle chosen later keeps the right to cancel, and the price is no longer said to be higher', () => {
+  const ride = { is_scheduled: true, status: 'accepted' as const, pickup_at: null, scheduled_quoted_fare_cup: 2000, scheduled_repriced_fare_cup: 3400, scheduled_price_rose: true, estimated_fare_cup: 3400, discount_amount_cup: 0 };
+  expect(scheduledPriceIsHigher(ride)).toBe(true);
+  expect(canCancelScheduledPriceRise({ ...ride, estimated_fare_cup: 1500 })).toBe(true);
+  expect(scheduledPriceIsHigher({ ...ride, estimated_fare_cup: 1500 })).toBe(false);
+  expect(scheduledPriceIsHigher({ ...ride, discount_amount_cup: 1400 })).toBe(false);
  });
  it('only a server-confirmed rise before pickup establishes the cancellation right', () => {
   const ride = { is_scheduled: true, status: 'accepted' as const, scheduled_price_rose: true };

@@ -60,7 +60,8 @@ import {
   fetchMultiStopRoute,
   deriveReceiptNo,
   driverFare,
-  paidMixed,
+  chargedMixed,
+  isCompanyChargeUnknown,
   rideCharge,
   rideFareBreakdown,
   rideFareRecord,
@@ -87,6 +88,7 @@ import { realtimeStatusLogger } from './_realtime-status';
 import { AppError, AuthError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
 import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { quoteRoutes, readFlagAhead } from '../vehicleRoutes';
 import { isMissingRpc } from './_ops-rpc';
 
 /** The parts of a PostgREST error createRide reads. */
@@ -972,6 +974,8 @@ export const rideService = {
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
     const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
+    // TG-89: with the rest, so the quote does not wait for the switch after the route.
+    readFlagAhead(allRoutePoints, params.service_type);
     const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums, waitCap] =
       await Promise.all([
         supabase
@@ -1035,9 +1039,10 @@ export const rideService = {
         quoteWaitCap(supabase),
       ]);
 
-    if (configResult.error) throw configResult.error;
+    // PGRST116: no row. The service has no active price, which is not a failure that passes (TG-100).
+    if (configResult.error && configResult.error.code !== 'PGRST116') throw configResult.error;
     const svcConfig = configResult.data as ServiceTypeConfig | null;
-    if (!svcConfig) throw new Error(`Service type config not found for ${params.service_type}`);
+    if (!svcConfig) throw new AppError(`Service type config not found for ${params.service_type}`, 'SERVICE_NOT_PRICED', 404);
     const pricingRules = rulesResult.data;
 
     // Find matching time-based rule (using pure function)
@@ -1106,10 +1111,12 @@ export const rideService = {
     // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
     // grows from such an answer, never shrinks. A plausible route is unchanged.
     const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
-    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
-    const directRoute = directRouteResult
-      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
-      : null;
+    // TG-89: the router answers for a car. A vehicle that may not use the bay tunnel is quoted the
+    // way round it, when vehicle_routes_enabled is on; otherwise this is the same route.
+    const ends = [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!];
+    const forVehicle = await quoteRoutes(routeResult, directRouteResult, allRoutePoints, params.service_type);
+    const route = forVehicle.route ? plausibleRoute(forVehicle.route, allRoutePoints.map(toGeo)) : null;
+    const directRoute = forVehicle.directRoute ? plausibleRoute(forVehicle.directRoute, ends.map(toGeo)) : null;
 
     let roadDistance: number;
     let displayDuration: number;
@@ -1336,6 +1343,8 @@ export const rideService = {
         ...(zone && zoneSetFare
           ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
+        ...(forVehicle.notice ? { vehicle_route: forVehicle.notice } : {}),
+        quoted_route: forVehicle.quoted,
         ...(pricingBand ? { pricing_band: pricingBand } : {}),
         ...(waitTerms ? { wait_terms: waitTerms } : {}),
       };
@@ -4207,7 +4216,7 @@ export const rideService = {
     const { data: _rideRaw, error: rideErr } = await supabase
       .from('rides')
       .select(
-        'id, status, customer_id, driver_id, service_type, payment_method, ' +
+        'id, status, customer_id, driver_id, service_type, payment_method, ride_mode, ' +
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, discount_amount_cup, shared_ride_discount_cup, ' +
         'fare_raise_cup, fare_raise_pct, wait_time_charge_cup, wait_time_minutes, tip_amount, ' +
@@ -4250,7 +4259,7 @@ export const rideService = {
       distanceM: ride.actual_distance_m ?? ride.estimated_distance_m ?? 0,
       durationS: ride.actual_duration_s ?? ride.estimated_duration_s ?? 0,
       paymentMethod: ride.payment_method,
-      paid: paidMixed(ride),
+      paid: chargedMixed(ride),
       exchangeRateUsdCup: ride.exchange_rate_usd_cup != null ? Number(ride.exchange_rate_usd_cup) : null,
     };
 
@@ -4301,6 +4310,7 @@ export const rideService = {
         driverName: (driverUser?.full_name as string | null) ?? null,
         vehiclePlate,
         fare: rideFareBreakdown(ride, record),
+        companyChargeUnknown: isCompanyChargeUnknown(ride),
       };
     }
 

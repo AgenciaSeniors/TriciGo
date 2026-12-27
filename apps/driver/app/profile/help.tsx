@@ -161,7 +161,7 @@ export default function DriverHelpScreen() {
               <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
                 {item.subject}
               </Text>
-              <Text variant="caption" color="primary" className="mt-0.5 opacity-50">
+              <Text variant="caption" color="secondary" className="mt-0.5">
                 {new Date(item.created_at).toLocaleDateString('es-CU', {
                   day: 'numeric',
                   month: 'short',
@@ -292,7 +292,7 @@ export default function DriverHelpScreen() {
               <ErrorState description={t(readError)} onRetry={fetchTickets} retrying={loadingTickets} />
             ) : !loadingTickets ? (
               <View className="items-center py-6">
-                <Text variant="bodySmall" color="primary" className="opacity-50">
+                <Text variant="bodySmall" color="secondary">
                   {t('profile.help_no_tickets')}
                 </Text>
               </View>

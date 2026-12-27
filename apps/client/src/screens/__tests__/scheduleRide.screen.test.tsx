@@ -14,7 +14,7 @@ import type { FareEstimate, Ride } from '@tricigo/types';
 import { act, useReducer } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Platform } from 'react-native';
+import { Alert, Dimensions, Platform } from 'react-native';
 // @ts-expect-error react-native-web ships no types; its Alert is the one the web build runs.
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
@@ -423,6 +423,19 @@ describe('rider app, the days the calendar offers', () => {
   });
 });
 
+// At 320 and 200 % the hour was cut on the right: «1:50 a. m».
+it.each([[360, 1, 'row'], [320, 2, 'column']] as const)('rider app, the day and the hour at width %s and scale %s', async (width, fontScale, direction) => {
+  const sized = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 640, scale: 2, fontScale });
+  try {
+    await renderScreen(ScheduleRideRow, { value: scheduleFromField('2026-12-20T09:30'), onChange: vi.fn() });
+    const hour = getButton(/^Hora:/);
+    expect(getComputedStyle(hour.parentElement!).flexDirection).toBe(direction);
+    expect(getComputedStyle(hour).width === '100%').toBe(direction === 'column');
+  } finally {
+    sized.mockRestore();
+  }
+});
+
 describe('rider app, the detail of a scheduled ride', () => {
   const ride = {
     id: RIDE_ID, customer_id: RIDER.id, driver_id: null, status: 'searching', is_scheduled: true, scheduled_notified: false,
@@ -720,6 +733,23 @@ describe('rider app, with scheduled_rides_enabled off', () => {
 });
 
 
+describe('scheduled request keeps its action and price (TG-90)', () => {
+  it.each([[320, 1], [320, 2], [360, 2], [360, 1]])('uses the shared button at width %s, font scale %s', async (width, fontScale) => {
+    const size = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 800, scale: 2, fontScale });
+    onTestFinished(() => size.mockRestore());
+    await openBookingSheet();
+    await act(async () => { useRideStore.getState().setScheduledAt(new Date(Date.now() + 2 * 3600_000)); });
+    await waitFor(() => getButton(/^Programar Triciclo · aprox\. [\d,]+ CUP/));
+    const action = document.querySelector<HTMLElement>('[data-testid="booking-request-label"]')!;
+    const price = document.querySelector<HTMLElement>('[data-testid="booking-request-price"]')!;
+    expect(action.textContent).toBe('Programar Triciclo');
+    expect(price.textContent).toMatch(/^aprox\. [\d,]+ CUP$/);
+    const layout = getComputedStyle(document.querySelector('[data-testid="booking-request-button"]')!);
+    expect(layout.flexDirection).toBe(width === 360 && fontScale === 1 ? 'row' : 'column');
+    expect(inserts()).toHaveLength(0);
+  }, 30000);
+});
+
 describe('scheduled estimate and updated price wording (TG-90)', () => {
   it.each([
     [{ forecast_source: 'forecast', forecast_pop: 0.5, surge_multiplier: 1.7 }, 'Incluye recargo por lluvia: el pronóstico da 50 % de probabilidad.'],
@@ -735,11 +765,80 @@ describe('scheduled estimate and updated price wording (TG-90)', () => {
   it.each([
     [{ status: 'searching', scheduled_notified: false }, 'Precio estimado: 2,000 CUP'],
     [{ status: 'accepted', estimated_fare_cup: 3400, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 3,400 CUP (antes 2,000 CUP)'],
+    // Support changed it to a cheaper vehicle after the price rose.
+    [{ status: 'accepted', estimated_fare_cup: 1500, scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true }, 'Precio actualizado: 1,500 CUP (antes 2,000 CUP)'],
   ] as const)('the detail carries its payable price', async (fields, text) => {
     const ride = { id: RIDE_ID, is_scheduled: true, scheduled_at: new Date(Date.now()+86400000).toISOString(),
       payment_method: 'cash', estimated_fare_cup: 2000, discount_amount_cup: 0, ...fields } as Ride;
     await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
     expect(screenText()).toContain(text);
-    if (ride.scheduled_price_rose) expect(screenText()).toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    // This branch offers only Open ride, not cancellation.
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+});
+
+
+describe('scheduled free cancellation notice follows its action (TG-90)', () => {
+  beforeEach(() => { vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 }); });
+  afterEach(() => vi.restoreAllMocks());
+
+  const repricedRide = (fare = 3400, live = false) => ({
+    id: RIDE_ID, is_scheduled: true, status: 'searching', driver_id: null,
+    scheduled_at: new Date(Date.now() + 86400000).toISOString(), scheduled_notified: live,
+    payment_method: 'cash', estimated_fare_cup: fare, discount_amount_cup: 0,
+    scheduled_repriced_fare_cup: 3400, scheduled_quoted_fare_cup: 2000, scheduled_price_rose: true,
+  } as Ride);
+  const notice = (fare: number) => fare > 2000
+    ? 'El precio subió. Puedes cancelar gratis hasta que empiece el viaje.'
+    : 'Puedes cancelar gratis hasta que empiece el viaje.';
+  const cancelButtons = () => Array.from(document.querySelectorAll('[role="button"], button'))
+    .filter(el => el.textContent === 'Cancelar viaje');
+
+  it.each([3400, 1500])('waits for the server before promising a free cancel at %s, then keeps the margin', async (fare) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', async () => {
+      probed = true;
+      await held;
+      return json({ error: 'ride_not_found' });
+    });
+    const ride = repricedRide(fare);
+    try {
+      await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+      await waitFor(() => expect(probed).toBe(true));
+      expect(cancelButtons()).toHaveLength(0);
+      expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+    } finally {
+      await act(async () => { release(); });
+    }
+    await waitFor(() => expect(cancelButtons()).toHaveLength(1));
+    const note = getByText(notice(fare));
+    expect(parseFloat(getComputedStyle(note).marginBottom)).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each([
+    [404, { code: 'PGRST202', message: 'Could not find the function public.cancel_scheduled_ride' }],
+    [503, { message: 'unavailable' }],
+  ])('does not promise free cancellation after the capability probe fails (%s)', async (status, body) => {
+    let probed = false;
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => {
+      probed = true;
+      return json(body, { status });
+    });
+    const ride = repricedRide();
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    await waitFor(() => expect(probed).toBe(true));
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
+  });
+
+  it.each([3400, 1500])('offers only Open ride and no cancellation promise for a live fare %s', async (fare) => {
+    const ride = repricedRide(fare, true);
+    await renderScreen(() => <ScheduledRideCard ride={ride} onRefresh={() => undefined} />);
+    expect(screenText()).toContain('Ver viaje');
+    expect(screenText()).toContain('Precio actualizado:');
+    expect(cancelButtons()).toHaveLength(0);
+    expect(screenText()).not.toContain('Puedes cancelar gratis hasta que empiece el viaje.');
   });
 });

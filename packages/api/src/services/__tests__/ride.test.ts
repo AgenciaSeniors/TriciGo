@@ -75,7 +75,7 @@ import { rideService } from '../ride.service';
 import { MISSING_COLUMN_RETRY_MS, resetRideProjectionSchemaCache } from '../_ride-projection';
 import { corporateService } from '../corporate.service';
 import { exchangeRateService } from '../exchange-rate.service';
-import { AppError, isRideRefusedByCompany, isRideTooFarError } from '../../errors';
+import { AppError, isRideRefusedByCompany, isRideTooFarError, isServiceNotPricedError } from '../../errors';
 import { resetServerClock } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
@@ -143,6 +143,35 @@ describe('rideService.getLocalFareEstimate', () => {
     }).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'RIDE_TOO_FAR', details: { max_km: 50 } });
     expect(isRideTooFarError(err)).toBe(true);
+  });
+
+  it('a price configuration that could not be read is a passing failure, not a service without a price', async () => {
+    const failed = { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } };
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue(failed);
+    chain.maybeSingle.mockResolvedValue(failed);
+    mockFrom.mockImplementation(() => chain);
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: '57014' });
+    expect(isServiceNotPricedError(err)).toBe(false);
+  });
+
+  // TG-100: a service with no active configuration is not a passing failure, and the app tells them apart.
+  it('refuses a service with no active price configuration with SERVICE_NOT_PRICED', async () => {
+    const chain = createMockQueryChain();
+    // What PostgREST answers with no row: an error for .single(), nothing for .maybeSingle().
+    chain.single.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: 'The result contains 0 rows', hint: null } });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    const err = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'SERVICE_NOT_PRICED' });
+    expect(isServiceNotPricedError(err)).toBe(true);
+    expect(isRideTooFarError(err)).toBe(false);
+    expect(isServiceNotPricedError(new TypeError('Failed to fetch'))).toBe(false);
   });
 
   // TG-397: Capitolio to Hotel Nacional is 4 km, but not through Varadero. Before, it was priced.

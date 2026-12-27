@@ -55,7 +55,8 @@
     "./useDebouncePress": "./src/useDebouncePress.ts",
     "./useDrawableTheme": "./src/useDrawableTheme.ts",
     "./walletRideLinks": "./src/walletRideLinks.ts",
-    "./validation": "./src/validation.ts"
+    "./validation": "./src/validation.ts",
+    "./vehicleRoutes": "./src/vehicleRoutes.ts"
   },
   "dependencies": {
     "@tricigo/types": "workspace:*"

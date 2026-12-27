@@ -349,7 +349,7 @@ export default function DriverGiftScreen() {
               <View className="flex-row items-center flex-1">
                 <Ionicons name="person-circle-outline" size={36} color={colors.primary[500]} />
                 <View className="ml-3 flex-1">
-                  <Text variant="caption" color="primary" className="opacity-50">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
+                  <Text variant="caption" color="secondary">{t('gift.sending_to', { defaultValue: 'Le regalas a' })}</Text>
                   <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>{recipient.full_name}</Text>
                 </View>
               </View>
@@ -371,7 +371,7 @@ export default function DriverGiftScreen() {
                 keyboardType="number-pad"
               />
               {amount.length > 0 && (!amountValid || (balance !== null && !canSend)) ? (
-                <Text variant="caption" style={{ color: colors.error.DEFAULT }} className="mt-1">
+                <Text variant="caption" style={{ color: colors.error.dark }} className="mt-1">
                   {amountValid
                     ? t('gift.insufficient', { defaultValue: 'Saldo insuficiente' })
                     : t('gift.invalid_amount', { defaultValue: 'Monto inválido' })}

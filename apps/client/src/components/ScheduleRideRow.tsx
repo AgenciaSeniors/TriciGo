@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, Switch, View } from 'react-native';
+import { Platform, Pressable, Switch, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Text } from '@tricigo/ui/Text';
@@ -81,6 +81,8 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
   /** Where "Listo" ended the last time it said so, in this opening. */
   const doneEnd = useRef<number | null>(null);
 
+  // With large text the day and the hour take a row each: side by side the hour was cut (320, 200 %).
+  const largeText = useWindowDimensions().fontScale > 1.3;
   const field = (kind: 'date' | 'time', icon: 'calendar-outline' | 'time-outline', text: string, name: string) => (
     <Pressable
       // Already up, the wheel only changes what it turns: nothing below it moves to say so.
@@ -88,12 +90,12 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${text}`}
       style={{
-        flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10,
+        ...(largeText ? { width: '100%' as const } : { flex: 1 }), minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10,
         borderWidth: 1, borderColor: problem ? colors.error.DEFAULT : tokens.line, backgroundColor: tokens.bg.elev1,
       }}
     >
       <Ionicons name={icon} size={18} color={colors.brand.orange} />
-      <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600' }}>{text}</Text>
+      <Text variant="bodySmall" style={{ color: tokens.ink.primary, fontWeight: '600', ...(largeText ? { flex: 1 } : null) }}>{text}</Text>
     </Pressable>
   );
 
@@ -136,7 +138,7 @@ export function ScheduleRideRow({ value, onChange, onWheelShown, estimate, forma
 
       {value && (
         <>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <View style={{ flexDirection: largeText ? 'column' : 'row', gap: 8, marginTop: 8 }}>
             {field('date', 'calendar-outline', when.slice(0, cut), t('schedule.day', { defaultValue: 'Día' }))}
             {field('time', 'time-outline', when.slice(cut + 1).trim(), t('schedule.hour', { defaultValue: 'Hora' }))}
           </View>

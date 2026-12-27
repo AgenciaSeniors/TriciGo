@@ -18,6 +18,7 @@
  *
  * Microcopy unification + redundancy trim land in PR-C.
  */
+import { useCommissionRate } from '@/hooks/useCommissionRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useRideCloseState } from '@/hooks/useRideCloseState';
 import { TripActionFeedback } from './trip/TripActionFeedback';
@@ -31,9 +32,6 @@ import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
   cubaTimeZone,
-  driverRideAmount,
-  driverRideUnit,
-  formatTRC,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -43,7 +41,6 @@ import {
   navigationLegFor,
   shouldOfferFinishRide,
   FINISH_RIDE_RADIUS_M,
-  driverExpectedFare,
   waitStartsAt,
   logger,
   usablePosition,
@@ -54,7 +51,6 @@ import {
   incidentService,
   deliveryService,
   rideService,
-  walletService,
   trustedContactService,
   getSupabaseClient,
   serverNowMs,
@@ -67,6 +63,7 @@ import { requestTripSync, useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
+import { DriverPaymentLine } from './trip/DriverPaymentLine';
 import { CancelTripSheet } from './trip/CancelTripSheet';
 import { ParcelCard } from './trip/ParcelCard';
 import { ParcelReportSheet } from './trip/ParcelReportSheet';
@@ -86,6 +83,7 @@ import { useDestinationArrival } from '@/hooks/useDestinationArrival';
 // layer without losing the info.
 // import { ETABadge } from '@tricigo/ui/ETABadge';
 import { useInAppNavigation } from '@/hooks/useInAppNavigation';
+import { useNavRouteStore } from '@/stores/navRoute.store';
 import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { useLocationStore } from '@/stores/location.store';
@@ -111,9 +109,10 @@ import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
 import {
-  ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
+  ARRIVAL_PANEL_GAP, STEP_ACTION_H, arrivalPanelMaxHeight, fitsPinnedMoney, tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset,
   WEB_SHEET_HANDLE_H, webTripSheetMax,
 } from '@/utils/tripSheet';
+import { driverPaymentView } from '@/utils/driverPayment';
 import { arrivalWords, arrivalYesTooFar } from '@/utils/destinationConfirmation';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import { useTripSheetStore, type TripSheetKind } from '@/stores/tripSheet.store';
@@ -157,6 +156,10 @@ function useActionLabels(): Partial<Record<RideStatus, string>> {
     arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar viaje' }),
   };
 }
+
+/** The money line in the sheet's footer (TG-109): whole, or its main figure when that is what fits. */
+type PinnedMoneyPart = 'pinned' | 'pinned-min';
+const PINNED_MONEY_PARTS: readonly PinnedMoneyPart[] = ['pinned', 'pinned-min'];
 
 // ─── Map data hook (exported, used by the parent for map rendering) ──
 
@@ -249,7 +252,7 @@ export function useActiveTripMapData() {
   // with a 5 s min interval, so when the driver takes a parallel street
   // the polyline catches up within seconds. Replaces the old combo of
   // `useRoutePolyline(driverLocation, target)` + `useRoutePolyline(pickup,
-  // dropoff)` fallback + a never-started `useInAppNavigation` instance —
+  // dropoff)` fallback —
   // that combo refetched on every GPS sample (cache-busting itself) or
   // stayed glued to the original line, depending on OSRM rate-limit.
   //
@@ -263,11 +266,18 @@ export function useActiveTripMapData() {
   // the live route so it threads driver → stops → dropoff during the trip
   // instead of pointing straight at the dropoff (which ignored the stop).
   const pendingMapWaypoints = mapWaypoints.filter((_, i) => mapWaypointStatuses[i] !== 'completed');
+  // While the navigation guides this ride's leg, its route is the line: with two requests the map
+  // could go through the tunnel and the voice round it (TG-89).
+  const navRoute = useNavRouteStore((s) =>
+    s.route && activeTrip && s.route.rideId === activeTrip.id && s.route.leg === navigationLegFor(activeTrip.status) ? s.route : null);
   const liveLegRoute = useLiveDriverRoute(
     driverLocationMap,
     legTo,
+    // Also while the navigation's line is the one drawn: turning it off and on asked for a route
+    // each time the driver entered and left the guide.
     !!legTo,
     isOnTripPhase ? pendingMapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // 00341: pass waypoints so the full pickup→dropoff polyline includes the
   // detour. The legRoute (driver→nextTarget) is still the primary display,
@@ -278,13 +288,13 @@ export function useActiveTripMapData() {
     activeTrip?.pickup_location ?? null,
     activeTrip?.dropoff_location ?? null,
     mapWaypoints.length > 0 ? mapWaypoints : undefined,
+    activeTrip?.service_type,
   );
   // Prefer the live driver→leg polyline once it has at least one road
   // segment (≥ 4 points). Until OSRM responds the first time, fall back
   // to the full pickup→dropoff line so the map isn't blank.
   const routeCoordinates =
     liveLegRoute && liveLegRoute.length >= 4 ? liveLegRoute : fullRoute;
-  const inAppNavMap = useInAppNavigation(driverLocationMap);
 
   // BUG-218 (UX): markers visible at all phases EXCEPT when driver is so
   // close to pickup that they share the same pixel on screen. In that case
@@ -301,9 +311,7 @@ export function useActiveTripMapData() {
     pickupLocation: driverNearPickup ? null : (activeTrip?.pickup_location ?? null),
     dropoffLocation: activeTrip?.dropoff_location ?? null,
     riderLocation: isPickupPhase ? riderLocation : null,
-    routeCoordinates: inAppNavMap.isNavigating && inAppNavMap.routeCoordinates.length > 0
-      ? inAppNavMap.routeCoordinates.map(([lat, lng]: [number, number]) => ({ latitude: lat, longitude: lng }))
-      : routeCoordinates,
+    routeCoordinates: navRoute?.coordinates ?? routeCoordinates,
     // 00341: expose to the parent wrapper so RideMapView can render
     // numbered StopMarker components for each passenger-added stop.
     waypointLocations: mapWaypoints,
@@ -398,22 +406,8 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
   // TG-160: the wait for the passenger's confirmation, and the audited destination arrival.
   const destinationArrival = useDestinationArrival();
 
-  // Fix 4 (display conductor): commission rate live from platform_config
-  // (mirrors IncomingRideCard BUG-fare-audit B4). The "accepted" fare block
-  // shows NET earnings so it matches the offer card the driver just saw (which
-  // also shows net). Default 0.15 keeps the math identical when the platform
-  // really is at 15%, so no flicker while the fetch is in flight / if it fails.
-  const [commissionRate, setCommissionRate] = useState(0.15);
-  useEffect(() => {
-    walletService.getConfigValue('commission_rate')
-      .then((val) => {
-        if (val) {
-          const parsed = parseFloat(String(val).replace(/"/g, ''));
-          if (!isNaN(parsed) && parsed > 0 && parsed < 1) setCommissionRate(parsed);
-        }
-      })
-      .catch(() => { /* best-effort: queda en 0.15 */ });
-  }, []);
+  // The same rate as the offer the driver just saw, and null until it is read (TG-109).
+  const commissionRate = useCommissionRate();
 
   // ── Subscribe to rider's real-time location during pickup phase ──
   // The hook's internal effect keeps the realtime channel alive while
@@ -483,7 +477,16 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
 
   // ── In-app navigation (with TTS voice guidance toggle) ──
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useVoiceGuidancePref();
-  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled);
+  const inAppNav = useInAppNavigation(driverLocation, voiceGuidanceEnabled, activeTrip?.service_type);
+
+  // The map behind the sheet draws the route of the navigation (TG-89).
+  const guidedLeg = activeTrip && inAppNav.isNavigating && !inAppNav.isStale ? inAppNav.leg : null;
+  useEffect(() => {
+    const coordinates = inAppNav.routeCoordinates.map(([latitude, longitude]) => ({ latitude, longitude }));
+    if (!activeTrip?.id || !guidedLeg || coordinates.length < 2) return;
+    useNavRouteStore.getState().setRoute({ rideId: activeTrip.id, leg: guidedLeg, coordinates });
+    return () => useNavRouteStore.getState().setRoute(null);
+  }, [activeTrip?.id, guidedLeg, inAppNav.routeCoordinates]);
 
   // ── Driver proximity haptic alert ──
   useDriverProximityAlert(
@@ -876,16 +879,30 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
   // The sheet stops under the floating header (TG-96 point 12), and its lowest height still
   // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
-  const { height: windowH } = useWindowDimensions();
+  const { height: windowH, width: windowW, fontScale } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
   const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
   // The footer holds the arrival wait above the step action (TG-160): its measured height sizes the
   // lowest snap point, so nothing pinned is cut off with 3-button navigation or larger text.
   const [sheetFooterH, setSheetFooterH] = useState(0);
+  // TG-109: the money line is pinned there too, above both: at the destination the driver sees how
+  // much to collect without opening the sheet, and the system bar is never over the commission. Its
+  // height counts in the three snap points. Where it would leave no room for what scrolls
+  // (fitsPinnedMoney) only its main figure is pinned, and if not even that fits it goes back to the
+  // content. While a form of the line is mounted its last height holds, whatever the step: React
+  // Native sends no onLayout for a box that kept its size. The key is for a form that is not
+  // mounted: measured for another step, amount or text size, it counts as not measured (0), so the
+  // line is tried in the footer again.
+  const moneyKey = [
+    activeTrip?.id, activeTripStatus, activeTrip?.payment_method, activeTrip?.estimated_fare_cup,
+    activeTrip?.discount_amount_cup, windowW, fontScale,
+  ].join('|');
+  const [moneyHeights, setMoneyHeights] = useState<{ key: string } & Partial<Record<PinnedMoneyPart, number>>>({ key: '' });
+  const mountedMoneyPart = useRef<PinnedMoneyPart | null>(null);
+  const [pinnedStepH, setPinnedStepH] = useState(0);
   // The arrival wait never takes the step action's place: past what is left of the room, it scrolls (TG-403).
   const [stepActionH, setStepActionH] = useState(STEP_ACTION_H);
   const [arrivalContentH, setArrivalContentH] = useState(0);
-  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH });
   // TG8-C3-06: on the web the trip panel stops under the measured header and the logo's strip,
   // like its summary, as long as the handle, the pinned action and one row still fit.
   const webTop = Math.max(sheetTopInset, typeof webTopCover === 'number' && Number.isFinite(webTopCover) ? webTopCover : 0);
@@ -900,11 +917,9 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
 
   if (!activeTrip) return null;
 
-  // TG-36: what the passenger pays with the discount taken off, and what should be left. The
-  // estimate alone promised the shared-ride discount too, which the driver does not get back.
-  const expected = driverExpectedFare(activeTrip, commissionRate);
-  // TG-447: a shipment of the pilot keeps its own commission, so the server says the amount.
-  const keepsCup = parcel?.driver_share_cup ?? expected.keepsCup;
+  // TG-447: a shipment of the pilot keeps its own commission, so the server says what stays. Until it
+  // answers, or if it does not say how much, that is not known (undefined) and is left out.
+  const moneyRide = { ...activeTrip, driver_share_cup: parcel ? parcel.driver_share_cup ?? undefined : parcelCase.known ? null : undefined };
 
   // Completed state
   if (activeTrip.status === 'completed') {
@@ -1292,9 +1307,46 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
           </ScrollView>
         );
       })();
-  // The step action is measured by itself: what is left of the room is the wait's.
+  // The step action is measured by itself: what is left of the room is the wait's. The money line
+  // comes after both: it is pinned only in what they leave (fitsPinnedMoney).
   const pinnedStep = stepAction ? <View onLayout={(e) => setStepActionH(e.nativeEvent.layout.height)}>{stepAction}</View> : null;
-  const sheetFooter = arrivalPanel || pinnedStep ? <>{arrivalPanel || null}{pinnedStep}</> : null;
+  const hasPinnedStep = !!(arrivalPanel || pinnedStep);
+  const hasMoney = driverPaymentView(moneyRide, commissionRate) != null;
+  const moneyHeight = (part: PinnedMoneyPart) =>
+    moneyHeights.key === moneyKey || mountedMoneyPart.current === part ? moneyHeights[part] ?? 0 : 0;
+  const pinnedPart = hasMoney
+    ? PINNED_MONEY_PARTS.find((part) => fitsPinnedMoney({
+      windowH, topInset: sheetTopInset, bottomInset: insets.bottom, stepH: hasPinnedStep ? pinnedStepH : 0, moneyH: moneyHeight(part),
+    }))
+    : undefined;
+  const atDestination = activeTrip.status === 'arrived_at_destination';
+  const moneyLead = atDestination ? 'auto' : undefined;
+  const sheetFooter = pinnedPart || hasPinnedStep ? (
+    <>
+      {pinnedPart && (
+        <View
+          key={pinnedPart}
+          ref={(view) => { mountedMoneyPart.current = view ? pinnedPart : null; }}
+          testID="trip-money-pinned"
+          onLayout={(e) => {
+            const { height } = e.nativeEvent.layout;
+            setMoneyHeights((was) => ({ ...(was.key === moneyKey ? was : null), key: moneyKey, [pinnedPart]: height }));
+          }}
+        >
+          <DriverPaymentLine ride={moneyRide} commissionRate={commissionRate} lead={moneyLead} part={pinnedPart} />
+        </View>
+      )}
+      {hasPinnedStep && (
+        <View testID="trip-step-pinned" onLayout={(e) => setPinnedStepH(e.nativeEvent.layout.height)}>
+          {arrivalPanel || null}
+          {pinnedStep}
+        </View>
+      )}
+    </>
+  ) : null;
+  const sheetSnapPoints = tripSheetSnapPoints({
+    windowH, topInset: sheetTopInset, bottomInset: insets.bottom, footerH: sheetFooterH, moneyH: pinnedPart ? moneyHeight(pinnedPart) : 0,
+  });
 
   return (
     <DraggableSheet
@@ -1342,7 +1394,9 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
           progress={inAppNav.progress}
           nextManeuverDistance_m={inAppNav.nextManeuverDistance_m}
           leg={inAppNav.leg}
+          vehicleRoute={inAppNav.vehicleRoute}
           isRerouting={inAppNav.isRerouting}
+          isStale={inAppNav.isStale}
           onStop={inAppNav.stopNavigation}
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}
@@ -1597,6 +1651,21 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
         />
       )}
 
+      {/* TG-109: the money line is pinned in the footer (sheetFooter); at the destination, where the
+          money changes hands, the notes that say where it goes are here. When the line does not fit
+          whole in the footer, all of it is here, after the step's own actions. */}
+      {/* Not a card: it keeps the inset of the cards' own text, away from the edge of the sheet. */}
+      <View style={{ paddingHorizontal: 14 }}>
+        <DriverPaymentLine
+          ride={moneyRide}
+          commissionRate={commissionRate}
+          lead={moneyLead}
+          notes={atDestination}
+          size="compact"
+          part={pinnedPart === 'pinned' ? 'notes' : 'all'}
+        />
+      </View>
+
       {/* Cancel — lower visual hierarchy than the primary action */}
       {canCancel && (
         <Button
@@ -1744,46 +1813,6 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
         isMotoDeportiva={activeTrip.service_type === 'moto_deportiva'}
       />
 
-      {/* Fare — only visible during accepted (hidden while driving;
-          completed has its own view) */}
-      {activeTrip.status === 'accepted' && (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 16,
-            paddingHorizontal: 8,
-          }}
-          accessible
-          accessibilityLabel={`${t('trip.earned', { defaultValue: 'Vas a ganar' })}: ${driverRideAmount(activeTrip, keepsCup)}`}
-        >
-          <Text
-            variant="bodySmall"
-            style={{ color: midnightEmber.map.text.secondary }}
-          >
-            {t('trip.earned', { defaultValue: 'Vas a ganar' })}
-          </Text>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text
-              variant="h4"
-              style={{ color: midnightEmber.accent[500] }}
-            >
-              {driverRideAmount(activeTrip, keepsCup)}
-            </Text>
-            {/* The same number again on a ride that is already in TriciCoin. */}
-            {activeTrip.estimated_fare_trc != null && driverRideUnit(activeTrip) === 'CUP' && (
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.secondary }}
-              >
-                ~{formatTRC(keepsCup)}
-              </Text>
-            )}
-          </View>
-        </View>
-      )}
-
       {/* PR-C: surge indicator removed from the active-trip view. The
           driver already saw the surge multiplier in the IncomingRideCard
           before accepting; repeating it during the drive adds noise.
@@ -1891,8 +1920,8 @@ export function DriverTripView({ webScreenHeight, webTopCover }: { webScreenHeig
         fromCancel={finishFromCancel}
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
-        fareCup={expected.fareCup}
-        paymentMethod={activeTrip.payment_method}
+        ride={activeTrip}
+        commissionRate={commissionRate}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

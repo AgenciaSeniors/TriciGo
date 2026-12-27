@@ -175,7 +175,7 @@ export default function DriverSafetyCenterScreen() {
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.emergency_call')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.emergency_call_desc')}
               </Text>
             </View>
@@ -209,7 +209,7 @@ export default function DriverSafetyCenterScreen() {
               <Text variant="body" color="primary" className="font-semibold">
                 {t('safety.report')}
               </Text>
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('safety.report_desc')}
               </Text>
             </View>
@@ -240,7 +240,7 @@ export default function DriverSafetyCenterScreen() {
             <View className="mt-3 pt-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default }}>
               {DRIVER_TIPS.map((tipKey, idx) => (
                 <View key={tipKey} className="flex-row items-start mb-2">
-                  <Text variant="caption" color="primary" className="mr-2 opacity-50">
+                  <Text variant="caption" color="secondary" className="mr-2">
                     {idx + 1}.
                   </Text>
                   <Text variant="bodySmall" color="primary" className="flex-1">
