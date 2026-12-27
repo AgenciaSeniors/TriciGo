@@ -35,7 +35,7 @@ export const isPrecise = ({ accuracy }: { accuracy?: number | null }) => (accura
 
 /**
  * What the phone answered to the question of `askedAt`, or null when it does not say where the rider is: a point
- * that is not one, or one that can be off by more than PICKUP_NEAR_M (it can still say they moved, `doubt`). A phone with only its approximate location goes on
+ * that is not one, or one that can be off by more than PICKUP_NEAR_M (it can still say they moved, `hear`). A phone with only its approximate location goes on
  * giving the same point after the rider walked away, as if they were still there.
  */
 export function positionReading(

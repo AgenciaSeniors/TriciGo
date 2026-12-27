@@ -27,7 +27,7 @@ import { themeStore } from '@/stores/theme.store';
 import { promoResultOf, useRideStore } from '@/stores/ride.store';
 import { useNotificationSetup } from '@/hooks/useNotifications';
 import { useRideActions } from '@/hooks/useRide';
-import { noteUnaskedFix } from '@/lib/latestPosition';
+import { noteUnaskedFix, refreshLatestPosition } from '@/lib/latestPosition';
 import HomeScreen from '../../../app/(tabs)/index';
 
 type Point = { latitude: number; longitude: number };
@@ -1701,6 +1701,23 @@ describe('what the app knows about where the phone is', { timeout: 30_000 }, () 
     await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(3));
     await act(async () => { answers[2]!(far(2_000)); });
     await act(async () => { answers[0]!(fix(CAPITOLIO)); });
+    await request();
+    await expectQuestion();
+  });
+
+  // Codex, 17th review.
+  it('the pickup, vaguely the pickup, and at last an answer from far asked between the two: it asks', async () => {
+    phone.last = fix(CAPITOLIO, HOUR);
+    const answers: Array<(pos: Fix) => void> = [];
+    phone.now = () => new Promise<Fix>((resolve) => { answers.push(resolve); });
+    await book();
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(2));
+    await act(async () => { void refreshLatestPosition(); });
+    await waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(3));
+    const [first, second, third] = answers.slice(-3);
+    await act(async () => { first!(fix(CAPITOLIO)); });
+    await act(async () => { third!({ ...fix(CAPITOLIO), coords: { ...CAPITOLIO, accuracy: 200 } }); });
+    await act(async () => { second!(fix({ ...CAPITOLIO, latitude: CAPITOLIO.latitude + 0.004 })); });
     await request();
     await expectQuestion();
   });

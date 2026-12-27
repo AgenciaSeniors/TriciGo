@@ -14,7 +14,7 @@ import { useFocusEffect } from 'expo-router';
 import { haversineDistance } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import {
-  isRecentReading, MEASURED_BEFORE_MS, positionReading, POSITION_RECENT_MS, POSITION_REFRESH_MS, type PositionReading,
+  isRecentReading, MEASURED_BEFORE_MS, newerReading, positionReading, POSITION_RECENT_MS, POSITION_REFRESH_MS, type PositionReading,
 } from './positionReading';
 
 /**
@@ -30,6 +30,7 @@ AppState.addEventListener('change', (state) => {
   if (state !== 'background' && !back) return;
   away = !back;
   visit += 1;
+  said = [];
   useRideStore.getState().forgetLatestPosition();
 });
 
@@ -139,54 +140,46 @@ const MOVED_M = 50;
 const isAwayFrom = (place: { latitude: number; longitude: number }, said: Coords): boolean =>
   haversineDistance(place, said) > Math.max(MOVED_M, said.accuracy ?? 0);
 
-/** Something the phone said about where the rider is. `at`: when it was asked, or arrived when nobody asked. */
-interface Statement { coords: Coords; at: number }
-
 /**
- * All it said while a position can still be recent, precise or not, of a known age or not. A position counts only
- * while nothing said after it is away from it: one of them alone, the last, can be too vague to deny what the one
- * before it denied.
+ * Something the phone said about where the rider is. `at`: when it was asked, or arrived when nobody asked.
+ * `reading`: the same, when it is enough to say where they are; null when it can only say where they no longer are.
  */
+interface Statement { coords: Coords; at: number; reading: PositionReading | null }
+
+/** All it said while a position can still be recent. */
 let said: Statement[] = [];
 
-function remember(statement: Statement): void {
+/**
+ * The position is worked out from all of it, each time something arrives: the last one that says where the rider
+ * is, unless something said after it is away from there. So the order in which the answers arrive changes
+ * nothing, and one of before never comes back in place of one that was denied.
+ */
+function hear(statement: Statement, question: PositionQuestion | null): void {
+  if (!Number.isFinite(statement.coords.latitude) || !Number.isFinite(statement.coords.longitude)) return;
   const now = performance.now();
   // An age that cannot be is not a young one, as in isRecentReading.
   said = [...said.filter(({ at }) => at <= now && now - at <= POSITION_RECENT_MS), statement];
-}
 
-const isPlace = ({ latitude, longitude }: Coords): boolean => Number.isFinite(latitude) && Number.isFinite(longitude);
-const denies = ({ coords, at }: Statement, reading: PositionReading): boolean => at > reading.askedAt && isAwayFrom(reading, coords);
-
-/** What is not enough to say where the rider is can deny the position the app knows: it goes, and is asked again. */
-function doubt(statement: Statement): void {
-  const { latestPosition, forgetLatestPosition } = useRideStore.getState();
-  if (!latestPosition || !denies(statement, latestPosition)) return;
-  forgetLatestPosition();
+  const { latestPosition, noteLatestPosition, forgetLatestPosition } = useRideStore.getState();
+  const last = said.reduce((newest, { reading }) => newerReading(newest, reading), latestPosition);
+  const denied = last ? said.filter(({ coords, at }) => at > last.askedAt && isAwayFrom(last, coords)) : [];
+  if (last && denied.length === 0) {
+    if (last !== latestPosition) noteLatestPosition(last);
+    return;
+  }
+  if (latestPosition) forgetLatestPosition();
+  // Nothing was known: asked again only when the question was of before what denies its answer, or an iPhone that
+  // repeats it would be asked forever.
+  else if (!question || !denied.some(({ at }) => question.askedAt < at)) return;
   void refreshLatestPosition();
 }
 
 /** Tells "Solicitar" what the phone answered: where the rider is, or only where they may no longer be. */
 export function noteNewFix(fix: Location.LocationObject | null, question: PositionQuestion): void {
-  if (!fix || !isPlace(fix.coords)) return;
+  if (!fix) return;
   const isNew = isNewFix(fix, question);
   const { askedAt } = firstTime(fix, question).question;
-  const statement = { coords: fix.coords, at: askedAt };
-  remember(statement);
-  const reading = isNew ? positionReading(fix, askedAt) : null;
-  if (!reading) {
-    doubt(statement);
-    return;
-  }
-  const { latestPosition, noteLatestPosition } = useRideStore.getState();
-  const denied = said.filter((later) => denies(later, reading));
-  if (denied.length === 0) {
-    noteLatestPosition(reading);
-    return;
-  }
-  // Asked before something else said the rider is away from there. Asked again only for a question of before, or
-  // an iPhone that repeats its answer would be asked forever.
-  if (!latestPosition && denied.some(({ at }) => question.askedAt < at)) void refreshLatestPosition();
+  hear({ coords: fix.coords, at: askedAt, reading: isNew ? positionReading(fix, askedAt) : null }, question);
 }
 
 /**
@@ -203,10 +196,7 @@ export function isDatedLongAgo(fix: Location.LocationObject, askedOn: number): b
  * Nobody knows how old it is, so it does not say where the rider is.
  */
 export function noteUnaskedFix({ coords }: Pick<Location.LocationObject, 'coords'>): void {
-  if (!isPlace(coords)) return;
-  const statement = { coords, at: performance.now() };
-  remember(statement);
-  doubt(statement);
+  hear({ coords, at: performance.now(), reading: null }, null);
 }
 
 /** Where the phone was in the last two minutes, if the app knows. */

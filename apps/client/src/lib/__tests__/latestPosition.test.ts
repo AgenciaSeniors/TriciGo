@@ -21,7 +21,7 @@ const store = vi.hoisted(() => ({ latestPosition: null as null | { askedAt: numb
 vi.mock('@/stores/ride.store', () => ({ useRideStore: { getState: () => store } }));
 
 import { Accuracy } from 'expo-location';
-import { pickupNeedsConfirmation, POSITION_RECENT_MS } from '../positionReading';
+import { newerReading, pickupNeedsConfirmation, POSITION_RECENT_MS } from '../positionReading';
 import { askNow, lastKnownFix, newFix, noteNewFix, noteUnaskedFix, recentPosition, refreshLatestPosition } from '../latestPosition';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
@@ -42,6 +42,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   phone.os = 'android';
   store.latestPosition = null;
+  // As the store does.
+  store.noteLatestPosition.mockImplementation((reading) => { store.latestPosition = newerReading(store.latestPosition as never, reading); });
+  store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });
 });
 
 describe('a position the phone was asked to measure', () => {
@@ -496,7 +499,6 @@ describe('an answer that is not enough to say where the rider is', () => {
   describe('with a question of before still on its way', () => {
     const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
     beforeEach(() => {
-      store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });
       phone.current.mockReturnValue(new Promise(() => undefined));
     });
 
@@ -535,9 +537,38 @@ describe('an answer that is not enough to say where the rider is', () => {
     });
   });
 
+  // Codex, 17th review: asked in one order and answered in another, what the app knew was not the same.
+  describe('whatever the order in which three answers arrive, the app ends up knowing the same', () => {
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    it.each([
+      ['pickup, far, then vaguely the pickup', [[0, 20], [445, 20], [0, 200]], null],
+      ['pickup, vaguely far, then vaguer', [[0, 20], [445, 200], [445, 2_000]], null],
+      ['far, pickup, then vaguely far', [[445, 20], [0, 20], [445, 200]], null],
+      ['vaguely far, vaguer, then the pickup', [[445, 200], [445, 2_000], [0, 20]], 0],
+      ['pickup, vaguely far, then precisely far', [[0, 20], [445, 200], [445, 20]], 445],
+      ['pickup, vaguely there, then vaguer', [[0, 20], [100, 200], [445, 2_000]], 0],
+    ] as Array<[string, Array<[number, number]>, number | null]>)('%s', async (_, answers, expected) => {
+      phone.current.mockReturnValue(new Promise(() => undefined));
+      for (const order of orders) {
+        leaveAndComeBack();
+        const questions = [];
+        for (const answer of answers) {
+          questions.push({ answer, question: await askNow() });
+          await new Promise((resolve) => setTimeout(resolve, 2));
+        }
+        for (const i of order) noteNewFix(at(...questions[i]!.answer), questions[i]!.question);
+        const metres = store.latestPosition && Math.round((store.latestPosition.latitude! - CAPITOLIO.latitude) * 111_195);
+        expect(metres, order.join()).toBe(expected);
+      }
+      phone.current.mockClear();
+      noteNewFix(at(0, 20), await askNow());
+      expect(store.latestPosition).toMatchObject(CAPITOLIO);
+      expect(phone.current).not.toHaveBeenCalled();
+    });
+  });
+
   it('a phone that only gives its approximate location is asked again once, not forever', async () => {
     knownBefore();
-    store.forgetLatestPosition.mockImplementation(() => { store.latestPosition = null; });
     phone.current.mockImplementation(async () => at(445, 200));
     noteNewFix(at(445, 200), await askNow());
     await new Promise((resolve) => setTimeout(resolve, 50));
