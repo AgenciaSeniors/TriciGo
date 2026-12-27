@@ -150,7 +150,7 @@
         "^apps/admin/src/app/disputes/",
         "^apps/client/src/hooks/(useCompanyBilling|useConfirmedUsdCupRate|useCorporateAccounts|useHomeBalance|useHomePromo|useSignupPromotion)\\.ts$",
         "^apps/driver/src/stores/lastRide\\.store\\.ts$",
-        "^apps/driver/src/hooks/(useEarningsData|useHomeCredit|useDriverEarningsByZone|useFinishRide|useWaitRules|useRechargeRate|useDriverWalletRides|useRecentCommission|useRideCloseState)\\.ts$",
+        "^apps/driver/src/hooks/(useEarningsData|useHomeCredit|useDriverEarningsByZone|useFinishRide|useWaitRules|useCommissionRate|useRechargeRate|useDriverWalletRides|useRecentCommission|useRideCloseState)\\.ts$",
         "^apps/driver/src/services/pendingRideClose\\.ts$",
         "^apps/driver/src/lib/rechargeCredit\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",

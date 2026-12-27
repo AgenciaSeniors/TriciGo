@@ -22,4 +22,4 @@ The active trip shows the name of the person traveling, sometimes with the initi
 2. To clear up the booking, tap **Call the person who booked** if it is available. **Chat** also connects you to that person.
 3. Before setting off, confirm with the person you are picking up that this is their ride. They may have received your details, the license plate and a tracking link by text, but the message may not arrive.
 
-At the end, if the ride is in cash, charge the passenger the amount in **Total fare**. If part of it was paid with TriciCoin, the app tells you how much to charge in cash. The wallet used is that of the person who booked.
+At the end, charge the passenger the amount in **You collect in cash**, also if part of it was paid with TriciCoin. The wallet used is that of the person who booked.

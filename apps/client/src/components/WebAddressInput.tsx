@@ -186,6 +186,8 @@ export function WebAddressInput({
   const [crossStreets, setCrossStreets] = useState<string[]>([]);
   const [cubanContext, setCubanContext] = useState<CubanParsed | null>(null);
   const [loading, setLoading] = useState(false);
+  // Leaving the field closes its list a moment later, so a tap on it counts. Coming back keeps it open.
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [showDropdown, setShowDropdown] = useState(false);
   const [selected, setSelected] = useState(!!value);
   const [showSaved, setShowSaved] = useState(false);
@@ -575,6 +577,7 @@ export function WebAddressInput({
   };
 
   const handleFocus = () => {
+    clearTimeout(closeTimer.current);
     onFocus?.();
     if (!selected && query.length === 0 && hasSavedOrRecent) {
       setShowSaved(true);
@@ -628,7 +631,8 @@ export function WebAddressInput({
           onChangeText={handleChange}
           onFocus={handleFocus}
           onBlur={() => {
-            setTimeout(() => {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = setTimeout(() => {
               setShowDropdown(false);
               setShowSaved(false);
               setCrossStreets([]);
