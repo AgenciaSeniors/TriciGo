@@ -12,7 +12,7 @@
 }
 ---
 
-Quando um passageiro abre uma disputa, o app não avisa você. Em **Minhas viagens**, essa viagem passa a dizer **Em disputa**. Abra a viagem e toque em **Responder à disputa**.
+Quando um passageiro abre uma disputa, o app avisa você e diz o motivo. Toque no aviso para responder. Você também pode entrar por **Minhas viagens**: essa viagem passa a dizer **Em disputa**. Abra a viagem e toque em **Responder à disputa**.
 
 1. Leia o motivo, a descrição do passageiro e a tarifa, se aparecer. Se os detalhes não carregarem, abra a tela de novo antes de responder.
 2. Em **Sua resposta**, explique o que aconteceu. Se houve uma mudança de rota, por exemplo, diga onde e por quê. Essa tela só aceita texto. Evite incluir dados pessoais.

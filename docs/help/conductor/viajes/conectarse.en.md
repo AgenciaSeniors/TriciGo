@@ -24,7 +24,7 @@
 
 ## If you cannot go online
 
-- If **Top up TriciCoin** appears, your balance is negative. Tap that button, top up and return to the home screen.
+- If the home screen says your account is suspended, tap **Write to support** so they can review it.
 - If you see **You need a connection to continue.**, get your connection back.
 - If the app asks you to choose a vehicle, open **My vehicles** and tap **Work with this one** on an approved one.
 

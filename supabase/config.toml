@@ -440,6 +440,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.process-sms-dlr]
 verify_jwt = false
+[functions.process-digits-dlr]
+verify_jwt = false
 [functions.process-netopia-webhook]
 verify_jwt = false
 [functions.check-netopia-payment]
@@ -513,6 +515,9 @@ verify_jwt = true
 [functions.create-stripe-payment-intent]
 verify_jwt = true
 [functions.search-places-google]
+verify_jwt = true
+# TG-38: the driver assistant. The caller is always the driver of the session (auth.getUser inside).
+[functions.driver-assistant]
 verify_jwt = true
 # TG-3: the "Email receipt" button. Checks the caller is a party of the ride inside.
 [functions.send-ride-receipt]
