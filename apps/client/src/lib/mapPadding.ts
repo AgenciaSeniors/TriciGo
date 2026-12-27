@@ -133,7 +133,7 @@ function heightUnderLogo(mapHeight: number, top: number, raised = 0): number {
  * sheet gives way, and the notice goes into the list if that is what makes the room. When there is no
  * room for both, the sheet stays as tall as it was.
  */
-export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, line, offlineLine = 0, notice, inListAlready = false }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; line: number; offlineLine?: number; notice: number; inListAlready?: boolean }): { maxHeight: number; noticeInList: boolean } {
+export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, line, offlineLine = 0, notice, inListAlready = false, largeText = false }: { mapHeight: number; topReserved: number; isDelivery: boolean; fixed: number; line: number; offlineLine?: number; notice: number; inListAlready?: boolean; largeText?: boolean }): { maxHeight: number; noticeInList: boolean } {
   const tallest = (under: number) => bookingSheetMaxHeight({ mapHeight, topReserved, isDelivery, fixed: under });
   const underLogo = heightUnderLogo(mapHeight, topReserved);
   const noRoomOver = (under: number) => {
@@ -145,6 +145,12 @@ export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, 
   const maxHeight = tallest(fixed + line + notice);
   const wanted = noticeInList ? Math.min(maxHeight, Math.max(mapHeight / 2, tallest(fixed + line))) : maxHeight;
   const need = fixed + line + (noticeInList ? 0 : notice) + SHEET_LIST_FLOOR;
+  // With large text, keep the fixed feedback below the addresses. The list can scroll
+  // with less than a card of room; growing past this boundary hides the sheet's handle.
+  if (largeText) {
+    const wholeCard = need - SHEET_LIST_FLOOR + SHEET_LIST_MIN;
+    return { maxHeight: Math.max(0, Math.min(underLogo, Math.max(wanted, wholeCard))), noticeInList };
+  }
   return { maxHeight: underLogo >= need ? Math.min(wanted, underLogo) : wanted, noticeInList };
 }
 

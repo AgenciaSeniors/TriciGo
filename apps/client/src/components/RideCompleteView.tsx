@@ -294,7 +294,10 @@ export function RideCompleteView() {
     const pending = openingFare.current;
     if (fontScale <= 1.3 || pending.shown || !pending.viewport || !pending.bottom || keyboard > 0 || (selectedRating ?? 0) > 0) return;
     pending.shown = true;
-    const target = Math.max(0, LIST_TOP_PADDING + pending.bottom + 16 - pending.viewport);
+    // Split fares have an extra caption and Android's enlarged glyphs need more
+    // clearance from the fixed actions than the regular single-line total.
+    const clearance = activeRide?.is_split ? 24 : 16;
+    const target = Math.max(0, LIST_TOP_PADDING + pending.bottom + clearance - pending.viewport);
     if (target > scrollOffset.current) {
       scrollOffset.current = target;
       listRef.current?.scrollTo({ y: target, animated: false });

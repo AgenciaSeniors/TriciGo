@@ -14,7 +14,7 @@
  * the driver writes first.
  */
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -51,12 +51,14 @@ function BarButton({
   badgeCount,
 }: BarButtonProps) {
   const showBadge = badgeCount != null && badgeCount > 0;
+  const { fontScale } = useWindowDimensions();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={{
         flex: 1,
+        ...(fontScale > 1.3 ? { minWidth: 72 * Math.min(fontScale, 2) } : null),
         minHeight: 60,
         paddingVertical: 8,
         alignItems: 'center',
@@ -126,6 +128,7 @@ export function TripActionBar({
     <View
       style={{
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'stretch',
         backgroundColor: isDark ? cubanDark.bg.elev1 : colors.brand.white,
         borderBottomWidth: 1,

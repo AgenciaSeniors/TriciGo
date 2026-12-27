@@ -100,6 +100,18 @@ beforeEach(() => {
   setSearchParams({ id: RIDE_ID });
 });
 
+it('at 320 dp and 200 percent the commission label keeps a whole word and its amount moves below', async () => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    await showDetail(RIDE, SNAPSHOT);
+    const label = getByText(tr('trip.platform_commission_pct', { ns: 'driver', pct: 15 }));
+    expect(parseFloat(label.style.minWidth)).toBeGreaterThanOrEqual(180);
+    expect(label.parentElement!.style.flexWrap).toBe('wrap');
+    expect(label.parentElement!.textContent).toContain('390 CUP');
+    expect(label.parentElement!.textContent).toContain('390 TriciCoin');
+  } finally { dimensions.mockRestore(); }
+}, 30_000);
+
 it('at 320 dp and 200 percent text wraps the completed pill within the heading', async () => {
   const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 800, scale: 2, fontScale: 2 });
   try {

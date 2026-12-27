@@ -14,6 +14,10 @@ import pt from '@tricigo/i18n/locales/pt/rider.json';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
+import { fakeKeyboard, KEYBOARD_HEIGHT, NAVIGATION_BAR } from '@tricigo/screen-test/android-keyboard';
+import { installFakeLayout } from '@tricigo/screen-test/layout';
+import { layOut } from './mapStandIn';
+import { setThemeMode } from '@/stores/theme.store';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
@@ -29,6 +33,70 @@ const PLACE = {
   latitude: 23.1375, longitude: -82.3964, category: 'landmark', tricigo_category: 'landmark', distance_m: null,
 };
 const VEHICLES = ['Triciclo', 'Moto', 'Auto', 'Confort', 'Mensajería'];
+
+it.each(['light', 'dark'] as const)('%s: a four-line fixed promo notice leaves the handle below the addresses', async (theme) => {
+  setThemeMode(theme);
+  try {
+    await openSheet(2, 320);
+    await waitFor(() => getButton(/^Solicitar viaje /));
+    await act(async () => {
+      const store = useRideStore.getState();
+      store.choosePromoCode('BIENVENIDA', 'link');
+      store.failPromoAutoCheck(useRideStore.getState().promoEntry.id);
+      store.setError('Test request refusal');
+    });
+    await waitFor(() => expect(document.querySelector('[data-testid="promo-check-failed-line"]')).not.toBeNull());
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+    const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+    await layOut(sheet.parentElement, { width: 320, height: 640 });
+    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 296, y: 36, height: 204 });
+    await layOut(footer, { width: 288, height: 264 });
+    const maximum = parseFloat(sheet.style.maxHeight);
+    expect(maximum).toBeLessThanOrEqual(356);
+    expect(24 + 264 + parseFloat(sheet.style.paddingBottom) + parseFloat(list.style.minHeight)).toBeLessThanOrEqual(maximum);
+    expect(footer.textContent).toContain('Test request refusal');
+    expect(footer.contains(document.querySelector('[data-testid="promo-check-failed-line"]'))).toBe(true);
+    expect(list.contains(footer)).toBe(false);
+  } finally { setThemeMode('light'); }
+}, 30_000);
+
+it('keeps both lines of the request above the Android keyboard by shrinking the list', async () => {
+  installFakeLayout();
+  const keyboard = fakeKeyboard();
+  try {
+    await openSheet(2, 320);
+    await waitFor(() => getButton(/^Solicitar viaje /));
+    await press(getByText(es.ride.promo_code));
+    const field = getField(es.ride.enter_code);
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const footer = document.querySelector<HTMLElement>('[data-testid="booking-sheet-footer"]')!;
+    const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+    await layOut(sheet.parentElement, { width: 320, height: 640 });
+    await layOut(document.querySelector('[data-testid="address-bar"]'), { width: 296, y: 36, height: 204 });
+    await layOut(footer, { width: 288, height: 180 });
+    await keyboard.open(field);
+    expect(parseFloat(sheet.style.bottom)).toBe(KEYBOARD_HEIGHT + NAVIGATION_BAR);
+    expect(24 + 180 + parseFloat(sheet.style.paddingBottom) + parseFloat(list.style.minHeight)).toBeLessThanOrEqual(parseFloat(sheet.style.maxHeight));
+    const button = document.querySelector<HTMLElement>('[data-testid="booking-request-button"]')!;
+    expect(button.style.flexShrink).toBe('0');
+    expect(button.closest<HTMLElement>('[role="button"]')!.style.flexShrink).toBe('0');
+    expect(footer.contains(document.querySelector('[data-testid="booking-request-price"]'))).toBe(true);
+  } finally { keyboard.restore(); }
+}, 30_000);
+
+it.each([1, 2])('the payment options keep TriciCoin whole with font scale %s', async (scale) => {
+  await openSheet(scale, scale === 1 ? 360 : 320);
+  const option = getButton('TriciCoin');
+  const row = option.parentElement!;
+  if (scale === 2) {
+    expect(row.style.flexWrap).toBe('wrap');
+    expect(parseFloat(option.style.minWidth)).toBeGreaterThanOrEqual(168);
+  } else {
+    expect(option.style.minWidth).toBe('');
+    expect(row.style.flexWrap).not.toBe('wrap');
+  }
+}, 30_000);
 
 /** Points of a name per letter at the normal size, with the widest letters of both phones («Motorcycle», 77 in 10). */
 const LETTER = 7.7;

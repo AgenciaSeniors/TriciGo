@@ -88,6 +88,28 @@ beforeEach(async () => {
 });
 afterEach(() => { keyboard.restore(); });
 
+it('reveals a split total with extra glyph clearance above Listo at 200 percent', async () => {
+  keyboard = fakeKeyboard();
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  try {
+    const split = { ...RIDE, is_split: true, payment_method: 'tricicoin', estimated_fare_cup: 1300, final_fare_cup: 1300 };
+    useRideStore.getState().setActiveRide(split as never);
+    useRideStore.getState().setRideWithDriver({ ...split, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    const list = document.querySelector<HTMLElement>('[data-testid="ride-complete-scroll"]')!;
+    const fare = document.querySelector<HTMLElement>('[data-testid="ride-complete-fare"]')!;
+    const scrollTo = vi.fn();
+    (list as unknown as { scrollTo: unknown }).scrollTo = scrollTo;
+    await act(async () => {
+      await layoutView(list, { y: 24, height: 300, width: 280 });
+      await layoutView(fare, { y: 350, height: 120, width: 280 });
+    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 226, animated: false }));
+    expect(fare.textContent).toContain('1,300 CUP');
+    expect(32 + 350 + 120 - 226).toBeLessThanOrEqual(300 - 24);
+  } finally { dimensions.mockRestore(); }
+});
+
 it.each(['viewport-first', 'fare-first'])('shows the whole total above Listo with three-button navigation and large text (%s)', async (order) => {
   keyboard = fakeKeyboard();
   const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });

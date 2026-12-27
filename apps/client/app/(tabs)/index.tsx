@@ -4826,6 +4826,7 @@ function SelectingView({ openPicker, homePromoCode }: {
       mapHeight, topReserved: topBarBottom, isDelivery,
       fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: lineHeight, offlineLine,
       notice: walletShort ? walletNoticeHeight : 0, inListAlready: noticeMoved.current,
+      largeText: fontScale > 1.3,
     })
     : null;
   // Only passive notices may join the list at large text sizes. Answers to a request
@@ -4846,12 +4847,12 @@ function SelectingView({ openPicker, homePromoCode }: {
     : null;
   const baseSheetMaxHeight: number | `${number}%` =
     raisedLayout?.maxHeight ?? (sheetBottom === 0 ? sheetLayout?.maxHeight : undefined) ?? '50%';
-  // Large text keeps at least a complete card above the fixed request button.
-  const sheetMaxHeight = fontScale > 1.3 && mapHeight !== null
-    ? Math.min(mapHeight - topInset - sheetBottom, Math.max(
-      typeof baseSheetMaxHeight === 'number' ? baseSheetMaxHeight : mapHeight / 2,
-      SHEET_HANDLE_HEIGHT + sheetFooter + sheetPaddingBottom + 144,
-    )) : baseSheetMaxHeight;
+  const sheetMaxHeight = baseSheetMaxHeight;
+  // The whole measured footer stays above the keyboard. Its scrolling sibling must
+  // yield when a long fixed notice leaves less than a vehicle card of room.
+  const sheetListMinHeight = typeof sheetMaxHeight === 'number'
+    ? Math.max(0, Math.min(144, sheetMaxHeight - SHEET_HANDLE_HEIGHT - sheetFooter - sheetPaddingBottom - (walletShort && !noticeInList ? walletNoticeHeight : 0)))
+    : 144;
   // The notice comes in at the start of the list, and the ways to pay are further down: it is brought
   // into view once, when the keyboard is out of the way. Afterwards the list is the rider's to move.
   const onKeyboard = sheetBottom > 0;
@@ -5336,7 +5337,7 @@ function SelectingView({ openPicker, homePromoCode }: {
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. With the notice in it
               the list may show nothing else, so its bar stays and says that there is more. */}
-          <ScrollView ref={sheetListRef} testID="booking-sheet-list" style={fontScale > 1.3 ? { minHeight: 144 } : undefined} onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
+          <ScrollView ref={sheetListRef} testID="booking-sheet-list" style={fontScale > 1.3 ? { minHeight: sheetListMinHeight } : undefined} onFocus={revealTypedField} showsVerticalScrollIndicator={noticeInList} persistentScrollbar={noticeInList} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {noticeInList && walletNotice}
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
@@ -5662,7 +5663,7 @@ function SelectingView({ openPicker, homePromoCode }: {
 
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8, ...(fontScale > 1.3 ? { flexWrap: 'wrap' } : null) }}>
               {(['cash', 'tricicoin', 'mixed'] as const).map((method) => {
                 const chosen = draft.paymentMethod === method;
                 const methodLabel = t(`payment.${method}` as const, { defaultValue: method === 'cash' ? 'Efectivo' : method === 'tricicoin' ? 'TriciCoin' : 'Mixto' });
@@ -5673,10 +5674,10 @@ function SelectingView({ openPicker, homePromoCode }: {
                   ? (walletBalance !== null ? t('ride.payment_balance', { amount: formatTRC(walletBalance), defaultValue: 'Saldo: {{amount}}' }) : null)
                   : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
                 return (
-                  <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
+                  <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, ...(fontScale > 1.3 ? { minWidth: 96 * Math.min(fontScale, 2) } : null), paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
                     <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? chosenInk : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]) }}>{methodLabel}</Text>
                     {hint ? (
-                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>
+                      <Text variant="caption" numberOfLines={fontScale > 1.3 ? undefined : 1} adjustsFontSizeToFit={fontScale <= 1.3} style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600] }}>{hint}</Text>
                     ) : null}
                   </Pressable>
                 );

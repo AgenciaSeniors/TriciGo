@@ -50,13 +50,14 @@ export function BookingRequestButton({
       disabled={off}
       onPress={onPress}
       // An object, not a style function: iOS dropped a function's layout (TG-150).
-      style={{ marginTop: 8 }}
+      style={{ marginTop: 8, flexShrink: 0 }}
     >
       {({ pressed }) => (
         <View
           testID="booking-request-button"
           style={{
             minHeight: 56,
+            flexShrink: 0,
             borderRadius: 16,
             paddingHorizontal: 20,
             paddingVertical: 12,
