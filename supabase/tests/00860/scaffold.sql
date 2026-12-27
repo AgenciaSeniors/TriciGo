@@ -148,7 +148,9 @@ INSERT INTO public.users (id, role) VALUES (md5('admin')::uuid, 'admin');
 
 CREATE FUNCTION stub.id(p text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT md5(p)::uuid $$;
 -- The exchange rate from now on, read p_hours ago. As upsert_exchange_rate leaves it, without its limit to how much it can jump.
+-- The trigger keeps the rate it read for a wallet until the transaction ends, and the cases change it many times in one: this begins another one.
 CREATE FUNCTION stub.rate(p numeric, p_hours integer DEFAULT 0) RETURNS void LANGUAGE sql AS $$
+  SELECT set_config('app.wallet_rates', '', true);
   UPDATE public.exchange_rates SET is_current = false WHERE is_current;
   INSERT INTO public.exchange_rates (source, usd_cup_rate, fetched_at, is_current, created_at)
   VALUES ('rehearsal', p, now() - make_interval(hours => p_hours), true, clock_timestamp()) $$;

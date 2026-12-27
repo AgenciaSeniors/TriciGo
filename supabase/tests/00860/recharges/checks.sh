@@ -39,13 +39,29 @@ if [ "$MIG" != none ]; then
   crossed rises 1000 1010 1000 credit
   crossed "late falls" 1000 990 990 rate
   crossed "late rises" 1000 1010 1010 rate
-  # Whatever can be returned stops it, also one that lost its movement, one written with another type, and one whose dollars are there but say nothing.
-  for how in "UPDATE public.payment_intents SET transaction_id = NULL" "UPDATE public.ledger_transactions SET type = 'quota_recharge' WHERE type = 'recharge'" \
-             "UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": null}]}'" "UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": 0}]}'"; do
-    fresh; db -c "SELECT stub.wallet('odd'), stub.recharge('old odd', 'odd', 40), stub.paid('old odd')" -c "$how" >/dev/null || exit 2
-    err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 it ran with a recharge it knows nothing about: $how"; FAILED=1; }
-    case "$err" in *"dollars of the recharge"*) ;; *) echo "FAIL H8 it did not stop for the recharge: $how: $err"; FAILED=1;; esac
-    nothing_behind "H8 $how"
+  # Whatever can be returned stops it if it does not say its dollars, or if what it points to is not its own credit.
+  own="SELECT stub.looked_at(); UPDATE"
+  for how in "no movement|UPDATE public.payment_intents SET transaction_id = NULL" \
+             "a gift|WITH gift AS (INSERT INTO public.ledger_transactions (idempotency_key, type, status, metadata) VALUES ('gift:odd', 'transfer_out', 'posted', '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": -1000}]}') RETURNING id) UPDATE public.payment_intents SET transaction_id = (SELECT id FROM gift)" \
+             "another recharge|SELECT stub.recharge('odd 2', 'odd', 40), stub.paid('odd 2'); $own public.payment_intents SET transaction_id = (SELECT transaction_id FROM public.payment_intents WHERE id = stub.id('old odd'))" \
+             "less than nothing|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,anchor_usd_cents_delta}', '-4000') WHERE type = 'recharge'" \
+             "a list|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,anchor_usd_cents_delta}', '[4000]') WHERE type = 'recharge'" \
+             "another amount|$own public.payment_intents SET amount_cup = 30000" "another wallet|$own public.payment_intents SET recharge_type = 'tricicoin'" \
+             "another person|SELECT stub.wallet('friend'); $own public.payment_intents SET user_id = stub.id('friend')" "another type|$own public.ledger_transactions SET type = 'quota_recharge' WHERE type = 'recharge'" \
+             "no dollars|UPDATE public.ledger_transactions SET metadata = metadata || '{\"anchor_directives\": [{\"anchor_usd_cents_delta\": null}]}'" "zero dollars|$own public.ledger_transactions SET metadata = jsonb_set(metadata, '{anchor_directives,0,anchor_usd_cents_delta}', '0') WHERE type = 'recharge'"; do
+    fresh; db -c "SELECT stub.wallet('odd'), stub.recharge('old odd', 'odd', 40), stub.paid('old odd')" -c "${how#*|}" >/dev/null || exit 2
+    err=$(apply "$MIG" 2>&1) && { echo "FAIL H8 ${how%%|*}: it ran with a recharge it knows nothing about"; FAILED=1; }
+    case "$err" in *"dollars of the recharge"*) ;; *) echo "FAIL H8 ${how%%|*}: it did not stop for the recharge: $err"; FAILED=1;; esac
+    nothing_behind "H8 ${how%%|*}"
+  done
+  # The migration arrives while a recharge is being paid and another one returned: the notices of the provider come again.
+  for rate in 1010 990; do
+    fresh; db -c "SELECT stub.wallet('pays'), stub.recharge('mid pays', 'pays', 40), stub.wallet('gets'), stub.recharge('mid gets', 'gets', 40), stub.paid('mid gets'), stub.spend('gets', 10000), stub.looked_at()" -c "SELECT stub.rate($rate)" >/dev/null || exit 2
+    arrives_during "stub.paid('mid pays')" "stub.returned('mid gets')"
+    db -c "SELECT stub.paid('mid pays')" -c "SELECT stub.returned('mid gets')" >/dev/null || FAILED=1
+    db -c "SELECT stub.returned('mid pays')" >/dev/null || FAILED=1
+    check "C5 $rate: one paid meanwhile, and returned untouched" "$(value "SELECT stub.balance('pays') || ' ' || public._recharge_shortfall(stub.id('pays'))")" "0 0"
+    check "C5 $rate: and one returned meanwhile, with 10 dollars spent" "$(value "SELECT stub.balance('gets') || ' ' || public._recharge_shortfall(stub.id('gets'))")" "0 ${rate}0"
   done
   # The ones of production are written in the file, each with its TriciCoin. With another amount it is not that one.
   KNOWN=$(grep -m 1 "'499559fe-ae85-4145-b9dd-ecce31a78bc8', 13900, 2000" "$MIG") || { echo "FAIL H6 the file does not have the recharges of production"; FAILED=1; }

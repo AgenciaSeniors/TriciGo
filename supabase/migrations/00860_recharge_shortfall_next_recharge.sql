@@ -57,7 +57,7 @@ BEGIN
   END IF;
   -- The four that this file writes whole.
   FOR r IN SELECT * FROM (VALUES
-    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'a8554a6b8bf183e1af7874da1c3163dc'),
+    ('public.tg_ledger_maintain_usd_anchor()',      '8456580fb85a99fbe8c523ed396ab37d', 'd4e1db7a905678a122a650100ec2f6e6'),
     ('public.revalue_anchored_wallets()',           'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',        '87c784a97d0f98d6f08844fba76cb323', '049cd376263f2579b60d896a0996c354'),
     ('public.process_recharge_refund(uuid,jsonb)',  'f9a2baa4b88dd0d68c955725996c6f31', 'd8f9999b77d66d488f68b38c4a742ee6')) v(fn, before, after)
@@ -209,6 +209,8 @@ COMMENT ON COLUMN public.wallet_accounts.debt_cup IS
 DO $credits$
 DECLARE v_id uuid;
 BEGIN
+  -- The second time, the functions of this file credited what came after.
+  IF to_regprocedure('public.tg_ledger_says_its_rate()') IS NOT NULL THEN RETURN; END IF;
   UPDATE public.ledger_transactions lt
      SET metadata = COALESCE(lt.metadata, '{}'::jsonb) || jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object('anchor_usd_cents_delta', known.usd_cents)))
     FROM (VALUES
@@ -224,14 +226,27 @@ BEGIN
     ) AS known(txn_id, cup, usd_cents)
     JOIN public.payment_intents pi ON pi.transaction_id = known.txn_id::uuid AND pi.amount_cup = known.cup
    WHERE lt.id = known.txn_id::uuid AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' IS NULL;
-  -- Every one that can be returned, also if it lost its movement: its refund would take the dollars of the card.
+  -- Every one that can be returned has to point to its own credit, in the wallet that its refund will take from, with the
+  -- dollars it put in. Without that its refund takes the dollars of the card, or the ones of something else.
   SELECT pi.id INTO v_id
-    FROM public.payment_intents pi LEFT JOIN public.ledger_transactions lt ON lt.id = pi.transaction_id
-   WHERE pi.status = 'completed' AND NULLIF((lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric, 0) IS NULL
+    FROM public.payment_intents pi
+   WHERE pi.status = 'completed' AND NOT EXISTS (
+     SELECT 1 FROM public.ledger_transactions lt
+       JOIN public.ledger_entries e ON e.transaction_id = lt.id
+       JOIN public.wallet_accounts w ON w.id = e.account_id
+      WHERE lt.id = pi.transaction_id AND lt.type = 'recharge' AND lt.idempotency_key = 'stripe_recharge_' || pi.id
+        AND jsonb_typeof(lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}') = 'number'
+        AND lt.metadata #> '{anchor_directives,0,anchor_usd_cents_delta}' > '0'::jsonb
+        AND e.amount = pi.amount_cup
+        AND w.user_id = CASE WHEN pi.corporate_account_id IS NULL THEN pi.user_id
+                             ELSE (SELECT ca.created_by FROM public.corporate_accounts ca WHERE ca.id = pi.corporate_account_id) END
+        AND w.account_type = (CASE WHEN pi.corporate_account_id IS NOT NULL THEN 'corporate_cash'
+                                   WHEN pi.recharge_type IN ('tricicoin', 'driver_quota') THEN 'tricicoin'
+                                   ELSE 'customer_cash' END)::public.wallet_account_type)
    ORDER BY pi.created_at LIMIT 1;
   IF FOUND THEN
     RAISE EXCEPTION '00860: the dollars of the recharge % are not written, and it can still be returned', v_id
-      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above. One without its movement has to be linked to it first.';
+      USING HINT = 'Look at the rate its credit read (the one of its payment, if no change of exchange_rates began near it, and what its wallet kept), and add it to the list above. If transaction_id is not its own credit, that goes first.';
   END IF;
 END
 $credits$;
@@ -331,7 +346,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._recover_recharge_shortfall(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', '8ae78ee0f56b2c6e6af4bb14e71fa42c', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'bc3818310f611dead10e7f2952e78996', ARRAY[
 $p$  v_amount_delta NUMERIC;
 BEGIN
 $p$,
@@ -356,7 +371,8 @@ $p$'webhook_currency', NULLIF(v_webhook_currency, '')),
     v_intent.user_id$p$,
 $p$'webhook_currency', NULLIF(v_webhook_currency, ''))
       || CASE WHEN v_rate > 0 THEN jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object(
-           'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100)), 'usd_cup_rate', v_rate) ELSE '{}'::jsonb END
+           'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100))) ELSE '{}'::jsonb END
+      || jsonb_build_object('usd_cup_rate', v_rate)
       || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
                     WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00860
     v_intent.user_id$p$,
@@ -382,6 +398,25 @@ $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
 
   RETURN v_txn_id;
 $p$]);
+
+-- A payment, a refund or a gift that began before this file ends waits for it, and goes on with the function of before in its
+-- hands: the recharge would not say its dollars, what the refund could not take would be lost, and the gift could give away what
+-- nobody has. It is undone here, because the functions of before do not say the rate they used. The provider gets an error and sends
+-- its notice again, and the person presses again; those find the functions of this file. The night of before can end: nobody
+-- owes yet, and it holds the reserve that a refund needs.
+CREATE OR REPLACE FUNCTION public.tg_ledger_says_its_rate()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'No se pudo completar. Vuelve a intentarlo.', DETAIL = 'began_before_00860';
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.tg_ledger_says_its_rate() FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER trg_ledger_says_its_rate BEFORE INSERT ON public.ledger_transactions
+  FOR EACH ROW WHEN (NEW.idempotency_key ~ '^(stripe_recharge_|recharge_refund_|gift:|gift_reversal:)' AND NOT COALESCE(NEW.metadata, '{}'::jsonb) ? 'usd_cup_rate')
+  EXECUTE FUNCTION public.tg_ledger_says_its_rate();
 
 -- ── F. The wallet that owes, movement by movement ───────────
 CREATE OR REPLACE FUNCTION public.tg_ledger_maintain_usd_anchor()
@@ -410,6 +445,7 @@ DECLARE
   v_back     numeric;  -- the cents of a dollar that are not taken for it
   v_balance  integer;
   v_ref      text;
+  v_rates    jsonb;
 BEGIN
   SELECT account_type, corporate_account_id IS NOT NULL INTO v_type, v_business FROM public.wallet_accounts WHERE id = NEW.account_id;
   IF v_type IS NULL OR v_type NOT IN ('customer_cash', 'corporate_cash', 'tricicoin') THEN
@@ -435,8 +471,12 @@ BEGIN
   -- dollars it is: at another one, its fall would be forgiven, or owed.
   SELECT COALESCE(anchor_usd_cents, 0), unbacked_cup, debt_cup, balance INTO v_anchor, v_unbacked, v_debt, v_balance
     FROM public.wallet_accounts WHERE id = NEW.account_id FOR NO KEY UPDATE;
-  v_rate := COALESCE((v_meta->>'usd_cup_rate')::numeric, public.get_current_exchange_rate());
+  -- And it is the same one until the transaction ends: a ride writes what the driver gets and the commission one after the
+  -- other, and with the dollar changing in between, dollars or debt came and went.
+  v_rates := COALESCE(NULLIF(current_setting('app.wallet_rates', true), ''), '{}')::jsonb;
+  v_rate := COALESCE((v_meta->>'usd_cup_rate')::numeric, (v_rates->>NEW.account_id::text)::numeric, public.get_current_exchange_rate());
   IF v_rate <= 0 THEN v_rate := NULL; END IF;
+  PERFORM set_config('app.wallet_rates', (v_rates || jsonb_build_object(NEW.account_id::text, v_rate))::text, true);
   IF v_rate IS NULL AND v_dir IS NULL AND v_txn_type <> 'promo_credit' THEN
     RETURN NEW;
   END IF;
@@ -1033,7 +1073,7 @@ BEGIN
                               'public._recover_recharge_shortfall(uuid)', 'public.tg_ledger_maintain_usd_anchor()',
                               'public._revalue_wallet(uuid,numeric,text,timestamptz,integer)', 'public.revalue_anchored_wallets()',
                               'public._lock_two_wallets(uuid,uuid)', 'public.admin_reverse_gift(uuid,uuid)',
-                              'public.process_recharge_refund(uuid,jsonb)']::regprocedure[] LOOP
+                              'public.process_recharge_refund(uuid,jsonb)', 'public.tg_ledger_says_its_rate()']::regprocedure[] LOOP
     IF position(chr(13) IN pg_get_functiondef(v_fn)) > 0 THEN
       EXECUTE replace(pg_get_functiondef(v_fn), chr(13), '');
     END IF;

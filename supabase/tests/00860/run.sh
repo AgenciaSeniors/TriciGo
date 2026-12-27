@@ -41,6 +41,22 @@ unknown_body() { # <function>
   case "$err" in *"unexpected body of public.$1("*) ;; *) echo "FAIL X1 $1 stopped for another reason: $err"; FAILED=1;; esac
   nothing_behind "X2 $1"
 }
+# The migration arrives while two calls are being made: both wait for it, with the functions of before in their hands. What each one said is in
+# $TMP/caught1 and $TMP/caught2.
+arrives_during() { # <call> <call>
+  PGAPPNAME=arrives db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" -c "RESET SESSION AUTHORIZATION" -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'caught' AND wait_event_type = 'Lock') = 2;
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$" >/dev/null 2>"$TMP/arrives" & local arrives=$! pids="" n=0 call
+  for call in "$1" "$2"; do
+    n=$((n + 1))
+    PGAPPNAME=caught db -c "DO \$\$ BEGIN FOR i IN 1..200 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'arrives' AND wait_event = 'PgSleep');
+      PERFORM pg_sleep(0.05); PERFORM pg_stat_clear_snapshot(); END LOOP; END \$\$" -c "SELECT $call" >/dev/null 2>"$TMP/caught$n" & pids="$pids $!"
+  done
+  wait "$arrives" || { echo "FAIL the migration that arrives in the middle failed: $(cat "$TMP/arrives")"; FAILED=1; }
+  wait $pids
+  for n in 1 2; do grep -q began_before_00860 "$TMP/caught$n" || { echo "FAIL $1, $2: call $n ended with the function of before: $(cat "$TMP/caught$n")"; FAILED=1; }; done
+}
 nothing_behind() {
   check "$1: it left nothing behind" "$(value "SELECT count(*) FROM information_schema.columns WHERE table_name IN ('payment_intents', 'wallet_accounts') AND column_name ~ 'shortfall|recovers|debt_cup'")" 0
 }

@@ -520,6 +520,29 @@ SELECT pg_temp.is('G27b and the debt is the one of before', pg_temp.behind('G27b
 SELECT stub.rate(1000); SELECT stub.returned('G27b r2'); SELECT pg_temp.is('G27b also once the other recharge is returned', pg_temp.shows('G27b'), '-50000 50000');
 SELECT stub.rate(1000); SELECT stub.night();
 
+-- G37: a ride paid in part from the balance writes the credit of the driver and the commission in one transaction, and the dollar changes between the
+-- two, in another session. Both are of the same moment: what is left is what would be left without that change.
+CREATE FUNCTION stub.mixed(p_who text, p_credit integer, p_commission integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v public.wallet_accounts := stub.wallet(p_who); v_txn uuid; BEGIN
+  INSERT INTO public.ledger_transactions (idempotency_key, type, status) VALUES (gen_random_uuid()::text, 'ride_payment', 'posted') RETURNING id INTO v_txn;
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v.id, p_credit, v.balance + p_credit);
+  INSERT INTO public.ledger_entries (transaction_id, account_id, amount, balance_after) VALUES (v_txn, v.id, -p_commission, v.balance + p_credit - p_commission);
+  UPDATE public.wallet_accounts SET balance = balance + p_credit - p_commission WHERE id = v.id; END $$;
+CREATE FUNCTION stub.dollar_moves() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  UPDATE public.exchange_rates SET is_current = false WHERE is_current;
+  INSERT INTO public.exchange_rates (source, usd_cup_rate, fetched_at, is_current, created_at) VALUES ('rehearsal', TG_ARGV[0]::numeric, now(), true, clock_timestamp()); RETURN NULL; END $$;
+SELECT stub.rate(1000); SELECT stub.open(w || c) FROM unnest(ARRAY['G37 as it is ', 'G37 rises ', 'G37 falls ']) w, unnest(ARRAY[6000, 10000, 14000]) c;
+SELECT stub.open('G37 dollars'), stub.recharge('G37 dollars', 'G37 r', 50); SELECT stub.move(w || c, -5000) FROM unnest(ARRAY['G37 as it is ', 'G37 rises ', 'G37 falls ']) w, unnest(ARRAY[6000, 10000, 14000]) c;
+SELECT stub.mixed('G37 as it is ' || c, 10000, c) FROM unnest(ARRAY[6000, 10000, 14000]) c;
+CREATE TRIGGER zz_dollar_moves AFTER INSERT ON public.ledger_entries FOR EACH ROW WHEN (NEW.amount = 10000) EXECUTE FUNCTION stub.dollar_moves(1100);
+DO $$ DECLARE c integer; BEGIN FOREACH c IN ARRAY ARRAY[6000, 10000, 14000] LOOP PERFORM stub.rate(1000), stub.mixed('G37 rises ' || c, 10000, c); END LOOP; PERFORM stub.rate(1000), stub.mixed('G37 dollars', 10000, 10000); END $$;
+DROP TRIGGER zz_dollar_moves ON public.ledger_entries;
+CREATE TRIGGER zz_dollar_moves AFTER INSERT ON public.ledger_entries FOR EACH ROW WHEN (NEW.amount = 10000) EXECUTE FUNCTION stub.dollar_moves(900);
+DO $$ DECLARE c integer; BEGIN FOREACH c IN ARRAY ARRAY[6000, 10000, 14000] LOOP PERFORM stub.rate(1000), stub.mixed('G37 falls ' || c, 10000, c); END LOOP; END $$;
+DROP TRIGGER zz_dollar_moves ON public.ledger_entries; SELECT stub.rate(1000); SELECT stub.night();
+SELECT pg_temp.is(w || c, pg_temp.shows(w || c) || ' ' || pg_temp.behind(w || c), format('%s %s 0.000000 0 %2$s', 5000 - c, c - 5000)) FROM unnest(ARRAY['G37 as it is ', 'G37 rises ', 'G37 falls ']) w, unnest(ARRAY[6000, 10000, 14000]) c;
+SELECT pg_temp.is('G37 with dollars', pg_temp.shows('G37 dollars') || ' ' || pg_temp.behind('G37 dollars'), '50000 0 5000.000000 0 0');
+
 -- G30: a large one, all of it from a promotion.
 SELECT stub.open('G30', 'customer_cash'), stub.open('G30 friend', 'customer_cash'); SELECT stub.move('G30', 200000, 'promo_credit'); CREATE TEMP TABLE gift_30 AS SELECT stub.gift('G30', 'G30 friend', 150000) AS id;
 SELECT pg_temp.is('G30 a large gift', (SELECT pg_temp.undoes(id) FROM gift_30) || ' ' || pg_temp.behind('G30') || ' ' || pg_temp.behind('G30 friend'), 'undone 0.000000 200000 0 0.000000 0 0');

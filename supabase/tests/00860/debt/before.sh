@@ -36,6 +36,14 @@ if [ "$MIG" != none ]; then
   check "K1 a wallet that never owes is left as today" "$(value "$CALM")" "$before"
   check "K2 and none of them owes" "$(value "SELECT count(*) FROM public.wallet_accounts WHERE debt_cup <> 0 OR balance < 0")" 0
 
+  # And a gift that is being sent when it arrives, after the dollar fell, with another one being taken back.
+  fresh; db -c "SELECT stub.rate(1000), stub.open('L9', 'customer_cash'), stub.open('L9 friend', 'customer_cash'), stub.open('L10', 'customer_cash'), stub.open('L10 friend', 'customer_cash'), stub.recharge('L9', 'L9 r', 50), stub.recharge('L10', 'L10 r', 50); CREATE TABLE stub.gift_10 AS SELECT stub.gift('L10', 'L10 friend', 50000) AS id" \
+    -c "SELECT stub.looked_at()" -c "SELECT stub.rate(900)" >/dev/null || exit 2
+  arrives_during "stub.gift('L9', 'L9 friend', 50000)" "stub.ungift((SELECT id FROM stub.gift_10))"
+  err=$(db -c "SELECT stub.gift('L9', 'L9 friend', 50000)" 2>&1); case "$err" in *"45,000 TriciCoin"*) ;; *) echo "FAIL L9 it gives away what nobody has: $err"; FAILED=1;; esac
+  db -c "SELECT stub.ungift(id) FROM stub.gift_10" >/dev/null || FAILED=1
+  check "L10 and the one taken back, once more" "$(value "SELECT stub.balance('L10') || ' ' || stub.balance('L10 friend')")" "45000 0"
+
   # A driver or a company that was below zero before this, or had a recharge returned: nothing in the wallet says what of
   # it is a debt, what is only the dollar, and what another recharge already paid. The migration stops, and leaves nothing
   # half done.
