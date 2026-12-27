@@ -47,7 +47,7 @@ run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 #   N4 its own check stops a copy whose trigger function is SECURITY DEFINER, which would do nothing.
 if [ "$MIG" != none ]; then
   # Removed on every way out: the checks below can stop the script with exit 2.
-  MAIN="$DB"; NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP" "$TMP.err"' EXIT
+  MAIN="$DB"; NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP" "$TMP.err"' EXIT
   note() { DB="$MAIN" db -c "INSERT INTO rehearsal._t_fail VALUES (\$n\$$1\$n\$, NULL)" >/dev/null || { echo "could not write rehearsal._t_fail"; exit 2; }; }
   fresh() {
     "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \

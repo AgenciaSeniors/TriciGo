@@ -58,9 +58,15 @@ if [ "$MIG" != none ]; then
     neg -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed ($NEG)"; exit 2; }
   }
   fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null; }
-  applies() { neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
+  # Only an error the server raised counts as refused (psql exits 3): anything else, and the check could not run.
+  applies() {
+    local rc=0
+    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $1 (psql exited $rc)" >&2; exit 2; }
+    return "$rc"
+  }
   # Removed on every way out: the checks below can stop the script with exit 2.
-  VARIANT="$(mktemp)"; trap 'rm -f "$VARIANT"' EXIT
+  VARIANT="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$VARIANT"' EXIT
 
   fresh
   neg -c "SET ROLE anon; UPDATE public.spatial_ref_sys SET proj4text = '+proj=longlat +ellps=intl +no_defs' WHERE srid = 4326" >/dev/null \
@@ -72,7 +78,9 @@ if [ "$MIG" != none ]; then
   if ! applies "$VARIANT"; then
     fail 'N2 a CRLF copy applies'
   else
-    st=$(neg -c "SET ROLE postgres; SELECT public.check_spatial_ref_sys() ->> 'status'") || st=error
+    st=$(neg -c "SET ROLE postgres; SELECT public.check_spatial_ref_sys() ->> 'status'"); rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not read what the CRLF copy left (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || st=error
     st=${st//$'\r'/}
     [ "$st" = ok ] || fail "N2 after a CRLF apply the watchdog says ok (got $st)"
   fi

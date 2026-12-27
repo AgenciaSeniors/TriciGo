@@ -17,7 +17,7 @@ MIG="${1:?usage: run.sh none|<migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$TMP"; "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 # psql exits 3 when a statement raised an error: that is a result. Anything else means the rehearsal

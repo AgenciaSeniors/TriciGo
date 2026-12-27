@@ -18,7 +18,8 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
 NEG="${DB}_neg"
-TMP="$(mktemp)"; CRLF="$(mktemp)"; trap 'rm -f "$TMP" "$CRLF"' EXIT
+COPIES="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$COPIES"' EXIT
+TMP="$COPIES/out"; CRLF="$COPIES/crlf.sql"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
 ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
@@ -73,7 +74,9 @@ two_sessions() {
     sleep 0.05
   done
   if [ $# -eq 3 ]; then
-    "$run" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$3" >/dev/null || ko "$name: the migration does not apply with a gift open"
+    local rc=0; "$run" -1 -c "SET SESSION AUTHORIZATION postgres" -f "$3" >/dev/null || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || ko "$name: the migration does not apply with a gift open"
   fi
   second=$(PGAPPNAME=second "$run" -c "$ONE") || { echo "could not run the second session of $name"; exit 2; }
   wait "$first" || { echo "could not run the first session of $name: $(cat "$TMP")"; exit 2; }

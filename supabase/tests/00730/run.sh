@@ -60,30 +60,31 @@ if [ "$MIG" != none ]; then
   fresh
   neg -c "SET ROLE postgres; CREATE OR REPLACE FUNCTION public._platform_config_is_telemetry(p_key text) RETURNS boolean LANGUAGE sql IMMUTABLE AS \$f\$ SELECT false \$f\$" >/dev/null || { echo "could not alter the body ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 the migration refuses an unknown telemetry body', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N1 the migration refuses an unknown telemetry body', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   fresh
   # Removed on every way out, also when the run is interrupted before the rm below.
-  CRLF="$(mktemp)"; trap 'rm -f "$CRLF"' EXIT
+  COPIES="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$COPIES"' EXIT
+  CRLF="$COPIES/crlf.sql"
   sed 's/$/\r/' "$MIG" > "$CRLF"
-  if ! neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 a CRLF copy applies', NULL)" >/dev/null
+  rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  if [ "$rc" -ne 0 ]; then
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 a CRLF copy applies', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
-  rm -f "$CRLF"
   fresh
   neg -c "SET ROLE postgres; CREATE TABLE public.sms_digits_login_codes (otp_id uuid PRIMARY KEY, phone text NOT NULL, created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, verified_at timestamptz, copied_at timestamptz NOT NULL DEFAULT now()); CREATE POLICY open_read ON public.sms_digits_login_codes FOR SELECT USING (true)" >/dev/null || { echo "could not plant the policy ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N3 the migration stops a copy table with a policy', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N3 the migration stops a copy table with a policy', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
   fresh
-  NOREVOKE="$(mktemp)"
+  NOREVOKE="$COPIES/norevoke.sql"
   grep -v '^REVOKE ALL ON public.sms_digits_login_codes ' "$MIG" > "$NOREVOKE"
   if cmp -s "$MIG" "$NOREVOKE"; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the copy without the REVOKE could not be made', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the copy without the REVOKE could not be made', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   elif neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$NOREVOKE" >/dev/null 2>&1; then
-    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the migration stops a copy table open to the API roles', NULL)" >/dev/null
+    db -c "INSERT INTO rehearsal._t_fail VALUES ('N4 the migration stops a copy table open to the API roles', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
   fi
-  rm -f "$NOREVOKE"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

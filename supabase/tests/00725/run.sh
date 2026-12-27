@@ -85,8 +85,9 @@ if [ "$MIG" != none ]; then
           GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null \
     || { echo "could not create rehearsal._t_fail in $NDB"; exit 2; }
   # Removed on every way out, also when the run is interrupted before the rm below.
-  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+  crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   applied=0; apply "$crlf" >/dev/null || applied=$?
+  [ "$applied" -eq 0 ] || [ "$applied" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $applied)" >&2; exit 2; }
   rm -f "$crlf"
   if [ "$applied" -ne 0 ]; then
     extra+=$'\n'"N6 a CRLF copy applies: failed"

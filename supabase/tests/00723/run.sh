@@ -58,9 +58,9 @@ if [ "$MIG" != none ]; then
     ndb -c "$2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }
     local out
     if out=$(ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" 2>&1); then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
     elif ! grep -q -- "$3" <<< "$out"; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
       echo "$out" | grep -m1 ERROR
     fi
   }
@@ -82,11 +82,14 @@ if [ "$MIG" != none ]; then
   # CRLF copy (a migration pasted from Windows): it must apply and land the same rates.
   if fresh; then
     # Removed on every way out, also when the run is interrupted before the rm below.
-    crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
-    if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null
-    elif [ "$(ndb -c "SELECT string_agg(per_km_rate_cup::text, ',' ORDER BY service_type) FROM public.pricing_rules WHERE time_window_start = '12:00' AND service_type IN ('triciclo_basico','moto_standard','moto_deportiva')")" != "275,275,295" ]; then
-      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same rates', NULL)" >/dev/null
+    crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+    rc=0; ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    got1=""; [ "$rc" -ne 0 ] || got1=$(ndb -c "SELECT string_agg(per_km_rate_cup::text, ',' ORDER BY service_type) FROM public.pricing_rules WHERE time_window_start = '12:00' AND service_type IN ('triciclo_basico','moto_standard','moto_deportiva')") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+    if [ "$rc" -ne 0 ]; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
+    elif [ "${got1//$'\r'/}" != "275,275,295" ]; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same rates', NULL)" >/dev/null || { echo "could not record a failure" >&2; exit 2; }
     fi
     rm -f "$crlf"
   else

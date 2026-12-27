@@ -88,7 +88,7 @@ if [ "$MIG" != none ]; then
   # A copy with Windows line endings applies twice and passes the same checks.
   build
   # The copy is removed on every way out, and only an error of the copy itself (psql exits 3) is a FAIL.
-  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+  crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   for pass in 1 2; do
     rc=0; apply "$crlf" >/dev/null || rc=$?
     [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }

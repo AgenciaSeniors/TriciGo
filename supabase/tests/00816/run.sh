@@ -46,7 +46,7 @@ fi
 
 run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 if [ "$MIG" != none ]; then
-  NEG="${DB}_neg"; TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT
+  NEG="${DB}_neg"; TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP"' EXIT
   neg() { "$BIN/psql" "${CONN[@]}" -d "$NEG" -qAt -v ON_ERROR_STOP=1 "$@"; }
   ko() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null || { echo "could not record: $1"; exit 2; }; }
   BODIES="SELECT string_agg(proname || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('complete_ride_and_pay',
@@ -94,8 +94,11 @@ if [ "$MIG" != none ]; then
   if [ "$applied" = 0 ]; then
     # N2
     sed 's/\r$//; s/$/\r/' "$MIG" > "$TMP"
-    neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || ko "N2 the CRLF copy does not apply"
-    [ "$(neg -c "$BODIES")" = "$(db -c "$BODIES")" ] || ko "N2 the CRLF copy leaves other bodies"
+    rc=0; neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$TMP" >/dev/null || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+    [ "$rc" -eq 0 ] || ko "N2 the CRLF copy does not apply"
+    got=$(neg -c "$BODIES") && want=$(db -c "$BODIES") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
+    [ "$got" = "$want" ] || ko "N2 the CRLF copy leaves other bodies"
   fi
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi

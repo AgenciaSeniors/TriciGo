@@ -17,7 +17,8 @@ MIG="${1:?usage: run.sh none|<migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
-TMP="$(mktemp)"; ERR="$(mktemp)"
+TMP="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$TMP"' EXIT
+ERR="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }
 bad=0
 stop() { echo "$*" >&2; exit 2; }
 on() { local d="$1"; shift; "$BIN/psql" "${CONN[@]}" -d "$d" -qAt -v ON_ERROR_STOP=1 "$@"; }

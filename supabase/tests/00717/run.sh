@@ -82,7 +82,7 @@ checks $DB
 
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
-  CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
+  CRLF="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$CRLF" "${BROKEN:-}"' EXIT; sed 's/$/\r/' "$MIG" > "$CRLF"
   fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
   r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi
@@ -91,7 +91,7 @@ if [ "$MIG" != "none" ]; then
 
   echo "== negative proof =="
   # A helper that gives the wrong value stops the migration at its self-check.
-  BROKEN="$(mktemp)"; sed "s/RETURN '+53' || v_national;/RETURN '+5' || v_national;/" "$MIG" > "$BROKEN"
+  BROKEN="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; sed "s/RETURN '+53' || v_national;/RETURN '+5' || v_national;/" "$MIG" > "$BROKEN"
   fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
   r=$(apply_err ${DB}n "$BROKEN") || exit 2
   if echo "$r" | grep -q "does not give the expected values"; then ok "N1 a wrong helper stops the migration"; else ko "N1 a wrong helper stops the migration" "$r"; fi

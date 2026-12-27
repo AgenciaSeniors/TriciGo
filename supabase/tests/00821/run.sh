@@ -16,8 +16,9 @@ fresh() {
   db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
 }
 apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
-# The database goes away on every exit, an early one included.
-trap '"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
+# The database and the CRLF copy go away on every exit, an early one included.
+TMP=
+trap '[ -z "$TMP" ] || rm -rf "$TMP"; "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
 
 # tests.sql on the current database; its failures go to $found.
 suite() {
@@ -54,7 +55,7 @@ suite
 fails="$found"
 
 if [ "$MIG" != none ]; then
-  TMP="$(mktemp -d)"
+  TMP="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
   # A copy saved with Windows line ends gives the same functions.
   sed 's/$/\r/' "$MIG" > "$TMP/crlf.sql"
   fresh
@@ -138,7 +139,6 @@ if [ "$MIG" != none ]; then
     left=$(db -c "SELECT count(*) FROM pg_proc WHERE proname = '_offer_push_fare'")
     [ "$left" = 0 ] || fails+=$'\n'"another role: the migration left _offer_push_fare behind"
   fi
-  rm -rf "$TMP"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

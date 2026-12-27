@@ -71,26 +71,27 @@ if [ "$MIG" != none ]; then
   neg=0
   # N1: a BEFORE UPDATE trigger that sorts after zz_rides_version: the migration refuses.
   fresh
-  db -c "SET ROLE postgres; CREATE TRIGGER zzz_late BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_scaffold_touch();" >/dev/null
+  db -c "SET ROLE postgres; CREATE TRIGGER zzz_late BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_scaffold_touch();" >/dev/null || { echo "could not set up N1" >&2; exit 2; }
   if apply "$MIG"; then echo "FAIL N1 the migration refuses a BEFORE UPDATE trigger after zz_rides_version"; neg=1; fi
   # N2: the copy with CRLF line ends applies and passes the checks.
   fresh
   # Removed on every way out, also when the run is interrupted before the rm below.
-  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+  copies="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }; trap 'rm -rf "$copies"' EXIT
+  crlf="$copies/crlf.sql"; sed 's/$/\r/' "$MIG" > "$crlf"
   if ! apply "$crlf"; then echo "FAIL N2 the CRLF copy applies"; neg=1; fi
-  rm -f "$crlf"
   if [ "$neg" = 0 ]; then
     run_tests || { echo "FAIL N2 tests.sql raised an error"; exit 1; }
-    fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1" 2>/dev/null) || true
+    # A failed read must stop the script, never look like "no failures".
+    fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail" >&2; exit 2; }
     [ -n "${fails//$'\r'/}" ] && { echo "FAIL N2 the CRLF copy passes the checks: $fails"; neg=1; }
   fi
   # N3: V6 sees the order of the triggers: a copy of the version trigger that runs before the
   # 00634 guard makes the customer's share_token update fail, and V6 reports it.
   fresh
   apply "$MIG" || { echo "FAIL N3 the migration applies"; neg=1; }
-  db -c "CREATE TRIGGER a_version_first BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_version();" >/dev/null
+  db -c "CREATE TRIGGER a_version_first BEFORE UPDATE ON public.rides FOR EACH ROW EXECUTE FUNCTION public.tg_rides_version();" >/dev/null || { echo "could not set up N3" >&2; exit 2; }
   run_tests || { echo "FAIL N3 tests.sql raised an error"; exit 1; }
-  fails=$(db -c "SELECT name FROM rehearsal._t_fail" 2>/dev/null) || true
+  fails=$(db -c "SELECT name FROM rehearsal._t_fail") || { echo "could not read rehearsal._t_fail" >&2; exit 2; }
   case "$fails" in
     *"V6 "*) ;;
     *) echo "FAIL N3 V6 reports a version trigger that runs before the guard"; neg=1 ;;
@@ -99,18 +100,18 @@ if [ "$MIG" != none ]; then
   refuses() {  # <name> <setup sql> <text of the refusal> [migration file]
     fresh
     if [ -n "$2" ]; then db -c "SET ROLE postgres; $2" >/dev/null || { echo "could not set up $1"; exit 2; }; fi
-    out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -f "${4:-$MIG}" 2>&1 >/dev/null)
+    rc=0; out=$(db -1 -c "SET SESSION AUTHORIZATION postgres" -f "${4:-$MIG}" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the migration for $1 (psql exited $rc)" >&2; exit 2; }
     case "$out" in *"$3"*) ;; *) echo "FAIL $1: ${out:-it applied}"; neg=1 ;; esac
-    left=$(db -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname = 'version'")
+    left=$(db -c "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.rides'::regclass AND attname = 'version'") || { echo "could not read what $1 left" >&2; exit 2; }
     [ "${left//$'\r'/}" = 0 ] || { echo "FAIL $1: the refused migration left rides.version"; neg=1; }
   }
   refuses "N4 refuses before 00713" "ALTER TABLE public.rides DROP COLUMN vehicle_id" "apply 00713 first"
   refuses "N5 refuses when an inner function has another signature" \
     "DROP FUNCTION public.complete_ride_and_pay(uuid, uuid, integer, integer)" "complete_ride_and_pay(uuid, uuid, integer, integer) does not exist"
   # With production's default privileges, a copy that does not revoke the sequence is refused.
-  open="$(mktemp)"; grep -v '^REVOKE ALL ON SEQUENCE' "$MIG" > "$open"
+  open="$copies/open.sql"; grep -v '^REVOKE ALL ON SEQUENCE' "$MIG" > "$open"
   refuses "N6 refuses to leave the sequence to the clients" "" "clients must not use rides_version_seq" "$open"
-  rm -f "$open"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
   [ "$neg" = 0 ] || exit 1
 fi

@@ -71,9 +71,11 @@ if [ "$MIG" != none ]; then
   stops "N3 another line of the bay stops it" "CREATE OR REPLACE FUNCTION public._vehicle_bay_detour_km(text, geography, geography) RETURNS numeric LANGUAGE sql AS \$\$ SELECT 1.0 WHERE 'LINESTRING(-82.357 23.4, -82.35 23.1)' <> '' \$\$" "the bay is not the one of 00813"
   fresh
   # Removed on every way out: the checks below can stop the script with exit 2.
-  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
+  crlf="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   # Its own assertions compare the md5 of every body.
-  apply "$crlf" >/dev/null || record "N2 a copy with CRLF applies" "it failed"
+  rc=0; apply "$crlf" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  [ "$rc" -eq 0 ] || record "N2 a copy with CRLF applies" "it failed"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

@@ -61,11 +61,13 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   # Removed on every way out: the checks below can stop the script with exit 2.
-  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+  tmp="$(mktemp)" || { echo "could not create a temporary file" >&2; exit 2; }; trap 'rm -f "$tmp"' EXIT
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same bodies.
   fresh
   sed 's/$/\r/' "$MIG" > "$tmp"
-  if apply "$tmp" >/dev/null 2>&1; then
+  rc=0; apply "$tmp" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply the CRLF copy (psql exited $rc)" >&2; exit 2; }
+  if [ "$rc" -eq 0 ]; then
     run_tests || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
     crlf_fails=$(read_fails) || exit 2
     [ -n "$crlf_fails" ] && fails+=$'\n'"N1 a CRLF copy passes the tests: ${crlf_fails//$'\n'/; }"
