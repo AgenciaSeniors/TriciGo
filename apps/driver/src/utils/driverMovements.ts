@@ -13,7 +13,7 @@ export function movementView(row: WalletMovement): WalletTxnView & { giftReversa
     direction: signedAmount > 0 ? 'in' : 'out',
     isZero: false,
     giftReversal: row.kind === 'gift_reversal',
-    kind: row.kind === 'gift_reversal' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
+    kind: row.kind === 'gift_reversal' || row.kind === 'recharge_recovery' ? 'refund' : row.kind === 'other' ? 'adjustment' : row.kind,
   };
 }
 
