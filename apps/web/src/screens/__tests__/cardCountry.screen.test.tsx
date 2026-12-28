@@ -411,6 +411,28 @@ describe('two accounts on the same phone', () => {
     await as('dora');
     expect(screenText()).toBe('none');
   });
+
+  it('a notice of the first one that was already on its way does not take the country of the second one', async () => {
+    const phones: Record<string, string> = { ana: '+5350000001', beto: '+12025550140' };
+    let session = 'ana';
+    // As authService does: the phone of an account that is no longer the one of the session is nobody's.
+    const confirmedPhone = async (id: string) => (id === session ? phones[id]! : null);
+    const listeners: (() => void)[] = [];
+    const onSessionChange = (listener: () => void) => { listeners.push(listener); return () => {}; };
+    let enter: (id: string) => void = () => {};
+    function Recharge() {
+      const [account, setAccount] = useState('ana');
+      enter = setAccount;
+      return createElement('p', null, useCardCountry(account, confirmedPhone, onSessionChange, false).country ?? 'none');
+    }
+    await renderScreen(Recharge);
+    expect(screenText()).toBe('CU');
+    session = 'beto';
+    await act(async () => enter('beto'));
+    expect(screenText()).toBe('US');
+    await act(async () => listeners[0]!());
+    expect(screenText()).toBe('US');
+  });
 });
 
 describe('/profile/corporate', { timeout: 30_000 }, () => {

@@ -255,11 +255,17 @@ export const authService = {
   /**
    * Calls back after every change of the session: another account, another phone, one that was
    * confirmed or a renewed token. Later and not inside GoTrue's own call, where reading the session
-   * waits for itself. Returns how to stop.
+   * waits for itself. Returns how to stop: a change that was on its way is not told after that.
    */
   onSessionChange(changed: () => void): () => void {
-    const { data } = getSupabaseClient().auth.onAuthStateChange(() => { setTimeout(changed, 0); });
-    return () => data.subscription.unsubscribe();
+    let stopped = false;
+    const { data } = getSupabaseClient().auth.onAuthStateChange(() => {
+      setTimeout(() => { if (!stopped) changed(); }, 0);
+    });
+    return () => {
+      stopped = true;
+      data.subscription.unsubscribe();
+    };
   },
 
   /**

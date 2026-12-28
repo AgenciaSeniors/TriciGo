@@ -110,7 +110,11 @@ export function useCardCountry(
   const readsBefore = useRef(0);
   useEffect(() => {
     if (!accountId) return undefined;
+    // A notice of the session that was on its way when another account came in must not read for this one:
+    // it would be the newest read, and it finds no phone.
+    let over = false;
     const read = async () => {
+      if (over) return;
       const turn = ++lastRead.current;
       // No session to read: it is asked.
       const phone = await confirmedPhone(accountId).catch(() => null);
@@ -124,6 +128,7 @@ export function useCardCountry(
     void read();
     const stop = onSessionChange(() => { void read(); });
     return () => {
+      over = true;
       lastRead.current += 1;
       stop();
     };

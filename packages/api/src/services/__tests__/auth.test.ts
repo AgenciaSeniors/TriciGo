@@ -504,6 +504,31 @@ describe('authService', () => {
     });
   });
 
+  describe('onSessionChange', () => {
+    it('tells of a change after GoTrue is done with it, and of none once it was stopped', () => {
+      vi.useFakeTimers();
+      try {
+        const unsubscribe = vi.fn();
+        mockAuth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe } } });
+        const changed = vi.fn();
+        const stop = authService.onSessionChange(changed);
+        const gotrue = mockAuth.onAuthStateChange.mock.calls.at(-1)![0] as () => void;
+        gotrue();
+        expect(changed).not.toHaveBeenCalled();
+        vi.runAllTimers();
+        expect(changed).toHaveBeenCalledTimes(1);
+        // Said just before it stops: it was on its way.
+        gotrue();
+        stop();
+        vi.runAllTimers();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(changed).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   // ==================== onAuthStateChange ====================
   describe('onAuthStateChange', () => {
     it('registers callback and returns subscription', () => {
