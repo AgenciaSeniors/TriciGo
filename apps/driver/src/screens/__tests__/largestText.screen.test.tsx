@@ -1,7 +1,7 @@
 // ============================================================
 // With the largest text of an iPhone three things were cut in the driver app (seen on 2026-12-26):
 // "Desconectar" ran out of its button, the fare of a finished trip broke "TriciCoin" in two and
-// "Comisión" broke in the history of TriciCoin.
+// "Comisión" broke in the history of TriciCoin. On Android, with the text at 200%, the names of La Piquera too.
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,7 @@ vi.mock('@/hooks/useDriverRide', () => ({ useDriverRideActions: () => ({ clearCo
 vi.mock('@/components/RiderRatingSheet', () => ({ RiderRatingSheet: () => null }));
 vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => null }));
 
+import { StreetPicker } from '@/components/assistant/StreetPicker';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
 import { useAuthStore } from '@/stores/auth.store';
@@ -93,6 +94,14 @@ it('the fare of a finished trip stops growing before "TriciCoin" is wider than a
   const title = Array.from(document.querySelectorAll<HTMLElement>('[data-max]')).find((el) => el.textContent?.includes('2,000 TriciCoin'))!;
   // "TriciCoin" is 195 points wide at 48, and the narrowest phone leaves it 272.
   expect(195 * Number(title.dataset.max)).toBeLessThanOrEqual(272);
+});
+
+it('the names under the four faces of La Piquera stop growing before they are cut', async () => {
+  await renderScreen(() => <StreetPicker selected="yani" height={300} onSelect={noop} onTalk={noop} />);
+  const under = Array.from(document.querySelectorAll<HTMLElement>('[role="radio"] [data-max]'));
+  expect(under.map((name) => name.textContent)).toEqual(['Pancho', 'Yani', 'Rafa', 'Mariela']);
+  // "Pancho", the widest, is 42 points wide at 14, and 50 in the widest letters of a phone. The narrowest leaves it 64.
+  for (const name of under) expect(50 * Number(name.dataset.max || 2)).toBeLessThanOrEqual(64);
 });
 
 describe('TriciCoin of the driver', () => {

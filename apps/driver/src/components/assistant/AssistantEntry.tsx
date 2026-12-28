@@ -95,8 +95,11 @@ export function AssistantStreetCard({ style }: { style?: StyleProp<ViewStyle> })
   return (
     <Pressable testID="assistant-entry" onPress={() => open()} accessibilityRole="button" accessibilityLabel={`${t('assistant.title')} ${t('assistant.subtitle')}`} style={style}>
       <View style={{ borderRadius: 20, overflow: 'hidden', borderWidth: 1, backgroundColor: palette.bg.elev1, borderColor: palette.line }}>
-        {/* The whole width: they stand from one end to the other. */}
-        <Image source={STREET.source} fadeDuration={0} style={{ width: '100%', aspectRatio: STREET.ratio, backgroundColor: '#E9D5B7' }} />
+        {/* The whole width: they stand from one end to the other. The box gives the size: under the style of a
+            picture React Native puts the pixels of its file, and without a height only Pancho was in sight. */}
+        <View style={{ width: '100%', aspectRatio: STREET.ratio, backgroundColor: '#E9D5B7' }}>
+          <Image source={STREET.source} fadeDuration={0} style={{ width: '100%', height: '100%' }} />
+        </View>
         <View style={{ padding: 14, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
             <Text variant="body" style={{ color: palette.ink.primary, fontWeight: '700' }}>{t('assistant.title')}</Text>

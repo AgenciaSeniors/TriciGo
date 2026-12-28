@@ -6,9 +6,10 @@ import { revealFocusedField } from './useRevealFocusedField';
 
 /**
  * Android says how tall the keyboard is when it opens, not when it changes: going from a
- * field of numbers to one of letters, Gboard grows about this much (dp).
+ * field of numbers to one of letters, Gboard grows about this much (dp). What ends over the
+ * keyboard leaves it free.
  */
-const TALLER_KEYBOARD = 44;
+export const TALLER_KEYBOARD = 44;
 
 /**
  * Android runs the order to scroll before it makes the list longer (MountItemDispatcher). With the

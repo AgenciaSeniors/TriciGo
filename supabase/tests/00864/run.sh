@@ -14,7 +14,7 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 MAIN="rehearsal_$(basename "$DIR")"
 DB="$MAIN"
-OUT="$(mktemp -d)"
+OUT="$(mktemp -d)" || { echo "could not create a temporary folder" >&2; exit 2; }
 trap 'rm -rf "$OUT"' EXIT
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 # psql exits 3 when a statement of tests.sql raised an error: a result. Any other failure means the
@@ -34,10 +34,16 @@ fresh() {
          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
 }
 # In one transaction, as a migration runs, and as postgres: the owner, which is not a superuser.
-apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+# As run_tests: 3 is an error the migration raised; any other failure is of the connection or of the machine.
+apply() {
+  local rc=0
+  db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $(basename "$1") (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 quote() { printf "'%s'" "${1//\'/\'\'}"; }
 record() { DB="$MAIN" db -c "INSERT INTO rehearsal._t_fail VALUES ($(quote "$1"), $(quote "${2:-}"))" >/dev/null || { echo "could not record a failure" >&2; exit 2; }; }
-one() { db -c "$1" | tr -d '\r'; }
+one() { local v; v=$(db -c "$1") || return; printf '%s' "${v//$'\r'/}"; }
 expect() { [ "$2" = "$3" ] || record "$1" "expected [$3], got [$2]"; }
 
 # ── Races: the same request from two sessions ──
@@ -150,7 +156,7 @@ if [ "$MIG" != none ]; then
   fresh "${MAIN}_crlf"
   sed 's/$/\r/' "$MIG" > "$OUT/crlf.sql"
   if apply "$OUT/crlf.sql" >/dev/null && run_tests; then
-    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail")
+    crlf=$(one "SELECT count(*) || coalesce(' ' || min(name), '') FROM rehearsal._t_fail") || { echo "could not read what the CRLF copy left" >&2; exit 2; }
     [ "$crlf" = 0 ] || record "N11 a CRLF copy passes the same checks" "$crlf"
   else record "N11 a CRLF copy applies and its checks run"; fi
   DB="$MAIN"

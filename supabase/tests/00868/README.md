@@ -8,7 +8,7 @@ The coordinator confirmed these live input bodies on 2026-12-26. No production c
 | admin_offer_ride_to_driver(uuid,uuid) | b4bbf3542f67842243038b95672f381f | 16cd2952dee26b016d22993b2a5104ca |
 | admin_assign_ride_to_driver(uuid,uuid,text) | 350bdb450f679d0a55b9d0fd172f6e6d | 2b1508374c18d77b927ffcc4c2c0aaaf |
 | cancel_ride(uuid,text) | 8556a6474d9be344070b1ef4df06022d | 6ae1d33742d68692beb1b41468181be6 |
-| notify_scheduled_ride_riders() | 5bea9cbe662d1c7094ffdd5b3469e364 | 2a012e17d8642d6fed80745e6edcd0da |
+| notify_scheduled_ride_riders() | 5bea9cbe662d1c7094ffdd5b3469e364 | e53325cef489c4ead5d1500133856464 |
 | tg_rides_validate_promo_discount() | 8c459d806f7778f67a785d77b0e717ac | 449441751d7953e869b771ca0129d334 |
 
 Unchanged dependencies, fenced by 00868:
@@ -20,6 +20,28 @@ Unchanged dependencies, fenced by 00868:
 | recalc_ride_estimate_with_waypoints | 6aeb8724195c124f266c974b3767acf5 |
 | _write_ride_estimate_snapshot | d5eb8d429faa46ab620fbfc082116a9a |
 | get_weather_surge | f34b488d5a039c39c77c12aaefb212ed |
+
+Forecast rollover and pending notices (PR 2178 follow-up): the 00867 table update/delete trigger
+archives the old effective multiplier with its last possible service time, capped by the 12-hour
+freshness deadline. Booking accepts only a matching slot/value served within 60 minutes, or the
+current value. A minute cron prunes expired rows even if synchronization stops. No Edge Function or
+client contract changes; history is server-only. Quotes without an audit row keep the old fallback.
+Disabling weather preserves the last eligible values; a refresh while disabled cannot authorize
+a multiplier that the reader never exposed. The forecast rehearsal covers both cases.
+
+A served multiplier authenticates weather, not the client amount. A client can already pair the
+current multiplier with a fare that omits it. Recent values go through that identical normalization
+and the existing scheduled-band and route-zone floors. Compared with using that same verified
+multiplier while current, history permits neither a smaller fare nor an unserved multiplier.
+FH8 compares that attempted underpayment in both paths and checks both floors.
+This change does not claim to recompute the device's entire route tariff in SQL.
+
+FH1-FH10 cover rollover booking, the real snapshot/completion/510 CUP commission on 3400 CUP,
+forged and expired values, retention, server-only access and binding to the forecast hour.
+NM1-NM6 use the real support vehicle-change body, check current inbox and actual push contents,
+refresh a queued retry, suppress equal/subthreshold differences and preserve free cancellation.
+Price notices lock rides before quotes, as repricing does. The push loop only enqueues price notices
+refreshed in that same transaction; a skipped or failed refresh cannot send an old price.
 
 Run from the repository root against a disposable cluster:
 
@@ -51,6 +73,17 @@ capping, an unaccepted coupon and a flag for a different ride. Apology coupons a
 an above-ceiling bay fare, insufficient driver funds, a simulated assignment race, and suppressed or
 withdrawn support writes. Failed support actions roll back the price, snapshot and repriced marker;
 opening later still uses that later weather. Eleven negative md5 tests, reapplication and CRLF remain.
+<!-- created-body-hashes -->
+| Created function | md5 |
+| --- | --- |
+| tg_rides_scheduled_price_guard() | 650300923a1cd9bcdbb8d59f0c74d9a2 |
+| tg_rides_scheduled_quote() | fa14c1d0da6ad72da9ca24fcadf1dbdd |
+| _scheduled_price_cancel_free(public.rides) | b09d478562260d67f487620031a99af3 |
+| _reprice_scheduled_ride(uuid) | 94ddf5af83434b0bfb9c5621729b428f |
+| _scheduled_reprice_failed(uuid,text) | 6dc8306b6ffb19be91a38d35be8105d1 |
+| _notify_scheduled_price_changes() | aebdbc42a03972132780c873036a1b6d |
+<!-- /created-body-hashes -->
+
 The revised `_reprice_scheduled_ride(uuid)` body is `94ddf5af83434b0bfb9c5621729b428f`.
 These additions require the coordinator's PostgreSQL 16 run; no SQL was executed in this sandbox.
 

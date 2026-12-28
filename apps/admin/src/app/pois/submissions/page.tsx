@@ -218,7 +218,7 @@ export default function PoisSubmissionsPage() {
     <div className="flex flex-col gap-5">
       <div>
         <PageTitle eyebrow={t('poi_suggestions_page.eyebrow')}>{t('poi_suggestions_page.title')}</PageTitle>
-        <p className="mt-0.5 text-[12.5px] text-ink-muted">{t('poi_suggestions_page.description')}</p>
+        <p className="mt-0.5 text-12.5 text-ink-muted">{t('poi_suggestions_page.description')}</p>
       </div>
 
       <FilterBar<StatusFilter> tabs={tabs} activeTab={status} onTabChange={setStatus} />

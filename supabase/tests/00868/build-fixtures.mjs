@@ -118,7 +118,11 @@ const patches=[
  [targets[3],['  v_canceled_by := v_caller_uid;','  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt;'],[
  "  -- 00868: the right belongs to this ride and rider, independent of the supplied reason.\n  IF v_is_customer AND public._scheduled_price_cancel_free(v_ride)\n     AND NULLIF(btrim(p_reason),'') IS NULL THEN\n    p_reason := 'scheduled_price_rose';\n  END IF;\n  v_canceled_by := v_caller_uid;",
  "  v_eligible := v_active AND NOT v_within_grace AND NOT v_reason_exempt\n    AND NOT (v_is_customer AND public._scheduled_price_cancel_free(v_ride));  -- 00868"]],
- [targets[4],["  -- 1. The notice, in the rider's inbox.",priceSettledFrom],["  -- 00868: one inbox row; the existing push loop retries its delivery.\n  BEGIN\n    v_written := public._notify_scheduled_price_changes();\n  EXCEPTION WHEN OTHERS THEN\n    v_failed:=v_failed+1;\n    v_error:='price notice: '||SQLSTATE;\n  END;\n  -- 1. The notice, in the rider's inbox.",priceSettledTo]],
+ [targets[4],["  -- 1. The notice, in the rider's inbox.",priceSettledFrom,"      v_key := COALESCE(v_key, get_service_role_key());"],["  -- 00868: one inbox row; the existing push loop retries its delivery.\n  BEGIN\n    v_written := public._notify_scheduled_price_changes();\n  EXCEPTION WHEN OTHERS THEN\n    v_failed:=v_failed+1;\n    v_error:='price notice: '||SQLSTATE;\n  END;\n  -- 1. The notice, in the rider's inbox.",priceSettledTo,
+  "      IF v_rec.kind='price_changed' AND NOT EXISTS (SELECT 1 FROM public.scheduled_ride_quotes q\n"
+   +"        WHERE q.ride_id=v_rec.ride_id AND q.notice_required AND q.notice_sent_at=now()) THEN\n"
+   +"        CONTINUE;  -- 00868: never send a stale or suppressed price notice, including retries.\n"
+   +"      END IF;\n      v_key := COALESCE(v_key, get_service_role_key());"]],
  [targets[5],['  v_promo RECORD;','  -- 00631: a promo is claimed once,',partnerStart,partnerEnd,promoValidation,"  IF COALESCE(NEW.shared_ride, false) AND NEW.service_type = 'triciclo_basico' THEN"],[
   '  v_scheduled_reprice boolean := false;  -- 00868: bound to this scheduled ride only.\n  v_booked_promo boolean := false;\n  v_promo RECORD;',
   "  IF TG_OP='UPDATE' THEN  -- 00868\n"
@@ -143,6 +147,16 @@ for(const [[name,d,before],from,to] of patches) {
 }
 appended+=`\n-- Normalize just this migration's new bodies after a CRLF paste.\nDO $fn$ DECLARE r record; BEGIN\n FOR r IN SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace\n  AND proname IN ('tg_rides_scheduled_price_guard','tg_rides_scheduled_quote','_scheduled_price_cancel_free',\n   '_reprice_scheduled_ride','_scheduled_reprice_failed','_notify_scheduled_price_changes')\n  AND position(chr(13) IN prosrc)>0 LOOP\n  EXECUTE replace(pg_get_functiondef(r.oid),chr(13),'');\n END LOOP;\nEND $fn$;\n`;
 const migration='supabase/migrations/00868_scheduled_ride_reprice.sql';
+const NEW_BODIES=['tg_rides_scheduled_price_guard()','tg_rides_scheduled_quote()',
+ '_scheduled_price_cancel_free(public.rides)','_reprice_scheduled_ride(uuid)',
+ '_scheduled_reprice_failed(uuid,text)','_notify_scheduled_price_changes()'];
+const createdHashes=NEW_BODIES.map(name=>[name,hash(definition(migration,'public.'+name.split('(')[0]).body)]);
+appended+='\n-- Assert created bodies too; regenerate with build-fixtures.mjs after an edit.\n'
+ +'DO $fn$ DECLARE r record; actual text; BEGIN\n FOR r IN SELECT * FROM (VALUES\n'
+ +createdHashes.map(([name,digest])=>"  ('public."+name+"','"+digest+"')").join(',\n')
+ +") x(fn,hash) LOOP\n  SELECT md5(prosrc) INTO actual FROM pg_proc WHERE oid=to_regprocedure(r.fn);\n"
+ +"  IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00868: % unexpected created body (%)',r.fn,actual; END IF;\n"
+ +' END LOOP;\nEND $fn$;\n';
 fs.writeFileSync(migration,read(migration).split('\n-- 00868 guarded patches')[0]+appended);
 fs.writeFileSync(dir+'hashes.json',JSON.stringify(hashes,null,2)+'\n');
 // Keep the created repricer's handoff hash generated for migrations that start from its body.
@@ -151,6 +165,31 @@ const readme=dir+'README.md';
 fs.writeFileSync(readme,read(readme).replace(/(The revised `_reprice_scheduled_ride\(uuid\)` body is `)[0-9a-f]{32}(`)/,
  (_,before,after)=>before+repriceHash+after));
 console.log('_reprice_scheduled_ride(uuid) generated '+repriceHash);
+const createdTable='<!-- created-body-hashes -->\n| Created function | md5 |\n| --- | --- |\n'
+ +createdHashes.map(([name,digest])=>'| '+name+' | '+digest+' |').join('\n')
+ +'\n<!-- /created-body-hashes -->';
+let note=read(readme);
+for(const [name,before,after] of hashes) {
+ note=note.split('\n').map(line=>line.startsWith('| '+name+' |')?'| '+name+' | '+before+' | '+after+' |':line).join('\n');
+}
+if(note.includes('<!-- created-body-hashes -->')) {
+ note=note.replace(/<!-- created-body-hashes -->[\s\S]*?<!-- \/created-body-hashes -->/,()=>createdTable);
+} else {
+ note=note.replace('The revised `_reprice_scheduled_ride(uuid)`',()=>createdTable+'\n\nThe revised `_reprice_scheduled_ride(uuid)`');
+}
+fs.writeFileSync(readme,note);
+for(const [name,digest] of createdHashes) console.log(name+' created '+digest);
+const forecastMigration='supabase/migrations/00867_scheduled_weather_forecast.sql';
+const forecastHashes=['tg_weather_forecast_history()','get_weather_forecast_surge(timestamptz)']
+ .map(name=>[name,hash(definition(forecastMigration,'public.'+name.split('(')[0]).body)]);
+const forecastAssertions='\n-- Forecast body assertions generated by 00868/build-fixtures.mjs.\n'
+ +'DO $fn$ DECLARE r record; actual text; BEGIN\n FOR r IN SELECT * FROM (VALUES\n'
+ +forecastHashes.map(([name,digest])=>"  ('public."+name+"','"+digest+"')").join(',\n')
+ +") x(fn,hash) LOOP\n  SELECT md5(replace(prosrc,chr(13),'')) INTO actual FROM pg_proc WHERE oid=to_regprocedure(r.fn);\n"
+ +"  IF actual IS DISTINCT FROM r.hash THEN RAISE EXCEPTION '00867: % unexpected created body (%)',r.fn,actual; END IF;\n"
+ +' END LOOP;\nEND $fn$;\n';
+fs.writeFileSync(forecastMigration,read(forecastMigration).split('\n-- Forecast body assertions generated')[0]+forecastAssertions);
+for(const [name,digest] of forecastHashes) console.log(name+' forecast '+digest);
 // Real support service-change bodies, reconstructed through the exact 00861 patches.
 const serviceDeps=[];
 for(const [name,file,before,after] of [
