@@ -19,7 +19,7 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoHoldsRequest, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -679,7 +679,7 @@ export function useRideActions() {
     }
 
     // The pending validation can belong to a previous booking-screen mount.
-    if (useRideStore.getState().promoValidating || promoToCheckAgain(useRideStore.getState())) {
+    if (promoHoldsRequest(useRideStore.getState())) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });
@@ -946,6 +946,12 @@ export function useRideActions() {
       void rememberLastService(useAuthStore.getState().user?.id, d.serviceType);
 
       if (useAuthStore.getState().user?.id !== user?.id) return;
+      // The payer was changed after the request left: the ride is paid as it was asked for, and the
+      // sheet said something else (TG-486).
+      const paidByOther = useRideStore.getState().draft.corporateAccount?.id === d.corporateAccount?.id ? null
+        : d.corporateAccount
+          ? i18next.t('rider:corporate.left_company', { company: d.corporateAccount.name, defaultValue: 'El viaje ya había salido a cuenta de {{company}}.' })
+          : i18next.t('rider:corporate.left_rider', { defaultValue: 'El viaje ya había salido a tu cargo.' });
       // TG-86: a ride for later is not being searched yet. It is in "Viajes"
       // until the server opens its search, and the watcher brings it back then.
       if (d.scheduledAt) {
@@ -957,31 +963,27 @@ export function useRideActions() {
         });
         useRideStore.getState().resetDraft();
         setFlowStep('idle');
+        const scheduled = keptEarlierBooking
+          ? i18next.t('common:schedule.kept_first_msg', {
+            when: formatScheduledAt(d.scheduledAt, i18next.language),
+            defaultValue: '{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.',
+          })
+          : i18next.t('common:schedule.done_msg', {
+            when: formatScheduledAt(d.scheduledAt, i18next.language),
+            defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
+          });
         Toast.show({
           type: 'success',
           text1: i18next.t('common:schedule.done_title', { defaultValue: 'Viaje programado' }),
-          text2: keptEarlierBooking
-            ? i18next.t('common:schedule.kept_first_msg', {
-              when: formatScheduledAt(d.scheduledAt, i18next.language),
-              defaultValue: '{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.',
-            })
-            : i18next.t('common:schedule.done_msg', {
-              when: formatScheduledAt(d.scheduledAt, i18next.language),
-              defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
-            }),
-          visibilityTime: 6000,
+          // Who pays goes first, in the same notice: a second one would take this away, and a long one is cut at its end.
+          text2: paidByOther ? `${paidByOther} ${scheduled}` : scheduled,
+          visibilityTime: paidByOther ? 10_000 : 6000,
         });
         router.push('/(tabs)/rides');
         return;
       }
 
-      // The payer was changed after the request left: the ride is paid as it was asked for, and the
-      // sheet said something else (TG-486).
-      if (useRideStore.getState().draft.corporateAccount?.id !== d.corporateAccount?.id) {
-        Toast.show({ type: 'info', text1: d.corporateAccount
-          ? i18next.t('rider:corporate.left_company', { company: d.corporateAccount.name, defaultValue: 'El viaje ya había salido a cuenta de {{company}}.' })
-          : i18next.t('rider:corporate.left_rider', { defaultValue: 'El viaje ya había salido a tu cargo.' }) });
-      }
+      if (paidByOther) Toast.show({ type: 'info', text1: paidByOther });
       // The next booking starts paid by the rider, whichever way this ride ends.
       useRideStore.getState().setCorporateAccount(null);
       const store = useRideStore.getState();

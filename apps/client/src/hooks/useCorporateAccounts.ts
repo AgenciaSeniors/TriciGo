@@ -8,12 +8,13 @@ const NO_ACCOUNTS: CorporateAccount[] = [];
 
 /** `readOnMount: false`: whoever uses it calls `refetch` when it needs the list. */
 export function useCorporateAccounts({ readOnMount = true } = {}) {
-  const user = useAuthStore((s) => s.user);
+  // The account, not its profile: a new name or photo is the same person, and must not drop a read on its way.
+  const userId = useAuthStore((s) => s.user?.id);
   // Each read keeps the account it was read for: after a sign out or another
   // account signs in, the previous account's companies are never returned,
   // not even while the new read is on its way (TG-273 B1).
   const [read, setRead] = useState<{ ownerId: string; list: CorporateAccount[] } | null>(null);
-  const loaded = !!user && read?.ownerId === user.id;
+  const loaded = !!userId && read?.ownerId === userId;
   const accounts = loaded ? read!.list : NO_ACCOUNTS;
   const stopReading = useRef<() => void>(() => undefined);
   const [loading, setLoading] = useState(false);
@@ -21,8 +22,8 @@ export function useCorporateAccounts({ readOnMount = true } = {}) {
   // Exposed so callers can re-fetch on focus / foreground (stale-on-mount:
   // an admin approving/denying a membership should reflect without a restart).
   const refetch = useCallback(() => {
-    if (!user) return;
-    const ownerId = user.id;
+    if (!userId) return;
+    const ownerId = userId;
     setLoading(true);
     // Asked for once, a request lost on the way left the rider without the choice and with no notice
     // (TG-486). A new read stops the one before, so an older answer never lands. While it is not
@@ -33,7 +34,7 @@ export function useCorporateAccounts({ readOnMount = true } = {}) {
       (list) => { setRead({ ownerId, list }); setLoading(false); },
       () => setLoading(false),
     );
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
     if (readOnMount) refetch();

@@ -28,7 +28,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService, corporateService, serverNowMs, isRideTooFarError, isServiceNotPricedError } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoHoldsRequest, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -4418,6 +4418,7 @@ function SelectingView({ openPicker, companies, homePromoCode, keptSizes }: {
   // Back from the map the code is checked again (see the effect that asks, below). Meanwhile, the whole
   // price, and its line waits.
   const recheckingPromo = useRideStore(promoToCheckAgain);
+  const promoHolds = useRideStore(promoHoldsRequest);
   const codeInCheck = useRideStore((s) => s.promoEntry.beforeMap) > partnerDiscountCup && !payer && recheckingPromo;
   const bestDiscountCup = codeInCheck ? 0 : placeWins ? partnerDiscountCup : promoDiscountCup;
   const totalDiscountCup = Math.min(bestDiscountCup + shareDiscountCup, discountBase);
@@ -6032,7 +6033,7 @@ function SelectingView({ openPicker, companies, homePromoCode, keptSizes }: {
             label={ctaLabel}
             price={ctaPrice}
             onPress={onPressCta}
-            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo || recheckingPromo}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || promoHolds}
             disabled={!online || ctaState.disabled || !!payerProblem?.blocks}
           />
           </View>

@@ -332,6 +332,14 @@ export function promoToCheckAgain(
 }
 
 /**
+ * No ride goes while a code is being checked, or is about to be: its discount could be lost. One a company
+ * pays carries no code, so it does not wait for that answer (TG-486).
+ */
+export function promoHoldsRequest(s: Parameters<typeof promoToCheckAgain>[0] & Pick<RideState, 'promoValidating'>): boolean {
+  return !s.draft.corporateAccount && (s.promoValidating || promoToCheckAgain(s));
+}
+
+/**
  * The code in the field could not be checked by itself and nothing answered about it since
  * (TG-467): the sheet says so next to the price, and a tap on "Aplicar" tries again.
  */

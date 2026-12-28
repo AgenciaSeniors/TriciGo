@@ -493,6 +493,44 @@ describe('who pays changes while the ride is being asked for', { timeout: 30_000
     expect(inserts()).toHaveLength(1);
   });
 
+  it.each([
+    ['the company', 'Hostal Vista', 'Personal', 'El viaje ya había salido a cuenta de Hostal Vista.'],
+    ['the rider', 'Personal', 'Hostal Vista', 'El viaje ya había salido a tu cargo.'],
+  ])('a ride for later that left is paid by %s too, and the notice of the ride says it first', async (_name, before, after, said) => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await waitFor(() => getButton('Hostal Vista'));
+    if (before !== 'Personal') await pay(before);
+    await act(async () => { store().setScheduledAt(new Date(Date.now() + 3 * 3_600_000)); });
+    await settled();
+    const saving = hold('/rest/v1/rides', (req) => (req.method !== 'POST' ? emptyRestResponse(req)
+      : json({ ...(req.body as object), id: '33333333-3333-4333-8333-333333333331', created_at: new Date().toISOString() }, { status: 201 })));
+    await ask();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    await press(getButton(after));
+    await saving.release();
+    const notice = () => vi.mocked(Toast.show).mock.calls.map(([shown]) => shown).filter((shown) => shown.text1 === 'Viaje programado');
+    await waitFor(() => expect(notice()).toHaveLength(1));
+    // One notice: a second one would take the first away.
+    expect(notice()[0]!.text2!.startsWith(`${said} `)).toBe(true);
+    expect(notice()[0]!.text2).toContain('hora de Cuba');
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0]!.body).toMatchObject({ payment_method: before === 'Personal' ? 'cash' : 'corporate' });
+    // The next booking starts paid by the rider.
+    expect(store().draft.corporateAccount).toBeNull();
+  });
+
+  it('a ride for later that nobody changed says only when it is', async () => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await pay('Hostal Vista');
+    await act(async () => { store().setScheduledAt(new Date(Date.now() + 3 * 3_600_000)); });
+    await settled();
+    await ask();
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Viaje programado' })));
+    expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('ya había salido');
+  });
+
   it('the sheet closed meanwhile sends nothing, and says nothing: there is nothing to confirm', async () => {
     companies.push(company('Hostal Vista'));
     await open();
@@ -667,6 +705,29 @@ describe('a code and a company', { timeout: 30_000 }, () => {
     await waitFor(() => expect(inserts()).toHaveLength(1));
     expect(inserts()[0]!.body).toMatchObject({ corporate_account_id: companies[0]!.id, promo_code_id: null, discount_amount_cup: 0 });
   });
+
+  it('a code still being checked does not hold a ride the company pays, and holds the one the rider pays', async () => {
+    companies.push(company('Hostal Vista'));
+    await open();
+    await waitFor(() => getButton('Hostal Vista'));
+    const checking = hold('/rest/v1/rpc/validate_promo_code', () => json({ valid: true, promotion_id: PROMO, code: 'AMIGO10', type: 'percentage', discount_amount: 125 }));
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await checking.reached();
+    expect(isDisabled(requestButton())).toBe(true);
+    await press(getButton('Hostal Vista'));
+    await waitFor(() => expect(isDisabled(getButton(PAID_BY_ME))).toBe(false));
+    await press(getButton('Personal'));
+    expect(isDisabled(requestButton())).toBe(true);
+    await press(getButton('Hostal Vista'));
+    await ask();
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]!.body).toMatchObject({ corporate_account_id: companies[0]!.id, promo_code_id: null, discount_amount_cup: 0 });
+    await checking.release();
+    expect(inserts()).toHaveLength(1);
+    expect(store().activeRide).toMatchObject({ corporate_account_id: companies[0]!.id, discount_amount_cup: 0 });
+  });
 });
 
 describe('the list of companies', { timeout: 30_000 }, () => {
@@ -699,6 +760,17 @@ describe('the list of companies', { timeout: 30_000 }, () => {
     await open();
     expect(screenText()).not.toContain('Cobrar a');
     await waitFor(() => getButton('Hostal Vista'), 6000);
+  });
+
+  it('a change in the profile of the same person does not drop the read on its way', async () => {
+    companies.push(company('Hostal Vista'));
+    const reading = hold('/rest/v1/corporate_employees', (req) =>
+      restRowsResponse(req, companies.map((c) => ({ corporate_account_id: c.id, corporate_accounts: c }))));
+    await open();
+    await reading.reached();
+    await act(async () => { useAuthStore.getState().setUser({ ...RIDER, full_name: 'Otro Nombre' } as never); });
+    await reading.release();
+    await waitFor(() => getButton('Hostal Vista'));
   });
 
   it('is read again when the rider chooses a company: its limits may have changed', async () => {
