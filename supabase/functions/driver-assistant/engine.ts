@@ -20,8 +20,8 @@ const MAX_GUIDES = 2;
 const ROOM_FOR_READING = 16_000;
 /** For the model's own words, which go back to it (MAX_OUTPUT_TOKENS), and for one correction. */
 const ROOM_FOR_CORRECTION = 2_500;
-/** Of published questions, in the order of the panel: some forty like the first twelve. */
-const MAX_FAQ_CHARS = 15_000;
+/** Of published questions, in the order of the panel: some thirty like the first twelve. */
+const MAX_FAQ_CHARS = 13_500;
 /** With less than this left, a call would not come back in time. */
 const MIN_CALL_MS = 1500;
 /** Scaleway counts what is asked per minute, all of us together: asking again at once is told the same. */
@@ -86,7 +86,7 @@ const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|
 /** The guide about the assistant is for who asks about it: the model took it for any other question too. */
 const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
 /** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
-const REPORTS = /\b(?:reportar|report|relatar|denunciar|quejarme)\b/;
+const REPORTS = /(?<!\bme )\b(?:reportar|reporta|report|relatar|relate|denunciar|quejarme)\b/;
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
@@ -339,12 +339,14 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
     const missing = last ? [] : names.filter((name) => !find([name]).length);
-    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted])];
+    // What happened to somebody else is not seen here: who wants to report it is told so, and who can look.
+    const elsewhere = REPORTS.test(plain) && wanted.some(({ id }) => id === 'solo_tu_cuenta');
+    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted, ...(elsewhere ? find(['equipo']) : [])])];
     if (missing.some(notRead) && named.every(({ id }) => id in OPENINGS || NO_ANSWER.includes(id))) return null;
     // They want to report the trip that the answer is about, and the model forgot the button.
     const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
     const trip = [...list(args.viaje), ...wanted.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)].map((id) => id.toUpperCase()).find((id) => rides[id]);
-    const asked = args.accion === 'ninguna' && trip && REPORTS.test(plain) ? action('problema_viaje', trip) : action(args.accion, args.viaje);
+    const asked = elsewhere ? null : args.accion === 'ninguna' && trip && REPORTS.test(plain) ? action('problema_viaje', trip) : action(args.accion, args.viaje);
     const inDanger = named.some(isSafety);
     const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);

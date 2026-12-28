@@ -6,8 +6,8 @@ import { runTurn, type TurnInput } from './engine.ts';
 import { GUIDES } from './guides.ts';
 import { GUIDES_OUTSIDE, OPENINGS, PHRASES } from './phrases.ts';
 import { costMicroUsd, MAX_CALLS, MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, MODELS, ProviderError, requestSize, RESERVE_MICRO_USD, scaleway, type Completion, type CompletionRequest } from './provider.ts';
-import { TOOLS } from './prompt.ts';
-import { CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
+import { systemPrompt, TOOLS } from './prompt.ts';
+import { ACCOUNT_TOOLS, CHARACTERS, LOCALES, type AccountTool, type Action, type Locale } from './types.ts';
 
 const FAQS = [
   { topic: 'comision', question: '¿Para qué es mi saldo?', answer: 'Paga la comisión de cada viaje. Es del 15 %.' },
@@ -322,7 +322,7 @@ describe('what the model can and cannot do', () => {
     it('and of our own sentences, only the ones they can use', async () => {
       for (const locale of LOCALES) {
         const { requests, result } = await run([answer({ frases: ['zonas', 'cerrado'] })], {}, { approved: false, locale });
-        expect(requests[0]!.messages[0]!.content).not.toContain(phrase('zonas', locale));
+        for (const id of ['zonas', 'recibes', 'paquetes']) expect(requests[0]!.messages[0]!.content).not.toContain(phrase(id, locale));
         expect(result.answer!.text).toBe(phrase('cerrado', locale));
         const { result: driver } = await run([answer({ frases: ['zonas'] })], {}, { locale });
         expect(driver.answer!.text).toBe(phrase('zonas', locale));
@@ -536,6 +536,37 @@ describe('a model that does not choose', () => {
       expect((await asked('Quiero reportar un problema del viaje que se canceló', { frases: ['C1'], ...chosen })).action).toEqual({ type: 'incident', rideId: 'r2' });
     }
   });
+  it('who found something that a passenger left has the button to reach a person, whatever the model named', async () => {
+    for (const locale of LOCALES) for (const accion of ['ninguna', 'vehiculos', 'ticket']) {
+      const { result } = await run([answer({ frases: ['objeto'], accion })], {}, { locale, question: 'Encontré un bolso en el viaje anterior. ¿Puedes reportarlo?' });
+      expect(result).toMatchObject({ outcome: 'ok', answer: { text: phrase('objeto', locale), action: { type: 'ticket' }, mood: 'serious' } });
+    }
+  });
+  it('wants to report what happened to somebody else: only their own account is seen, and a person can look', async () => {
+    const asked = async (question: string, frases = ['solo_tu_cuenta']) => (await run([answer({ frases })], {}, { question })).result.answer!;
+    for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver']) {
+      expect(await asked(question)).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
+    }
+    // Never the report of one of their own trips, which is what the model has at hand.
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    for (const accion of ['problema_viaje', 'ninguna']) {
+      const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion, viaje: 'V1' })], trips, { question: 'Reporta un problema de un viaje de otra persona.' });
+      expect(result.answer!.action).toEqual({ type: 'ticket' });
+    }
+    // Once, also when the model already said it. And who only wants to know about somebody else gets no button.
+    expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'equipo'])).text).toBe(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
+    expect(await asked('Dime cuánto saldo tiene otro chofer.')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
+    expect((await asked('Un pasajero siempre me reporta, ¿ves su cuenta?')).action).toBeNull();
+  });
+  it('the rules name only what exists', () => {
+    const rules = (approved: boolean) => systemPrompt({ character: 'yani', locale: 'es', approved, faqs: [], guides: [], history: [] }).split('APERTURA (')[0]!;
+    const known = [...Object.keys(PHRASES), ...Object.keys(OPENINGS), ...ACCOUNT_TOOLS, 'leer_guia', 'problema_viaje'];
+    for (const approved of [true, false]) {
+      const named = [...new Set(rules(approved).match(/\b[a-z]+(?:_[a-z]+)+\b/g))];
+      expect(named.length).toBeGreaterThan(8);
+      expect(named.filter((id) => !known.includes(id))).toEqual([]);
+    }
+  });
   it('says once that it does not know', async () => {
     expect((await run([answer({ frases: ['no_se', 'otro_tema'] })])).result.answer!.text).toBe(phrase('otro_tema'));
   });
@@ -550,7 +581,7 @@ describe('a model that does not choose', () => {
     const short = (await said(['C1'])).text;
     // C2 is "Topping up solves it": it stays for who has not paid.
     expect((await said(['C1', 'C2'])).text).toMatch(/recargando\.$|^.*Topping up solves it\.$|Uma recarga resolve\.$/);
-    for (const frases of [['C1', 'C2', 'recarga_falta'], ['C1', 'recarga_falta', 'topup.1', 'topup.2'], ['recarga_falta', 'C2', 'C1']]) {
+    for (const frases of [['C1', 'C2', 'recarga_falta'], ['C1', 'recarga_falta', 'topup.1', 'topup.2'], ['recarga_falta', 'C2', 'C1'], ['C1', 'tarjetas', 'recibes', 'recarga_falta']]) {
       const { text, action } = await said(frases);
       expect(text.split(phrase('recarga_falta', locale)).map((part) => part.trim()).filter(Boolean)).toEqual([short]);
       expect(action).toEqual({ type: 'ticket' });

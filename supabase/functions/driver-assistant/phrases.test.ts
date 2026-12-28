@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { requiredDocumentTypes } from '../_shared/vehicle-requirements.ts';
 import { GUIDES } from './guides.ts';
 import { EMERGENCY_OUTSIDE, GREETINGS, GUIDES_OUTSIDE, isCondition, LIGHT, needsApproval, numbered, OPENINGS, PHRASES, reachable, sentences } from './phrases.ts';
 import { CHARACTERS, LOCALES } from './types.ts';
@@ -26,6 +27,33 @@ describe('the words of La Piquera', () => {
     expect([...GREETINGS, ...LIGHT].filter((id) => !(id in OPENINGS))).toEqual([]);
     for (const [, text] of ours) for (const locale of LOCALES) expect(text[locale].replace('106', '')).not.toMatch(/\d/);
     for (const locale of LOCALES) for (const said of [PHRASES.sos!.text, PHRASES.sos!.outside!]) expect(said[locale]).toContain('106');
+  });
+});
+
+/** What the 90 questions of the evaluation asked and nothing answered (2026-12-28). Each one repeats a rule
+ *  that lives somewhere else: if that one changes, this fails. */
+describe('what it says about a rule is what the rule says', () => {
+  const said = (id: string) => PHRASES[id]?.text;
+  it('the cards of a top-up are the ones of the page where it is paid', () => {
+    for (const locale of LOCALES) {
+      const { paid_with_netopia: page } = JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/locales/${locale}/web.json`, import.meta.url), 'utf8')).recharge;
+      const cards = (text = '') => text.match(/Visa|Mastercard|Maestro|American Express|cr[eé]dito?|d[eé]bito?/g);
+      expect(cards(page)?.length).toBe(4);
+      expect(cards(said('tarjetas')?.[locale])?.sort()).toEqual(cards(page)?.sort());
+    }
+  });
+  it('the licence is asked of everybody but a bicycle', () => {
+    expect((['moto', 'triciclo', 'auto', 'confort'] as const).every((type) => requiredDocumentTypes(type).includes('drivers_license'))).toBe(true);
+    expect(requiredDocumentTypes('bicicleta')).not.toContain('drivers_license');
+    expect(said('licencia')?.es).toMatch(/licencia de conducción.*obligatoria.*menos con bicicleta/);
+  });
+  it('an invitation counts when the guide says', () => {
+    const guide = GUIDES.find(({ id }) => id === 'cuenta/invitar')!;
+    const when = { es: /completa como conductor su primer viaje con otro cliente/, en: /completes, as a driver, their first trip with another customer/, pt: /conclui, como motorista, a primeira viagem com outro cliente/ };
+    for (const locale of LOCALES) {
+      expect(guide.text[locale]).toMatch(when[locale]);
+      expect(said('invitacion')?.[locale]).toMatch(when[locale]);
+    }
   });
 });
 
