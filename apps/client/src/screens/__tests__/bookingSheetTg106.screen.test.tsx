@@ -302,7 +302,15 @@ describe('the chosen Moto Deportiva stops being available', () => {
   }, 30000);
 
   it('a company pays: it says for what it is not available, and another vehicle can be asked for', async () => {
-    await act(async () => { useRideStore.setState((s) => ({ draft: { ...s.draft, corporateAccountId: '55555555-5555-4555-8555-555555555555' } })); });
+    const hostal = { id: '55555555-5555-4555-8555-555555555555', name: 'Hostal Vista', status: 'approved', monthly_budget_trc: 0, current_month_spent: 0, per_ride_cap_trc: 0, allowed_service_types: [], allowed_hours_start: null, allowed_hours_end: null };
+    backend.onPath('/rest/v1/corporate_employees', (req) => restRowsResponse(req, [{ corporate_account_id: hostal.id, role: 'employee', corporate_accounts: hostal }]));
+    backend.onPath('/rest/v1/corporate_accounts', (req) => restRowsResponse(req, [hostal]));
+    await act(async () => { useRideStore.getState().setCorporateAccount({ id: hostal.id, name: hostal.name }); });
+    expect(document.querySelector('[data-testid="payer-problem"]')).toBeNull();
+    motoStays(tr('moto_deportiva.mode_blocked', D));
+    // What the company said of its balance does not turn the button off: it gives way to what does.
+    await act(async () => { useRideStore.getState().setCorporateRefusal({ accountId: hostal.id, code: 'CORPORATE_INSUFFICIENT_BALANCE', fareCup: 380 }); });
+    expect(document.querySelector('[data-testid="payer-problem"]')).toBeNull();
     motoStays(tr('moto_deportiva.mode_blocked', D));
     await press(card('Moto'));
     await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));

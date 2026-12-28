@@ -884,7 +884,7 @@ function NativeRidesScreen() {
                 style={{ marginRight: 4 }}
               />
               <Text style={{ color: tokens.ink.secondary, fontSize: 11, fontWeight: '600' }}>
-                {item.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
+                {item.payment_method === 'cash' ? t('payment.cash') : item.payment_method === 'corporate' ? t('payment.corporate') : t('payment.tricicoin')}
               </Text>
             </View>
           </View>}

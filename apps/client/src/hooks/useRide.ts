@@ -5,11 +5,12 @@ import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { riderCancelNotice } from '@/lib/riderCancelNotice';
-import { useGuestRidesEnabled, rideService, walletService, corporateService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, rideTooFarCause, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
+import { corporateRefusalKind } from '@/lib/corporatePayer';
 import { noteChosenPickupRide } from '@/lib/chosenPickupRides';
 import { pickupNeedsConfirmation } from '@/lib/positionReading';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
@@ -18,7 +19,7 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { partnerDiscountWins } from '@/lib/bookingDiscount';
-import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoIsAutomatic, promoResultOf, promoToCheckAgain, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, promoCodeHeld, promoFareOf, promoHoldsRequest, promoIsAutomatic, promoResultOf, selectedFareSlug, useRideStore, type PromoEntry } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
@@ -156,7 +157,7 @@ let rideLoadingHolder = 0;
  */
 const confirmedOf = (d: ReturnType<typeof useRideStore.getState>['draft'], promo: PromoEntry): string =>
   JSON.stringify([fareRouteOf(d), d.serviceType, selectedFareSlug(d), d.serviceType === 'mensajeria' ? d.delivery : null, d.guest,
-    d.pickup?.notes, d.dropoff?.notes, d.paymentMethod, d.walletRatio, d.corporateAccountId, d.shareRide, d.passengerCount,
+    d.pickup?.notes, d.dropoff?.notes, d.paymentMethod, d.walletRatio, d.corporateAccount?.id, d.shareRide, d.passengerCount,
     promo.id, promo.taps]);
 
 /**
@@ -166,6 +167,7 @@ const confirmedOf = (d: ReturnType<typeof useRideStore.getState>['draft'], promo
  * place's answer it goes only if the rider asked for it.
  */
 function promoToSend(s: Parameters<typeof promoResultOf>[0], place: PlaceDiscount) {
+  if (s.draft.corporateAccount) return null;
   const r = promoResultOf(s);
   if (!r?.valid) return null;
   if (s.promoEntry.origin !== 'home') return r;
@@ -382,7 +384,7 @@ export function useRideActions() {
   const validatePromo = useCallback(async (opts?: { auto?: boolean; recheck?: boolean }) => {
     const start = useRideStore.getState();
     const code = start.promoCode.trim().toUpperCase();
-    if (!code || !user || start.promoValidating) return;
+    if (!code || !user || start.promoValidating || start.draft.corporateAccount) return;
     const auto = opts?.auto === true;
     const recheck = auto && opts?.recheck === true && !!start.promoResult?.valid;
     if (auto && !recheck && !start.promoEntry.autoCheck) return;
@@ -419,6 +421,7 @@ export function useRideActions() {
       const now = useRideStore.getState();
       return now.promoBooking === promoBooking &&
         now.promoEntry.id === promoEntry.id &&
+        !now.draft.corporateAccount &&
         useAuthStore.getState().user?.id === user.id;
     };
 
@@ -578,7 +581,7 @@ export function useRideActions() {
       cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
       scheduled: !!d.scheduledAt,
       shared: d.serviceType === 'triciclo_basico' && d.shareRide,
-      corporate: !!d.corporateAccountId,
+      corporate: !!d.corporateAccount,
       paymentMethod: d.paymentMethod,
     });
     if ((d.guest && !dual && !guestRequired) || (guestRequired && !guestOptionsAllowed)) {
@@ -629,13 +632,16 @@ export function useRideActions() {
     const bookingChanged = () => {
       const now = useRideStore.getState();
       const closed = now.promoBooking !== promoBooking;
+      const payerChanged = now.draft.corporateAccount?.id !== d.corporateAccount?.id;
       const hourChanged = (now.draft.scheduledAt ? now.draft.scheduledAt.getTime() : null) !== scheduleIdentity;
       const edited = confirmedOf(now.draft, now.promoEntry) !== confirmed;
       if (!closed && !edited && !discountChanged(now)) return false;
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
-      if (closed) return true;
-      const message = hourChanged
+      if (closed || (payerChanged && now.flowStep !== 'selecting')) return true;
+      const message = payerChanged
+        ? i18next.t('rider:corporate.payer_changed', { defaultValue: 'Cambiaste quién paga el viaje. Revisa y confirma de nuevo.' })
+        : hourChanged
         ? i18next.t('common:schedule.changed_confirm_again', { defaultValue: 'Cambiaste la hora del viaje. Revisa y confirma de nuevo.' })
         : edited
           ? i18next.t('rider:ride.changed_confirm_again', { defaultValue: 'Cambiaste el viaje. Revisa y confirma de nuevo.' })
@@ -673,7 +679,7 @@ export function useRideActions() {
     }
 
     // The pending validation can belong to a previous booking-screen mount.
-    if (useRideStore.getState().promoValidating || promoToCheckAgain(useRideStore.getState())) {
+    if (promoHoldsRequest(useRideStore.getState())) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });
@@ -757,38 +763,6 @@ export function useRideActions() {
       }
     }
 
-    // BUG-073: For corporate rides, re-fetch budget to account for pending rides
-    if (d.paymentMethod === 'corporate' && d.corporateAccountId && selectedFare) {
-      try {
-        // Bugfix: method is `getAccount`, not `getAccountDetails` —
-        // same return shape (CorporateAccount).
-        const freshAccount = await corporateService.getAccount(d.corporateAccountId);
-        if (bookingChanged()) return;
-        // AUD-013 / BUG-073: monthly_budget_trc = 0 means UNLIMITED — the server trigger
-        // (tg_rides_validate_corporate) only enforces budget when > 0, and web book/page.tsx
-        // already guards with the same > 0 check. Without it, a default (0) budget computes a
-        // negative remaining and blocks every corporate ride client-side.
-        const monthlyBudget = freshAccount?.monthly_budget_trc ?? 0;
-        if (monthlyBudget > 0) {
-          const remainingBudget = monthlyBudget - (freshAccount?.current_month_spent ?? 0);
-          if (remainingBudget < (selectedFare.estimated_fare_trc ?? 0)) {
-            isSubmittingRef.current = false;
-            pendingRequestIdRef.current = null;
-            Toast.show({
-              type: 'error',
-              text1: i18next.t('rider:corporate.budget_exceeded_title', { defaultValue: 'Presupuesto insuficiente' }),
-              text2: i18next.t('rider:corporate.budget_exceeded_msg', { defaultValue: 'El presupuesto corporativo disponible no cubre este viaje.' }),
-            });
-            return;
-          }
-        }
-      } catch (corpErr) {
-        logger.warn('Corporate budget re-check failed', { error: String(corpErr) });
-        // Allow ride to proceed — server will enforce budget limits
-        if (bookingChanged()) return;
-      }
-    }
-
     // QA R5-11: a delivery with an empty form used to become a real cargo ride
     // with no recipient, no phone and no vehicle. The button is disabled too;
     // this covers any other way of getting here.
@@ -820,6 +794,7 @@ export function useRideActions() {
     const loadingHold = ++rideLoadingHolder;
     setLoading(true);
     setError(null);
+    useRideStore.getState().setCorporateRefusal(null);
     try {
       // effectiveServiceType ya se computó arriba (junto a selectedFare) para que
       // mensajería persista/cobre la tarifa del vehículo elegido.
@@ -906,7 +881,7 @@ export function useRideActions() {
               }))
             : undefined;
         })(),
-        corporate_account_id: d.corporateAccountId ?? undefined,
+        corporate_account_id: d.corporateAccount?.id,
         insurance_selected: d.insuranceSelected,
         insurance_premium_cup: d.insuranceSelected ? (selectedFare?.insurance_premium_cup ?? 0) : 0,
         rider_preferences: Object.keys(d.ridePreferences).length > 0 ? d.ridePreferences : undefined,
@@ -971,6 +946,12 @@ export function useRideActions() {
       void rememberLastService(useAuthStore.getState().user?.id, d.serviceType);
 
       if (useAuthStore.getState().user?.id !== user?.id) return;
+      // The payer was changed after the request left: the ride is paid as it was asked for, and the
+      // sheet said something else (TG-486).
+      const paidByOther = useRideStore.getState().draft.corporateAccount?.id === d.corporateAccount?.id ? null
+        : d.corporateAccount
+          ? i18next.t('rider:corporate.left_company', { company: d.corporateAccount.name, defaultValue: 'El viaje ya había salido a cuenta de {{company}}.' })
+          : i18next.t('rider:corporate.left_rider', { defaultValue: 'El viaje ya había salido a tu cargo.' });
       // TG-86: a ride for later is not being searched yet. It is in "Viajes"
       // until the server opens its search, and the watcher brings it back then.
       if (d.scheduledAt) {
@@ -982,24 +963,29 @@ export function useRideActions() {
         });
         useRideStore.getState().resetDraft();
         setFlowStep('idle');
+        const scheduled = keptEarlierBooking
+          ? i18next.t('common:schedule.kept_first_msg', {
+            when: formatScheduledAt(d.scheduledAt, i18next.language),
+            defaultValue: '{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.',
+          })
+          : i18next.t('common:schedule.done_msg', {
+            when: formatScheduledAt(d.scheduledAt, i18next.language),
+            defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
+          });
         Toast.show({
           type: 'success',
           text1: i18next.t('common:schedule.done_title', { defaultValue: 'Viaje programado' }),
-          text2: keptEarlierBooking
-            ? i18next.t('common:schedule.kept_first_msg', {
-              when: formatScheduledAt(d.scheduledAt, i18next.language),
-              defaultValue: '{{when}}, hora de Cuba. Ya estaba programado desde tu primer intento, con el descuento de ese momento. Puedes verlo o cancelarlo en Viajes.',
-            })
-            : i18next.t('common:schedule.done_msg', {
-              when: formatScheduledAt(d.scheduledAt, i18next.language),
-              defaultValue: '{{when}}, hora de Cuba. Puedes verlo o cancelarlo en Viajes.',
-            }),
-          visibilityTime: 6000,
+          // Who pays goes first, in the same notice: a second one would take this away, and a long one is cut at its end.
+          text2: paidByOther ? `${paidByOther} ${scheduled}` : scheduled,
+          visibilityTime: paidByOther ? 10_000 : 6000,
         });
         router.push('/(tabs)/rides');
         return;
       }
 
+      if (paidByOther) Toast.show({ type: 'info', text1: paidByOther });
+      // The next booking starts paid by the rider, whichever way this ride ends.
+      useRideStore.getState().setCorporateAccount(null);
       const store = useRideStore.getState();
       // A replacement may still have a separate booking to resume.
       if (motoReplacement && motoReplacement.id === store.motoReplacement?.id) {
@@ -1092,7 +1078,14 @@ export function useRideActions() {
       // re-syncing local state from the server — the user's previous
       // ride is real and pinned correctly. Don't drop them back to
       // 'selecting' (that would lose context).
-      if ((err as { code?: string })?.code === 'GUEST_RIDES_DISABLED') {
+      const refusalCode = (err as { code?: string } | null)?.code;
+      if (d.corporateAccount && refusalCode && corporateRefusalKind(refusalCode)) {
+        // The company does not pay it. The sheet says why, by its button, and only while that company
+        // is the one chosen: a refusal that comes late is not about the payer there is now.
+        if (bookingChanged()) return;
+        useRideStore.getState().setCorporateRefusal({ accountId: d.corporateAccount.id, code: refusalCode, fareCup: selectedFare?.estimated_fare_cup ?? 0 });
+        setFlowStep('selecting');
+      } else if ((err as { code?: string })?.code === 'GUEST_RIDES_DISABLED') {
         const message = i18next.t('rider:guest_ride.unavailable');
         setError(message);
         Toast.show({ type: 'error', text1: message });
