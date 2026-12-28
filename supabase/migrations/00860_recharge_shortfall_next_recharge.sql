@@ -36,11 +36,9 @@
 --   * Taking a gift back gives back the same dollars and the same pesos that it took, at the rate of that moment, with the
 --     two wallets up to date first. What each person did in between is not worked out again. So if it paid a debt, or if
 --     one of the two wallets owes something by then, it is not taken back: an administrator adjusts the two by hand.
---   * A recharge that is returned leaves the wallet as if it had not come: the dollars that it left there go, and what it
---     paid of a debt, or covered of an earlier one, is owed again in the same pesos. A promotion of the balance pays it first.
---   * Nobody owes and has something at the same time: with both, the dollar moved what they owed. So the dollars that are left
---     pay at once the debt that came back, and the refund writes which recharges brought them (debt_paid_with): when one of those
---     is returned too, what it paid is owed again in the same pesos.
+--   * A recharge that is returned takes the dollars that it brought. The ones that are not in the wallet any more are owed in
+--     pesos, at the rate of that day, whatever they went to: a ride, or a debt that they paid. A promotion of the balance pays
+--     them first. So nobody owes and has something at the same time: with both, the dollar moved what they owed.
 --   * The night leaves: dollars at the rate of the day + pesos - debt.
 -- The account of a business of the pilot (00845) stops at zero, so it never owes.
 --
@@ -87,8 +85,8 @@ BEGIN
     ('public.tg_ledger_maintain_usd_anchor()',                             '8456580fb85a99fbe8c523ed396ab37d', '20df91c6d50958a785301f9f6ddb3af3'),
     ('public.revalue_anchored_wallets()',                                  'f93f5b317b3ed8de5a1d5cd0e6e9e38c', 'f40ce8130511745f2a22f14f124f5df9'),
     ('public.admin_reverse_gift(uuid,uuid)',                               '87c784a97d0f98d6f08844fba76cb323', 'd65a4c6e2a55c660bf1c19f88f889295'),
-    ('public.process_recharge_refund(uuid,jsonb)',                         'f9a2baa4b88dd0d68c955725996c6f31', '69e9c73702b1988a98f7819939ed0515'),
-    ('public.process_recharge_payment(uuid,jsonb)',                        'c90291275944a2e4305c8742b66a511a', 'bc3818310f611dead10e7f2952e78996'),
+    ('public.process_recharge_refund(uuid,jsonb)',                         'f9a2baa4b88dd0d68c955725996c6f31', 'e73722aaee6797af59d8989f6c5e2774'),
+    ('public.process_recharge_payment(uuid,jsonb)',                        'c90291275944a2e4305c8742b66a511a', '41f0cf8bcdcdb782f789f07b36a2f4f6'),
     ('public.send_gift(uuid,uuid,integer,text,wallet_account_type,text)',  '48ee28b29ab142c705e61e30d6c4575c', '4921e9d23903ef491799936b671d78a7'),
     ('public._alert_recharge_refund_shortfall(uuid,uuid,integer,integer)', '03ef5e2fe4d8d2d563ef762d86dfdaa2', '1ebbf6e6a47622a412d87e8f59fc953f'),
     ('public._wallet_movement_kind(text,text,text)',                       'fde67ea42fda08b51276f085a39e3f65', '8ba2d7f9e9b38aee68bdb62d3346a3fd'),
@@ -223,9 +221,8 @@ DECLARE
   -- The wallets of before that somebody looked at, each one up to the last movement that was looked at, with exactly those
   -- movements and what they left (m00860_looked): what came after, and any other history, is checked as in any other wallet.
   -- For another one that stops this file, write it here and, after the ALTER TABLE, what it needs: how much backs it, or how
-  -- much it owes, never both (balance = dollars at the rate of the last night + unbacked_cup - debt_cup)
-  -- and, in each recharge that paid part of a debt, how much (debt_paid_cup in the metadata of its transaction): a refund
-  -- takes that part in pesos. The rehearsal does it with one (H1).
+  -- much it owes, never both (balance = dollars at the rate of the last night + unbacked_cup - debt_cup).
+  -- The rehearsal does it with one (H1).
   c_settled constant jsonb := jsonb_build_object(
     -- The driver of the store screenshots (users.is_test): 8 movements written by hand on 2026-06-29, all with the same
     -- balance_after. Since then it was never below 10,000, and its dollars are worth its balance.
@@ -413,7 +410,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._recover_recharge_shortfall(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
-SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', 'bc3818310f611dead10e7f2952e78996', ARRAY[
+SELECT pg_temp.m00860_patch('public.process_recharge_payment(uuid,jsonb)', 'c90291275944a2e4305c8742b66a511a', '41f0cf8bcdcdb782f789f07b36a2f4f6', ARRAY[
 $p$  v_amount_delta NUMERIC;
 BEGIN
 $p$,
@@ -439,9 +436,7 @@ $p$'webhook_currency', NULLIF(v_webhook_currency, '')),
 $p$'webhook_currency', NULLIF(v_webhook_currency, ''))
       || CASE WHEN v_rate > 0 THEN jsonb_build_object('anchor_directives', jsonb_build_array(jsonb_build_object(
            'account_id', v_account_id, 'anchor_usd_cents_delta', v_intent.amount_cup / v_rate * 100))) ELSE '{}'::jsonb END
-      || jsonb_build_object('usd_cup_rate', v_rate)
-      || COALESCE((SELECT jsonb_build_object('debt_paid_cup', LEAST(debt_cup, v_intent.amount_cup)) FROM wallet_accounts
-                    WHERE id = v_account_id AND debt_cup > 0), '{}'::jsonb),  -- 00860
+      || jsonb_build_object('usd_cup_rate', v_rate),  -- 00860
     v_intent.user_id$p$,
 $p$paid_at = NOW(), updated_at = NOW() WHERE id = p_payment_intent_id;
 
@@ -956,18 +951,18 @@ $function$;
 -- 00639 counted as missing whatever the balance did not have. Now somebody pays that number, and the balance says it
 -- wrong: it is revalued once a night, and the refund takes dollars at the rate of now. So it is counted in the dollars
 -- behind the wallet, which are always up to date:
---   * the refund takes the dollars that the recharge put in, which its own credit says (C);
---   * the part of it that covered an earlier one, or that paid a debt, is owed again in the same TriciCoin, because what
---     was owed was fixed in them. The dollars of another recharge are not touched for it: changed for pesos at the rate of
---     this day, they were missing at another rate when that other recharge was returned too;
+--   * the refund takes the dollars that the recharge put in, which its own credit says (C), whatever they paid: a ride or a
+--     debt. The wallet has the dollars of all its recharges together, and every way to say which one paid what was wrong
+--     for some order of them;
+--   * for a rider, the part that covered an earlier one is owed again in the same TriciCoin, the ones that they were told;
 --   * if they are not all there, the rest comes out of the promotions and gifts of the balance (unbacked_cup), and what
 --     is still missing is owed: a rider's next recharge covers it, and a driver or a company has it in debt_cup;
 --   * the balance shows the rate of the last night, so first it is brought up to date with the rate of now, and then the
 --     dollars leave at that rate. What stays is, to the peso, what is behind the wallet. Without that, a recharge returned
 --     untouched left some TriciCoin that nothing backed, or took them from a promotion or from another recharge;
 --   * without a fresh rate the balance is not brought up to date: the night does not either (00466). The dollars that leave
---     take their share of what the balance shows for all of them, and the rest of it waits for that night. Only what is owed
---     does not wait: the dollars that are left pay it at the rate that every movement uses, read today or not;
+--     take their share of what the balance shows for all of them, and the rest of it waits for that night. What is
+--     missing does not wait: it is owed at the rate that every movement uses, read today or not;
 --   * the wallet keeps only what is left behind it, also when the refund takes 0 from the balance: the trigger does not
 --     read a movement of 0, and the revaluation of the night gave that money back.
 CREATE OR REPLACE FUNCTION public.process_recharge_refund(p_payment_intent_id uuid, p_webhook_payload jsonb DEFAULT NULL::jsonb)
@@ -987,7 +982,7 @@ DECLARE
   v_fresh numeric;      -- the rate of now, if it is fresh
   v_rate numeric;       -- the one that every movement uses, fresh or not
   v_usd numeric;        -- cents of a dollar that leave with it
-  v_covered integer;    -- the part of it that covered an earlier one, or paid a debt
+  v_covered integer;    -- the part of it that covered an earlier one of a rider
   v_balance integer;    -- the wallet: what it shows, and what is behind it
   v_anchor numeric;
   v_unbacked integer;
@@ -996,12 +991,6 @@ DECLARE
   v_missing integer;    -- what the recharge put in and is not behind the wallet any more, in pesos
   v_shortfall integer;
   v_debit_cup integer;
-  v_worth numeric;      -- what the dollars that are left are worth now, the debt that they pay, and those dollars
-  v_pay integer;
-  v_used numeric;
-  v_part integer;
-  v_other record;
-  v_paid_with jsonb := '[]'::jsonb;
   v_metadata jsonb;
 BEGIN
   SELECT * INTO v_intent FROM payment_intents WHERE id = p_payment_intent_id FOR UPDATE;
@@ -1066,16 +1055,12 @@ BEGIN
 
   v_usd := COALESCE(NULLIF((v_credit #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric, 0),
                     v_intent.amount_usd * 100, v_intent.amount_cup / v_rate * 100);
-  v_covered := COALESCE(CASE WHEN v_account_type = 'customer_cash' THEN v_intent.recovers_cup ELSE (v_credit ->> 'debt_paid_cup')::integer END, 0);
+  -- What a rider's recharge covered of an earlier one is owed again in the pesos that they were told. For a driver or a company the
+  -- bank takes dollars, also the ones that had paid a debt: what is missing is owed at the rate of now.
+  v_covered := COALESCE(v_intent.recovers_cup, 0);
   IF v_covered > 0 THEN
     v_usd := v_usd * (1 - v_covered / v_intent.amount_cup::numeric);
   END IF;
-  -- And what it paid of a debt that came back with another recharge: those pesos are owed again, and those dollars are not in it.
-  SELECT v_covered + COALESCE(sum((x.paid ->> 'cup')::integer), 0), GREATEST(v_usd - COALESCE(sum((x.paid ->> 'usd_cents')::numeric), 0), 0)
-    INTO v_covered, v_usd
-    FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id AND t.type = 'refund'
-   CROSS JOIN LATERAL jsonb_array_elements(t.metadata -> 'debt_paid_with') x(paid)
-   WHERE e.account_id = v_account_id AND x.paid ->> 'payment_intent_id' = p_payment_intent_id::text;
 
   v_missing := v_covered + ROUND(GREATEST(v_usd - v_anchor, 0) / 100.0 * v_rate);
   v_shortfall := GREATEST(v_missing - v_unbacked, 0);
@@ -1087,40 +1072,6 @@ BEGIN
   IF v_account_type <> 'customer_cash' THEN
     v_debt := v_debt + v_shortfall;
     v_shortfall := 0;
-    -- Nobody owes and has dollars: with both, the dollar moved what they owed. The dollars that are left pay the debt now, at the
-    -- rate that every movement uses, and each recharge that brought them keeps how much of it it paid. What was earned pays the
-    -- rest. Not what the balance shows for them: without a fresh rate it is the one of an earlier night, and who had spent all
-    -- that it showed after the dollar rose lost the dollars that were still there.
-    v_worth := COALESCE(ROUND(v_anchor / 100.0 * v_rate), v_backed);
-    v_pay := LEAST(v_debt, v_worth);
-    IF v_pay > 0 THEN
-      v_used := v_anchor * v_pay / v_worth;
-      v_backed := ROUND(v_backed * (1 - v_pay / v_worth));
-      v_anchor := v_anchor - v_used;
-      v_debt := v_debt - v_pay;
-      FOR v_other IN
-        SELECT pi.id, (lt.metadata #>> '{anchor_directives,0,anchor_usd_cents_delta}')::numeric
-                      * (1 - COALESCE((lt.metadata ->> 'debt_paid_cup')::integer, 0) / pi.amount_cup::numeric)
-                      - COALESCE((SELECT sum((x.paid ->> 'usd_cents')::numeric)
-                                    FROM ledger_entries e2 JOIN ledger_transactions t ON t.id = e2.transaction_id AND t.type = 'refund'
-                                   CROSS JOIN LATERAL jsonb_array_elements(t.metadata -> 'debt_paid_with') x(paid)
-                                   WHERE e2.account_id = v_account_id AND x.paid ->> 'payment_intent_id' = pi.id::text), 0) AS usd_cents
-          FROM payment_intents pi JOIN ledger_transactions lt ON lt.id = pi.transaction_id JOIN ledger_entries e ON e.transaction_id = lt.id
-         WHERE e.account_id = v_account_id AND pi.status = 'completed' AND pi.id <> p_payment_intent_id
-         ORDER BY lt.created_at DESC, pi.id
-      LOOP
-        EXIT WHEN v_pay <= 0;
-        CONTINUE WHEN COALESCE(v_other.usd_cents, 0) <= 0;
-        v_part := CASE WHEN v_other.usd_cents >= v_used THEN v_pay ELSE ROUND(v_pay * v_other.usd_cents / v_used) END;
-        v_other.usd_cents := LEAST(v_other.usd_cents, v_used);
-        v_paid_with := v_paid_with || jsonb_build_object('payment_intent_id', v_other.id, 'cup', v_part, 'usd_cents', v_other.usd_cents);
-        v_pay := v_pay - v_part;
-        v_used := v_used - v_other.usd_cents;
-      END LOOP;
-    END IF;
-    -- What is left is worth less than half a peso, so nothing is behind the wallet, whatever the balance still showed for it:
-    -- without a fresh rate it could show some hundreds, and who owes could take rides with them until the next night.
-    IF v_debt > 0 THEN v_anchor := 0; v_backed := 0; END IF;
   END IF;
   v_debit_cup := GREATEST(v_balance - v_backed - v_unbacked + v_debt, 0);
 
@@ -1132,7 +1083,6 @@ BEGIN
     'corporate_account_id', v_intent.corporate_account_id,
     'webhook_payload', p_webhook_payload,
     'refund_debited_cup', v_debit_cup,
-    'debt_paid_with', v_paid_with,
     'refund_original_usd_cents', v_usd,
     'refund_rate', v_rate,
     'usd_cup_rate', v_rate,
