@@ -86,7 +86,9 @@ const MONEY = /\b(?:cobr|pag|preci|preco|plata|dinero|dinheiro|cuest|cust|charg|
 /** The guide about the assistant is for who asks about it: the model took it for any other question too. */
 const ITSELF = /\b(?:asistente|assistant|assistente|robot|bot|ia|ai|inteligencia|piquera|conversa\w*|guardan?|save|keep|privac\w*)\b/;
 /** They want to tell the team about something that happened. Not "me reportó": somebody reported them. */
-const REPORTS = /(?<!\bme )\b(?:reportar|reporta|report|relatar|relate|denunciar|quejarme)\b/;
+const REPORTS = /\b(?:(?:reportar|denunciar)(?:l[aeo]s?)?|report|relatar|quejarme)\b|(?:^|[.,;:!?¡¿]\s*|\bpor favor )reporta\b/;
+/** Somebody who is not in the trips of this driver. Their own passenger is. */
+const SOMEBODY_ELSE = /\b(?:otr[oa]s?|outr[oa]s?|other|another|else)\b/;
 /** How to put money in. Who says that they have already paid is told not to do it again. */
 const TOP_UP = /recarg|recarreg|top(?:ping)?[- ]?up/i;
 
@@ -336,20 +338,26 @@ export async function runTurn(input: TurnInput, deps: TurnDeps): Promise<TurnRes
   function compose(args: Record<string, unknown>, last: boolean): Answer | null {
     const names = list(args.frases);
     const picked = find(names);
-    // A ticket is for what the team can answer, so it was not another subject. Nobody in danger is told either of them.
-    const known = args.accion === 'ticket' && !danger && !picked.some(isSafety);
-    const wanted = picked.flatMap((sentence) => (known && sentence.id === 'otro_tema' ? find(FALLBACK) : [sentence]));
+    const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
+    const trip = [...list(args.viaje), ...picked.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)].map((id) => id.toUpperCase()).find((id) => rides[id]);
+    // What happened to somebody else is not seen here: who wants to report it is told so, and who can look.
+    const elsewhere = picked.some(({ id }) => id === 'solo_tu_cuenta') && REPORTS.test(plain)
+      && (SOMEBODY_ELSE.test(plain) || !(trip || args.accion === 'problema_viaje'));
+    // A ticket is for what the team can answer, so it was not another subject: it does not know, unless something
+    // else answers. Nobody in danger is told either of them.
+    const answers = danger || picked.some((sentence) => isSafety(sentence) || !(sentence.id in OPENINGS || NO_ANSWER.includes(sentence.id)));
+    const wanted = picked.flatMap((sentence) => {
+      if (sentence.id === 'otro_tema' && args.accion === 'ticket') return answers ? [] : find(FALLBACK);
+      return elsewhere && sentence.id === 'solo_tu_cuenta' ? [sentence, ...find(['equipo'])] : [sentence];
+    });
     // What it named and is not a sentence: a reading that it needs, or an id that does not exist. While it can
     // be asked again, none of ours takes the place of what it wanted to say.
     const missing = last ? [] : names.filter((name) => !find([name]).length);
-    // What happened to somebody else is not seen here: who wants to report it is told so, and who can look.
-    const elsewhere = REPORTS.test(plain) && wanted.some(({ id }) => id === 'solo_tu_cuenta');
-    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted, ...(elsewhere ? find(['equipo']) : [])])];
+    const named = [...new Set([...(danger || wanted.some(isSafety) ? find(SAFETY) : []), ...wanted])];
     if (missing.some(notRead) && named.every(({ id }) => id in OPENINGS || NO_ANSWER.includes(id))) return null;
-    // They want to report the trip that the answer is about, and the model forgot the button.
-    const rides = readings.get('mis_viajes_y_ofertas')?.rides ?? {};
-    const trip = [...list(args.viaje), ...wanted.flatMap((sentence) => sentence.facts ?? []), ...list(args.datos)].map((id) => id.toUpperCase()).find((id) => rides[id]);
-    const asked = elsewhere ? null : args.accion === 'ninguna' && trip && REPORTS.test(plain) ? action('problema_viaje', trip) : action(args.accion, args.viaje);
+    // Something that was found is not a problem of the trip, and neither is what happened to somebody else. In the
+    // other cases, they want to report the trip that the answer is about, and the model forgot the button.
+    const asked = elsewhere || wanted.some(({ id }) => id === 'objeto') ? null : args.accion === 'ninguna' && trip && REPORTS.test(plain) ? action('problema_viaje', trip) : action(args.accion, args.viaje);
     const inDanger = named.some(isSafety);
     const offered: Action | null = (inDanger || named.some((sentence) => sentence.person)) && (!asked || asked.type === 'navigate') ? { type: 'ticket' } : asked;
     const feeling = mood(offered, inDanger);

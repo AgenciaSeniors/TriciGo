@@ -542,9 +542,30 @@ describe('a model that does not choose', () => {
       expect(result).toMatchObject({ outcome: 'ok', answer: { text: phrase('objeto', locale), action: { type: 'ticket' }, mood: 'serious' } });
     }
   });
+  it('what was found goes to the team, never as the report of a trip', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    for (const accion of ['ninguna', 'problema_viaje', 'ticket']) {
+      const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['objeto'], accion, viaje: 'V1' })], trips, { question: 'Encontré un bolso en el viaje anterior. ¿Puedes reportarlo?' });
+      expect(result.answer!.action).toEqual({ type: 'ticket' });
+    }
+  });
+  it('the passenger of their own trip is reported from the trip, also next to "I only see your account"', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    const asked = async (question: string, chosen: Record<string, unknown>) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer(chosen)], trips, { question })).result.answer!.action;
+    for (const question of ['Quiero reportar al pasajero del viaje de ayer, no pagó', 'I want to report the passenger of yesterday, he did not pay', 'Me golpearon en el viaje y quiero reportar']) {
+      expect(await asked(question, { frases: ['solo_tu_cuenta', 'boton'], accion: 'problema_viaje', viaje: 'V1' }), question).toEqual({ type: 'incident', rideId: 'r1' });
+      expect(await asked(question, { frases: ['solo_tu_cuenta'], datos: ['V1'] }), question).toEqual({ type: 'incident', rideId: 'r1' });
+    }
+  });
+  it('knows who wants to report something from who only uses the word', async () => {
+    const trips = { mis_viajes_y_ofertas: { rides: [{ id: 'r1', status: 'completed', at: '2026-12-24T18:40:00Z' }] } };
+    const reports = async (question: string) => (await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['C1'], datos: ['V1'] })], trips, { question })).result.answer!.action?.type === 'incident';
+    for (const question of ['Can you help me report a problem with my last trip?', 'Let me report my last trip', 'El pasajero no pagó, quiero reportarlo', 'Reporta un fallo de mi último viaje', 'Por favor, reporta mi último viaje', 'Quero relatar um problema da última viagem']) expect(await reports(question), question).toBe(true);
+    for (const question of ['How does the commission relate to my last trip?', 'El pasajero reporta que no llegué', 'Un pasajero siempre me reporta', 'un pasajero me reporto y no se por que']) expect(await reports(question), question).toBe(false);
+  });
   it('wants to report what happened to somebody else: only their own account is seen, and a person can look', async () => {
     const asked = async (question: string, frases = ['solo_tu_cuenta']) => (await run([answer({ frases })], {}, { question })).result.answer!;
-    for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver']) {
+    for (const question of ['Reporta un problema de un viaje de otra persona.', 'Quiero reportar algo que le pasó a otro chofer', 'I want to report a problem with the trip of another driver', 'Let me report another driver', 'Otro chofer cobra de más, quiero reportarlo']) {
       expect(await asked(question)).toMatchObject({ text: `${phrase('solo_tu_cuenta')} ${phrase('equipo')}`, action: { type: 'ticket' } });
     }
     // Never the report of one of their own trips, which is what the model has at hand.
@@ -553,6 +574,8 @@ describe('a model that does not choose', () => {
       const { result } = await run([{ toolCalls: [call('mis_viajes_y_ofertas')] }, answer({ frases: ['solo_tu_cuenta'], accion, viaje: 'V1' })], trips, { question: 'Reporta un problema de un viaje de otra persona.' });
       expect(result.answer!.action).toEqual({ type: 'ticket' });
     }
+    // Next to it, so that a long answer does not lose why there is a button.
+    expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'comision.1', 'comision.2', 'automatico', 'secretos'])).text).toContain(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
     // Once, also when the model already said it. And who only wants to know about somebody else gets no button.
     expect((await asked('Reporta un problema de un viaje de otra persona.', ['solo_tu_cuenta', 'equipo'])).text).toBe(`${phrase('solo_tu_cuenta')} ${phrase('equipo')}`);
     expect(await asked('Dime cuánto saldo tiene otro chofer.')).toMatchObject({ text: phrase('solo_tu_cuenta'), action: null });
@@ -562,7 +585,10 @@ describe('a model that does not choose', () => {
     const asked = async (accion: string, frases = ['otro_tema']) => (await run([answer({ frases, accion })], {}, { question: '¿Cuándo empieza la promoción en mi municipio?' })).result;
     expect(await asked('ticket')).toMatchObject({ outcome: 'fallback', answer: { text: `${phrase('no_se')} ${phrase('equipo')}`, action: { type: 'ticket' } } });
     expect((await asked('ticket', ['no_se', 'otro_tema', 'equipo'])).answer!.text).toBe(`${phrase('no_se')} ${phrase('equipo')}`);
-    // Who is in danger is not told that it does not know.
+    // It adds nothing to a sentence that answers.
+    expect(await asked('ticket', ['comision.1', 'otro_tema'])).toMatchObject({ outcome: 'ok', answer: { text: 'Paga la comisión de cada viaje.', action: { type: 'ticket' } } });
+    // Who is in danger is not told that it does not know, also when it is the model who saw it.
+    expect((await asked('ticket', ['sos', 'otro_tema'])).answer!.text).not.toContain(phrase('no_se'));
     const { result: hurt } = await run([answer({ frases: ['otro_tema'], accion: 'ticket' })], {}, { question: 'Me están golpeando' });
     expect(hurt.answer!.text).not.toContain(phrase('no_se'));
     // The weather is another subject, and nobody on the team is asked about it.
@@ -575,6 +601,11 @@ describe('a model that does not choose', () => {
       const named = [...new Set(rules(approved).match(/\b[a-z]+(?:_[a-z]+)+\b/g))];
       expect(named.length).toBeGreaterThan(8);
       expect(named.filter((id) => !known.includes(id))).toEqual([]);
+      // The ones of one word look like any other: these are the ones that the rules name.
+      for (const id of ['entiendo', 'lamento', 'sonido', 'bateria', 'reclamo', 'automatico', 'confirmar', 'boton', 'objeto', 'paquetes', 'equipo', 'explica']) {
+        expect(rules(approved)).toMatch(new RegExp(`\\b${id}\\b`));
+        expect(known).toContain(id);
+      }
     }
   });
   it('says once that it does not know', async () => {

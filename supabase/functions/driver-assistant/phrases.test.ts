@@ -49,10 +49,12 @@ describe('what it says about a rule is what the rule says', () => {
   });
   it('an invitation counts when the guide says', () => {
     const guide = GUIDES.find(({ id }) => id === 'cuenta/invitar')!;
-    const when = { es: /completa como conductor su primer viaje con otro cliente/, en: /completes, as a driver, their first trip with another customer/, pt: /conclui, como motorista, a primeira viagem com outro cliente/ };
+    const when = { es: /completa como conductor su primer viaje con otro cliente/, en: /completes?, as a driver, their first trip with another customer/, pt: /conclui, como motorista, a primeira viagem com outro cliente/ };
     for (const locale of LOCALES) {
       expect(guide.text[locale]).toMatch(when[locale]);
       expect(said('invitacion')?.[locale]).toMatch(when[locale]);
+      // A passenger who is invited counts with their first trip as a passenger: this is about drivers, and says so.
+      expect(said('invitacion')?.[locale]).toMatch(/^(?:Si invitas a un conductor|If you invite a driver|Se você indicar um motorista), /);
     }
   });
 });
