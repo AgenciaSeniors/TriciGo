@@ -121,7 +121,7 @@ import { revealSection, useRevealOnOpen, useRevealTypedField } from '@/hooks/use
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, isDefaultableService, type PriceMap } from '@/lib/defaultService';
 import { fitsPassengers, MAX_SEATS, maxSharedOccupied, noRoomReason, shareRideDiscount, type ShareRideTerms } from '@tricigo/utils';
-import { bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayout, keyboardSheetMaxHeight, pickupPanelMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
+import { addressCardMaxHeight, bookingMapPadding, bookingSheetLayout, tripPinReach, keyboardSheetLayout, keyboardSheetMaxHeight, pickupPanelMaxHeight, SHEET_BUTTON } from '@/lib/mapPadding';
 import { useOverMap } from '@/lib/overMap';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -2623,9 +2623,12 @@ function NativeHomeScreen() {
   };
   /** The size of the boxes of the booking sheet: built again when the map closes, it is as tall as it was. */
   const sheetSizes = useRef<KeptSizes>({});
+  /** The vehicle this booking already showed with a price: the map takes the sheet away, not the choice. */
+  const pricedSelection = useRef<PricedSelection | null>(null);
   useEffect(() => {
     if (flowStep === 'selecting') return;
     sheetSizes.current = {};
+    pricedSelection.current = null;
   }, [flowStep]);
 
   // BUG-253 (Capa 3.5): if the flow transitions away from 'idle'/'selecting'
@@ -2722,7 +2725,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} keptSizes={sheetSizes.current} />;
+    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} keptSizes={sheetSizes.current} pricedSelection={pricedSelection} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -3940,10 +3943,23 @@ const SHEET_HANDLE_HEIGHT = 24;
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker, homePromoCode, keptSizes }: {
+type PricedSelection = { booking: number; service: ServiceTypeSlug };
+
+/** The rows of the address card. With large text they can ask for more than the screen has: then they scroll. */
+function AddressRows({ scrolls, maxHeight, children }: { scrolls: boolean; maxHeight?: number; children: React.ReactNode }) {
+  if (!scrolls) return <>{children}</>;
+  return (
+    <ScrollView testID="address-rows" style={{ maxHeight, flexGrow: 0 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
+  );
+}
+
+function SelectingView({ openPicker, homePromoCode, keptSizes, pricedSelection }: {
   openPicker: (state: PickerState | null) => void;
   homePromoCode: string | null;
   keptSizes: KeptSizes;
+  pricedSelection: React.MutableRefObject<PricedSelection | null>;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -4434,7 +4450,6 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
   const [defaultDecidedFor, setDefaultDecidedFor] = useState<string | null>(null);
   // Once shown with a price in this booking, an automatic choice belongs to the rider too.
   // A failed quote (including one after adding a stop) must not choose another vehicle for them.
-  const pricedSelection = useRef<{ booking: number; service: ServiceTypeSlug } | null>(null);
   const keepPricedSelection = pricedSelection.current?.booking === promoBooking
     && pricedSelection.current.service === draft.serviceType
     && isDefaultableService(draft.serviceType)
@@ -4465,7 +4480,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
     else if (defaultSelection === 'ready' && fareEstimate && !isFareEstimating) {
       pricedSelection.current = { booking: promoBooking, service: draft.serviceType };
     }
-  }, [draft.pickup, draft.dropoff, draft.serviceType, defaultSelection, fareEstimate, isFareEstimating, promoBooking]);
+  }, [draft.pickup, draft.dropoff, draft.serviceType, defaultSelection, fareEstimate, isFareEstimating, promoBooking, pricedSelection]);
   useHomePromo({
     code: homePromoCode,
     readyToPrefill: !!draft.pickup && !!draft.dropoff,
@@ -4874,6 +4889,9 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
   // stay beside its button even when the rider has scrolled the list away (TG-8).
   const scrollPassiveNotices = fontScale > 1.3;
   const noticeInList = scrollPassiveNotices || (sheetLayout?.noticeInList ?? false);
+  const addressRowsMaxHeight = scrollPassiveNotices && sheetShown && mapHeight != null
+    ? addressCardMaxHeight({ mapHeight, top: topInset + 8, fixed: SHEET_HANDLE_HEIGHT + SHEET_BUTTON + insets.bottom + 8, line: lineHeight })
+    : undefined;
   // Offline the banner makes the map shorter too, and a tap that failed says why in a line of any length.
   // A notice that went into the list then does not come back with the connection: the list would jump each time.
   if (!walletShort) noticeMoved.current = false;
@@ -5110,6 +5128,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
               map icon opens the pin picker ON the current point, keeping the
               label if the pin is confirmed where it is. */}
           <View style={{ flex: 1, ...overMap.surface, borderRadius: 14, elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, overflow: 'hidden' }}>
+          <AddressRows scrolls={scrollPassiveNotices} maxHeight={addressRowsMaxHeight}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: pickupMissing ? overMap.tint : undefined }}>
               <Pressable accessible={false} onPress={() => setSearchingField('pickup')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 {/* The disc of its pin on the map. */}
@@ -5193,6 +5212,7 @@ function SelectingView({ openPicker, homePromoCode, keptSizes }: {
                 }}
               />
             )}
+          </AddressRows>
           </View>
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}

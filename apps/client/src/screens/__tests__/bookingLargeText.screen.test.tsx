@@ -61,6 +61,36 @@ it.each(['light', 'dark'] as const)('%s: a promo notice and an error leave the h
   } finally { setThemeMode('light'); }
 }, 30_000);
 
+it('long addresses and an answer of many lines share the screen: the button is on it and both scroll', async () => {
+  await openSheet(2, 320);
+  await waitFor(() => getButton(/^Solicitar viaje /));
+  await act(async () => { useRideStore.getState().setError('Test request refusal'); });
+  const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+  const list = document.querySelector<HTMLElement>('[data-testid="booking-sheet-list"]')!;
+  const bar = document.querySelector<HTMLElement>('[data-testid="address-bar"]')!;
+  await layOut(sheet.parentElement, { width: 320, height: 640 });
+  await layOut(document.querySelector('[data-testid="booking-sheet-footer"]'), { width: 288, height: 264 });
+  // The rows ask for 392: they get what is left over the button and some of the list, and scroll.
+  const rows = document.querySelector<HTMLElement>('[data-testid="address-rows"]')!;
+  const height = parseFloat(rows.style.maxHeight);
+  const top = parseFloat(bar.style.top);
+  expect(rows.contains(getButton('Agregar parada'))).toBe(true);
+  await layOut(bar, { width: 296, y: top, height });
+  const fixed = 24 + 264 + parseFloat(sheet.style.paddingBottom);
+  const maximum = parseFloat(sheet.style.maxHeight);
+  expect(maximum).toBeGreaterThanOrEqual(fixed + parseFloat(list.style.minHeight));
+  expect(parseFloat(list.style.minHeight)).toBeGreaterThan(0);
+  expect(top + height + maximum).toBeLessThanOrEqual(640);
+  // Before the rows are measured again the button is not lost either.
+  await layOut(bar, { width: 296, y: 8, height: 392 });
+  expect(parseFloat(sheet.style.maxHeight)).toBeGreaterThanOrEqual(fixed);
+}, 30_000);
+
+it('with normal text the addresses are not in a list of their own', async () => {
+  await openSheet(1, 360);
+  expect(document.querySelector('[data-testid="address-rows"]')).toBeNull();
+}, 30_000);
+
 // At 320 and 200 % its four lines left 59 of list, and a vehicle is 144 high (Android).
 it.each([[1.3, false], [2, true]] as const)('the notice of a code with no answer at scale %s scrolls with the list: %s', async (scale, scrolls) => {
   await openSheet(scale, 320);

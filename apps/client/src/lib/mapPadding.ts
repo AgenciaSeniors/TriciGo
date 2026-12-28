@@ -147,11 +147,24 @@ export function bookingSheetLayout({ mapHeight, topReserved, isDelivery, fixed, 
   const need = fixed + line + (noticeInList ? 0 : notice) + SHEET_LIST_FLOOR;
   // With large text, keep the fixed feedback below the addresses. The list can scroll
   // with less than a card of room; growing past this boundary hides the sheet's handle.
+  // What does not scroll comes first all the same: a shorter sheet puts the button off the screen.
   if (largeText) {
     const wholeCard = need - SHEET_LIST_FLOOR + SHEET_LIST_MIN;
-    return { maxHeight: Math.max(0, Math.min(underLogo, Math.max(wanted, wholeCard))), noticeInList };
+    return { maxHeight: Math.max(fixed + line, Math.min(underLogo, Math.max(wanted, wholeCard))), noticeInList };
   }
   return { maxHeight: underLogo >= need ? Math.min(wanted, underLogo) : wanted, noticeInList };
+}
+
+/** One address with letters twice as tall. */
+export const ADDRESS_CARD_FLOOR = 96;
+
+/**
+ * The tallest the rows of the address card may be with large text, over the booking sheet: they leave
+ * it the button, what is said over it (`line`) and some of the list, and the logo its strip. Three
+ * stops ask for more than that, and then the rows scroll. `top`: where the card begins.
+ */
+export function addressCardMaxHeight({ mapHeight, top, fixed, line }: { mapHeight: number; top: number; fixed: number; line: number }): number {
+  return Math.max(ADDRESS_CARD_FLOOR, Math.floor(mapHeight - top - fixed - line - SHEET_LIST_FLOOR - MAP_ORNAMENT_STRIP));
 }
 
 /** The panel that asks for the pickup, in the sheet's place: all of it scrolls but `fixed`, its edges. No limit when there is no room for the logo's strip. */
