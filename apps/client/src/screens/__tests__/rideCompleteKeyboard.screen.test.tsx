@@ -157,6 +157,35 @@ describe('Android', { timeout: 30_000 }, () => {
     expect(scrollTo.mock.calls[0]![0].y).toBeLessThanOrEqual(START + 500);
   });
 
+  it('on a 640-point screen, with the stars chosen, "Dar propina" fits over the actions', async () => {
+    // A ride paid in TriciCoin offers a tip, and the stars add "Omitir" to the actions.
+    const byWallet = { ...RIDE, payment_method: 'tricicoin' };
+    useRideStore.getState().setActiveRide(byWallet as never);
+    useRideStore.getState().setRideWithDriver({ ...byWallet, ...DRIVER } as never);
+    await renderScreen(RideCompleteView);
+    await press(document.querySelector<HTMLElement>(`[role="radio"][aria-label="${t('ride.rate_stars_other', { count: 3 })}"]`)!);
+    await press(getButton(t('ride.tip_custom')));
+    const field = getField(t('ride.tip_custom_placeholder'));
+    await keyboard.open(field);
+
+    // jsdom has no layout: the actions are 12 points over a 56-point button, and "Omitir" adds a line
+    // of 44 when it goes under it instead of beside it.
+    const actions = document.querySelector<HTMLElement>('[data-testid="ride-complete-actions"]')!;
+    const skip = getButton(t('ride.skip_rating'));
+    expect(actions.contains(skip)).toBe(true);
+    const oneLine = actions.style.flexDirection === 'row';
+    const actionsHeight = 12 + 56 + (oneLine ? 0 : 44);
+    // Codex measured it: 32 of status bar, the tab bar, the end of the view and the actions.
+    const bar = tabBarHeight(useRideStore.getState().flowStep, 'index', NAVIGATION_BAR);
+    const list = 640 - 32 - bar - endOfTheView() - actionsHeight;
+    // The amount (24) and under it its preview and "Dar propina" (111): the test above.
+    expect(list).toBeGreaterThanOrEqual(24 + 111);
+
+    // Closed, the actions go back to one under the other.
+    await keyboard.close();
+    expect(actions.style.flexDirection).not.toBe('row');
+  });
+
   it('the keyboard of a window over the summary moves nothing', async () => {
     await rate();
     await keyboard.open(document.body.appendChild(document.createElement('input')));
