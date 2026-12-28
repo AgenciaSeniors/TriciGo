@@ -339,6 +339,7 @@ function WalletView({ userId }: { userId: string }) {
 
     setRechargeLoading(true);
     setRechargeError(null);
+    setCountryMissing(false);
     try {
       const deviceFingerprint = await computeDeviceFingerprint();
       const result = await paymentService.createRechargeIntent({
@@ -376,6 +377,10 @@ function WalletView({ userId }: { userId: string }) {
     setCountryMissing(true);
     document.getElementById('wallet-card-country')?.focus();
   }
+  // After the server refused the country: until the payment stops being opened, the field cannot take the focus.
+  useEffect(() => {
+    if (countryMissing && !rechargeLoading) document.getElementById('wallet-card-country')?.focus();
+  }, [countryMissing, rechargeLoading]);
 
   function showAmountProblem() {
     if (amountProblem) setRechargeError(t(`recharge.error_amount_${amountProblem}`, { ...RECHARGE_LIMITS.customer }));
@@ -649,6 +654,7 @@ function WalletView({ userId }: { userId: string }) {
                 {(control) => (
                   <CardCountrySelect
                     {...control}
+                    disabled={rechargeLoading}
                     value={card.country}
                     onChange={(code) => { card.choose(code); setCountryMissing(false); }}
                     className="input-base"

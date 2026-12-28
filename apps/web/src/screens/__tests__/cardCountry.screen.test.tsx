@@ -126,10 +126,16 @@ describe('/wallet', { timeout: 30_000 }, () => {
     expect(payments()).toHaveLength(1);
     await waitFor(() => expect(chosen()).toBe(code ? 'España' : 'Elige el país'));
     expect(document.activeElement).toBe(country());
+    // As a tap does.
+    act(() => getButton('Continuar al pago').focus());
     await press(getButton('Continuar al pago'));
     if (code) {
       await waitFor(() => expect(payments()).toHaveLength(2));
       expect(payments()[1]!.body).toMatchObject({ billing_country_shown: 'ES' });
+      // This time it failed for something else: the notice about the country is gone, and it does not take the focus.
+      await waitFor(() => expect(country().disabled).toBe(false));
+      expect(screenText()).not.toContain(CHANGED);
+      expect(document.activeElement).not.toBe(country());
     } else expect(payments()).toHaveLength(1);
   });
 
@@ -151,6 +157,30 @@ describe('/wallet', { timeout: 30_000 }, () => {
     await press(getButton('Continuar al pago'));
     await waitFor(() => expect(payments()).toHaveLength(1));
     expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
+  });
+
+  // Codex, F1: the page works out the fingerprint of the device before it sends the payment, and in that time the
+  // country could still be changed: the page said Mexico and NETOPIA was told Spain.
+  it('does not let the country change while the payment is being opened', async () => {
+    let finish!: () => void;
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return digest(...args);
+    });
+    await open('+5350000001');
+    await waitFor(() => expect(chosen()).toBe('Cuba'));
+    await selectOption(country(), 'ES');
+    expect(country().disabled).toBe(false);
+    await press(getButton('Continuar al pago'));
+    expect(payments()).toHaveLength(0);
+    expect(country().disabled).toBe(true);
+    expect(chosen()).toBe('España');
+    await act(async () => finish());
+    await waitFor(() => expect(payments()).toHaveLength(1));
+    expect(payments()[0]!.body).toMatchObject({ billing_country: 'ES' });
+    // It did not open: it can be changed and paid again.
+    await waitFor(() => expect(country().disabled).toBe(false));
   });
 
   it('asks for it when nobody proved the phone of the account', async () => {
@@ -387,6 +417,24 @@ describe('/recargar', { timeout: 30_000 }, () => {
     await press(getButton('Realizar pago'));
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]!.body).toMatchObject({ phone: '+5355550100', payer_name: 'Ana Díaz', billing_country: 'US' });
+  });
+
+  it('does not let the country change while the payment is being opened', async () => {
+    let answer!: () => void;
+    backend.onFunction('create-netopia-recharge-intent', async () => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return json({ ok: false, error: 'netopia_error', detail: 'x' }, { status: 502 });
+    });
+    await fill();
+    await selectOption(country(), 'US');
+    expect(country().disabled).toBe(false);
+    // Not awaited to its end: the server has not answered.
+    act(() => getButton('Realizar pago').click());
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(country().disabled).toBe(true);
+    expect(chosen()).toBe('Estados Unidos');
+    await act(async () => answer());
+    await waitFor(() => expect(country().disabled).toBe(false));
   });
 
   it('offers the common countries first and then all of them, by name', async () => {
