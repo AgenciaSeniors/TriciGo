@@ -566,12 +566,26 @@ test('the runners copied from the template are among them', () => {
 // call must add nothing to what the run with none lost said. These stop before their copy, at an answer
 // that only a server has: production's bodies, or a refusal.
 const NOT_REACHED = ['00814', '00834', '00844', '00851', '00852', '00855'];
-const OTHER_RUNNERS = COPIES.map((c) => c.folder).filter((f) => !COPY_RUNNERS.includes(f) && !NOT_REACHED.includes(f));
+// The scripts of a folder that its run.sh loads or runs, itself included. One that is started by hand (a negative.sh
+// that calls run.sh) is not of that run: only the rule on its file is checked, above.
+function ofTheRun(files) {
+  const found = ['run.sh'];
+  for (let i = 0; i < found.length; i += 1) {
+    const code = files[found[i]].split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
+    for (const name of Object.keys(files)) if (!found.includes(name) && code.includes(`/${name}`)) found.push(name);
+  }
+  return found;
+}
+test('a script that run.sh does not start is not part of its run', () => {
+  assert.deepEqual(ofTheRun({ 'run.sh': '. "$DIR/lib.sh"\n# see "$DIR/negative.sh"\n', 'lib.sh': '"$DIR/extra.sh" "$MIG"\n', 'extra.sh': '', 'negative.sh': 'bash "$DIR/run.sh"\n' }), ['run.sh', 'lib.sh', 'extra.sh']);
+});
+const OTHER_RUNNERS = COPIES.filter((c) => !COPY_RUNNERS.includes(c.folder) && !NOT_REACHED.includes(c.folder) && c.writers.some((w) => ofTheRun(c.files).includes(w.name)))
+  .map((c) => c.folder);
 test('every folder that makes a CRLF copy is one of those', () => {
   for (const folder of [...NOT_REACHED, '00707', '00709', '00714', '00716', '00717', '00718', '00719', '00720', '00721', '00722', '00733',
     '00773', '00787', '00821', '00831', '00840', '00842', '00845', '00853']) {
     assert.ok(COPIES.some((c) => c.folder === folder), folder);
-    assert.ok(!COPY_RUNNERS.includes(folder), folder);
+    assert.equal(OTHER_RUNNERS.includes(folder), !NOT_REACHED.includes(folder), folder);
   }
   for (const folder of NOT_REACHED) {
     const full = realRunner(folder, migrationOf(folder), { rc: 0 });
@@ -586,7 +600,7 @@ for (const folder of [...COPY_RUNNERS, ...OTHER_RUNNERS]) {
   test(`${folder}/run.sh: a lost connection around the CRLF copy is exit 2, and nothing is left`, () => {
     const migration = migrationOf(folder);
     const full = realRunner(folder, migration, { rc: 0 });
-    assert.notEqual(full.copies.length, 0, `psql never got the copy\n${full.stdout}${full.stderr}`);
+    assert.notEqual(full.copies.length, 0, `psql never got the copy: teach the substitute the answer it stops at, or add the folder to NOT_REACHED\n${full.stdout}${full.stderr}`);
     assert.ok([0, 1].includes(full.status), `exit ${full.status}\n${full.stdout}${full.stderr}`);
     assertNothingLeft(full);
     const [given] = full.copies[0];
