@@ -24,17 +24,27 @@ const RULE = {
 let backend: FakeSupabase;
 let rule: Record<string, unknown>;
 let floorRead: () => Response;
+/** What is in the database when the panel writes: `rule`, unless somebody else changed it after it was read. */
+let stored: Record<string, unknown> | null;
 const writes = () => backend.requests.filter((r) => r.method !== 'GET' && r.path.startsWith('/rest/v1/pricing_rules'));
 
 beforeEach(() => {
   exchangeRateService.invalidateCache();
   rule = { ...RULE };
+  stored = null;
   floorRead = () => json([{ id: 'c1', slug: 'moto_standard', min_fare_cup: 781 }, { id: 'c2', slug: 'moto_deportiva', min_fare_cup: FLOOR }]);
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/get_fresh_exchange_rate', () => json(980));
   backend.onPath('/rest/v1/service_type_configs', () => floorRead());
-  backend.onPath('/rest/v1/pricing_rules', (req) => (req.method === 'GET' ? restRowsResponse(req, [rule]) : json(null)));
+  backend.onPath('/rest/v1/pricing_rules', (req) => {
+    if (req.method === 'GET') return restRowsResponse(req, [rule]);
+    if (req.method !== 'PATCH') return json(null);
+    // An UPDATE writes the rows that its filters find, and says which ones.
+    const now = stored ?? rule;
+    const filters = [...new URLSearchParams(req.path.split('?')[1])].filter(([, value]) => value.startsWith('eq.'));
+    return json(filters.every(([column, value]) => `eq.${String(now[column])}` === value) ? [{ id: now.id }] : []);
+  });
 });
 
 const open = async () => {
@@ -71,6 +81,41 @@ describe('the minimum of a price band', { timeout: 20_000 }, () => {
     await press(getButton(a('common.inactive')));
     await waitFor(() => expect(screenText()).toContain(SAID));
     expect(writes()).toHaveLength(0);
+  });
+
+  // Codex, fourth round: the band on screen has 781, and another administrator left it at 500 meanwhile.
+  it('of a band that somebody else changed is not taken for the one on screen: nothing is written, and it says so', async () => {
+    rule = { ...RULE, is_active: false };
+    await open();
+    stored = { ...rule, min_fare_cup: 500 };
+    await press(getButton(a('common.inactive')));
+    await waitFor(() => expect(screenText()).toContain(a('pricing.rule_changed')));
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]!.path).toContain('min_fare_cup=eq.781');
+  });
+
+  it('is read again after that, and the new one is the one checked', async () => {
+    rule = { ...RULE, is_active: false };
+    await open();
+    rule = { ...rule, min_fare_cup: 500 };
+    await press(getButton(a('common.inactive')));
+    await waitFor(() => expect(screenText()).toContain(a('pricing.rule_changed')));
+    await waitFor(() => expect(screenText()).toContain('500'));
+    await press(getButton(a('common.inactive')));
+    await waitFor(() => expect(screenText()).toContain(SAID));
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('of a band that is off can be low, but not if somebody turned it on meanwhile', async () => {
+    rule = { ...RULE, is_active: false };
+    const container = await open();
+    stored = { ...rule, is_active: true };
+    await press(queryAllButtons(a('common.edit'))[0]!);
+    const amounts = container.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    await typeInto(amounts[amounts.length - 1]!, '500');
+    await press(getButton(a('common.save')));
+    await waitFor(() => expect(screenText()).toContain(a('pricing.rule_changed')));
+    expect(writes()[0]!.path).toContain('is_active=eq.false');
   });
 
   it('is not saved without knowing the one of the service', async () => {

@@ -233,6 +233,15 @@ export default function PricingPage() {
     return floor != null && minimum < floor ? t('pricing.min_below_service', { min: formatCUP(floor) }) : null;
   }
 
+  /** What to say when a band could not be written. If somebody else changed it, the list is read again. */
+  function notSaved(err: unknown): string {
+    if (err instanceof AppError && err.code === 'PRICING_RULE_CHANGED') {
+      refresh();
+      return t('pricing.rule_changed');
+    }
+    return err instanceof AppError && err.code === 'FX_UNAVAILABLE' ? t('pricing.rate_unavailable') : getErrorMessage(err);
+  }
+
   async function handleSave() {
     if (!editingId) return;
     // The create form validates negatives (validatePricingForm); the edit
@@ -259,12 +268,11 @@ export default function PricingPage() {
         showToast('error', refused);
         return;
       }
-      await adminService.updatePricingRule(editingId, updates);
+      await adminService.updatePricingRule(editingId, updates, original);
       reread(editingId, (rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
     } catch (err) {
-      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
-        ? t('pricing.rate_unavailable') : getErrorMessage(err));
+      showToast('error', notSaved(err));
     } finally {
       setSaving(false);
     }
@@ -277,13 +285,13 @@ export default function PricingPage() {
         showToast('error', refused);
         return;
       }
-      await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
+      await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active }, rule);
       reread(rule.id, (rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
       // so a rejected fare rule looked like a dead button.
-      showToast('error', getErrorMessage(err));
+      showToast('error', notSaved(err));
     }
   }
 

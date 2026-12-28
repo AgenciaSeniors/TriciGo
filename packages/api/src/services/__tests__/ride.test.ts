@@ -646,10 +646,10 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
   // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
   // `zoneMinCup` for Auto (none when null), get_weather_surge `surge`, every other RPC 1. The
   // signed-in rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
-  function setUp(zoneMinCup: number | null, active: unknown, surge = 1) {
+  function setUp(zoneMinCup: number | null, active: unknown, surge = 1, config = AUTO_CONFIG) {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
     const chain = createMockQueryChain();
-    chain.single.mockResolvedValue({ data: AUTO_CONFIG, error: null });
+    chain.single.mockResolvedValue({ data: config, error: null });
     chain.maybeSingle.mockResolvedValue({ data: null, error: null });
     const experimentChain = createMockQueryChain({ data: active, error: null });
     mockFrom.mockImplementation((...args: unknown[]) => (args[0] === 'pricing_experiments' ? experimentChain : chain));
@@ -750,13 +750,33 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
   });
 
   it('a route without a zone minimum keeps the discount of a variant under 1', async () => {
+    const longTrip = { pickup_lat: 22.9972, pickup_lng: -82.40807, dropoff_lat: 23.1375, dropoff_lng: -82.3964 };
     setUp(null, null);
-    const plain = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    const plain = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...longTrip });
     setUp(null, experiment(0.9, 0.9));
-    const discounted = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    const discounted = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...longTrip });
     expect(discounted.estimated_fare_cup).toBe(Math.round(plain.estimated_fare_cup * 0.9));
+    expect(discounted.estimated_fare_cup).toBeGreaterThan(AUTO_CONFIG.min_fare_cup);
     expect(discounted.zone_min_fare_cup).toBeUndefined();
     expect(discounted.delivery_estimate).toBeUndefined();
+  });
+
+  // The server refuses a ride under the minimum of its service (tg_rides_validate_estimated_fare), and a short trip
+  // costs that or little more: with a variant of 0.9 its quote could not be requested (Codex on 00856, fourth round, B01).
+  it.each([0.9, 0.5])('a variant of %s never quotes under the minimum of the service, without a zone or in a delivery', async (variant) => {
+    const FLOOR = 3300;
+    const config = { ...AUTO_CONFIG, min_fare_cup: FLOOR };
+    setUp(null, null, 1, config);
+    const plain = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40810) });
+    expect(plain.estimated_fare_cup * 0.9).toBeLessThan(FLOOR);
+    expect(plain).toMatchObject({ min_fare_applied: false });
+    setUp(null, experiment(variant, variant), 1, config);
+    const discounted = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40810) });
+    expect(discounted).toMatchObject({ estimated_fare_cup: FLOOR, estimated_fare_trc: FLOOR, min_fare_applied: true });
+    setUp(24500, experiment(variant, variant), 1, config);
+    const zone = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40811) });
+    expect(zone.estimated_fare_cup).toBe(24500);
+    expect(zone.delivery_estimate!.estimated_fare_cup).toBe(FLOOR);
   });
 });
 

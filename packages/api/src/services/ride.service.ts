@@ -1201,6 +1201,9 @@ export const rideService = {
       // Rounding after each one could quote a peso above that ceiling (25025 x
       // 1.1 x 1.2: 33034 against 33033), and the booking was rejected.
       let surgedFare = applySurge(fare.fare, surgeMultiplier * experimentMultiplier);
+      // The server refuses a ride under the minimum of its service, whatever took the quote there.
+      const serviceLifted = surgedFare < svcConfig.min_fare_cup;
+      if (serviceLifted) surgedFare = svcConfig.min_fare_cup;
       // 00725: a pricing experiment may raise a zone fare, never take it under
       // the zone minimum. The server's floor is the bare minimum, at booking
       // (tg_rides_validate_estimated_fare) and on support's service change
@@ -1264,7 +1267,7 @@ export const rideService = {
         per_km_rate_cup: perKmRate,
         base_fare_cup: baseFare,
         per_minute_rate_cup: perMinRate,
-        min_fare_applied: fare.minFareApplied || zoneLifted,
+        min_fare_applied: fare.minFareApplied || serviceLifted || zoneLifted,
         // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
         // (puede venir de la pricing rule o del service default) para que
         // el client lo pase a createRide y el RPC lo use como floor.
