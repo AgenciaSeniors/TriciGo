@@ -1558,6 +1558,17 @@ describe('adminService', () => {
 
       await expect(adminService.updatePricingRule('pr-1', {})).rejects.toEqual(err);
     });
+
+    it('writes only while the band has what was checked, and says when it has not', async () => {
+      const seen = { min_fare_cup: 781, is_active: false };
+      const chain = createMockQueryChain({ data: [{ id: 'pr-1' }], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+      await adminService.updatePricingRule('pr-1', { is_active: true }, seen);
+      expect(chain.eq.mock.calls).toEqual([['id', 'pr-1'], ['min_fare_cup', 781], ['is_active', false]]);
+
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [], error: null }));
+      await expect(adminService.updatePricingRule('pr-1', { is_active: true }, seen)).rejects.toMatchObject({ code: 'PRICING_RULE_CHANGED' });
+    });
   });
 
   describe('deletePricingRule', () => {

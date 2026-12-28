@@ -56,7 +56,8 @@ export function mergeRideDetail<T extends RideWithDriver>(previous: RideWithDriv
 /** The card after its ride moved to another vehicle with the same driver: no old vehicle field. */
 export function withoutVehicle(card: RideWithDriver, ride: Ride): RideWithDriver {
   const vehicleId = (ride as { vehicle_id?: string | null }).vehicle_id ?? null;
-  const cleared: Record<string, unknown> = { ...card, vehicle_id: vehicleId };
+  // vehicle_is_sport (00856) is of the ride row and not of the card: the one of the new vehicle comes with it.
+  const cleared: Record<string, unknown> = { ...card, vehicle_id: vehicleId, vehicle_is_sport: ride.vehicle_is_sport ?? null };
   for (const field of DETAIL_GROUP_FIELDS.vehicle) cleared[field] = null;
   const others = unresolvedDetailGroups(card).filter((g) => g !== 'vehicle');
   // A new vehicle id still has to be read; an explicit null is final (no legacy lookup).

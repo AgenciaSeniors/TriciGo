@@ -166,20 +166,42 @@ import { transformRideCoordinates } from './_ride-coordinates';
  * note (an error, the table not there yet) the card says "Rechazado" alone.
  */
 async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
-  const rejected = vehicles.filter((v) => v.review_status === 'rejected').map((v) => v.id);
+  const rejected = vehicles
+    .filter((v) => v.review_status === 'rejected' || v.sport_status === 'rejected')
+    .map((v) => v.id);
   if (rejected.length === 0) return vehicles;
+  const sportToo = vehicles.some((v) => v.sport_status === 'rejected');
+  // 00856: the sport reason is a column of its own; before the migration only the review reason.
   const { data, error } = await getSupabaseClient()
     .from('vehicle_review_notes')
-    .select('vehicle_id, review_reason')
+    .select(sportToo ? 'vehicle_id, review_reason, sport_review_reason' : 'vehicle_id, review_reason')
     .in('vehicle_id', rejected);
   if (error || !data) {
     if (error) logger.warn('[driverService] vehicle review notes not read', { code: error.code });
     return vehicles;
   }
-  const notes = new Map(
-    (data as { vehicle_id: string; review_reason: string }[]).map((n) => [n.vehicle_id, n.review_reason]),
-  );
-  return vehicles.map((v) => (notes.has(v.id) ? { ...v, review_reason: notes.get(v.id) ?? null } : v));
+  type Note = { vehicle_id: string; review_reason: string | null; sport_review_reason?: string | null };
+  const notes = new Map((data as unknown as Note[]).map((n) => [n.vehicle_id, n]));
+  return vehicles.map((v) => {
+    const n = notes.get(v.id);
+    if (!n) return v;
+    return {
+      ...v,
+      ...(v.review_status === 'rejected' ? { review_reason: n.review_reason ?? null } : {}),
+      ...(v.sport_status === 'rejected' ? { sport_reason: n.sport_review_reason ?? null } : {}),
+    };
+  });
+}
+
+/** 00856 not applied yet: the columns the server does not have are left out and the rest saved. */
+function withoutMissing<T extends object>(row: T, error: { code?: string; message?: string } | null | undefined): T | null {
+  for (const column of ['has_plate', 'sport_status'] as const) {
+    if (column in row && isMissingColumn(error, column)) {
+      const { [column]: _dropped, ...rest } = row as Record<string, unknown>;
+      return rest as T;
+    }
+  }
+  return null;
 }
 
 // 00650 and 00745: the vehicle and document guards, and the vehicle choice,
@@ -462,7 +484,8 @@ export const driverService = {
   },
 
   /**
-   * The vehicle the driver works with (his chosen vehicle, `is_active`).
+   * The vehicle the driver works with (his chosen vehicle, `is_active`), with the reason of a mark or
+   * a review that was refused: "Editar vehículo" opens it from here and from the list.
    */
   async getVehicle(driverId: string): Promise<Vehicle | null> {
     const supabase = getSupabaseClient();
@@ -474,7 +497,7 @@ export const driverService = {
       .limit(1)
       .maybeSingle();
     if (error) throw error;
-    return data as Vehicle | null;
+    return data ? (await withReviewNotes([data as Vehicle]))[0]! : null;
   },
 
   /**
@@ -538,10 +561,9 @@ export const driverService = {
       .insert(vehicle)
       .select()
       .single();
-    if (error && 'has_plate' in vehicle && isMissingColumn(error, 'has_plate')) {
-      // 00745 not applied yet: there is no "Sin chapa" without the column.
-      const { has_plate: _hasPlate, ...withoutHasPlate } = vehicle;
-      ({ data, error } = await supabase.from('vehicles').insert(withoutHasPlate).select().single());
+    // 00745 / 00856 not applied yet: no "Sin chapa" or sport mark without their columns.
+    for (let row = withoutMissing(vehicle, error); error && row; row = withoutMissing(row, error)) {
+      ({ data, error } = await supabase.from('vehicles').insert(row).select().single());
     }
     if (error) {
       const saved = await savedRow<Vehicle>('vehicles', vehicle.id);
@@ -625,6 +647,8 @@ export const driverService = {
     photo_url?: string | null;
     /** 00745: false for a moto or triciclo without a plate. */
     has_plate?: boolean;
+    /** 00856: 'pending' asks for the Moto Deportiva mark (an approved one stays), null takes it off. */
+    sport_status?: 'pending' | null;
   }): Promise<Vehicle> {
     const supabase = getSupabaseClient();
     let { data, error } = await supabase
@@ -633,10 +657,9 @@ export const driverService = {
       .eq('id', vehicleId)
       .select()
       .single();
-    if (error && 'has_plate' in updates && isMissingColumn(error, 'has_plate')) {
-      // 00745 not applied yet: save the rest.
-      const { has_plate: _hasPlate, ...withoutHasPlate } = updates;
-      ({ data, error } = await supabase.from('vehicles').update(withoutHasPlate).eq('id', vehicleId).select().single());
+    // 00745 / 00856 not applied yet: save the rest.
+    for (let row = withoutMissing(updates, error); error && row; row = withoutMissing(row, error)) {
+      ({ data, error } = await supabase.from('vehicles').update(row).eq('id', vehicleId).select().single());
     }
     if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;

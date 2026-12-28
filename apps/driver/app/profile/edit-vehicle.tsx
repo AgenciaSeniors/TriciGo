@@ -32,6 +32,8 @@ import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlots';
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload, plateFormState } from '@/lib/vehiclePlate';
+import { sportPayload } from '@/components/vehicle/SportMotoField';
+import type { VehicleSportStatus } from '@tricigo/types';
 import { vehicleErrorText } from '@/lib/vehicleLabel';
 
 const RECOVERY_FLOW = 'edit-vehicle-photo';
@@ -77,6 +79,7 @@ export default function EditVehicleScreen() {
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
+  const [savedSport, setSavedSport] = useState<{ status: VehicleSportStatus | null; reason: string | null }>();
   // Bound to the vehicle this screen opened: a photo recovered after Android killed the app goes
   // back only to that vehicle's form, never to another one's (00745).
   const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS, vehicleId);
@@ -114,7 +117,9 @@ export default function EditVehicleScreen() {
           plate: plate.plate,
           hasPlate: plate.hasPlate,
           capacity: String(v.capacity),
+          sport: v.sport_status != null,
         });
+        setSavedSport({ status: v.sport_status ?? null, reason: v.sport_reason ?? null });
         savedRef.current = { type: v.type, plate: v.plate_number, hasPlate: plate.hasPlate, chosen: v.is_active };
       } else if (vehicleIdParam) {
         // Deleted, or not his: nothing to edit here.
@@ -268,6 +273,7 @@ export default function EditVehicleScreen() {
         ...vehicleNumbers(fields),
         color: fields.color.trim(),
         ...plate,
+        ...sportPayload(fields.type, fields.sport),
       });
       // The next accept announces the vehicle as it is now; one that went back
       // to review is not the one he works with any more (the server un-chose it).
@@ -275,6 +281,7 @@ export default function EditVehicleScreen() {
         ? await changeWorkVehicle(driverId, update, (v) => (v.is_active ? v : null))
         : await update();
       savedRef.current = { type: fields.type, plate: plate.plate_number, hasPlate: plate.has_plate, chosen: updated.is_active };
+      setSavedSport({ status: updated.sport_status ?? null, reason: null });
 
       Alert.alert(
         '',
@@ -314,6 +321,7 @@ export default function EditVehicleScreen() {
               errors={shownErrors}
               choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
               typeLocked={saving}
+              savedSport={savedSport}
             />
 
             {/* ── Verification Photos ── */}

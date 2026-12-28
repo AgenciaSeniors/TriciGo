@@ -25,6 +25,7 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'pricing.filter_all', value: 'all' },
   { labelKey: 'pricing.filter_triciclo', value: 'triciclo_basico' },
   { labelKey: 'pricing.filter_moto', value: 'moto_standard' },
+  { labelKey: 'pricing.filter_moto_deportiva', value: 'moto_deportiva' },
   { labelKey: 'pricing.filter_auto', value: 'auto_standard' },
   { labelKey: 'pricing.filter_confort', value: 'auto_confort' },
   { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
@@ -34,6 +35,8 @@ const SERVICE_TAB_KEYS = [
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
+  // 00856: priced from its own rules, like any service.
+  'moto_deportiva',
   'auto_standard',
   'auto_confort',
 ];
@@ -74,10 +77,11 @@ function TimeBandBadge({ start, end, t }: { start: string | null | undefined; en
 
 // Pricing matrix component
 function PricingMatrix({ rules, t }: { rules: PricingRule[]; t: (key: string) => string }) {
-  const serviceTypes = ['triciclo_basico', 'moto_standard', 'auto_standard'];
+  const serviceTypes = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard'];
   const serviceLabels: Record<string, string> = {
     triciclo_basico: 'Triciclo',
     moto_standard: 'Moto',
+    moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
   };
   const bands = [
@@ -220,6 +224,24 @@ export default function PricingPage() {
     });
   }
 
+  /**
+   * The server refuses every ride under the minimum of the service (tg_rides_validate_estimated_fare), so a
+   * band in use never has a lower one. Read when it is saved: null, or what to say.
+   */
+  async function minimumRefused(service: string, minimum: number): Promise<string | null> {
+    const floor = (await adminService.getServiceTypeConfigs()).find((s) => s.slug === service)?.min_fare_cup;
+    return floor != null && minimum < floor ? t('pricing.min_below_service', { min: formatCUP(floor) }) : null;
+  }
+
+  /** What to say when a band could not be written. If somebody else changed it, the list is read again. */
+  function notSaved(err: unknown): string {
+    if (err instanceof AppError && err.code === 'PRICING_RULE_CHANGED') {
+      refresh();
+      return t('pricing.rule_changed');
+    }
+    return err instanceof AppError && err.code === 'FX_UNAVAILABLE' ? t('pricing.rate_unavailable') : getErrorMessage(err);
+  }
+
   async function handleSave() {
     if (!editingId) return;
     // The create form validates negatives (validatePricingForm); the edit
@@ -240,12 +262,17 @@ export default function PricingPage() {
       for (const field of fareFields) {
         if (original && updates[field] === original[field]) delete updates[field];
       }
-      await adminService.updatePricingRule(editingId, updates);
+      const refused = original?.is_active
+        ? await minimumRefused(original.service_type, updates.min_fare_cup ?? original.min_fare_cup) : null;
+      if (refused) {
+        showToast('error', refused);
+        return;
+      }
+      await adminService.updatePricingRule(editingId, updates, original);
       reread(editingId, (rows) => rows.map((r) => (r.id === editingId ? { ...r, ...updates } : r)));
       setEditingId(null);
     } catch (err) {
-      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
-        ? t('pricing.rate_unavailable') : getErrorMessage(err));
+      showToast('error', notSaved(err));
     } finally {
       setSaving(false);
     }
@@ -253,13 +280,18 @@ export default function PricingPage() {
 
   async function toggleActive(rule: PricingRule) {
     try {
-      await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
+      const refused = rule.is_active ? null : await minimumRefused(rule.service_type, rule.min_fare_cup);
+      if (refused) {
+        showToast('error', refused);
+        return;
+      }
+      await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active }, rule);
       reread(rule.id, (rows) => rows.map((r) => (r.id === rule.id ? { ...r, is_active: !rule.is_active } : r)));
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
       // so a rejected fare rule looked like a dead button.
-      showToast('error', getErrorMessage(err));
+      showToast('error', notSaved(err));
     }
   }
 
@@ -279,6 +311,11 @@ export default function PricingPage() {
     if (!validatePricingForm()) return;
     setCreating(true);
     try {
+      const refused = await minimumRefused(createForm.service_type, createForm.min_fare_cup);
+      if (refused) {
+        setFormErrors({ min_fare_cup: refused });
+        return;
+      }
       await adminService.createPricingRule({
         service_type: createForm.service_type as ServiceTypeSlug,
         // 00725: a pricing rule never carries a zone (pricing_rules_zone_id_unused):
