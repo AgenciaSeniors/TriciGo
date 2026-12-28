@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, KeyboardAvoidingView, Platform, Alert, Pressable, Modal } from 'react-native';
+import { View, KeyboardAvoidingView, Platform, Alert, Pressable, Modal, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -35,6 +35,7 @@ import { otpWaitText } from '@/lib/otpWaitText';
 type Step = 'phone' | 'otp';
 
 export default function VerifyPhoneScreen() {
+  const { fontScale } = useWindowDimensions();
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -253,6 +254,7 @@ export default function VerifyPhoneScreen() {
                 placeholder={
                   DEMO_MODE
                     ? '999999999'
+                    : fontScale > 1.3 ? t('auth.phone_placeholder_short', { defaultValue: '5XXXXXXX' })
                     : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
                 }
                 keyboardType="phone-pad"

@@ -6,6 +6,8 @@ import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
+import { Dimensions } from 'react-native';
+import { setThemeMode } from '@/stores/theme.store';
 import RidesScreen from '../../../app/(tabs)/rides';
 
 // jsdom has no scroll geometry. Keep both pages mounted in the real list.
@@ -36,6 +38,7 @@ const completed = 'in.(completed)';
 const historyPath = '/rest/v1/rides';
 let backend: FakeSupabase;
 let replies: Array<Response | Promise<Response>>;
+let scheduled: unknown[] = [];
 let queries: URLSearchParams[];
 
 function ride(n: number, status: 'completed' | 'canceled' | 'disputed' = 'canceled') {
@@ -50,6 +53,52 @@ function ride(n: number, status: 'completed' | 'canceled' | 'disputed' = 'cancel
 
 const fullPage = () => Array.from({ length: 20 }, (_, i) => ride(i + 1));
 
+// «27 / dic / 20 / 26, / 23: / 49», seen on a 320 phone with the largest text: the scheduled ride's date.
+it.each([[360, 1, false], [320, 2, true]] as const)('the date of a scheduled ride at width %s and scale %s', async (width, fontScale, wraps) => {
+  const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 640, fontScale, scale: 2 });
+  try {
+    scheduled = [{ ...ride(41), status: 'searching', is_scheduled: true, scheduled_notified: false, scheduled_at: '2027-12-27T23:49:00Z' }];
+    const { container } = await renderScreen(RidesScreen);
+    const row = await waitFor(() => { const found = container.querySelector<HTMLElement>('[data-testid="scheduled-ride-when"]'); if (!found) throw new Error('not yet'); return found; });
+    expect(row.textContent).toMatch(/27 dic/);
+    const date = row.children[1] as HTMLElement;
+    expect(row.style.flexWrap === 'wrap').toBe(wraps);
+    expect(parseFloat(date.style.minWidth || '0')).toBe(wraps ? 160 : 0);
+  } finally {
+    dimensions.mockRestore();
+    scheduled = [];
+  }
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  it.each([1, 2])(`${theme}: the history date keeps room beside its status at scale %s`, async scale => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-15T12:00:00Z'));
+    const dimensions = vi.spyOn(Dimensions, 'get').mockReturnValue({ width: scale === 1 ? 360 : 320, height: 640, fontScale: scale, scale: 2 });
+    setThemeMode(theme);
+    try {
+      replies.push(json([ride(31, 'completed')]));
+      await renderScreen(RidesScreen);
+      const card = await waitFor(() => getButton(/Origen de prueba 31/));
+      const header = card.firstElementChild as HTMLElement;
+      const date = header.firstElementChild as HTMLElement;
+      expect(date.textContent).toMatch(/\d+ dic/);
+      if (scale === 2) {
+        expect(header.style.flexWrap).toBe('wrap');
+        expect(parseFloat(date.style.minWidth)).toBeGreaterThanOrEqual(200);
+        expect((header.lastElementChild as HTMLElement).style.flexShrink).toBe('0');
+      } else {
+        expect(header.style.flexWrap).not.toBe('wrap');
+        expect(date.style.minWidth).toBe('');
+      }
+    } finally {
+      dimensions.mockRestore();
+      vi.useRealTimers();
+      setThemeMode('light');
+    }
+  });
+}
+
 beforeEach(() => {
   useAuthStore.getState().setUser(rider);
   backend = installFakeSupabase();
@@ -58,7 +107,7 @@ beforeEach(() => {
   queries = [];
   backend.onPath(historyPath, req => {
     const query = new URLSearchParams(req.path.split('?')[1]);
-    if (query.has('is_scheduled')) return json([]);
+    if (query.has('is_scheduled')) return json(scheduled);
     queries.push(query);
     return replies.shift() ?? json({ message: 'Unexpected history read' }, { status: 400 });
   });

@@ -375,6 +375,8 @@ interface RideState {
   /** When each price of `allFareEstimates` was computed. */
   farePricedAt: Partial<Record<ServiceTypeSlug, number>>;
   error: string | null;
+  /** Stable classification, independent of the language used for the message. */
+  errorCode: string | null;
 
   // Pre-fetched pickup from GPS on app launch
   prefetchedPickup: LocationDraft | null;
@@ -463,7 +465,7 @@ interface RideState {
   /** These vehicles have no price any more. */
   dropFares: (slugs: ServiceTypeSlug[]) => void;
   clearFares: () => void;
-  setError: (error: string | null) => void;
+  setError: (error: string | null, code?: string | null) => void;
   /** The rider typed in the field. The same text changes nothing. */
   setPromoCode: (code: string) => void;
   /** A code from a link, a promo card or the sign-up promotion: a new entry even with the same text. */
@@ -592,6 +594,7 @@ export const useRideStore = create<RideState>((set, get) => {
   pendingFares: [],
   farePricedAt: {},
   error: null,
+  errorCode: null,
   prefetchedPickup: null,
   latestPosition: null,
   defaultPaymentMethod: 'cash',
@@ -661,6 +664,7 @@ export const useRideStore = create<RideState>((set, get) => {
       },
       ...NO_FARES,
       error: null,
+      errorCode: null,
       // The replacement is another booking: no answer asked for the paused one (or the replaced
       // ride) lands in it. Its field starts written, so the home does not fill it in.
       promoBooking: s.promoBooking + 1,
@@ -681,6 +685,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoBooking: s.promoBooking + 1,
       pendingFares: [],
       error: null,
+      errorCode: null,
     };
   }),
 
@@ -849,7 +854,7 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => {
       if (s.draft.serviceTypeChosen || s.draft.serviceType === serviceType || s.activeRide) return s;
       // The error on screen was the previous vehicle's price failing; the new one has a price.
-      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
+      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null, errorCode: null };
     }),
 
   setPaymentMethod: (paymentMethod) =>
@@ -1059,6 +1064,7 @@ export const useRideStore = create<RideState>((set, get) => {
         activeRide: null,
         rideWithDriver: null,
         error: null,
+        errorCode: null,
       }));
     }
     return true;
@@ -1086,7 +1092,7 @@ export const useRideStore = create<RideState>((set, get) => {
       };
     }),
   clearFares: () => set(NO_FARES),
-  setError: (error) => set({ error }),
+  setError: (error, code) => set({ error, errorCode: error ? code ?? null : null }),
   // A result belongs to the code it was validated for: a different code clears
   // it, so a result (the signup code's auto-validated one included) never stays
   // on screen or rides with the booking under another code. The same code is a
@@ -1243,6 +1249,7 @@ export const useRideStore = create<RideState>((set, get) => {
       draft: { ...freshDraft(s.defaultPaymentMethod), ridePreferences: s.draft.ridePreferences },
       ...NO_FARES,
       error: null,
+      errorCode: null,
       ...writePromoField('', null),
       promoBooking: s.promoBooking + 1,
 
@@ -1276,6 +1283,7 @@ export const useRideStore = create<RideState>((set, get) => {
       rideWithDriver: null,
       isLoading: false,
       error: null,
+      errorCode: null,
       ...writePromoField('', null),
       promoBooking: s.promoBooking + 1,
       signupPromo: null,

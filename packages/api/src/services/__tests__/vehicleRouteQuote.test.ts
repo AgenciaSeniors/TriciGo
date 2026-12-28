@@ -213,8 +213,8 @@ describe('the price and the note say the same', () => {
   });
 });
 
-// Codex on #2076: with the switch turned off and the read failing, the price kept the way round.
-it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a switch that cannot be read (%s) is off for the price too', async (fault) => {
+// No answer cannot turn the session's successful on answer off.
+it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a failed read (%s) keeps the last good price rule', async (fault) => {
   // The whole quote (distance, price, note) and how many routes it asks for.
   const trip = async () => {
     clearRouteCache();
@@ -228,11 +228,14 @@ it.each(['error', 'no network', 'timeout'] as const)('after its 5 minutes, a swi
     expect(off[1]).toBe(1);
     switchOn = true;
     resetVehicleRoutes();
-    expect(await trip()).not.toEqual(off);
+    const enabled = await trip();
+    expect(enabled[0]).not.toEqual(off[0]);
     flagFault = fault;
     const late = trip();
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(await late).toEqual(off);
+    const [estimate, count] = await late;
+    expect(estimate).toEqual(enabled[0]);
+    expect(count).toBe(1); // The car is fetched; the valid way round is still cached.
   } finally {
     flagFault = null;
     vi.useRealTimers();

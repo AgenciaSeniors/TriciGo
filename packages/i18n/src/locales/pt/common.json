@@ -197,6 +197,7 @@
     "logging_out": "Encerrando sessão…",
     "subtitle": "Entre para solicitar viagens",
     "phone_placeholder": "Número de telefone",
+    "phone_placeholder_short": "5XXXXXXX",
     "phone_label": "Seu número de telefone",
     "otp_title": "Verificação",
     "otp_subtitle": "Enviamos um código por SMS para {{phone}}",
